@@ -339,6 +339,10 @@ Alle Kabel gehen durch die **Mittelkerbe vorn** in die Platte hinein und heraus.
 
 ## Schritt 15: Abschlussprüfung
 
+![Die fertige StadionUhr im Betrieb: Spielbildschirm mit laufender Uhr bei 0:04, Schutzfolie noch drauf](images/stadionuhr-running-angle.jpg)
+
+*Das fertige Gerät im Betrieb (Schutzfolie noch drauf). Mehr Fotos in der [Baugalerie](README.de.md#fertiges-gerät).*
+
 ![Die KFV-Kapsel mit beiden originalen ANNAX-Steckern eingesteckt](images/kfv-box-annax-plugs-connected.jpg)
 
 *Die Verbindung zur Anzeigetafel: beide originalen ANNAX-Stecker (gerändelte Überwurfringe, graue Kabel) in XD und XP.*

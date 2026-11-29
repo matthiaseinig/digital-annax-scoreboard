@@ -4,7 +4,7 @@ English | [Deutsch](README.de.md)
 
 Photos from building the first StadionUhr: the original ANNAX hardware it replaces, the electronics, the 3D printing, the
 steel ballast, the heat-set inserts, the socket box and the cable routing. They are real photos of the first prints and
-parts. Real assembly photos of the finished device will follow. The [assembly guide](ASSEMBLY.md) uses them next to the renders.
+parts. The finished device is shown first. The [assembly guide](ASSEMBLY.md) uses them next to the renders.
 
 The step by step build guide is here: [bill of materials and cost](BOM.md), [printing](PRINTING.md) (with a render of every plate on the
 bed) and [assembly](ASSEMBLY.md). The shorter parts list and the wiring are in [HARDWARE.md](../HARDWARE.md); the design notes of the housing
@@ -13,9 +13,21 @@ bed) and [assembly](ASSEMBLY.md). The shorter parts list and the wiring are in [
 
 > StadionUhr is an independent community project, not affiliated with, endorsed by, or supported by ANNAX or Telenorma.
 
-Contents: [Original ANNAX hardware](#original-annax-hardware), [Electronics](#electronics), [3D printing](#3d-printing),
+Contents: [Finished device](#finished-device), [Original ANNAX hardware](#original-annax-hardware), [Electronics](#electronics), [3D printing](#3d-printing),
 [Steel ballast](#steel-ballast), [Heat-set inserts](#heat-set-inserts), [KFV socket box](#kfv-socket-box),
 [Cable routing](#cable-routing), [Hardware kits](#hardware-kits).
+
+## Finished device
+
+The finished StadionUhr in operation, with the game screen of the operator panel. The protective film is still on the glass (the green tab at the right edge).
+
+![The finished StadionUhr from the front: game screen with HEIM 0, GAST 1, a 2:00 penalty and the START button (protective film still on)](images/stadionuhr-running-front.jpg)
+
+*The finished StadionUhr in operation, seen from the front (protective film still on).*
+
+![The finished StadionUhr at an angle with the foot plate and the strut: the clock runs at 0:04, the penalty at 1:56, PAUSE button (protective film still on)](images/stadionuhr-running-angle.jpg)
+
+*The finished StadionUhr in operation, at an angle with the foot and the strut: the clock runs at 0:04 (protective film still on).*
 
 ## Original ANNAX hardware
 

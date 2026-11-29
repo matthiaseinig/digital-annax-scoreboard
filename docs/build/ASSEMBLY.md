@@ -339,6 +339,10 @@ All cables enter and leave through the **centre front notch** of the plate. Lay 
 
 ## Step 15: Final checks
 
+![The finished StadionUhr in operation: game screen with the clock running at 0:04, protective film still on](images/stadionuhr-running-angle.jpg)
+
+*The finished device in operation (protective film still on). More photos in the [build gallery](README.md#finished-device).*
+
 ![The KFV box with both original ANNAX plugs plugged in](images/kfv-box-annax-plugs-connected.jpg)
 
 *The connection to the scoreboard: both original ANNAX plugs (knurled coupling rings, grey cables) in XD and XP.*

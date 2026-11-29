@@ -12,6 +12,8 @@ Die StadionUhr ist ein Raspberry Pi mit 10,1-Zoll-Touch-Display, der die alten A
   </tr>
 </table>
 
+<p align="center"><img src="docs/build/images/stadionuhr-running-angle.jpg" alt="Die fertige StadionUhr im Betrieb auf einem Tisch: das Touch-Display auf der Fußplatte mit Stütze, Spielzeit 0:04, eine Strafe mit 1:56 und der PAUSE-Knopf" width="720"><br><sub>Die fertige StadionUhr im Betrieb (Schutzfolie noch auf dem Glas). Mehr Fotos in der <a href="docs/build/README.de.md">Baugalerie</a>.</sub></p>
+
 ### Danke, Hotte!
 
 Ohne Hotte gäbe es dieses Projekt nicht. 2009 hat er die alte ANNAX-Anzeigetafel aus Königsbrunn nach Türkheim geholt und für den ESV Türkheim im Sieben-Schwaben-Stadion aufgebaut. Seitdem läuft sie bei jedem Spiel der Celtics.

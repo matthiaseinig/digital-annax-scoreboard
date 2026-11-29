@@ -4,7 +4,7 @@
 
 Fotos vom Bau der ersten StadionUhr: die originale ANNAX-Hardware, die sie ersetzt, die Elektronik, der 3D-Druck, der
 Stahlballast, die Gewindeeinsätze, der Buchsenkasten und die Kabelführung. Es sind echte Fotos der ersten Drucke und
-Teile. Echte Montagefotos des fertigen Geräts folgen. Der [Zusammenbau](ASSEMBLY.de.md) zeigt sie neben den Renderings.
+Teile. Das fertige Gerät steht ganz oben. Der [Zusammenbau](ASSEMBLY.de.md) zeigt sie neben den Renderings.
 
 Die Schritt-für-Schritt-Bauanleitung steht hier: [Stückliste und Kosten](BOM.de.md), [Drucken](PRINTING.de.md) (mit einem Rendering jeder
 Platte auf dem Bett) und [Zusammenbau](ASSEMBLY.de.md). Die kürzere Teileliste und die Verdrahtung stehen in [HARDWARE.md](../HARDWARE.md) (Englisch); die
@@ -13,9 +13,21 @@ Render ist auf der [Projektseite](../../README.de.md) zu sehen.
 
 > StadionUhr ist ein unabhängiges Community-Projekt, nicht verbunden mit, unterstützt oder empfohlen von ANNAX oder Telenorma.
 
-Inhalt: [Originale ANNAX-Hardware](#originale-annax-hardware), [Elektronik](#elektronik), [3D-Druck](#3d-druck),
+Inhalt: [Fertiges Gerät](#fertiges-gerät), [Originale ANNAX-Hardware](#originale-annax-hardware), [Elektronik](#elektronik), [3D-Druck](#3d-druck),
 [Stahlballast](#stahlballast), [Gewindeeinsätze](#gewindeeinsätze), [KFV-Buchsenkasten](#kfv-buchsenkasten),
 [Kabelführung](#kabelführung), [Hardware-Sets](#hardware-sets).
+
+## Fertiges Gerät
+
+Die fertige StadionUhr im Betrieb, mit dem Spielbildschirm des Bedienfelds. Die Schutzfolie ist noch auf dem Glas (die grüne Lasche am rechten Rand).
+
+![Die fertige StadionUhr von vorn: Spielbildschirm mit HEIM 0, GAST 1, einer Strafe von 2:00 und dem START-Knopf (Schutzfolie noch drauf)](images/stadionuhr-running-front.jpg)
+
+*Die fertige StadionUhr im Betrieb, von vorn gesehen (Schutzfolie noch drauf).*
+
+![Die fertige StadionUhr schräg mit Fußplatte und Stütze: die Uhr läuft bei 0:04, die Strafe bei 1:56, PAUSE-Knopf (Schutzfolie noch drauf)](images/stadionuhr-running-angle.jpg)
+
+*Die fertige StadionUhr im Betrieb, schräg mit Fuß und Stütze: die Uhr läuft bei 0:04 (Schutzfolie noch drauf).*
 
 ## Originale ANNAX-Hardware
 
