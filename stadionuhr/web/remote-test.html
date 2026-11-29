@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StadionUhr remote test</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 16px; max-width: 720px; }
+  input, button { font: inherit; padding: 6px 10px; margin: 2px 0; }
+  #status { font-weight: 600; }
+  pre { background: #111; color: #cfc; padding: 8px; height: 220px; overflow: auto; }
+  #clock { font-size: 2em; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<h1>StadionUhr remote test</h1>
+<p>WebRTC data channel to the Pi, signaling over HTTP POST /api/remote/offer (same origin). Query: <code>?token=...&amp;auto=1</code></p>
+<p><input id="token" placeholder="pairing token" size="28"> <button id="connect">Connect</button>
+   <span id="status">idle</span></p>
+<p id="clock">--:--</p>
+<p>
+  <button data-cmd="start">Start</button>
+  <button data-cmd="stop">Stop</button>
+  <button data-cmd="stop-at">Stop at 10:00</button>
+  <button data-cmd="goal-home">Goal home</button>
+  <button id="ping">Ping x20</button>
+</p>
+<p id="rtt"></p>
+<pre id="log"></pre>
+<script>
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+var pc, dc, nextId = 1, pending = new Map(), pongs = new Map();
+window.remoteTest = { lastState: null, acks: [], rtts: [], ready: false };
+
+function log(msg) { $("log").textContent += msg + "\n"; $("log").scrollTop = 1e9; }
+function status(s) { $("status").textContent = s; document.body.dataset.status = s; }
+
+async function connect() {
+  status("connecting");
+  pc = new RTCPeerConnection({ iceServers: [] });
+  dc = pc.createDataChannel("su", { ordered: true });
+  dc.onopen = () => { log("channel open"); dc.send(JSON.stringify({ type: "auth", token: $("token").value })); };
+  dc.onclose = () => { if ($("status").textContent !== "auth refused") status("closed"); window.remoteTest.ready = false; };
+  dc.onmessage = (e) => onMessage(JSON.parse(e.data));
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise((resolve) => {  // non-trickle: wait for ICE gathering, but at most 1.5 s (it can stall on odd networks)
+    if (pc.iceGatheringState === "complete") return resolve();
+    pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && resolve();
+    setTimeout(resolve, 1500);
+  });
+  log("candidates: " + pc.localDescription.sdp.split("\n").filter((l) => l.startsWith("a=candidate")).map((l) => l.split(" ")[4] + " " + l.split(" ")[7]).join(", "));
+  const r = await fetch("/api/remote/offer", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sdp: pc.localDescription.sdp, type: "offer" }) });
+  if (!r.ok) { status("signaling " + r.status); return; }
+  const answer = await r.json();
+  await pc.setRemoteDescription({ type: answer.type, sdp: answer.sdp });
+}
+
+function onMessage(m) {
+  if (m.type === "auth") { status(m.ok ? "authed" : "auth refused"); log("auth " + JSON.stringify(m)); return; }
+  if (m.type === "state") {
+    window.remoteTest.lastState = m.state; window.remoteTest.ready = true;
+    $("clock").textContent = m.state.clock.display + "  " + m.state.home.score + ":" + m.state.guest.score;
+    return;
+  }
+  if (m.type === "pong") { const t0 = pongs.get(m.t); if (t0 !== undefined) { pongs.delete(m.t); window.remoteTest.rtts.push(performance.now() - t0); } return; }
+  if (m.type === "ack") { window.remoteTest.acks.push(m); log("ack " + JSON.stringify(m)); return; }
+  log(JSON.stringify(m).slice(0, 200));
+}
+
+function cmd(name, args) {
+  const id = String(nextId++);
+  dc.send(JSON.stringify({ type: "cmd", id, cmd: name, args: args || {} }));
+  return id;
+}
+window.remoteTest.cmd = cmd;
+
+async function pingMany(n) {
+  window.remoteTest.rtts = [];
+  for (let i = 0; i < n; i++) {
+    const t = i + 1 + Math.random();
+    pongs.set(t, performance.now());
+    dc.send(JSON.stringify({ type: "ping", t }));
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  await new Promise((r) => setTimeout(r, 200));
+  const a = window.remoteTest.rtts.slice().sort((x, y) => x - y);
+  if (a.length) $("rtt").textContent = `RTT ms: n=${a.length} min ${a[0].toFixed(2)} median ${a[a.length >> 1].toFixed(2)} max ${a[a.length - 1].toFixed(2)}`;
+  log($("rtt").textContent);
+}
+window.remoteTest.pingMany = pingMany;
+
+$("connect").onclick = connect;
+$("ping").onclick = () => pingMany(20);
+document.querySelectorAll("[data-cmd]").forEach((b) => b.onclick = () => {
+  const c = b.dataset.cmd;
+  if (c === "stop-at") cmd("stop", { at_game_time: "10:00" });
+  else if (c === "goal-home") cmd("goal", { team: "home", delta: 1 });
+  else cmd(c);
+});
+if (q.get("token")) $("token").value = q.get("token");
+if (q.get("auto") === "1") connect();
+</script>
+</body>
+</html>

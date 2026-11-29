@@ -1,0 +1,277 @@
+{
+ "id": "generic",
+ "controller": "generic",
+ "line": "xp",
+ "line_selectable": true,
+ "legacy": true,
+ "title": {
+  "de": "Anderes Gerät",
+  "en": "Other device"
+ },
+ "groups": [
+  {
+   "id": "basic",
+   "title": {
+    "de": "Grundfunktionen",
+    "en": "Basic functions"
+   },
+   "steps": [
+    {
+     "id": "idle",
+     "title": {
+      "de": "Ruhezustand",
+      "en": "Idle"
+     },
+     "instruction": {
+      "de": "Steuergerät an, keine Taste drücken. Aufnahme 15 Sekunden.",
+      "en": "Controller on, press no key. Record 15 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Tafel unverändert",
+       "en": "Board unchanged"
+      },
+      {
+       "de": "Tafel dunkel",
+       "en": "Board dark"
+      },
+      {
+       "de": "Tafel zeigt Zahlen",
+       "en": "Board shows digits"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-start",
+     "title": {
+      "de": "Uhr Start",
+      "en": "Clock start"
+     },
+     "instruction": {
+      "de": "Drücke die Taste für Uhr Start (bei Bedarf Start/Stop).",
+      "en": "Press the key for clock start (or Start/Stop if there is one)."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-stop",
+     "title": {
+      "de": "Uhr Stopp",
+      "en": "Clock stop"
+     },
+     "instruction": {
+      "de": "Uhr läuft. Drücke die Taste für Uhr Stopp.",
+      "en": "Clock is running. Press the key for clock stop."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "goal-home",
+     "title": {
+      "de": "Tor Heim",
+      "en": "Goal home"
+     },
+     "instruction": {
+      "de": "Drücke die Taste für Tor Heim einmal.",
+      "en": "Press the key for goal home once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "goal-guest",
+     "title": {
+      "de": "Tor Gast",
+      "en": "Goal guest"
+     },
+     "instruction": {
+      "de": "Drücke die Taste für Tor Gast einmal.",
+      "en": "Press the key for goal guest once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "horn",
+     "title": {
+      "de": "Hupe",
+      "en": "Horn"
+     },
+     "instruction": {
+      "de": "Drücke die Hupentaste einmal.",
+      "en": "Press the horn key once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "penalty",
+     "title": {
+      "de": "Strafe",
+      "en": "Penalty"
+     },
+     "instruction": {
+      "de": "Gib eine Strafe ein (Spielernummer und 2 Minuten, falls möglich). Notiere die Tastenfolge.",
+      "en": "Enter a penalty (player number and 2 minutes, if possible). Write down the key sequence."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

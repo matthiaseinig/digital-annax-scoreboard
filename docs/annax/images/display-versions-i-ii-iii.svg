@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" width="760" height="400" role="img" aria-labelledby="t d">
+<title id="t">ANNAX 220D display group versions I, II and III</title>
+<desc id="d">Three layouts of the four display groups of one team side: version I with two 10 min lamps and two mm:ss groups, version II with three two-digit groups per row, version III with two 10 min lamps and two two-digit groups.</desc>
+<style>text{font-family:Helvetica,Arial,sans-serif;font-size:12px;fill:#1a1a1a}.t{font-size:15px;font-weight:bold}.s{font-size:10.5px;fill:#444}.b{fill:#fff;stroke:#222;stroke-width:1.5}.k{fill:#f4d56a;stroke:#222;stroke-width:1.2}.g{fill:#e8e8e8;stroke:#222;stroke-width:1.2}.l{stroke:#222;stroke-width:1.5;fill:none}.d{stroke:#222;stroke-width:1.2;fill:none;stroke-dasharray:5 3}.n{fill:#fff;stroke:#222;stroke-width:1}.ic{fill:#d9d9d9;stroke:#222;stroke-width:1.2}.u{fill:#fff3cd;stroke:#b8860b;stroke-width:1.2}.pk{fill:#f4b6c2;stroke:#222}.wh{fill:#fff;stroke:#222}.br{fill:#a0673a;stroke:#222}.gn{fill:#6cbf6c;stroke:#222}.ye{fill:#f2d94e;stroke:#222}.gy{fill:#999;stroke:#222}.rt{fill:#d9534f;stroke:#222}</style>
+<rect width="760" height="400" fill="#fff"/>
+<text x="20" y="26" class="t">ANNAX 220D display versions I, II, III (Anzeigegruppen 1 to 4)</text>
+<text x="20" y="44" class="s">Redrawn. Version III is not for volleyball and tennis (nicht für Volleyball, Tennis).</text>
+<text x="40" y="76" class="t">Version I</text><rect x="30" y="86" width="200" height="290" class="b"/>
+<rect x="50" y="102" width="18" height="18" class="k"/><text x="74" y="116">10 MIN</text><rect x="190" y="102" width="18" height="18" class="k"/><text x="36" y="132" class="s">group 1, 2 = lamps</text>
+<rect x="46" y="190" width="26" height="40" class="g"/><rect x="76" y="190" width="26" height="40" class="g"/><text x="108" y="214">:</text><rect x="122" y="190" width="26" height="40" class="g"/><rect x="152" y="190" width="26" height="40" class="g"/><text x="186" y="212" class="s">3</text>
+<rect x="46" y="290" width="26" height="40" class="g"/><rect x="76" y="290" width="26" height="40" class="g"/><text x="108" y="314">:</text><rect x="122" y="290" width="26" height="40" class="g"/><rect x="152" y="290" width="26" height="40" class="g"/><text x="186" y="312" class="s">4</text>
+<text x="300" y="76" class="t">Version II</text><rect x="290" y="86" width="200" height="290" class="b"/>
+<g><rect x="304" y="110" width="26" height="40" class="g"/><rect x="334" y="110" width="26" height="40" class="g"/><text x="364" y="136">-</text><rect x="374" y="110" width="26" height="40" class="g"/><rect x="404" y="110" width="26" height="40" class="g"/><text x="440" y="134" class="s">1</text></g>
+<g><rect x="304" y="190" width="26" height="40" class="g"/><rect x="334" y="190" width="26" height="40" class="g"/><text x="364" y="216">-</text><rect x="374" y="190" width="26" height="40" class="g"/><rect x="404" y="190" width="26" height="40" class="g"/><text x="440" y="214" class="s">2</text></g>
+<g><rect x="304" y="290" width="26" height="40" class="g"/><rect x="334" y="290" width="26" height="40" class="g"/><text x="364" y="316">-</text><rect x="374" y="290" width="26" height="40" class="g"/><rect x="404" y="290" width="26" height="40" class="g"/><text x="440" y="314" class="s">3</text></g>
+<text x="560" y="76" class="t">Version III</text><rect x="550" y="86" width="200" height="290" class="b"/>
+<rect x="570" y="102" width="18" height="18" class="k"/><text x="594" y="116">10 MIN</text><rect x="710" y="102" width="18" height="18" class="k"/><text x="556" y="132" class="s">group 1, 2 = lamps</text>
+<rect x="590" y="190" width="30" height="40" class="g"/><rect x="630" y="190" width="30" height="40" class="g"/><text x="676" y="212" class="s">3</text>
+<rect x="590" y="290" width="30" height="40" class="g"/><rect x="630" y="290" width="30" height="40" class="g"/><text x="676" y="312" class="s">4</text>
+<text x="30" y="392" class="s">Version III is the likely match for an ice hockey board: two 10 min lamps plus two penalty rows per team (inferred).</text>
+</svg>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340" width="640" height="340" role="img" aria-labelledby="t d">
+<title id="t">Diode socket (Diodenbuchse) seen from above, pins 1 to 6, ANNAX 220 L</title>
+<desc id="d">Hand sketch on the ANNAX 220 L sheet, redrawn: a round socket seen from above with pin 1 at the upper right, 2 at the lower right, 3 at the bottom, 4 at the lower left, 5 at the upper left and 6 in the centre. Pin 1 is marked plus and pin 6 minus; pins 2 to 5 are not labelled.</desc>
+<style>text{font-family:Helvetica,Arial,sans-serif;font-size:12px;fill:#1a1a1a}.t{font-size:15px;font-weight:bold}.s{font-size:10.5px;fill:#444}.w2{font-size:11px;fill:#8a1c1c;font-weight:bold}.b{fill:#fff;stroke:#222;stroke-width:1.5}.g{fill:#e8e8e8;stroke:#222;stroke-width:1.2}.l{stroke:#222;stroke-width:1.5;fill:none}.n{fill:#fff;stroke:#222;stroke-width:1}.pk{fill:#f4b6c2;stroke:#222}.wh{fill:#fff;stroke:#222}.br{fill:#a0673a;stroke:#222}.gn{fill:#6cbf6c;stroke:#222}.ye{fill:#f2d94e;stroke:#222}.gy{fill:#999;stroke:#222}.rt{fill:#d9534f;stroke:#222}.bk{fill:#222;stroke:#222}.u{fill:#fff3cd;stroke:#b8860b;stroke-width:1.2}.tl{fill:#2aa198;stroke:#222}.hole{fill:#fff;stroke:#999;stroke-width:1}</style>
+<rect width="640" height="340" fill="#fff"/>
+<text x="20" y="26" class="t">Diode socket (Diodenbuchse), seen from above</text>
+<text x="20" y="44" class="s">Hand sketch on the 220 L sheet "Anschaltung XD-XS": "Diodenbuchse von oben gesehen, auf Eingabe-Panel".</text><text x="20" y="58" class="s">No key is drawn.</text>
+<g transform="translate(150,180)"><circle r="85" class="b"/>
+<circle cx="52" cy="-42" r="9" class="k"/><text x="96" y="-50" class="t">1 +</text>
+<circle cx="52" cy="28" r="9" class="k"/><text x="96" y="38" class="t">2</text>
+<circle cx="0" cy="62" r="9" class="k"/><text x="-5" y="112" class="t">3</text>
+<circle cx="-52" cy="28" r="9" class="k"/><text x="-114" y="38" class="t">4</text>
+<circle cx="-52" cy="-42" r="9" class="k"/><text x="-114" y="-50" class="t">5</text>
+<circle cx="0" cy="-8" r="9" class="k"/><text x="14" y="-12" class="t">6 -</text></g>
+<text x="330" y="110" class="t">Pin</text><text x="380" y="110" class="t">Marked on the sketch</text>
+<path d="M330 118 H620" class="l"/>
+<text x="335" y="138">1</text><text x="380" y="138">+ (plus)</text>
+<text x="335" y="158">2</text><text x="380" y="158" class="s">no label</text>
+<text x="335" y="178">3</text><text x="380" y="178" class="s">no label</text>
+<text x="335" y="198">4</text><text x="380" y="198" class="s">no label</text>
+<text x="335" y="218">5</text><text x="380" y="218" class="s">no label</text>
+<text x="335" y="238">6</text><text x="380" y="238">- (minus)</text>
+<text x="20" y="310" class="s">Plus on pin 1 and minus on pin 6 fit +24 V on pin 1 and 0 V on pin 6 of the connector pinout.</text>
+<text x="20" y="326" class="s">Redrawn from a hand sketch on the ANNAX 220 L sheet for documentation and repair.</text>
+</svg>

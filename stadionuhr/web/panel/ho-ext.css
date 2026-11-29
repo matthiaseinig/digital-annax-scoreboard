@@ -1,0 +1,43 @@
+/* Spielort card (admin) and the Torschuetze quick entry: new rules only, nothing of the pregame layout. */
+.venue-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.venue-chip { min-height: 44px; }
+
+/* Torschuetze quick entry (panel/scorer.js): a compact pad docked inside the scoring team's column over its penalty rows (it
+   fills that box and nothing else), in the Verlauf a strip above the list; never over the clock, Start, the score buttons,
+   Auszeit, Strafe or the tab bar (tests/layout_audit.mjs, scene "scorer pad"). */
+.g-pens { position: relative; }
+.sc-dock { z-index: 5; padding: 4px; border-radius: 12px; background: var(--surface, #1b1f27); color: var(--text, #fff); box-shadow: 0 2px 10px rgba(0, 0, 0, .45); }
+.g-pens > .sc-dock { position: absolute; inset: 0; overflow: hidden; }
+.vl-main > .sc-dock { flex: none; order: -1; }
+.vl-main > .vl-head { order: -2; }
+.sc-body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 4px; height: 100%; min-height: 0; }
+.vl-main > .sc-dock .sc-body, .sc-sheet .sc-body { height: auto; gap: 6px; }
+.sc-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.sc-field { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 0; padding: 0 2px; line-height: 1.05; font-size: 0.7rem; }
+.sc-field strong { font-size: 1rem; }
+.sc-field.selected { outline: 3px solid var(--accent, #3b82f6); outline-offset: -3px; }
+.sc-name { min-height: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.sc-name:empty { display: none; }
+.sc-pad { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.sc-key { min-width: 0; min-height: 0; padding: 0; font-size: 1.2rem; }
+.sc-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.5fr); gap: 4px; }
+.sc-back, .sc-save, .sc-close { min-width: 0; min-height: 0; padding: 0 4px; font-size: 0.85rem; }
+.vl-main > .sc-dock .sc-field, .sc-sheet .sc-field { min-height: 56px; font-size: 0.85rem; }
+.vl-main > .sc-dock .sc-key, .sc-sheet .sc-key { min-height: 56px; }
+.vl-main > .sc-dock .sc-actions .btn, .sc-sheet .sc-actions .btn { min-height: 56px; }
+@media (max-height: 560px) {      /* the 800x480 fallback: the docked element is one Torschuetze button (full column width, 56 px), its tap opens the entry as a dialog with 56 px keys and 8 px gaps */
+  .g-pens > .sc-dock-btn { inset: 0 0 auto 0; padding: 0; background: none; box-shadow: none; overflow: visible; }
+  .sc-open { width: 100%; min-height: 56px; }
+  .sc-sheet .sc-body, .sc-sheet .sc-fields, .sc-sheet .sc-pad, .sc-sheet .sc-actions { gap: 8px; }
+  .sc-sheet .sc-actions .btn { font-size: 1rem; }
+}
+@media (min-height: 700px) {
+  .g-pens > .sc-dock { padding: 8px; }
+  .g-pens > .sc-dock .sc-body, .g-pens > .sc-dock .sc-fields, .g-pens > .sc-dock .sc-pad, .g-pens > .sc-dock .sc-actions { gap: 8px; }
+  .g-pens > .sc-dock .sc-field { min-height: 56px; font-size: 0.8rem; }
+  .g-pens > .sc-dock .sc-actions .btn { min-height: 56px; font-size: 1rem; }
+  .g-pens > .sc-dock .sc-key { font-size: 1.5rem; }
+}
+
+/* "Heute in <Spielort>" at 800x480: without a game to link it is only a hint, and its 80 px would push the schedule search below the fixed "Schliessen" footer (layout_audit "ho sheet"); with games it stays and the sheet scrolls */
+@media (max-height: 560px) { .ho-today:not(:has(.ho-game)) { display: none; } }

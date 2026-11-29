@@ -1,0 +1,279 @@
+{
+    "fixtures": [
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 41,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 33,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 45,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 37,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 49,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 53,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 57,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 61,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 65,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 85,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 69,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 73,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 77,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 81,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 129,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 89,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 93,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 97,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 101,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 105,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 109,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 113,
+                "universe": 1
+            }
+        },
+        {
+            "label": "outdoor stage par 12x3w tri",
+            "patch": {
+                "channel": 117,
+                "universe": 1
+            }
+        },
+        {
+            "label": "retro flat par 18x12w rgbw",
+            "patch": {
+                "channel": 125,
+                "universe": 1
+            }
+        },
+        {
+            "label": "data ii",
+            "patch": {
+                "channel": 121,
+                "universe": 1
+            }
+        },
+        {
+            "label": "zq02314",
+            "patch": {
+                "channel": 1,
+                "universe": 1
+            }
+        },
+        {
+            "label": "zq02314",
+            "patch": {
+                "channel": 15,
+                "universe": 1
+            }
+        }
+    ],
+    "pages": [
+        {
+            "controls": [
+                {
+                    "gridHeight": 1,
+                    "gridPosX": 0,
+                    "gridPosY": 0,
+                    "gridWidth": 1,
+                    "label": "Intro",
+                    "mode": "toggle",
+                    "state": "off",
+                    "type": "button",
+                    "uuid": "83272091-073b-4384-9b4c-a1f22b395c17"
+                },
+                {
+                    "gridHeight": 1,
+                    "gridPosX": 2,
+                    "gridPosY": 0,
+                    "gridWidth": 1,
+                    "label": "Valhalla Callin",
+                    "mode": "toggle",
+                    "state": "off",
+                    "type": "button",
+                    "uuid": "01788027-fccb-4c51-9d26-7542dd48e145"
+                },
+                {
+                    "gridHeight": 1,
+                    "gridPosX": 0,
+                    "gridPosY": 2,
+                    "gridWidth": 1,
+                    "label": "Tor Links",
+                    "mode": "toggle",
+                    "state": "off",
+                    "type": "button",
+                    "uuid": "ce53a294-d461-437d-9596-e42ea738c316"
+                },
+                {
+                    "gridHeight": 1,
+                    "gridPosX": 2,
+                    "gridPosY": 2,
+                    "gridWidth": 1,
+                    "label": "Tor Rechts",
+                    "mode": "toggle",
+                    "state": "off",
+                    "type": "button",
+                    "uuid": "d2eaae77-16ab-4fe4-9939-8960c1f56ed1"
+                },
+                {
+                    "gridHeight": 1,
+                    "gridPosX": 0,
+                    "gridPosY": 1,
+                    "gridWidth": 1,
+                    "label": "Warrios Call",
+                    "mode": "toggle",
+                    "state": "off",
+                    "type": "button",
+                    "uuid": "e493b390-39ad-42ab-9484-54518676db1b"
+                },
+                {
+                    "gridHeight": 1,
+                    "gridPosX": 2,
+                    "gridPosY": 1,
+                    "gridWidth": 1,
+                    "label": "Warriors Call",
+                    "mode": "toggle",
+                    "state": "off",
+                    "type": "button",
+                    "uuid": "e6647ed6-5e2b-45f7-b639-52512620b1e6"
+                },
+                {
+                    "gridHeight": 1,
+                    "gridPosX": 1,
+                    "gridPosY": 2,
+                    "gridWidth": 1,
+                    "label": "Torjubel",
+                    "mode": "toggle",
+                    "state": "off",
+                    "type": "button",
+                    "uuid": "c0ca0eb2-ecee-4e6d-88dc-92c62948e995"
+                }
+            ],
+            "label": "Seite 2 (2)",
+            "uuid": "95b68cfa-c6d5-41d0-91cd-1a3533271338"
+        }
+    ],
+    "projectName": "20261010_erste_neu"
+}

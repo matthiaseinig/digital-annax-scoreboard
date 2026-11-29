@@ -1,0 +1,1050 @@
+"""Glue between scoreboard state, the serial lines and listeners (web UI).
+
+Transmit policy (only with ``auto_send`` and TX enabled; nothing is sent while TX is off)
+-------------------------------------------------------------------------------------
+Every step builds the wanted telegrams from one state snapshot and queues those whose bytes changed:
+
+* Time ("a", XP line): running clock once at the start, then twice (40 ms apart) per new second; the last minute of
+  a countdown optionally with tenths (one telegram per tenth). Stop telegram when stopped. Timeout and intermission
+  countdowns run on the main clock. While no game is running (idle clock, docs/SPEC.md 4.8) the main clock shows
+  the time of day HH:MM: two telegrams (40 ms apart) at each minute change, nothing in between (2 per minute). A period end sends the captured sequence ("e" if the end horn is wanted, stop,
+  dark repeat). Pregame (docs/SPEC.md 4.11): mode "clock" is the idle clock above; mode "countdown" shows the warm-up
+  countdown on the main clock like a game clock (running telegrams twice per new second, a stop telegram while it
+  stands) and then the game's starting time. Postgame: once the final time has been visible for
+  ``postgame_delay_s`` (or the operator asks), the main clock shows the time of day, the score stays, the penalty
+  rows go blank.
+* Score and period digit ("b", XP line): on change.
+* Penalties ("g" home, "h" guest, XD line): on change, i.e. once per second while penalties run. Penalty times are
+  locked to the game clock (state.py), and one step reads the clock once: the XD rows change in the same step as the
+  clock second.
+* Horns: "e" (automatic, timed by the board) for the other automatic horns, an "f" stream for the manual horn.
+  The HUPE button holds the horn (HornLeases): while any operator's lease is alive the engine keeps the XP line fed
+  with back-to-back "f" ETX in chunks of HOLD_CHUNK_S, each chunk handed to the TX thread when the previous one has
+  left the line, so a release stops the stream within one chunk. Time and score telegrams queued meanwhile go out
+  between two chunks.
+
+Each line has one TX queue and thread, so telegrams leave in the order they were produced. A failed send refreshes
+the board (time, score, penalties sent again) after ``retry_s``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import threading
+import time
+from collections import OrderedDict, deque
+from pathlib import Path
+from typing import Any, Callable
+
+from . import godmode, protocol
+from .capture import JsonlWriter
+from .config import atomic_write_json
+from .effects import EffectPlayer
+from .state import Scoreboard, fmt_clock, penalty_display
+from .transport import Transport, TxBlocked, TxQueue
+from .wallclock import WallClock
+
+log = logging.getLogger(__name__)
+
+SAVED_MAX_AGE_S = 4 * 3600   # a saved game with no activity for this long is discarded (game.discarded.json)
+AUTOSAVE_EXTRA_KEYS = ("home_name", "home_short", "guest_name", "guest_short")   # what autosave_extra may add
+MAX_CLOCK_S = 99 * 60 + 59   # four clock digits
+
+
+class HornLeases:
+    """The manual horn held by operators: sounds while any lease is alive (docs/SPEC.md 4.5).
+
+    A press starts a lease with a hold id chosen by the client; the client renews it (about every 250 ms) and
+    releases it. A lease ends on release, when no renewal arrived within LEASE_S, when its owner (a WebSocket
+    connection) goes away, or when the blast reaches CAP_S. A blast is the sound from a press until the horn has been
+    silent for QUIET_S (as wanted() sees it): a release with a new press right after it, or a second operator taking
+    over within QUIET_S, continues the same blast. After the cap no lease can sound for COOLDOWN_S. An ended id is
+    spent: a late renewal never restarts it, a new press (new id) does. Spent ids never age out; at most SPENT_MAX are
+    kept, the least recently touched go first, and a refused renewal touches its id. A release of an unknown id and
+    a refused press ("cooldown", "busy") spend the id too. A press always sounds at least MIN_S, so a quick tap is
+    not lost. No I/O here: request threads and the event loop only change leases, the engine step and its TX thread
+    do the sending. Every method is thread safe."""
+
+    LEASE_S = 0.7          # the panel renews every 250 ms: two renewals may get lost
+    CAP_S = 10.0           # hard cap of one blast
+    COOLDOWN_S = 2.0       # after the cap no lease sounds for this long (owner default, lane horn-hold)
+    QUIET_S = 0.5          # silence that ends a blast; a press after a shorter silence continues it
+    MIN_S = 0.3            # minimum blast of a press
+    SPENT_MAX = 4096       # at most this many spent ids, the least recently touched go first
+    MAX_LEASES = 32        # more simultaneous holders than any rink has operators
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._leases: dict[str, tuple[object | None, float]] = {}   # id -> (owner, last renewal)
+        self._spent: OrderedDict[str, None] = OrderedDict()        # spent ids, least recently touched first
+        self._since: float | None = None   # the current blast started then (None: no blast)
+        self._quiet_from: float | None = None   # wanted() has seen the horn silent since then (None: it sounds)
+        self._last_on: float | None = None      # last time the horn was seen sounding
+        self._min_until = -math.inf        # a press sounds at least until then
+        self._cool_until = -math.inf       # after the cap: no lease sounds before then
+
+    def hold(self, hid: str, owner: object | None = None) -> bool:
+        """Start or renew. False when the id is spent (released, expired, capped), in the cool-down after the cap,
+        or too many leases are held."""
+        return self.press(hid, owner) is None
+
+    def press(self, hid: str, owner: object | None = None) -> str | None:
+        """Start or renew. None when the lease is alive, else why not: "ended" (the id is spent), "cooldown" (after
+        the cap) or "busy" (MAX_LEASES held); a refused id is spent."""
+        with self._lock:
+            now = self.clock()
+            self._update(now)
+            if hid in self._spent:
+                self._spend(hid)               # still renewed: touched, so the bound keeps it
+                return "ended"
+            if hid not in self._leases:
+                if now < self._cool_until:
+                    self._spend(hid)
+                    return "cooldown"
+                if len(self._leases) >= self.MAX_LEASES:
+                    self._spend(hid)
+                    return "busy"
+                if self._since is None:
+                    self._since = now          # a new blast; after a short silence the current one goes on
+                self._min_until = max(self._min_until, now + self.MIN_S)
+            else:
+                owner = self._leases[hid][0] if owner is None else owner
+            self._leases[hid] = (owner, now)
+            return None
+
+    def release(self, hid: str) -> None:
+        """End one lease. Idempotent; an unknown id is spent as well, so a press that arrives after its release
+        (HTTP requests can overtake each other) never opens a lease."""
+        with self._lock:
+            self._leases.pop(hid, None)
+            self._spend(hid)
+
+    def release_owner(self, owner: object) -> int:
+        """End every lease of ``owner`` (its WebSocket closed). Returns how many ended."""
+        with self._lock:
+            mine = [hid for hid, (o, _) in self._leases.items() if o is owner]
+            for hid in mine:
+                del self._leases[hid]
+                self._spend(hid)
+            return len(mine)
+
+    def wanted(self) -> bool:
+        """Should the horn sound now? Ends expired and capped leases on the way."""
+        with self._lock:
+            return self._update(self.clock())
+
+    def _spend(self, hid: str) -> None:   # under the lock
+        self._spent[hid] = None
+        self._spent.move_to_end(hid)
+        if len(self._spent) > self.SPENT_MAX:
+            self._spent.popitem(last=False)
+
+    def _update(self, now: float) -> bool:   # under the lock
+        for hid, (_, renewed) in list(self._leases.items()):
+            if now - renewed > self.LEASE_S:
+                del self._leases[hid]
+                self._spend(hid)
+        if not (self._leases or now < self._min_until):
+            if self._quiet_from is None:
+                # the silence began right after the horn was last seen sounding, even if no step observed it since
+                self._quiet_from = self._last_on if self._last_on is not None else now
+            if now - self._quiet_from >= self.QUIET_S:
+                self._since = None             # silent long enough: the blast is over
+            return False
+        self._quiet_from = None
+        if self._since is not None and now - self._since >= self.CAP_S:
+            for hid in self._leases:
+                self._spend(hid)
+            self._leases.clear()
+            self._min_until = -math.inf
+            self._since = None
+            self._quiet_from = now
+            self._cool_until = now + self.COOLDOWN_S    # the silence starts now
+            self._last_on = None
+            return False
+        self._last_on = now
+        return True
+
+
+class Engine:
+    # Horn on the board: "f" ETX back to back while it sounds. Blast lengths as in the web UI horn.
+    HORN_PATTERNS = {"short": [(0.9, 0.0)], "long": [(1.5, 0.0)], "end": [(0.9, 0.35)] * 3}
+    HORN_PAUSE_S = 0.35          # least pause between two blasts, also between two separate horns
+    HOLD_CHUNK_S = 0.05          # held horn: "f" telegrams per TX job (24 telegrams); a release stops within one
+    HOLD_LEAD_S = 0.01           # a paced chunk is handed out this much before the previous one would end
+    send_timeout_s = 10.0        # send(wait=True): longest wait for the frame to leave
+    retry_s = 1.0                # pause before a failed send is followed by a full refresh
+    AUTOSAVE_RUNNING_S = 10.0    # while the clock runs (time moves without a state change), save at most this often
+
+    def __init__(self, transport: Transport, board: Scoreboard, capture_path: str | Path | None = None,
+                 auto_send: bool = False, extra_lines: dict[str, Transport] | None = None,
+                 autosave_path: str | Path | None = None, autosave_interval_s: float = 2.0,
+                 wallclock: WallClock | None = None):
+        # Each controller has its own cable to the board: "xp" (black XP 280, clock and score)
+        # and optionally "xd" (red XD 280, penalties). ``transport`` is the XP line.
+        self.transport = transport
+        self.lines: dict[str, Transport] = {"xp": transport, **(extra_lines or {})}
+        self.board = board
+        self.auto_send = auto_send
+        # "Tafel nicht ansteuern" (game-scoped, server.py): no automatic telegram and no horn frame reaches the board,
+        # TX and auto_send stay as they are; the devices still get every event (their own horn sound plays)
+        self.board_mute = False
+        # Idle clock: time of day while no game runs. No wallclock = off (engine tests); create_app wires the real one.
+        self.wallclock = wallclock
+        self.idle_clock = True              # operator setting (config "idle_clock")
+        self.disco = False                  # Eisdisco mode: time of day on the board, whatever the game state, until left
+        self.disco_kind = "disco"           # which one: "disco" (Eisdisco), "free", "figure" or "training" (same mechanism); only while disco
+        # Gott-Modus (docs/SPEC.md 4.10): free digits, templates, animations. Not kept over a restart.
+        self.god = godmode.GodPlayer()
+        self._god_last: dict[str, Any] = {}  # last queued god telegrams per kind: "time", "score", "pen"
+        self._god_sent_at = -math.inf        # monotonic instant the last new god frame went out, any source (floor)
+        self._god_sent_frame: tuple | None = None   # its telegrams (a, b, (g, h)): a resend of it is not a new frame
+        self.rhythm = godmode.RhythmPlayer()  # horn rhythm of god mode: on-steps are "f" streams on the XP line
+        self._rhythm_job: dict | None = None  # the on-step handed to the XP queue (at most one; cancelled by a stop)
+        self._rhythm_job_end = -math.inf      # where that on-step ends on the rhythm's grid
+        # Horn arbitration of the XP line: a rhythm, the held horn (leases) and the manual horn chain. Held across
+        # every check and hand-out that decides who sounds (god rhythm start, step and stop, a hold press, a manual
+        # horn of the step). Lock order: board.lock, then this, then _horn_lock / the lease lock / a TX queue.
+        self._rhythm_lock = threading.RLock()
+        # A one-off notice for the panel ("Update auf vX installiert, Zustand wiederhergestellt", stadionuhr/resume.py):
+        # in every state as "resume" until it expires or is dismissed.
+        self.notice: dict | None = None
+        self.shutdown: str | None = None   # "saving" | "powering_off" while the Pi shuts down (api_system.py): every panel shows it
+        self._notice_until = 0.0
+        self.postgame_delay_s = 60.0        # postgame: the final time stays this long, then the time of day (config)
+        self.writer = JsonlWriter(capture_path) if capture_path else None
+        self.recent: deque[dict] = deque(maxlen=500)
+        self._listeners: list[Callable[[dict], Any]] = []
+        self._loop: asyncio.AbstractEventLoop | None = None
+        # "Tafel nicht ansteuern" is the last gate of every queue: a frame queued before the mute never goes out after it
+        self._tx = {name: TxQueue(line, lambda data, name=name: self._sent(data, name), self._send_failed, f"tx-{name}",
+                                  blocked=lambda: self.board_mute)
+                    for name, line in self.lines.items()}
+        self._last: dict[str, Any] = {}    # last queued frame(s) per kind: "time", "score", "pen"
+        self._time_kind: str | None = None  # kind of the last queued time telegram
+        self._clock_running = False         # clock state at the previous step (period end detection)
+        self._end_horn = False              # the state sounded a period end of a running clock: "e" goes first
+        self._held_frame: bytes | None = None  # wanted time frame deliberately not sent (period end sequence went out)
+        # Horn blasts on the XP line, one at a time: the next is submitted when the previous one has left the line
+        # (TxQueue completion), with the pause as delay, so the pause holds whatever was queued ahead of a blast.
+        self._horn_lock = threading.Lock()
+        self._horn_queue: deque[tuple[float, float, Callable[[BaseException], None]]] = deque()  # (on, pause, on_fail)
+        self._horn_busy = False             # a blast is queued or on the wire
+        self._horn_end = -math.inf          # monotonic time the last blast left the line
+        self._manual_end = -math.inf        # ... the last blast of the manual chain only (a rhythm keeps the pause)
+        self._horn_job: dict | None = None  # the manual blast handed to the XP queue (cancelled when a rhythm starts)
+        # Held horn (HUPE button): leases from the routes, the "f" stream chained chunk by chunk on the TX thread
+        self.horn_leases = HornLeases()
+        self._hold_lock = threading.Lock()
+        self._hold_busy = False             # a chunk is queued or on the wire
+        self._hold_on = False               # last published state ("horn_hold" event, state()["horn_hold"])
+        self._hold_until = -math.inf        # monotonic time the chunks handed out so far cover on the wire
+        self._hold_end = -math.inf          # monotonic time the last chunk left the line (a rhythm keeps the pause)
+        self._refresh = False
+        self._dark_version: int | None = None   # board version at "Tafel leeren": idle stays dark until it changes
+        self._retry_at = 0.0
+        self._last_version = -1
+        self._step_now: float | None = None  # monotonic instant of the last step's tick
+        self._publish_now: float | None = None  # set while run() builds the published state (state() stays wrappable)
+        self._error_logged_at = -math.inf
+        self.effects = EffectPlayer(self.send)
+        # Autosave: data/game.json on every change (at most every autosave_interval_s), every 10 s while running.
+        self.autosave_path = Path(autosave_path) if autosave_path else None
+        self.autosave_interval_s = autosave_interval_s
+        self._last_autosave = 0.0
+        self._saved_version = -1
+        self._last_saved: dict | None = None
+        self._save_lock = threading.Lock()
+        self.autosave_extra: Callable[[], dict] | None = None   # extra keys for the save (server.py: the team names)
+        self._saving: asyncio.Future | None = None
+        for name, line in self.lines.items():
+            line.on_frame(lambda data, t, name=name: self._record(data, "rx", t, name))
+
+    def close(self) -> None:
+        """Stop the TX threads (call before the lines are closed, so nothing is sent into a closed port)."""
+        for q in self._tx.values():
+            q.stop()
+
+    # ---- events -------------------------------------------------------
+    def add_listener(self, fn: Callable[[dict], Any]) -> None:
+        self._listeners.append(fn)
+
+    def remove_listener(self, fn: Callable[[dict], Any]) -> None:
+        if fn in self._listeners:
+            self._listeners.remove(fn)
+
+    def _publish(self, event: dict) -> None:
+        for fn in list(self._listeners):
+            if self._loop and self._loop.is_running():
+                self._loop.call_soon_threadsafe(fn, event)
+            else:
+                fn(event)
+
+    def _record(self, data: bytes, direction: str, t: float, line: str = "xp") -> dict:
+        tel = protocol.decode(data)
+        entry = {"t": t, "dir": direction, "line": line, **tel.to_dict()}
+        self.recent.append(entry)
+        if self.writer:
+            self.writer.frame(data, direction, t, line)
+        self._publish({"type": "frame", "frame": entry})
+        return entry
+
+    def mark(self, label: str) -> dict:
+        t = time.time()
+        if self.writer:
+            self.writer.mark(label, t)
+        entry = {"t": t, "mark": label}
+        self.recent.append(entry)
+        self._publish({"type": "mark", "mark": entry})
+        return entry
+
+    # ---- transmit -----------------------------------------------------
+    def _submit(self, line: str, frames: list[bytes], spacing_s: float = 0.0, delay_s: float = 0.0,
+                on_fail: Callable[[BaseException], None] | None = None) -> dict:
+        if line not in self.lines:
+            raise KeyError(f"no line {line!r} configured")
+        if not self.lines[line].tx_enabled:
+            raise PermissionError("TX disabled. Start with --enable-tx after unplugging the original controller.")
+        return self._tx[line].submit(frames, spacing_s, delay_s, on_fail)
+
+    def refuse_if_muted(self) -> None:
+        """An explicit board telegram ("Tafel leeren", lab sends, effects, commands) while "Tafel nicht ansteuern" is on
+        is refused with an error; the automatic ones are held back silently by the queues' gate."""
+        if self.board_mute:
+            raise TxBlocked("Tafel nicht ansteuern ist an: die Tafel bekommt nichts (erst ausschalten).")
+
+    def send(self, data: bytes, repeat: int = 1, spacing_s: float = 0.05, line: str = "xp", wait: bool = True) -> None:
+        """Queue a telegram behind everything queued before on that line. ``wait`` (lab, effects): block until it is
+        on the wire and raise its send error (TimeoutError when it did not leave in time). TxBlocked (a PermissionError)
+        while "Tafel nicht ansteuern" is on."""
+        self.refuse_if_muted()
+        job = self._submit(line, [data] * repeat, spacing_s)
+        if wait:
+            if not job["done"].wait(self.send_timeout_s):
+                if self._tx[line].cancel(job):   # never sent late: a caller that got the error may send again
+                    raise TimeoutError(f"telegram did not leave the line within {self.send_timeout_s:g} s, "
+                                       "it was not sent")
+                raise TimeoutError(f"telegram still on the line after {self.send_timeout_s:g} s")
+            if job["error"] is not None:
+                raise job["error"]
+
+    def _sent(self, data: bytes, line: str) -> None:
+        if not self.lines[line].loops_back:   # the mock reports its frames as rx itself
+            self._record(data, "tx", time.time(), line)
+
+    def _send_failed(self, _exc: BaseException) -> None:
+        self._retry_at = time.monotonic() + self.retry_s
+        self._refresh = True
+
+    def send_score(self, wait: bool = False) -> bytes:
+        with self.board.lock:
+            frame = protocol.encode_score(self.board.home.score, self.board.guest.score, self.board.period)
+        self.send(frame, wait=wait)
+        self._last["score"] = frame
+        return frame
+
+    def _horn(self, pattern: str) -> None:
+        """Each blast is its own job, so time telegrams still go out in the pauses of a three-blast horn. Blast N+1
+        is submitted only when blast N has left the line, delayed by the pause: the pause is measured from the real
+        end on the wire (also across two horns), so frames queued ahead can delay a blast but never shorten a pause,
+        and a second horn never merges into the first."""
+        if not self.lines["xp"].tx_enabled:
+            raise PermissionError("TX disabled. Start with --enable-tx after unplugging the original controller.")
+        failed: list[bool] = []
+
+        def on_fail(_exc: BaseException) -> None:   # never resend: a late horn is worse than none
+            if not failed:
+                failed.append(True)
+                log.error("horn %r: a blast did not go out and is not repeated (a late horn is worse)", pattern)
+
+        with self._horn_lock:
+            pause = self.HORN_PAUSE_S                 # to the previous horn
+            for on_s, off_s in self.HORN_PATTERNS.get(pattern, self.HORN_PATTERNS["short"]):
+                self._horn_queue.append((on_s, pause, on_fail))
+                pause = max(off_s, self.HORN_PAUSE_S)
+            if self._horn_busy:
+                return                                # the running chain picks it up
+            self._horn_busy = True
+        self._horn_next()
+
+    def _horn_next(self) -> None:
+        with self._horn_lock:
+            if not self._horn_queue:
+                self._horn_busy = False
+                return
+            on_s, pause, on_fail = self._horn_queue.popleft()
+            delay = max(0.0, self._horn_end + pause - time.monotonic())
+            # handed out under the lock: a rhythm start clears the queue and cancels this job in one view (the TX
+            # thread calls on_done outside its own lock, so this never waits on a completion)
+            job = self._tx["xp"].submit([protocol.encode_horn(on_s)], delay_s=delay, on_fail=on_fail,
+                                        on_done=self._horn_done)
+            self._horn_job = job
+        if job["cancelled"]:                          # refused (queue stopping): on_done never comes
+            self._horn_reset()
+
+    def _horn_done(self, job: dict) -> None:
+        """TxQueue completion of a blast (sender thread). A dropped blast (shutdown) ends the whole chain."""
+        if job["cancelled"]:
+            self._horn_reset()
+            return
+        with self._horn_lock:
+            self._horn_end = self._manual_end = time.monotonic()
+        self._horn_next()
+
+    def _horn_reset(self) -> None:
+        with self._horn_lock:
+            self._horn_queue.clear()
+            self._horn_busy = False
+            self._horn_job = None
+
+    # ---- held horn ------------------------------------------------------
+    def horn_hold(self, hid: str, owner: object | None = None) -> bool:
+        """Press or renew the held horn (no I/O: the engine step starts the stream). False: refused (spent id)."""
+        return self.horn_press(hid, owner) is None
+
+    def horn_press(self, hid: str, owner: object | None = None) -> str | None:
+        """As horn_hold, with the reason of a refusal ("ended", "cooldown", "busy", "rhythm"); None when the lease
+        is alive. A held horn and a god mode rhythm exclude each other: whichever sounds first wins, so a press
+        while a rhythm plays is refused ("rhythm", the id is spent) and the rhythm plays on."""
+        with self._rhythm_lock:
+            if self.rhythm.playing(time.monotonic()):
+                self.horn_leases.release(hid)
+                return "rhythm"
+            return self.horn_leases.press(hid, owner)
+
+    def horn_release(self, hid: str) -> None:
+        self.horn_leases.release(hid)
+
+    def horn_release_owner(self, owner: object) -> int:
+        return self.horn_leases.release_owner(owner)
+
+    def _sending(self) -> bool:
+        return self.auto_send and self.transport.tx_enabled and not self.board_mute
+
+    def _hold_sending(self) -> bool:
+        return self._sending()
+
+    def _hold_pump(self) -> None:
+        """Hand the next chunk of "f" telegrams to the XP TX thread if the horn is wanted and none is in flight.
+        Called by the step (start) and by the completion of the previous chunk (continuation, TX thread), so the
+        stream runs back to back without waiting for a step, and stops one chunk after the lease ended."""
+        with self._hold_lock:
+            if self._hold_busy or not self._hold_sending() or not self.horn_leases.wanted():
+                return
+            self._hold_busy = True
+            # paced by the wire time: a real line returns when the chunk is out (no delay); a line that returns at
+            # once (mock) gets the next chunk when this one would have ended, instead of spinning
+            now = time.monotonic()
+            start = max(now, self._hold_until)
+            self._hold_until = start + self.HOLD_CHUNK_S
+            delay = max(0.0, start - now - self.HOLD_LEAD_S)
+        job = self._tx["xp"].submit([protocol.encode_horn(self.HOLD_CHUNK_S)], delay_s=delay, on_done=self._hold_done)
+        if job["cancelled"]:                          # refused (queue stopping): on_done never comes
+            with self._hold_lock:
+                self._hold_busy = False
+
+    def _hold_done(self, job: dict) -> None:
+        with self._hold_lock:
+            self._hold_busy = False
+            if not job["cancelled"]:
+                self._hold_end = time.monotonic()
+        if job["cancelled"] or job["error"] is not None:
+            return                                    # shutdown or a failed send: the next step decides again
+        self._hold_pump()
+
+    def _hold_step(self) -> None:
+        on = self.horn_leases.wanted()
+        if on != self._hold_on:
+            self._hold_on = on
+            self._publish({"type": "horn_hold", "on": on})   # the devices play it while it is on
+        if on:
+            self._hold_pump()
+
+    def refresh_board(self) -> None:
+        """Send time, score and penalties again on the next step, even if nothing changed. The XP 280 does this when
+        a sport mode is selected or the game is reset (a?000=???0?002, then b??0?0?1?? ), so a blank board comes back."""
+        self._retry_at = 0.0
+        self._refresh = True
+        self._dark_version = None            # an explicit refresh (reset, mode select, TX on) un-clears the board
+
+    def clear_board(self) -> None:
+        """Blank the board like T1 (time, lamp, score, period). Local state is not changed. While the idle clock
+        would show the time of day the board then stays dark (no minute update) until the game state changes or
+        the board is refreshed. TxBlocked while "Tafel nicht ansteuern" is on (nothing changes)."""
+        self.refuse_if_muted()
+        with self.board.lock:
+            self._dark_version = self.board.version
+            self._god_last.pop("time", None)      # in god mode the board shows the god frame again on the next step
+            self._god_last.pop("score", None)
+        self._submit("xp", protocol.encode_clear(), 0.012)
+
+    # ---- idle clock -----------------------------------------------------
+    def idle_hhmm(self) -> tuple[int, int] | None:
+        """The time of day to show (the score reads 0:0), or None. Idle = a pregame in mode "clock" (docs/SPEC.md 4.11)
+        on a pristine game (phase "game", period 1, clock never started or reset, no score, penalty or timeout, no
+        intermission): at power-on, on the start page, after a new game, a preset or a reset following a final.
+        "Spiel beginnen" or the first clock start ends it, a final result is never idle. None as well when the
+        setting is off or the system clock is not synchronised (the board then shows 0:00 as before)."""
+        if self.wallclock is None:
+            return None
+        if self.disco:      # Eisdisco: the operator chose it, so the idle setting and the game state do not matter
+            return self.wallclock.hhmm()
+        b = self.board
+        if not self.idle_clock or not (b.pregame_active and b.pregame_mode == "clock" and b.is_pristine()):
+            return None
+        return self.wallclock.hhmm()
+
+    def postgame_board(self, now: float | None = None) -> bool:
+        """Postgame display: the game is over and its final time has been visible for ``postgame_delay_s`` (or the
+        operator asked for the time of day). The penalty rows are blank then, the score stays."""
+        b = self.board
+        if b.phase != "final" or self.disco or b.decision_pending:   # a tie: overtime or a shootout may follow
+            return False
+        now = time.monotonic() if now is None else now
+        return b.postgame_clock_forced or now - b.final_at >= self.postgame_delay_s
+
+    def postgame_hhmm(self, now: float | None = None) -> tuple[int, int] | None:
+        """The time of day on the clock digits after the game, or None (setting off or clock not synchronised: the
+        final time stays, as the idle clock shows 0:00 then)."""
+        if self.wallclock is None or not self.idle_clock or not self.postgame_board(now):
+            return None
+        return self.wallclock.hhmm()
+
+    def idle_dark(self) -> bool:
+        """Cleared by the operator while the time of day shows (idle, postgame): the board stays blank (call under the
+        board lock)."""
+        if self._dark_version is not None and self.board.version != self._dark_version:
+            self._dark_version = None        # the game state changed: normal frames again
+        return self._dark_version is not None and (self.idle_hhmm() is not None or self.postgame_hhmm() is not None)
+
+    def idle_active(self) -> bool:
+        return self.idle_hhmm() is not None
+
+    # ---- wanted telegrams (call under the board lock) ----------------
+    def _time_frame(self, now: float | None = None) -> tuple[bytes, str, int]:
+        """(telegram, kind, clock seconds shown) at ``now`` (the step's tick instant). Kinds: idle, post (postgame time
+        of day), break, timeout, pregame (warm-up countdown running), tenths, running, stopped."""
+        b, c = self.board, self.board.clock
+        idle = self.idle_hhmm()
+        if idle is not None:
+            return protocol.encode_time_of_day(*idle), "idle", 0
+        if self.disco:      # Eisdisco without a synchronised clock: 0:00, never the game clock
+            return protocol.encode_time_stopped(0, 0), "stopped", 0
+        post = self.postgame_hhmm(now)
+        if post is not None:
+            return protocol.encode_time_of_day(*post), "post", 0
+        marks = (b.home.timeouts_used > 0, b.guest.timeouts_used > 0)
+        secs = c.display_seconds(now)
+        shown = min(c.shown(secs), MAX_CLOCK_S)
+        cd = b.pregame_cd
+        if b.pregame_active and b.pregame_mode == "countdown" and not cd.done:
+            # warm-up countdown on the main clock, with the lamp semantics of the game clock; done: the game's start
+            rem = cd.remaining(now)
+            left = min(math.ceil(rem - 1e-9), MAX_CLOCK_S)
+            if cd.running:
+                return protocol.encode_time(left, home_timeout=marks[0], guest_timeout=marks[1]), "pregame", shown
+            return protocol.encode_time_stopped(left, int(rem * 10) % 10, False, *marks), "stopped", shown
+        if b.intermission.active:
+            # the board is a plain display: the intermission countdown as ordinary running time telegrams
+            left = math.ceil(b.intermission.remaining(now))
+            return protocol.encode_time(left, home_timeout=marks[0], guest_timeout=marks[1]), "break", shown
+        if b.timeout.active:
+            # XP 280: the main clock shows the timeout countdown, twice per second, lamp stays on
+            return protocol.encode_timeout(math.ceil(b.timeout.remaining(now)), *marks), "timeout", shown
+        tenths = b.tenths_active(secs)
+        if c.running and tenths:
+            return protocol.encode_time_tenths(secs, *marks), "tenths", shown
+        if c.running:
+            return protocol.encode_time(shown, home_timeout=marks[0], guest_timeout=marks[1]), "running", shown
+        # stop telegram: tenths of the stop moment in [9]; in the last-minute tenths layout seconds and tenth
+        return (protocol.encode_time_stopped(int(secs) if tenths else shown, int(secs * 10) % 10, False, *marks,
+                                             tenths_layout=tenths), "stopped", shown)
+
+    def _pen_frames(self, blank: bool = False) -> tuple[bytes, ...]:
+        """XD 280 g/h. Lamp 1: first 10-min row, or the indicator forced on while no second row is running; lamp 2: second row.
+        ``blank``: the postgame board (no penalties after the game)."""
+        out = []
+        if self.disco or blank:   # no penalties on the board in Eisdisco mode or after the game, whatever it holds
+            return tuple(protocol.encode_penalties(n, "", "") for n in ("home", "guest"))
+        for name, t in (("home", self.board.home), ("guest", self.board.guest)):
+            rows = (penalty_display(p.remaining) for p in t.penalties)
+            out.append(protocol.encode_penalties(name, *rows, t.lamp(0) or (t.ten_min_manual and not t.lamp(1)), t.lamp(1)))
+        return tuple(out)
+
+    def _time_step(self, frame: bytes, kind: str, shown: int, period_end: bool) -> None:
+        end_horn, self._end_horn = self._end_horn, False
+        if end_horn or period_end:
+            # captured at a period end: "e", stop telegram, stop telegram with dark digits; an intermission follows
+            seq = protocol.encode_period_end(shown, horn=end_horn)
+            self._submit("xp", seq, 0.02)
+            # record what went out; a stopped frame (final period, no intermission) is not sent on top of the
+            # sequence (timeout lamps are not in it), so it is held back instead of being claimed as sent
+            self._last["time"], self._time_kind = seq[-1], "stopped"
+            self._held_frame = frame if kind == "stopped" else None
+        if frame == self._last.get("time") or frame == self._held_frame:
+            return
+        self._held_frame = None
+        repeat = 2 if kind in ("timeout", "idle", "post") or (kind == self._time_kind and kind in ("running", "break", "pregame")) else 1
+        self._submit("xp", [frame] * repeat, 0.04)
+        self._last["time"], self._time_kind = frame, kind
+
+    # ---- Gott-Modus (docs/SPEC.md 4.10) -------------------------------
+    def god_refusal(self) -> godmode.GodRefused | None:
+        """Why god mode cannot start now (call under the board lock): a running game clock or countdown, Eisdisco."""
+        b = self.board
+        if b.clock.running:
+            return godmode.GodRefused("clock", "The game clock is running: stop it before Gott-Modus.")
+        if b.timeout.active:
+            return godmode.GodRefused("timeout", "A timeout is running: wait for its end or cancel it first.")
+        if b.intermission.active:
+            return godmode.GodRefused("intermission", "The intermission countdown is running: end it first.")
+        if self.disco:
+            return godmode.GodRefused("disco", "Eisdisco / Freier Lauf is on: leave it first.")
+        return None
+
+    def god_play(self, source: godmode.Source, meta: dict) -> None:
+        """Show ``source`` (a template or an animation) on the board. Enters god mode (raises GodRefused while the
+        game clock or a countdown runs); the game itself is not touched."""
+        with self.board.lock:
+            refused = self.god_refusal()
+        if refused is not None:
+            raise refused
+        self.effects.stop()                  # joins the effect thread: never under the board lock
+        with self.board.lock:
+            refused = self.god_refusal()     # checked again: the clock may have started meanwhile
+            if refused is not None:
+                raise refused
+            self.god.play(source, meta)
+            self._god_last.clear()
+            self.board.touch()               # publish the new state at once
+
+    def god_play_template(self, frame: godmode.Frame, meta: dict) -> None:
+        self.god_play(godmode.Still(frame), meta)
+
+    def god_play_animation(self, anim: godmode.Animation, meta: dict) -> None:
+        self.god_play(anim, meta)
+
+    # Horn rhythm (docs/SPEC.md 4.10). Cost: no timer, no thread; the step (every 50 ms) hands out at most one on-step
+    # per call and only when the previous one has left the line, so a play of n on-steps is at most n jobs on the XP
+    # line, never a backlog, and nothing during off-steps.
+    def god_rhythm_play(self, rhythm: godmode.Rhythm, bpm: Any = godmode.BPM_BASE, meta: dict | None = None) -> None:
+        """Play ``rhythm`` on the board horn. Only while god mode is on (GodRefused ``not_god``) and nothing counts
+        (``clock``...); GodError when it breaks a limit at this tempo; GodRefused ``busy`` / ``cooldown``, or
+        ``horn`` while the horn is held. A manual horn chain still waiting is dropped (a blast already on the wire
+        ends by itself, the first on-step waits for it plus HORN_PAUSE_S). Check and start in one hold of the board
+        lock: god_stop and a clock start cannot slip in between."""
+        with self.board.lock, self._rhythm_lock:
+            refused = self.god_refusal()
+            if refused is None and not self.god.active:
+                refused = godmode.GodRefused("not_god", "Gott-Modus is not on: show a template or an animation first.")
+            if refused is None and (self.horn_leases.wanted() or self._hold_busy):
+                refused = godmode.GodRefused("horn", "The horn is held: release it first.")
+            if refused is not None:
+                raise refused
+            self.rhythm.start(rhythm, bpm, meta or {"kind": "rhythm", "id": None, "name": rhythm.name},
+                              time.monotonic())
+            with self._horn_lock:
+                self._horn_queue.clear()
+                job = self._horn_job
+            if job is not None:
+                self._tx["xp"].cancel(job)   # outside _horn_lock: its on_done (_horn_done) takes that lock
+            self.board.touch()
+
+    def god_rhythm_stop(self) -> bool:
+        """Stop at once: the queued on-step is taken off the line; one already on the wire ends within its own step."""
+        with self.board.lock, self._rhythm_lock:
+            was = self._rhythm_stop_locked()
+            if was:
+                self.board.touch()
+        return was
+
+    def _rhythm_stop_locked(self) -> bool:   # under board.lock and _rhythm_lock
+        was = self.rhythm.stop(time.monotonic())
+        job, self._rhythm_job = self._rhythm_job, None
+        if job is not None:
+            self._tx["xp"].cancel(job)
+        return was
+
+    def _rhythm_done(self, job: dict) -> None:
+        """Sender thread: the on-step left the line. A manual horn after it keeps the horn pause."""
+        if not job["cancelled"]:
+            with self._horn_lock:
+                self._horn_end = time.monotonic()
+
+    def _rhythm_step(self, now: float) -> None:
+        """One hold of the board lock from the god mode check to the stored job, as god_stop and a clock start take
+        it too: an on-step is either handed out before them (and cancelled by the stop if still queued) or never."""
+        if not self.rhythm.active:
+            if self._rhythm_job is not None and not self._rhythm_job["done"].is_set():
+                self._rhythm_take_back(now)
+            return
+        with self.board.lock, self._rhythm_lock:
+            if not self.rhythm.active:
+                self._rhythm_take_back_locked(now)
+                return
+            if not self.god.active or self.god_refusal() is not None:
+                self._rhythm_stop_locked()   # god mode left or the clock started: never a horn outside god mode
+                self.board.touch()
+                return
+            prev = self._rhythm_job
+            # the line is busy: no second on-step behind the previous one; one whose window is over never sounds late
+            if prev is not None and not prev["done"].is_set() and (
+                    now < self._rhythm_job_end - godmode.MIN_SEND_S or not self._tx["xp"].cancel(prev)):
+                return
+            if self._horn_busy or self._hold_busy:   # a manual blast or hold chunk still on the wire
+                return
+            if now < max(self._manual_end, self._hold_end) + self.HORN_PAUSE_S - 1e-9:
+                return                       # the pause after the last blast; the step comes shortened, on grid
+            due = self.rhythm.due(now)
+            if due is None or not self._sending():
+                return                       # TX off: the timeline moves for the panel, nothing is sent
+            _, _, end = due
+            self._rhythm_job_end = end
+            self._rhythm_job = self._tx["xp"].submit(
+                [protocol.encode_horn(min(end - now, godmode.ON_MAX_MS / 1000))],
+                on_fail=lambda _e: log.error("horn rhythm: an on-step did not go out and is not repeated"),
+                on_done=self._rhythm_done)
+
+    def _rhythm_take_back(self, now: float) -> None:
+        with self.board.lock, self._rhythm_lock:
+            self._rhythm_take_back_locked(now)
+
+    def _rhythm_take_back_locked(self, now: float) -> None:
+        """The rhythm ended by itself while its last on-step still waits behind a busy line: once that step's window
+        is over it never sounds late (the same rule as between two on-steps)."""
+        job = self._rhythm_job
+        if job is not None and not job["done"].is_set() and now >= self._rhythm_job_end - godmode.MIN_SEND_S:
+            self._tx["xp"].cancel(job)
+
+    def god_stop(self) -> bool:
+        """Leave god mode: the normal telegrams of the game go out again on the next step. True if it was on."""
+        with self.board.lock:      # atomic against _god_step and _rhythm_step (both check under this lock)
+            with self._rhythm_lock:
+                rhythm_was = self._rhythm_stop_locked()
+            if not self.god.stop():
+                if rhythm_was:
+                    self.board.touch()
+                return False
+            self._god_last.clear()
+            self._time_kind = self._held_frame = None   # the normal time frame goes out, whatever was held before
+            self.refresh_board()
+            self.board.touch()
+        return True
+
+    def _god_step(self, frame: godmode.Frame, xd_ok: bool, src: godmode.Source | None) -> None:
+        """Send the telegrams of the current god frame that changed (TX gate checked by the caller). ``src`` is the
+        source ``frame`` came from: if god mode ended or another source was played since, nothing is sent (the next
+        step does the right thing). God frames go out at most every MIN_FRAME_S, measured from the last god frame
+        sent by any source: faster plays are coalesced, the latest wins and is sent at the next allowed slot."""
+        with self.board.lock:
+            if src is None or self.god.source is not src:
+                return
+            now = time.monotonic()
+            if self._refresh and now >= self._retry_at:   # failed send or TX switched on: resend all
+                self._refresh = False
+                self._god_last.clear()
+                self._last.clear()
+            tel = godmode.encode_frame(frame)
+            out = [(kind, data) for kind, data in (("time", tel["xp"][0]), ("score", tel["xp"][1]))
+                   if data != self._god_last.get(kind)]
+            pens = tuple(tel["xd"])
+            pens_due = xd_ok and pens != self._god_last.get("pen")
+            if not (out or pens_due):
+                return
+            whole = (tel["xp"][0], tel["xp"][1], pens)
+            if whole != self._god_sent_frame and now - self._god_sent_at < godmode.MIN_FRAME_S - 1e-9:
+                return                       # floor across every source: the latest frame goes at the next slot
+            if whole != self._god_sent_frame:   # a resend of the same frame (T1, effect end, retry) is no new frame
+                self._god_sent_frame, self._god_sent_at = whole, now
+            for kind, data in out:
+                self._god_last[kind] = data
+                self._submit("xp", [data])
+            if pens_due:
+                self._god_last["pen"] = pens
+                self._submit("xd", list(pens), 0.014)   # h 14 ms after g, as captured
+
+    # ---- autosave -----------------------------------------------------
+    def autosave(self, force: bool = False) -> bool:
+        """Write the game to disk if one is active and it changed. Returns True when a file was written."""
+        if not self.autosave_path:
+            return False
+        with self._save_lock:
+            now = time.monotonic()
+            if not force and not self._autosave_due(now):
+                return False
+            self._last_autosave = now
+            self._saved_version = self.board.version
+            if self.board.is_pristine() and not self.board.pregame_touched():
+                return False
+            data = self.board.export_state()
+            if data == self._last_saved:
+                return False
+            try:
+                extra = {}
+                if self.autosave_extra is not None:
+                    try:
+                        got = dict(self.autosave_extra())
+                        # only the known name keys, plain strings or None: never a game key, never unwritable JSON
+                        extra = {k: got[k] for k in AUTOSAVE_EXTRA_KEYS
+                                 if k in got and (got[k] is None or isinstance(got[k], str))}
+                    except Exception:   # a missing extra must never cost the save
+                        log.exception("autosave extras failed")
+                # saved_synced: was the clock trustworthy when saved_at was written (the Pi starts at a stale time)
+                synced = bool(self.wallclock is not None and self.wallclock.synced())
+                atomic_write_json(self.autosave_path, {**data, **extra, "saved_at": int(time.time()), "saved_synced": synced})
+            except Exception:  # also runs in an executor, where nobody would see it
+                log.exception("autosave failed")
+                return False
+            self._last_saved = data
+            return True
+
+    def _read_saved(self) -> dict | None:
+        if not self.autosave_path or not self.autosave_path.exists():
+            return None
+        try:
+            d = json.loads(self.autosave_path.read_text(encoding="utf-8"))
+            if d.get("version") != 1 or not all(k in d for k in ("settings", "home", "guest", "period", "phase")):
+                return None
+            at = d.get("saved_at")
+            if isinstance(at, float) and not math.isfinite(at):
+                d.pop("saved_at")          # a hand-edited NaN or Infinity: treated as unknown, never discarded, never sent
+            return d
+        except (OSError, ValueError):
+            log.warning("unreadable autosave %s", self.autosave_path)
+            return None
+
+    def saved_summary(self) -> dict | None:
+        d = self._read_saved()
+        if d is None:
+            return None
+        preset = self.board.find_preset(d["preset"])
+        s = d["settings"]
+        shown = s["period_length"] - d["clock_elapsed"] if s["count_down"] else d["clock_elapsed"]
+        out = {"saved_at": d.get("saved_at"), "preset": d["preset"], "preset_label": preset.label if preset else d["preset"],
+               "period": d["period"], "periods": s["periods"], "phase": d["phase"], "clock": fmt_clock(shown),
+               "home": d["home"]["score"], "guest": d["guest"]["score"]}
+        out.update({k: d[k] for k in ("home_name", "home_short", "guest_name", "guest_short") if k in d})   # newer saves
+        return out
+
+    def _discard_locked(self) -> bool:
+        try:
+            self.autosave_path.replace(self.autosave_path.with_name("game.discarded.json"))
+        except FileNotFoundError:
+            return False
+        except OSError:
+            log.exception("saved game could not be discarded")
+            return False
+        return True
+
+    def discard_saved(self) -> bool:
+        """Move the autosave to game.discarded.json (a single file, an older one is overwritten): the way back is manual.
+        Returns False when there was no autosave. A game on the board stays there and is saved again on its next change."""
+        if not self.autosave_path:
+            return False
+        with self._save_lock:
+            return self._discard_locked()
+
+    def game_on_board(self) -> bool:
+        """A game is running or paused on the board (the same test as the autosave's "worth saving")."""
+        return not (self.board.is_pristine() and not self.board.pregame_touched())
+
+    def discard_saved_if_stale(self) -> bool:
+        """Discard the autosave when its last activity is more than SAVED_MAX_AGE_S ago. Never
+        - while a game is on the board (a paused game with no change looks stale, but it is in use),
+        - unless the time was written with a synchronised clock (``saved_synced``; the Pi has no battery clock and starts
+          at a stale time, so an old save without it, or one written before NTP, is never judged by its age),
+        - with a system clock that is not synchronised now, for a saved time in the future, or without a saved time.
+        Reading, comparing and moving happen under the save lock, so a fresher autosave cannot be discarded."""
+        if not self.autosave_path or self.wallclock is None or self.game_on_board():
+            return False
+        with self._save_lock:
+            d = self._read_saved()
+            at = d.get("saved_at") if d else None
+            if (d is None or d.get("saved_synced") is not True or isinstance(at, bool) or not isinstance(at, (int, float))
+                    or not math.isfinite(at)):
+                return False
+            if not self.wallclock.synced():
+                return False
+            if self.wallclock.now().timestamp() - at <= SAVED_MAX_AGE_S:
+                return False
+            return self._discard_locked()
+
+    def restore_saved(self) -> bool:
+        d = self._read_saved()
+        if d is None:
+            return False
+        if not self.restore_state(d, persist=False):
+            return False
+        self._last_saved = self.board.export_state()
+        return True
+
+    def restore_state(self, d: dict, persist: bool = True) -> bool:
+        """Load a game in the autosave format (export_state; the clock comes back stopped). ``persist``: write it to
+        game.json at once, so the manual "Fortsetzen" offers the same game."""
+        try:
+            self.board.import_state(d)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            log.exception("saved game could not be restored")
+            return False
+        if persist:
+            self._last_saved = None
+            self.autosave(force=True)
+        return True
+
+    def set_notice(self, notice: dict | None, seconds: float = 0.0) -> None:
+        self.notice = notice
+        self._notice_until = time.monotonic() + seconds if notice is not None else 0.0
+        self.board.touch()
+
+    def set_shutdown(self, phase: str | None) -> None:
+        self.shutdown = phase
+        self.board.touch()
+
+    # ---- main loop ----------------------------------------------------
+    def step(self) -> None:
+        b = self.board
+        sending = self._sending()
+        xd = self.lines.get("xd")
+        with b.lock:   # one consistent snapshot: tick, events and every wanted telegram, all at one clock read
+            now = self._step_now = time.monotonic()
+            b.tick(now)
+            events = b.drain_events()
+            running, expired = b.clock.running, b.clock.expired(now)
+            disco = self.disco
+            god_src = self.god.source
+            god_frame = self.god.frame_at(now)      # None outside god mode; pure, never waits
+            if sending and god_frame is None:
+                time_frame = self._time_frame(now)
+                idle = time_frame[1] == "idle"
+                dark = time_frame[1] in ("idle", "post") and self.idle_dark()
+                score = protocol.encode_score_blank() if self.disco else protocol.encode_score(b.home.score, b.guest.score, b.period)
+                pens = self._pen_frames(self.postgame_board(now)) if xd is not None and xd.tx_enabled else None
+        was_running, self._clock_running = self._clock_running, running
+        if self._loop is None:
+            self.autosave()   # direct callers; run() saves in an executor
+        for ev in events:
+            self._publish(ev)  # the web UI plays it too (operator setting)
+            if ev.get("type") == "horn" and sending:
+                reason = ev.get("reason")
+                if (disco or god_frame is not None) and reason != "manual":
+                    continue                                   # Eisdisco, Gott-Modus: no automatic horn reaches the board
+                if reason == "manual":
+                    with self._rhythm_lock:                    # a rhythm cannot start between the check and the chain
+                        if self.rhythm.active:
+                            continue                           # a rhythm sounds: its cap covers all the sound
+                        self._horn(ev.get("pattern", "short"))  # "f" stream, as the T7 key
+                elif reason == "period_end":
+                    self._end_horn = True                      # goes first in the period-end sequence
+                elif reason == "pregame_end":
+                    with self._rhythm_lock:                    # one horn at a time: a rhythm or a held horn already sounds
+                        if (self.rhythm.active or self.horn_leases.wanted() or self._hold_busy
+                                or self._horn_busy):   # a manual blast sounds or is queued
+                            continue
+                        self._submit("xp", [protocol.AUTO_HORN],
+                                     on_fail=lambda _e: log.error("pregame horn did not go out and is not repeated"))
+                else:
+                    self._submit("xp", [protocol.AUTO_HORN],       # "e": automatic horn, timed by the board
+                                 on_fail=lambda _e: log.error("automatic horn did not go out and is not repeated"))
+        self._rhythm_step(now)                         # checks god mode and the TX gate itself, under the board lock
+        self._hold_step()                              # also in Eisdisco and during effects, as the manual horn
+        if not sending:
+            return
+        if self.effects.current:
+            self._last.pop("score", None)  # force a score refresh once the effect ends
+            self._god_last.clear()         # ... and the whole god frame
+            return
+        if god_frame is not None:
+            self._god_step(god_frame, xd is not None and xd.tx_enabled, god_src)
+            return
+        if self._refresh and time.monotonic() >= self._retry_at:
+            self._refresh, self._time_kind = False, None
+            self._held_frame = None
+            self._last.clear()
+        if dark:                                    # "Tafel leeren" while idle: no minute update, resend all when it ends
+            self._last.pop("time", None)
+            self._last.pop("score", None)
+            self._time_kind = self._held_frame = None
+            return
+        if disco:                                   # Eisdisco: no period-end sequence (the time of day stays)
+            self._end_horn = False
+        self._time_step(*time_frame, period_end=was_running and expired and not running and not disco)
+        if pens is not None and pens != self._last.get("pen"):
+            self._last["pen"] = pens
+            self._submit("xd", list(pens), 0.014)   # h 14 ms after g, as captured
+        if score != self._last.get("score"):        # the XP 280 sends the score only on change
+            self._last["score"] = score
+            self._submit("xp", [score])
+
+    def _autosave_due(self, now: float) -> bool:
+        if not self.autosave_path or now - self._last_autosave < self.autosave_interval_s:
+            return False
+        b = self.board
+        moving = b.clock.running or b.intermission.active or b.pregame_cd.running
+        return b.version != self._saved_version or (moving and now - self._last_autosave >= self.AUTOSAVE_RUNNING_S)
+
+    async def run(self) -> None:
+        self._loop = loop = asyncio.get_running_loop()
+        last_pub = 0.0
+        while True:
+            try:
+                self.step()
+                now = time.monotonic()
+                if self._autosave_due(now) and (self._saving is None or self._saving.done()):
+                    self._saving = loop.run_in_executor(None, self.autosave)   # fsync off the event loop
+                if self.board.version != self._last_version or now - last_pub >= 0.2:
+                    self._last_version = self.board.version
+                    last_pub = now
+                    # the clock at the step's instant: the panel shows it with the penalty times of that tick
+                    self._publish_now = self._step_now
+                    try:
+                        st = self.state()
+                    finally:
+                        self._publish_now = None
+                    self._publish({"type": "state", "state": st})
+            except Exception:  # the board must keep running; log at most every 5 s
+                if time.monotonic() - self._error_logged_at >= 5:
+                    self._error_logged_at = time.monotonic()
+                    log.exception("engine step failed")
+            await asyncio.sleep(0.05)
+
+    def state(self) -> dict:
+        b = self.board
+        with b.lock:
+            if self._publish_now is None:
+                # HTTP, WebSocket connect, action responses: the last tick's instant, where clock and penalties agree
+                # (at most one step old). A request thread never ticks the board.
+                running, at = b.clock.running, b.tick_at
+                now = at if (running and at is not None) else time.monotonic()
+            else:   # the state run() publishes: the step's instant
+                now = self._publish_now
+            s = b.snapshot(now)
+        s["effect"] = self.effects.current
+        hhmm = self.idle_hhmm()
+        s["idle_clock"] = {"active": hhmm is not None, "time": f"{hhmm[0]:02d}:{hhmm[1]:02d}" if hhmm else None,
+                           "synced": self.wallclock.synced() if self.wallclock else False,
+                           "dark": self.idle_dark()}
+        s["disco"] = {"active": self.disco, "kind": self.disco_kind if self.disco else None}
+        # a game is running or paused on the board: the update refuses then (issue #76; read by "stadionuhr update"
+        # and the root-owned deploy/update.sh from GET /api/state)
+        s["game_on_board"] = self.game_on_board()
+        s["god"] = {**self.god.state(), "rhythm": self.rhythm.state(self._publish_now if self._publish_now is not None
+                                                                     else time.monotonic())}
+        s["horn_hold"] = {"on": self._hold_on}
+        s["shutdown"] = self.shutdown
+        s["resume"] = self.notice if self.notice is not None and time.monotonic() < self._notice_until else None
+        with b.lock:
+            mono = time.monotonic()
+            board_on = self.postgame_board(mono)
+            post_hhmm = self.postgame_hhmm(mono)
+            left = (max(0.0, self.postgame_delay_s - (mono - b.final_at))
+                    if b.phase == "final" and not board_on and not self.disco and not b.decision_pending else 0.0)
+        s["postgame"] = {**s["postgame"], "board": board_on, "delay_s": self.postgame_delay_s,
+                         "clock_in": math.ceil(left),
+                         "time": f"{post_hhmm[0]:02d}:{post_hhmm[1]:02d}" if post_hhmm else None}
+        s["link"] = {"tx_enabled": self.transport.tx_enabled, "auto_send": self.auto_send, "board_mute": self.board_mute,
+                     "transport": type(self.transport).__name__, "lines": sorted(self.lines)}
+        return s

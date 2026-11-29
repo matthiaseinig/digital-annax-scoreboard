@@ -1,0 +1,460 @@
+{
+ "id": "unknown-controller",
+ "controller": "unknown",
+ "line": "xp",
+ "line_selectable": true,
+ "template": true,
+ "title": {
+  "de": "Unbekanntes Steuergerät: Grundfunktionen",
+  "en": "Unknown controller: basic functions"
+ },
+ "notes": {
+  "de": "Kurze Vorlage für ein neues Steuergerät. Weitere Tasten über Eigener Schritt ergänzen.",
+  "en": "Short template for a new controller. Add more keys with Custom step."
+ },
+ "groups": [
+  {
+   "id": "base",
+   "title": {
+    "de": "Grundzustand",
+    "en": "Base state"
+   },
+   "steps": [
+    {
+     "id": "idle",
+     "title": {
+      "de": "Ruhe",
+      "en": "Idle"
+     },
+     "instruction": {
+      "de": "Steuergerät an, keine Taste drücken. Aufnahme 15 Sekunden.",
+      "en": "Controller on, press no key. Record 15 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Tafel unverändert",
+       "en": "Board unchanged"
+      },
+      {
+       "de": "Tafel dunkel",
+       "en": "Board dark"
+      },
+      {
+       "de": "Tafel zeigt Zahlen",
+       "en": "Board shows digits"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clear",
+     "title": {
+      "de": "Tafel löschen",
+      "en": "Clear board"
+     },
+     "instruction": {
+      "de": "Die Taste zum Löschen der Anzeige drücken (falls vorhanden). Aufnahme starten, Taste drücken, beenden.",
+      "en": "Press the key that clears the display (if there is one). Start the recording, press the key, stop."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Tafel dunkel",
+       "en": "Board dark"
+      },
+      {
+       "de": "Nur Uhr gelöscht",
+       "en": "Only clock cleared"
+      },
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "reset",
+     "title": {
+      "de": "Zurücksetzen",
+      "en": "Reset"
+     },
+     "instruction": {
+      "de": "Die Taste zum Zurücksetzen drücken (Spiel neu, Uhr und Stand auf null). Aufnahme starten, Taste drücken, beenden.",
+      "en": "Press the reset key (new game, clock and score to zero). Start the recording, press the key, stop."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Alles auf Null",
+       "en": "Everything zero"
+      },
+      {
+       "de": "Nur Uhr auf Null",
+       "en": "Only clock zero"
+      },
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "digits",
+   "title": {
+    "de": "Ziffernpositionen",
+    "en": "Digit positions"
+   },
+   "steps": [
+    {
+     "id": "digit-1",
+     "title": {
+      "de": "Uhr Ziffer 1",
+      "en": "Clock digit 1"
+     },
+     "instruction": {
+      "de": "Uhr so einstellen, dass nur Position 1 (Zehnerminute) eine 1 zeigt, alle anderen 0 (also 10:00). Aufnahme starten, Anzeige abwarten, beenden.",
+      "en": "Set the clock so only position 1 (Zehnerminute) shows a 1 and all others 0 (that is 10:00). Start the recording, wait for the display, stop."
+     },
+     "observe": {
+      "de": "Welche Stelle zeigt die 1?",
+      "en": "Which position shows the 1?"
+     },
+     "choices": [
+      {
+       "de": "Stelle 1 (links)",
+       "en": "Position 1 (left)"
+      },
+      {
+       "de": "Stelle 2",
+       "en": "Position 2"
+      },
+      {
+       "de": "Stelle 3",
+       "en": "Position 3"
+      },
+      {
+       "de": "Stelle 4 (rechts)",
+       "en": "Position 4 (right)"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "digit-2",
+     "title": {
+      "de": "Uhr Ziffer 2",
+      "en": "Clock digit 2"
+     },
+     "instruction": {
+      "de": "Uhr so einstellen, dass nur Position 2 (Einerminute) eine 1 zeigt, alle anderen 0 (also 01:00). Aufnahme starten, Anzeige abwarten, beenden.",
+      "en": "Set the clock so only position 2 (Einerminute) shows a 1 and all others 0 (that is 01:00). Start the recording, wait for the display, stop."
+     },
+     "observe": {
+      "de": "Welche Stelle zeigt die 1?",
+      "en": "Which position shows the 1?"
+     },
+     "choices": [
+      {
+       "de": "Stelle 1 (links)",
+       "en": "Position 1 (left)"
+      },
+      {
+       "de": "Stelle 2",
+       "en": "Position 2"
+      },
+      {
+       "de": "Stelle 3",
+       "en": "Position 3"
+      },
+      {
+       "de": "Stelle 4 (rechts)",
+       "en": "Position 4 (right)"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "digit-3",
+     "title": {
+      "de": "Uhr Ziffer 3",
+      "en": "Clock digit 3"
+     },
+     "instruction": {
+      "de": "Uhr so einstellen, dass nur Position 3 (Zehnersekunde) eine 1 zeigt, alle anderen 0 (also 00:10). Aufnahme starten, Anzeige abwarten, beenden.",
+      "en": "Set the clock so only position 3 (Zehnersekunde) shows a 1 and all others 0 (that is 00:10). Start the recording, wait for the display, stop."
+     },
+     "observe": {
+      "de": "Welche Stelle zeigt die 1?",
+      "en": "Which position shows the 1?"
+     },
+     "choices": [
+      {
+       "de": "Stelle 1 (links)",
+       "en": "Position 1 (left)"
+      },
+      {
+       "de": "Stelle 2",
+       "en": "Position 2"
+      },
+      {
+       "de": "Stelle 3",
+       "en": "Position 3"
+      },
+      {
+       "de": "Stelle 4 (rechts)",
+       "en": "Position 4 (right)"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "digit-4",
+     "title": {
+      "de": "Uhr Ziffer 4",
+      "en": "Clock digit 4"
+     },
+     "instruction": {
+      "de": "Uhr so einstellen, dass nur Position 4 (Einersekunde) eine 1 zeigt, alle anderen 0 (also 00:01). Aufnahme starten, Anzeige abwarten, beenden.",
+      "en": "Set the clock so only position 4 (Einersekunde) shows a 1 and all others 0 (that is 00:01). Start the recording, wait for the display, stop."
+     },
+     "observe": {
+      "de": "Welche Stelle zeigt die 1?",
+      "en": "Which position shows the 1?"
+     },
+     "choices": [
+      {
+       "de": "Stelle 1 (links)",
+       "en": "Position 1 (left)"
+      },
+      {
+       "de": "Stelle 2",
+       "en": "Position 2"
+      },
+      {
+       "de": "Stelle 3",
+       "en": "Position 3"
+      },
+      {
+       "de": "Stelle 4 (rechts)",
+       "en": "Position 4 (right)"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "score-home-tens",
+     "title": {
+      "de": "Heim Zehnerstelle",
+      "en": "Home tens"
+     },
+     "instruction": {
+      "de": "Heimstand auf 10 stellen. Aufnahme starten, Anzeige abwarten, beenden.",
+      "en": "Set the home score to 10. Start the recording, wait for the display, stop."
+     },
+     "observe": {
+      "de": "Welche Zahl zeigt die Tafel?",
+      "en": "Which number does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Zahl stimmt",
+       "en": "Number matches"
+      },
+      {
+       "de": "Andere Zahl",
+       "en": "Different number"
+      },
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "score-home-units",
+     "title": {
+      "de": "Heim Einerstelle",
+      "en": "Home units"
+     },
+     "instruction": {
+      "de": "Heimstand auf 1 stellen. Aufnahme starten, Anzeige abwarten, beenden.",
+      "en": "Set the home score to 1. Start the recording, wait for the display, stop."
+     },
+     "observe": {
+      "de": "Welche Zahl zeigt die Tafel?",
+      "en": "Which number does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Zahl stimmt",
+       "en": "Number matches"
+      },
+      {
+       "de": "Andere Zahl",
+       "en": "Different number"
+      },
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "functions",
+   "title": {
+    "de": "Funktionen",
+    "en": "Functions"
+   },
+   "steps": [
+    {
+     "id": "horn",
+     "title": {
+      "de": "Hupe",
+      "en": "Horn"
+     },
+     "instruction": {
+      "de": "Die Hupentaste kurz drücken. Aufnahme starten, Taste drücken, beenden.",
+      "en": "Press the horn key briefly. Start the recording, press the key, stop."
+     },
+     "observe": {
+      "de": "Was passiert?",
+      "en": "What happens?"
+     },
+     "choices": [
+      {
+       "de": "Hupe ertönt",
+       "en": "Horn sounds"
+      },
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Reaktion",
+       "en": "Other reaction"
+      }
+     ]
+    },
+    {
+     "id": "clock-start",
+     "title": {
+      "de": "Start",
+      "en": "Start"
+     },
+     "instruction": {
+      "de": "Uhr stehen, dann Start (oder Start/Stopp) drücken. Aufnahme 10 Sekunden.",
+      "en": "Clock stopped, then press start (or start/stop). Record 10 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr?",
+      "en": "What does the clock show?"
+     },
+     "choices": [
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Zählt aufwärts",
+       "en": "Counts up"
+      },
+      {
+       "de": "Zählt abwärts",
+       "en": "Counts down"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-stop",
+     "title": {
+      "de": "Stopp",
+      "en": "Stop"
+     },
+     "instruction": {
+      "de": "Uhr läuft, dann Stopp (oder Start/Stopp) drücken. Aufnahme 10 Sekunden.",
+      "en": "Clock running, then press stop (or start/stop). Record 10 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr?",
+      "en": "What does the clock show?"
+     },
+     "choices": [
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt Zehntel",
+       "en": "Clock shows tenths"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 520" width="760" height="520" role="img" aria-labelledby="t d">
+<title id="t">ANNAX 220 K wiring: CAS-S3 terminals, input station, horn relay, minute pulse</title>
+<desc id="d">Terminal block Kl.1 for the input station, Kl.2 for the clock pulse and Kl.3 for the horn on the CAS-S3 board, with the horn relay, the minute pulse output and the input station socket.</desc>
+<style>text{font-family:Helvetica,Arial,sans-serif;font-size:12px;fill:#1a1a1a}.t{font-size:15px;font-weight:bold}.s{font-size:10.5px;fill:#444}.b{fill:#fff;stroke:#222;stroke-width:1.5}.k{fill:#f4d56a;stroke:#222;stroke-width:1.2}.g{fill:#e8e8e8;stroke:#222;stroke-width:1.2}.l{stroke:#222;stroke-width:1.5;fill:none}.d{stroke:#222;stroke-width:1.2;fill:none;stroke-dasharray:5 3}.r{stroke:#c0392b;stroke-width:2;fill:none}.n{fill:#fff;stroke:#222;stroke-width:1}</style>
+<rect width="760" height="520" fill="#fff"/>
+<text x="20" y="26" class="t">ANNAX 220 K connections (Anschaltung), CAS-S3 board</text>
+<rect x="20" y="50" width="520" height="190" class="b"/><text x="30" y="70" class="t">CAS-S3 (in the display)</text>
+<text x="30" y="90" class="s">Kl.1 = input station (Anschluss Eingabestation)</text>
+<text x="30" y="104" class="s">Kl.2 = clock pulse, minute pulse (Anschluss Uhrentakt, Minutenimpuls)</text>
+<text x="30" y="118" class="s">Kl.3 = horn, +24 V max 2 A (Anschluss Hupe)</text>
+<g class="g"><rect x="40" y="170" width="60" height="26"/><rect x="130" y="170" width="60" height="26"/><rect x="250" y="170" width="150" height="26"/></g>
+<text x="45" y="164">HM</text><text x="75" y="164">HP</text><text x="135" y="164">UM</text><text x="165" y="164">UP</text>
+<text x="252" y="164">DN</text><text x="282" y="164">DP</text><text x="312" y="164">+24V</text><text x="362" y="164">0V</text>
+<text x="52" y="188">Kl.3</text><text x="142" y="188">Kl.2</text><text x="300" y="188">Kl.1</text>
+<path d="M60 196 V300 M90 196 V300 M150 196 V300 M180 196 V300 M265 196 V300 M295 196 V300 M325 196 V300 M375 196 V300" class="l"/>
+<path d="M20 252 H540" class="d"/><text x="548" y="256" class="s">housing wall (shield on housing)</text>
+<rect x="580" y="50" width="160" height="110" class="b"/><text x="590" y="70" class="t">CAS-A3</text><text x="590" y="86" class="s">clock board,</text><text x="590" y="100" class="s">plugged to CAS-S3</text>
+<rect x="30" y="300" width="75" height="70" class="b"/><text x="36" y="318" class="s">Horn relay</text><text x="36" y="332" class="s">(Hupenrelais)</text><text x="36" y="346" class="s">Eberle 10.004</text><text x="36" y="360" class="s">BV 001 (type)</text>
+<path d="M67 370 V400" class="l"/><rect x="30" y="400" width="95" height="30" class="b"/><text x="40" y="420">Horn (Hupe)</text>
+<text x="30" y="448" class="s">Horn contacts:</text><text x="30" y="462" class="s">Mp, Sl, R</text>
+<path d="M150 300 V430 M180 300 V430" class="l"/><text x="140" y="446" class="s">Minutenimpuls</text><text x="140" y="460" class="s">(minute pulse) to an</text><text x="140" y="474" class="s">external clock</text>
+<rect x="255" y="300" width="130" height="86" class="b"/><text x="262" y="320" class="s">Socket (Anschlussdose)</text><text x="262" y="334" class="s">6 pin, see pinout</text>
+<rect x="255" y="410" width="130" height="62" rx="10" class="b"/><text x="262" y="430">Input station XP</text><text x="262" y="446" class="s">(Eingabe XP), cable 5 m</text>
+<path d="M320 386 V410" class="l"/>
+<rect x="520" y="300" width="220" height="86" class="b"/><text x="530" y="320" class="t">Terminals (Klemmen)</text>
+<text x="530" y="338" class="s">Kl.1: 0V, +24V, DP, DN (to socket)</text><text x="530" y="352" class="s">Kl.2: UM, UP (pulse in/out)</text><text x="530" y="366" class="s">Kl.3: HM, HP (horn, 2 A max)</text>
+<text x="520" y="410" class="s">Warning in the source (Achtung):</text><text x="520" y="424" class="s">never plug a circuit board or a</text><text x="520" y="438" class="s">ribbon cable while the unit is</text><text x="520" y="452" class="s">powered.</text>
+<text x="520" y="474" class="s">Power: 220 V 50 Hz for display</text><text x="520" y="488" class="s">(Anzeige) and lighting</text><text x="520" y="502" class="s">(Beleuchtung).</text>
+<text x="20" y="506" class="s">Redrawn from ANNAX 220 K connection drawing 325-4.0203.6300 for documentation and repair.</text>
+</svg>

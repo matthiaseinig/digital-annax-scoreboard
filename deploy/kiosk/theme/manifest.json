@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "StadionUhr kiosk black",
+  "version": "1",
+  "description": "Black browser theme for the StadionUhr kiosk (deploy/kiosk.sh, issue #101): Chromium's first frame before the loading page is black, not white.",
+  "theme": {
+    "colors": {
+      "ntp_background": [0, 0, 0],
+      "ntp_text": [230, 230, 230],
+      "frame": [0, 0, 0],
+      "frame_inactive": [0, 0, 0],
+      "toolbar": [0, 0, 0],
+      "tab_background_text": [230, 230, 230],
+      "bookmark_text": [230, 230, 230]
+    }
+  }
+}

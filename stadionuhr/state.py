@@ -1,0 +1,2106 @@
+"""Scoreboard state: game clock, periods, intermission, scores, penalties, timeouts, horns.
+
+Mirrors the physical board: center game clock, HEIM/GAST scores with the small period digit between them,
+and per team a "10 Min" indicator plus two penalty rows.
+
+Rules follow hockey-online:
+
+* Penalties run on game time only. At most two count per team at once, further ones wait in a queue.
+* A power-play goal ends the shortest running minor of the team that conceded.
+* A misconduct (10 min) runs on game time and lights the "10 Min" indicator.
+* Every penalty time is locked to the game clock (a penalty expires at a game-clock instant): its sub-second phase is
+  the clock's, so it shows the next second in the same tick as the clock. Whole seconds as entered, the fraction
+  follows the clock (Scoreboard._align).
+* Shift horn: one blast on every full minute of the period, three blasts at period end. It follows the game
+  clock; a manual clock set never sounds it, and neither does a catch-up after a loop stall of more than 5 s.
+* Auto horns at period end, intermission end and timeout end.
+* Pregame (docs/SPEC.md 4.11): a fresh game (new game, preset, reset) is in pregame until the first start of the game
+  clock or "Spiel beginnen". The board then shows the time of day or a warm-up countdown that never touches game time
+  and sounds the automatic horn once at 0:00. Postgame = phase "final" (the engine shows the time of day after a delay).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+import math
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable, NamedTuple
+
+from .presets import DEFAULT_PRESET, PRESETS, Preset
+
+log = logging.getLogger(__name__)
+
+
+class Refused(ValueError):
+    """A refusal with a ``code`` the panel translates (the routes answer 409 with {"code", "message"})."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+EPS = 1e-9            # tolerance of every "whole second shown" (clock and penalties alike, so they change together)
+MANUAL_JUMP_S = 5.0   # a longer step between two ticks is a loop stall: penalties catch up, no shift horn
+MINOR_S = 120
+DEFAULT_OVERTIME_MINUTES = 5
+MAX_SHOOTOUT_ATTEMPTS = 20
+DEFAULT_PREGAME_MINUTES = 20   # warm-up countdown (pregame), 1 to 60 minutes
+PREGAME_MODES = ("clock", "countdown")
+# Why the game is in phase "final". Only "period_end" (clock expiry, or a manual end of the last period or of an
+# overtime) can be undone with undo_period_end(); "sudden_death" reopens only when exactly that goal is taken back.
+FINAL_REASONS = ("period_end", "sudden_death", "end_game", "shootout")
+
+
+@dataclass
+class Penalty:
+    number: int | None = None   # player number
+    remaining: float = 0.0      # seconds of penalty time left
+    length: float = 0.0         # initial length in seconds
+    hold: bool = False          # never released by a goal (coincidental penalties, shared bench time)
+    follow: float = 0.0         # second penalty in the same row (2+2), starts when this one ends
+    name: str = ""              # optional player name, state and UI only, never sent to the board
+    chain: int | None = None    # a 2+10 entered in one action: the 10-min row with this chain waits for this penalty
+    # Public, stable id (#71): the same penalty keeps it through a clock set (checkpoint restore and replay copy the
+    # object, the pid stays), a queue move and a 2+2 second minor; None only on a free row. The 10-min rows have the same
+    # in mis_meta[i]["mid"]. Consumers that follow a penalty (the relay journal) use it instead of object identity.
+    # Never exported: an autosave restore gives new ids.
+    pid: tuple | None = field(default=None, compare=False)
+
+    @property
+    def active(self) -> bool:
+        return self.remaining > 0
+
+    def clear(self) -> None:
+        self.number, self.remaining, self.length, self.hold, self.follow = None, 0.0, 0.0, False, 0.0
+        self.name, self.chain, self.pid = "", None, None
+
+    def end(self) -> None:
+        """End the running penalty. A follow-up penalty in the same row (2+2) takes over, as on the ANNAX XD."""
+        if self.follow > 0:
+            self.remaining = self.length = self.follow
+            self.follow = 0.0
+        else:
+            self.clear()
+
+
+# Team colour: "#rrggbb", drives the team header on the panel and the board view. Default per side = the old look.
+DEFAULT_TEAM_COLORS = {"home": "#1d5bd6", "guest": "#eef4f9"}
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def valid_color(value: object) -> str:
+    """The lower-case "#rrggbb" of ``value``; ValueError for anything else."""
+    if not isinstance(value, str) or not _HEX_COLOR.match(value):
+        raise ValueError("colour must be #rrggbb")
+    return value.lower()
+
+
+@dataclass
+class Team:
+    score: int = 0
+    misconducts: list[float] = field(default_factory=lambda: [0.0, 0.0])  # two 10-min rows (XD T16/T17, T12/T13)
+    ten_min_manual: bool = False          # indicator forced on by the operator
+    timeouts_used: int = 0
+    penalties: list[Penalty] = field(default_factory=lambda: [Penalty(), Penalty()])
+    queue: list[Penalty] = field(default_factory=list)
+    # per 10-min row: who it is for, its length and "started" = it has counted down. A 10 that has not started waits
+    # while any minor of the same player number is running or queued (derived each time, so number fixes and every way
+    # of entering a minor chain); once it counts, a new minor is served by a substitute and does not pause it.
+    # "chain": a 2+10 entered in one action also waits for its own minor (same chain), with or without a number.
+    mis_meta: list[dict] = field(default_factory=lambda: [Team.blank_meta(), Team.blank_meta()])
+    color: str = DEFAULT_TEAM_COLORS["home"]
+
+    @staticmethod
+    def blank_meta() -> dict:
+        return {"number": None, "name": "", "length": 0.0, "started": False, "chain": None, "mid": None}
+
+    @property
+    def misconduct_remaining(self) -> float:
+        return max(self.misconducts)
+
+    @misconduct_remaining.setter
+    def misconduct_remaining(self, seconds: float) -> None:
+        """0 clears both 10-min rows, a positive value goes into the first free row (or the shorter one)."""
+        if seconds <= 0:
+            self.misconducts = [0.0, 0.0]
+            self.mis_meta = [Team.blank_meta(), Team.blank_meta()]
+            return
+        self.put_misconduct(seconds)
+
+    def put_misconduct(self, seconds: float, number: int | None = None, name: str = "", chain: int | None = None) -> int:
+        """Start a 10-min row (first free, else the shorter one). With a player number whose minor is still running
+        or queued, or the chain of its minor (2+10 in one action), the misconduct waits for that minor to end (2+10,
+        as hockey-online chains the rows of one call)."""
+        i = min(range(2), key=lambda k: round(self.misconducts[k] * 1000))   # (ms: no tie decided by float noise)
+        self.misconducts[i] = float(seconds)
+        self.mis_meta[i] = {**Team.blank_meta(), "number": number, "name": name, "length": float(seconds), "chain": chain}
+        return i
+
+    def clear_misconduct(self, i: int) -> None:
+        self.misconducts[i] = 0.0
+        self.mis_meta[i] = Team.blank_meta()
+
+    def mis_blocked(self, i: int) -> bool:
+        m = self.mis_meta[i]
+        n, c = m["number"], m.get("chain")
+        return not m["started"] and any(p.active and ((n is not None and p.number == n) or (c is not None and p.chain == c))
+                                        for p in [*self.penalties, *self.queue])
+
+    def mis_waiting(self, i: int) -> bool:
+        return self.misconducts[i] > 0 and self.mis_blocked(i)
+
+    def lamp(self, i: int) -> bool:
+        """The "10 Min" lamp of row i: a running (not waiting) misconduct."""
+        return self.misconducts[i] > 0 and not self.mis_waiting(i)
+
+    @property
+    def ten_min(self) -> bool:
+        return self.ten_min_manual or self.lamp(0) or self.lamp(1)
+
+    def active_penalties(self) -> int:
+        return sum(p.active for p in self.penalties)
+
+    def strength_penalties(self) -> int:
+        """Penalties that reduce the team on ice. Held penalties (coincidental) do not count."""
+        return sum(p.active and not p.hold for p in self.penalties)
+
+
+class GameClock:
+    """Game clock with tenth-of-a-second resolution. Elapsed time counts up, display may count down."""
+
+    def __init__(self, period_length: float = 20 * 60, count_down: bool = False):
+        self.period_length = period_length
+        self.count_down = count_down
+        self._elapsed = 0.0
+        self._started_at: float | None = None
+
+    @property
+    def running(self) -> bool:
+        return self._started_at is not None
+
+    def elapsed(self, now: float | None = None) -> float:
+        now = time.monotonic() if now is None else now
+        # never below the stopped value: a ``now`` read just before a start must not run the clock backwards
+        e = self._elapsed + (max(0.0, now - self._started_at) if self._started_at is not None else 0.0)
+        return min(e, self.period_length)
+
+    def display_seconds(self, now: float | None = None) -> float:
+        e = self.elapsed(now)
+        return self.period_length - e if self.count_down else e
+
+    def shown(self, secs: float | None = None) -> int:
+        """Whole seconds on the board: counting up rounds down, counting down rounds up (60:00 at the start,
+        0:01 in the last second), like the intermission and timeout countdowns. Same tolerance as the penalty times."""
+        secs = self.display_seconds() if secs is None else secs
+        return math.ceil(secs - EPS) if self.count_down else int(secs + EPS)
+
+    def start(self, now: float | None = None) -> None:
+        if not self.running and self.elapsed(now) < self.period_length:
+            self._started_at = time.monotonic() if now is None else now
+
+    def stop(self, now: float | None = None) -> None:
+        if self.running:
+            self._elapsed = self.elapsed(now)
+            self._started_at = None
+
+    def set_elapsed(self, seconds: float, now: float | None = None) -> None:
+        self._elapsed = max(0.0, min(float(seconds), self.period_length))
+        if self.running:
+            self._started_at = time.monotonic() if now is None else now
+
+    def set_display(self, seconds: float, now: float | None = None) -> None:
+        """Set the value shown on the board."""
+        seconds = max(0.0, min(float(seconds), self.period_length))
+        self.set_elapsed(self.period_length - seconds if self.count_down else seconds, now)
+
+    def expired(self, now: float | None = None) -> bool:
+        return self.elapsed(now) >= self.period_length
+
+
+class Countdown:
+    """Wall-clock countdown (intermission, timeout)."""
+
+    def __init__(self) -> None:
+        self.ends_at: float | None = None
+        self.length = 0.0
+
+    def start(self, seconds: float, now: float | None = None) -> None:
+        self.length = seconds
+        self.ends_at = (time.monotonic() if now is None else now) + seconds
+
+    def cancel(self) -> None:
+        self.ends_at = None
+
+    @property
+    def active(self) -> bool:
+        return self.ends_at is not None
+
+    def remaining(self, now: float | None = None) -> float:
+        if self.ends_at is None:
+            return 0.0
+        # never above its length: a ``now`` read just before the start must not show one second more
+        return min(self.length, max(0.0, self.ends_at - (time.monotonic() if now is None else now)))
+
+
+class PregameCountdown:
+    """The warm-up countdown of the pregame: wall-clock time like the intermission, but with pause. It never touches the
+    game clock. States: ready (full length, not started), running, paused, done (reached 0:00; only reset leaves it)."""
+
+    def __init__(self, length: float = DEFAULT_PREGAME_MINUTES * 60) -> None:
+        self.length = float(length)
+        self._left = self.length          # remaining while not running
+        self._ends_at: float | None = None   # monotonic end while running
+        self._started = False             # started since the last reset (paused, not ready, when it stands)
+        self.done = False
+
+    @property
+    def running(self) -> bool:
+        return self._ends_at is not None
+
+    def remaining(self, now: float | None = None) -> float:
+        if self._ends_at is None:
+            return self._left
+        now = time.monotonic() if now is None else now
+        return min(self._left, max(0.0, self._ends_at - now))
+
+    def state(self, now: float | None = None) -> str:
+        if self.done:
+            return "done"
+        if self.running:
+            return "running"
+        return "paused" if self._started else "ready"
+
+    def start(self, now: float | None = None) -> None:
+        if self.done or self.running or self._left <= 0:
+            return
+        self._ends_at = (time.monotonic() if now is None else now) + self._left
+        self._started = True
+
+    def pause(self, now: float | None = None) -> None:
+        if self.running:
+            left = self.remaining(now)
+            if left <= 0:             # a pause on 0:00 itself: the countdown is over, never "paused with nothing left"
+                self.expire()
+                return
+            self._left = left
+            self._ends_at = None
+
+    def reset(self, length: float | None = None) -> None:
+        if length is not None:
+            self.length = float(length)
+        self._left, self._ends_at, self.done, self._started = self.length, None, False, False
+
+    def expire(self) -> None:
+        self._left, self._ends_at, self.done = 0.0, None, True
+
+    def restore(self, length: float, left: float, done: bool) -> None:
+        """From a save: paused at ``left`` (a running countdown comes back paused, like the game clock)."""
+        self.reset(length)
+        self._left = max(0.0, min(float(left), self.length))
+        self.done = bool(done) or self._left <= 0
+        self._started = self._left < self.length
+
+
+@dataclass
+class HornConfig:
+    shift_enabled: bool = False
+    shift_interval_s: int = 60
+    period_end: bool = True
+    intermission_end: bool = True
+    timeout_end: bool = True
+
+
+def penalty_display(remaining: float) -> str:
+    """Two-digit penalty row as the ANNAX XD 280 shows it (captured 2026-11-21): seconds while 60 s or less are
+    left ("60", "59" ... "1"), above that whole minutes rounded up ("2" for 1:01 to 2:00, "5" for a major)."""
+    if remaining <= 0:
+        return ""
+    s = math.ceil(remaining - EPS)
+    if s <= 60:
+        return str(s)
+    return str(math.ceil(s / 60))
+
+
+def tenth_up(seconds: float) -> float:
+    """A penalty time to one decimal for the panel, rounded up: m:ss of it (rounding up) shows the same second as the
+    board, and changes when the clock does (round() would show the next second up to 50 ms early)."""
+    return math.ceil(seconds * 10 - 10 * EPS) / 10 if seconds > 0 else 0.0
+
+
+def fmt_clock(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 60:02d}:{s % 60:02d}"
+
+
+class _Act(NamedTuple):
+    """One recorded penalty action of the operator (#71). ``guard``: ("slot", pid), ("row", mid), ("free", slot) (it was
+    typed into a free slot) or ("goal", id) of what it targeted."""
+    at: float
+    aid: int
+    op: str
+    kw: dict
+    guard: tuple | None
+
+
+class Scoreboard:
+    """Thread-safe game state."""
+
+    def __init__(self, period_length: float | None = None, count_down: bool | None = None,
+                 preset: str = DEFAULT_PRESET, preset_lookup: Callable[[str], Preset | None] | None = None):
+        self.lock = threading.RLock()
+        # Custom presets live in the config store; the server wires this lookup in.
+        self.preset_lookup = preset_lookup
+        self.preset: Preset = self.find_preset(preset) or PRESETS[DEFAULT_PRESET]
+        self.clock = GameClock(self.preset.period_minutes * 60, self.preset.count_down)
+        self.periods = self.preset.periods
+        self.intermission_s = self.preset.intermission_minutes * 60
+        self.timeouts_per_team = self.preset.timeouts_per_team
+        self.timeout_s = self.preset.timeout_seconds
+        self.horns = HornConfig(shift_enabled=self.preset.shift_horn, shift_interval_s=self.preset.shift_interval_s)
+        # counting-down clock: last minute as seconds and tenths on the four clock digits ("59:9")
+        self.tenths_last_minute = False
+        if period_length is not None:
+            self.clock.period_length = period_length
+        if count_down is not None:
+            self.clock.count_down = count_down
+        self.period = 1
+        # Why the game is final (FINAL_REASONS), whether the period that ended was an overtime, and the goal that
+        # ended a sudden-death overtime ({"team", "score", "elapsed"}). Persisted; cleared whenever the phase leaves
+        # "final" (phase setter).
+        self.final_reason: str | None = None
+        self._final_overtime = False
+        self._sd_goal: dict | None = None
+        # Pregame: set by every fresh game (reset, preset), cleared by the first game clock start, "Spiel beginnen",
+        # or anything that leaves period 1 of phase "game". Mode "clock" (time of day) or "countdown" (warm-up).
+        self._pregame = True
+        self.pregame_mode = "clock"
+        self.pregame_cd = PregameCountdown()
+        # Postgame: the instant the game became final (monotonic; -inf after a restore: the final time was long
+        # visible) and whether the operator asked for the time of day at once ("Uhrzeit auf der Tafel").
+        self.final_at = -math.inf
+        self.postgame_clock_forced = False
+        self.phase = "game"            # game | intermission | shootout | final
+        self.home = Team()
+        self.guest = Team(color=DEFAULT_TEAM_COLORS["guest"])
+        self.intermission = Countdown()
+        self.intermission_resumes = False   # True: a manual intermission inside a period, Start resumes that period
+        self.timeout = Countdown()
+        self.timeout_team: str | None = None
+        self.events: list[dict] = []   # horn and other one-shot events, drained by the engine
+        self.auto_release = True       # a power-play goal ends the shortest running minor
+        self.last_release: dict | None = None  # for undo: {"team", "slot", "penalty"}
+        self.overtime_active = False
+        self.overtime_sudden_death = False
+        self.overtime_minutes = 0.0
+        self._regular_length: float | None = None   # period length to restore after an overtime
+        self.shootout_active = False
+        self.shootout_order: list[str] = []          # team of each attempt, in order
+        self.shootout_attempts: dict[str, list[bool]] = {"home": [], "guest": []}
+        self.shootout_winner: str | None = None
+        self._end_horned = False       # the end of this period already sounded
+        self._last_elapsed = 0.0       # game time the penalties are brought up to (last tick or manual clock set)
+        # Penalties as a function of game time (#71): a checkpoint of the penalty state at a reference game time (period
+        # start, restore, ...) and the operator's penalty actions with the game time they were made at. A clock set back
+        # to T restores the checkpoint and plays it forward to T with the same code (_replay_to); the actions after T
+        # wait (not shown) and happen when game time reaches them again, as hockey-online's penalties start at their time.
+        self._pen_base: dict | None = None
+        self._pen_actions: list[_Act] = []
+        self._applied = 0              # _pen_actions[:_applied] have happened (their game time is reached)
+        self._replaying = False        # an action is being applied again: it records and announces nothing
+        self._pen_at: float | None = None   # game time the penalties stand at while the clock shows another one
+        self._aid_seq = 0              # last action id; the ids of what an action creates are (action id, n)
+        self._aid, self._k = 0, 0
+        self._base_seq = 0
+        self.tick_at: float | None = None  # monotonic instant of the last tick
+        self._chain_seq = 0            # last chain id given to a 2+10 entered in one action
+        self.version = 0
+        self._rebase()
+
+    # ---- helpers --------------------------------------------------------
+    @property
+    def phase(self) -> str:
+        return self._phase
+
+    @phase.setter
+    def phase(self, value: str) -> None:
+        """Leaving "final" forgets why the game was final, so a stale reason can never reopen anything later.
+        Leaving "game" ends the pregame (an intermission or a final is never before the first faceoff)."""
+        self._phase = value
+        if value != "final":
+            self.final_reason, self._final_overtime, self._sd_goal = None, False, None
+            self.final_at, self.postgame_clock_forced = -math.inf, False
+        if value != "game":
+            self._end_pregame()
+
+    def _finish(self, reason: str, overtime: bool = False, goal: dict | None = None, now: float | None = None) -> None:
+        self.phase = "final"
+        self.final_reason, self._final_overtime, self._sd_goal = reason, bool(overtime), goal
+        self.final_at = time.monotonic() if now is None else now
+
+    # ---- pregame and postgame -------------------------------------------
+    @property
+    def pregame_active(self) -> bool:
+        """Before the first faceoff of a fresh game: the explicit flag, and still period 1 of phase "game"."""
+        return self._pregame and self.phase == "game" and self.period == 1 and not self.overtime_active
+
+    @property
+    def decision_pending(self) -> bool:
+        """Tied after a period end: overtime or a shootout is still to be decided (or "Spiel beenden"). No postgame
+        display yet, the game stays on the board."""
+        return (self.phase == "final" and self.final_reason == "period_end" and self.shootout_winner is None
+                and self.home.score == self.guest.score)
+
+    def _end_pregame(self) -> None:
+        """The game has begun: the countdown stops where it is (no horn) and the board shows the game."""
+        self._pregame = False
+        self.pregame_cd.pause()
+
+    def _need_pregame(self, what: str) -> None:
+        if not self.pregame_active:
+            raise ValueError(f"No pregame: {what} is only possible before the first faceoff of a new game.")
+
+    def refuse_in_pregame(self, what: str) -> None:
+        """Before the first faceoff there is no goal, penalty, ten-minute lamp or timeout (docs/SPEC.md 4.11): the
+        pregame screen has no such keys, and a stray call must not leave hidden state behind. One check for the HTTP
+        routes and the remote commands."""
+        if self.pregame_active:
+            raise ValueError(f"Pregame: no {what} before the game begins. Press Spiel beginnen first.")
+
+    def pregame_touched(self) -> bool:
+        """The warm-up countdown was started (worth an autosave even on an otherwise pristine game)."""
+        with self.lock:
+            return self.pregame_active and self.pregame_cd.state() != "ready"
+
+    def set_pregame(self, mode: str | None = None, minutes: int | None = None) -> None:
+        """Pregame display ("clock": time of day, "countdown": warm-up countdown) and the countdown's minutes (1 to 60,
+        resets it). Switching to "clock" pauses a running countdown: it must never run, and sound, unseen."""
+        with self.lock:
+            self._need_pregame("the pregame setting")
+            if mode is not None and mode not in PREGAME_MODES:
+                raise ValueError(f"unknown pregame mode {mode!r}")
+            if minutes is not None:
+                if not 1 <= minutes <= 60:
+                    raise ValueError("the countdown takes 1 to 60 minutes")
+                if self.pregame_cd.running:
+                    raise ValueError("Pause the countdown before changing its minutes.")
+                self.pregame_cd.reset(minutes * 60)
+            if mode is not None:
+                if mode != "countdown":
+                    self.pregame_cd.pause()
+                self.pregame_mode = mode
+            self.touch()
+
+    def pregame_start(self, now: float | None = None) -> None:
+        with self.lock:
+            self._need_pregame("the warm-up countdown")
+            if self.pregame_cd.done:
+                raise ValueError("The countdown is over. Reset it first.")
+            self.pregame_mode = "countdown"
+            self.pregame_cd.start(now)
+            self.touch()
+
+    def pregame_pause(self, now: float | None = None) -> None:
+        with self.lock:
+            self._need_pregame("the warm-up countdown")
+            cd = self.pregame_cd
+            if cd.running and cd.remaining(now) <= 0:
+                return                # on 0:00 already: the next tick ends it with its horn (a pause would swallow it)
+            cd.pause(now)
+            self.touch()
+
+    def pregame_reset(self) -> None:
+        with self.lock:
+            self._need_pregame("the warm-up countdown")
+            self.pregame_cd.reset()
+            self.touch()
+
+    def begin_game(self) -> None:
+        """"Spiel beginnen": leave the pregame; the board shows the game's starting time, ready for the faceoff.
+        The clock is not started. A repeat (or a game already under way) changes nothing."""
+        with self.lock:
+            if self.pregame_active:
+                self._end_pregame()
+                self.touch()
+
+    def show_postgame_clock(self) -> None:
+        """Postgame: the time of day on the board now instead of after the delay ("Uhrzeit auf der Tafel")."""
+        with self.lock:
+            if self.phase != "final":
+                raise ValueError("The game is not over: the time of day replaces the final time only after the game.")
+            if self.decision_pending:
+                raise ValueError("The game is tied: overtime or a shootout is still to be decided, the game display stays.")
+            self.postgame_clock_forced = True
+            self.touch()
+
+    def _key(self, t: Team) -> str:
+        return "home" if t is self.home else "guest"
+
+    def team(self, name: str) -> Team:
+        if name in ("home", "heim"):
+            return self.home
+        if name in ("guest", "gast"):
+            return self.guest
+        raise ValueError(f"unknown team: {name}")
+
+    def other(self, name: str) -> Team:
+        return self.guest if self.team(name) is self.home else self.home
+
+    def touch(self) -> None:
+        self.version += 1
+
+    def horn(self, pattern: str, reason: str) -> None:
+        """pattern: 'short' (1 blast), 'end' (3 blasts), 'long' (manual)."""
+        self.events.append({"type": "horn", "pattern": pattern, "reason": reason})
+
+    def drain_events(self) -> list[dict]:
+        with self.lock:
+            ev, self.events = self.events, []
+            return ev
+
+    # ---- setup ----------------------------------------------------------
+    def find_preset(self, key: str) -> Preset | None:
+        if key in PRESETS:
+            return PRESETS[key]
+        return self.preset_lookup(key) if self.preset_lookup else None
+
+    def _load_preset(self, p: Preset) -> None:
+        self.preset = p
+        self.clock = GameClock(p.period_minutes * 60, p.count_down)
+        self.periods = p.periods
+        self.intermission_s = p.intermission_minutes * 60
+        self.timeouts_per_team = p.timeouts_per_team
+        self.timeout_s = p.timeout_seconds
+        self.horns.shift_enabled = p.shift_horn
+        self.horns.shift_interval_s = p.shift_interval_s
+        self._regular_length = None
+
+    def apply_preset(self, key: str) -> None:
+        with self.lock:
+            p = self.find_preset(key)
+            if p is None:
+                raise KeyError(key)
+            self._load_preset(p)
+            self.reset()
+
+    def change_preset(self, key: str) -> None:
+        """"Spielmodus wählen" in the pregame setup sheet: the rules of another mode (period length, number of periods,
+        overtime and shootout rules, youth modes) without the reset of ``apply_preset``. Only in the pregame of a pristine
+        game (ValueError otherwise, the route answers 409); the teams and their colours, the warm-up countdown and the
+        pregame display stay as they are."""
+        with self.lock:
+            p = self.find_preset(key)
+            if p is None:
+                raise KeyError(key)
+            self._need_pregame("the game mode change")
+            if not self.is_pristine():
+                raise ValueError("The game has been touched: a new game mode needs a new game (Neues Spiel).")
+            self._load_preset(p)
+            self._last_elapsed = 0.0
+            self._rebase()
+            self.touch()
+
+    def change_preset_midgame(self, key: str) -> None:
+        """Another game mode after "Spiel beginnen": score, penalties, timeouts and the clock
+        stay exactly as they are; the rules of the new mode apply from now on: the number of periods, the period length
+        (the shown time is kept, cut to the new length), intermission, timeouts, shift horn, and the overtime and
+        shootout rules (they read the preset). A period that has not started yet also takes the counting direction.
+        Refused while the clock runs (ValueError, the route answers 409, "Uhr anhalten"), in overtime, shootout or when
+        the game is over. In the pregame it is ``change_preset``."""
+        with self.lock:
+            p = self.find_preset(key)
+            if p is None:
+                raise KeyError(key)
+            if self.pregame_active:
+                return self.change_preset(key)
+            if self.clock.running:
+                raise Refused("clock_running", "Stop the clock first (Uhr anhalten): the game mode cannot change while the "
+                              "clock runs.")
+            if self.phase in ("final", "shootout") or self.overtime_active:
+                raise Refused("game_over", "The game mode cannot change in overtime, shootout or after the game: start a "
+                              "new game.")
+            # the current period is over only when its time is played (an end by the clock or "Drittel beenden"); a manual
+            # intermission in the middle of a period leaves its time as it is, like a stopped clock
+            done = self.phase == "intermission" and self.clock.elapsed() >= self.clock.period_length
+            # the next start after an intermission goes to the next period (start_clock), except after a manual break in a
+            # period that is not completed (intermission_resumes): that start continues the current period. So the new
+            # mode needs a period after the current one only when the start will advance (never "period 3 of 2")
+            advances = self.phase == "intermission" and not self.intermission_resumes
+            needed = self.period + 1 if advances else self.period
+            if p.periods < needed:
+                raise Refused("periods", f"The new mode has {p.periods} period(s) and period {self.period} is "
+                              f"{'followed by an intermission' if self.phase == 'intermission' else 'running'}: "
+                              "start a new game.")
+            fresh = self.clock.elapsed() == 0
+            self.preset = p
+            self.periods = p.periods
+            self.intermission_s = p.intermission_minutes * 60
+            self.timeouts_per_team = p.timeouts_per_team
+            self.timeout_s = p.timeout_seconds
+            self.horns.shift_enabled = p.shift_horn
+            self.horns.shift_interval_s = p.shift_interval_s
+            if done:        # the period is over: it stays over at the new length, the next one counts the new way
+                length = float(p.period_minutes * 60)
+                self.clock.period_length, self.clock.count_down = length, p.count_down
+                self.clock.set_elapsed(length)
+                self._last_elapsed = length
+            elif fresh:     # nothing played in this period: the full new length, in the new direction
+                self.clock.period_length, self.clock.count_down = p.period_minutes * 60, p.count_down
+                self.clock.set_elapsed(0)
+                self._last_elapsed = 0.0
+            else:
+                self.set_period_length(p.period_minutes * 60)
+            self._rebase(self._pen_actions[self._applied:])     # the new length or direction is a new reference
+            self.touch()
+
+    def back_to_pregame(self) -> None:
+        """"Zurück ins Pregame": undoes an accidental "Spiel beginnen". Only while the game is pristine (the clock never
+        started or back at 0, no goal, penalty or timeout): ValueError otherwise, the route answers 409. The pregame comes
+        back in clock mode, the warm-up countdown where it was (paused). A repeat in the pregame changes nothing."""
+        with self.lock:
+            if self.pregame_active:
+                return
+            if not self.is_pristine() or self.overtime_active:
+                raise Refused("not_pristine", "The game has begun: only an untouched game can go back to the pregame.")
+            self._pregame, self.pregame_mode = True, "clock"
+            self.touch()
+
+    def reset(self) -> None:
+        with self.lock:
+            self.clock.stop()
+            self._clear_overtime()
+            self.clock.set_elapsed(0)
+            self._last_elapsed = 0.0
+            self.period = 1
+            self.phase = "game"
+            self.intermission.cancel()
+            self.timeout.cancel()
+            self.timeout_team = None
+            self.home, self.guest = Team(color=self.home.color), Team(color=self.guest.color)   # a new game keeps the teams (and their colours)
+            self.last_release = None
+            self._rebase()
+            # a fresh game is in pregame: time of day first, the warm-up countdown keeps its minutes
+            self._pregame, self.pregame_mode = True, "clock"
+            self.pregame_cd.reset()
+            self.touch()
+
+    def set_team_color(self, team: str, color: str) -> None:
+        with self.lock:
+            self.team(team).color = valid_color(color)
+            self.touch()
+
+    def _clear_overtime(self) -> None:
+        """Forget overtime and shootout and restore the regular period length."""
+        if self._regular_length is not None:
+            self.clock.period_length = self._regular_length
+            self._regular_length = None
+        self.overtime_active = self.overtime_sudden_death = False
+        self.overtime_minutes = 0.0
+        self.shootout_active = False
+        self.shootout_order = []
+        self.shootout_attempts = {"home": [], "guest": []}
+        self.shootout_winner = None
+        self._end_horned = False
+
+    def _catch_up(self, now: float | None = None) -> None:
+        """Bring the penalties up to the clock's game time at ``now`` before a manual change of the game time while the
+        clock runs: they are from the last tick, so without it the change would keep a second they no longer show.
+        No horns (the shift horn belongs to tick)."""
+        elapsed = self.clock.elapsed(now)
+        prev = self._last_elapsed
+        if elapsed > prev:
+            self._play(prev, elapsed)
+        self._last_elapsed = elapsed
+
+    def _show_clock(self, seconds: float, correction: bool = False) -> None:
+        """Set the shown time. Never a horn. ``correction`` (the operator's clock set, #71): the penalties follow the
+        game clock as in hockey-online, where a penalty is an interval of game time: a set forward runs them on (they
+        expire, the next one starts at the expiry), a set back plays them again from the checkpoint to the new game time
+        (_replay_to). Not in an intermission after a period end (the clock is being made ready for the next period)
+        and not for a settings change (``correction`` False): there the penalties keep their times."""
+        if self.clock.running:
+            self._catch_up()
+        before, base = self.clock.elapsed(), self._pen_time()
+        self.clock.set_display(seconds)
+        after = self.clock.elapsed()
+        rebase, keep = False, ()
+        if abs(after - before) <= EPS:           # the same game time (a count direction switch): nothing moves
+            pass
+        elif correction and self._penalties_follow_clock():
+            self._pen_at = None
+            if after > base + EPS:
+                self._play(base, after)
+            elif after < base - EPS:
+                keep = self._set_back(base, after)
+                rebase = keep is not None
+            self.touch()
+        else:
+            rebase, keep = True, self._pen_actions[self._applied:]     # the game time goes on: what waits still waits
+        self._last_elapsed = after
+        self._rephase()
+        if rebase:
+            self._rebase(keep)
+        elif correction and log.isEnabledFor(logging.DEBUG) and not self._replay_matches():
+            log.debug("penalty replay differs from the live state after a clock set to %.2f", after)
+
+    # ---- penalties as a function of game time (#71) --------------------------------------------------------------------
+    def _pen_time(self) -> float:
+        """The game time the penalties stand at."""
+        return self._last_elapsed if self._pen_at is None else self._pen_at
+
+    @staticmethod
+    def _copy_team(t: Team) -> tuple:
+        return ([dataclasses.replace(p) for p in t.penalties], [dataclasses.replace(p) for p in t.queue],
+                list(t.misconducts), [dict(m) for m in t.mis_meta])
+
+    @staticmethod
+    def _load_team(t: Team, c: tuple) -> None:
+        t.penalties, t.queue = [dataclasses.replace(p) for p in c[0]], [dataclasses.replace(p) for p in c[1]]
+        t.misconducts, t.mis_meta = list(c[2]), [dict(m) for m in c[3]]
+
+    def _rebase(self, keep: tuple | list = ()) -> None:
+        """A new checkpoint at the game time the penalties stand at now (new period, overtime, reset, restore, game mode
+        or length change): a clock set back never reaches behind it. ``keep``: actions still to happen after it."""
+        self._pen_at = None
+        for t in (self.home, self.guest):
+            for p in [*t.penalties, *t.queue]:
+                if p.active and p.pid is None:
+                    self._base_seq += 1
+                    p.pid = (0, self._base_seq)
+            for i in range(2):
+                if t.misconducts[i] > 0 and t.mis_meta[i].get("mid") is None:
+                    self._base_seq += 1
+                    t.mis_meta[i]["mid"] = (0, self._base_seq)
+        r = self.last_release        # a release from before the checkpoint stays undoable after a replay (by ids)
+        release = None if r is None else {
+            "team": r["team"], "slot": r["slot"], "penalty": dataclasses.replace(r["penalty"]),
+            "mis": [dict(m) for m in r["mis"]], "obj": r["penalty"].pid, "goal": r.get("goal"),
+            "pulled": [p.pid for p in r.get("pulled", [])]}
+        self._pen_base = {"t": self._last_elapsed, "chain": self._chain_seq, "release": release,
+                          "teams": [self._copy_team(t) for t in (self.home, self.guest)]}
+        self._pen_actions, self._applied = list(keep), 0
+
+    def _new_id(self) -> tuple:
+        """The id of a penalty or 10-min row the current action creates: the same in every replay of that action."""
+        self._k += 1
+        return (self._aid, self._k)
+
+    def _begin(self) -> None:
+        if not self._replaying:
+            self._aid_seq += 1
+            self._aid, self._k = self._aid_seq, 0
+
+    def _record(self, op: str, kw: dict, guard: tuple | None = None) -> None:
+        """A penalty action of the operator happened now (at the game time the penalties stand at). It goes after every
+        action that has happened and before those that wait for a later game time."""
+        if self._replaying:
+            return
+        self._pen_actions.insert(self._applied, _Act(self._pen_time(), self._aid, op, kw, guard))
+        self._applied += 1
+
+    @staticmethod
+    def _slot_guard(t: Team, slot: int | None) -> tuple | None:
+        p = t.penalties[slot] if slot is not None else None
+        if p is not None and not p.active:
+            return ("free", slot)           # a hand fill (or a no-op) of a free slot: never onto a penalty that took it
+        return ("slot", p.pid) if p is not None and p.pid is not None else None
+
+    @staticmethod
+    def _row_guard(t: Team, row: int) -> tuple | None:
+        mid = t.mis_meta[row].get("mid")
+        return ("row", mid) if t.misconducts[row] > 0 and mid is not None else None
+
+    def _apply(self, act: _Act) -> None:
+        """Do a recorded action again, at the game time the penalties stand at. It goes to the slot or row of what it
+        targeted (found by id); if that is not there (it starts later, or was ended), it does nothing."""
+        kw = dict(act.kw)
+        if act.op == "clear_release":
+            # the take-back of the newest goal: only the release of an older goal goes, never one of a later goal
+            # (not the one a recorded undo still waits for: the operator's undo wins)
+            r = self.last_release
+            if r is not None and (r.get("goal") is None or r["goal"] < kw["goal"]) and not any(
+                    a.op == "undo_release" and a.guard == ("goal", r.get("goal"))
+                    for a in self._pen_actions[self._applied:]):
+                self.last_release = None
+            return
+        if act.guard is not None and act.guard[0] == "goal":
+            r = self.last_release          # an undo applies only to the release of its own goal
+            if r is None or r.get("goal") != act.guard[1]:
+                log.debug("penalty action %s skipped: the release of its goal is not there", act.op)
+                return
+        elif act.guard is not None and act.guard[0] == "free":
+            t = self.team(kw["team"])
+            if t.penalties[act.guard[1]].active:
+                if not self._fill_elsewhere(act, t, kw):
+                    log.debug("penalty action %s skipped: slot %s is taken at game time %.2f", act.op, act.guard[1],
+                              self._last_elapsed)
+                return
+        elif act.guard is not None:
+            kind, ident = act.guard
+            t = self.team(kw["team"])
+            key = "slot" if kind == "slot" else "row"
+            ids = ([p.pid if p.active else None for p in t.penalties] if kind == "slot"
+                   else [m.get("mid") if t.misconducts[i] > 0 else None for i, m in enumerate(t.mis_meta)])
+            if ids[kw[key]] != ident:
+                if ident not in ids:
+                    log.debug("penalty action %s skipped: its target %s is not there at game time %.2f", act.op, ident,
+                              self._last_elapsed)
+                    return
+                kw[key] = ids.index(ident)
+        self._replaying, self._aid, self._k = True, act.aid, 0
+        try:
+            if act.op == "goal":
+                self._replay_goal(**kw)
+            else:
+                # the board's own implementation, never an instance wrapper (the journal's): replaying writes no line
+                getattr(type(self), act.op)(self, **kw)
+        except Exception as e:          # the board differs from when it was made (an action entered before it)
+            log.debug("penalty action %s not applied again: %s", act.op, e)
+        finally:
+            self._replaying = False
+
+    def _fill_elsewhere(self, act: _Act, t: Team, kw: dict) -> bool:
+        """A hand fill whose slot has been taken since (a clock set back, a penalty entered at an earlier time): it is
+        never lost and never written over the penalty in the slot. It goes to a free slot, else to the head of the queue
+        (like an undo release). True: it was a fill and is placed; False: it is no fill (nothing to place)."""
+        if act.op == "edit_penalty" and kw["remaining"] is not None and kw["remaining"] > 0:
+            seconds, number = float(kw["remaining"]), kw["number"] if kw["set_number"] else None
+            hold, name = bool(kw["hold"]), kw["name"] or ""
+        elif act.op == "set_penalty" and kw["minutes"] > 0:
+            seconds, number, hold, name = kw["minutes"] * 60, kw["number"], False, ""
+        else:
+            return False
+        self._aid, self._k = act.aid, 0
+        p = Penalty(number, seconds, seconds, hold=hold, name=name, pid=self._new_id())
+        free = next((i for i, s in enumerate(t.penalties) if not s.active), None)
+        if free is None:
+            t.queue.insert(0, p)
+        else:
+            p.remaining = self._align(seconds)
+            t.penalties[free] = p
+        return True
+
+    def _play(self, start: float, end: float) -> None:
+        """Run the penalties from game time ``start`` to ``end``: the recorded actions whose game time is reached happen
+        at their time, in order, and the penalties run on between them (_run_penalties_to)."""
+        cur = start
+        while self._applied < len(self._pen_actions):
+            act = self._pen_actions[self._applied]
+            if act.at > end + EPS:
+                break
+            self._applied += 1
+            at = max(cur, min(act.at, end))
+            self._run_penalties_to(cur, at)
+            cur = self._last_elapsed = at
+            self._apply(act)
+        self._run_penalties_to(cur, end)
+        self._last_elapsed = end
+
+    def _run_penalties_to(self, start: float, end: float) -> None:
+        """Run the penalties from game time ``start`` to ``end`` one expiry at a time, so every expiry happens at its own
+        game time and what starts there (the queue, a 2+2 second minor, a 10) runs from it, however many expiries in a
+        row the step passes. A tick and a clock set both run this way (#71)."""
+        cur = start
+        while end - cur > EPS:
+            nxt = min(end, self._next_expiry(cur))
+            if nxt <= cur:
+                nxt = min(end, cur + EPS)
+            self._last_elapsed = nxt
+            self._advance_penalties(nxt - cur, cur, nxt)
+            cur = nxt
+
+    def _next_expiry(self, at: float) -> float:
+        """The game time the first counting penalty time runs out, seen from game time ``at`` (inf: none counts)."""
+        ends = [at + self._align(p.remaining, at) for t in (self.home, self.guest) for p in t.penalties if p.active]
+        ends += [at + self._align(t.misconducts[i], at) for t in (self.home, self.guest) for i in range(2)
+                 if t.misconducts[i] > 0 and not t.mis_waiting(i)]
+        return min(ends, default=math.inf)
+
+    def _penalties_follow_clock(self) -> bool:
+        """A clock set is a correction of the game time the penalties run on: in a period that is open (also in a
+        timeout or a break in the middle of the period) and after the end of the game (undo_period_end reopens it)."""
+        return self.phase in ("game", "final") or (self.phase == "intermission" and self.intermission_resumes)
+
+    def _stash(self) -> tuple:
+        return (self._applied, self._chain_seq, self.last_release, self._last_elapsed, self.version,
+                [(t.penalties, t.queue, t.misconducts, t.mis_meta) for t in (self.home, self.guest)])
+
+    def _unstash(self, s: tuple) -> None:
+        self._applied, self._chain_seq, self.last_release, self._last_elapsed, self.version = s[:5]
+        for t, (a, b, c, d) in zip((self.home, self.guest), s[5]):
+            t.penalties, t.queue, t.misconducts, t.mis_meta = a, b, c, d
+
+    def _replay_to(self, to: float) -> None:
+        """The penalties at game time ``to``: restore the checkpoint and play it forward to ``to`` with the recorded
+        actions up to then. What the operator did after ``to`` waits (a penalty entered later is not shown and starts
+        with its full time when the game time reaches its start, as in hockey-online)."""
+        base = self._pen_base
+        self._chain_seq = base["chain"]
+        for t, c in zip((self.home, self.guest), base["teams"]):
+            self._load_team(t, c)
+        self.last_release, self._applied = self._base_release(base), 0
+        self._last_elapsed = base["t"]
+        self._play(base["t"], to)
+
+    def _base_release(self, base: dict) -> dict | None:
+        """The release of the checkpoint again, on the restored penalties (found by id)."""
+        r = base["release"]
+        if r is None:
+            return None
+        t = self.team(r["team"])
+        slots = [p for p in t.penalties if p.active]
+        return {"team": r["team"], "slot": r["slot"], "penalty": dataclasses.replace(r["penalty"]),
+                "mis": [dict(m) for m in r["mis"]], "goal": r.get("goal"),
+                "obj": next((p for p in slots if p.pid is not None and p.pid == r["obj"]), None),
+                "pulled": [p for p in slots if p.pid is not None and p.pid in r["pulled"]]}
+
+    def _set_back(self, now: float, to: float) -> list | None:
+        """The clock goes back from game time ``now`` to ``to``. None: done by replay. A list: the penalties could not be
+        played again (``to`` is before the checkpoint: after a restore, a length change or a period start; or a failure),
+        they got the capped fallback (every counting time ``now - to`` more, never above its length, no structural undo)
+        and the list is the actions still to happen; the caller makes a new checkpoint."""
+        if to >= self._pen_base["t"] - EPS:
+            stash = self._stash()
+            try:
+                self._replay_to(to)
+                return None
+            except Exception:
+                log.exception("clock set back: replaying the penalties failed, capped fallback")
+                self._unstash(stash)
+        d = now - to
+        for t in (self.home, self.guest):
+            for p in t.penalties:
+                if p.active:
+                    p.remaining = self._capped(p.remaining + d, p.length, p.remaining)
+            for i in range(2):
+                m = t.misconducts[i]
+                if m > 0 and not t.mis_waiting(i):
+                    t.misconducts[i] = self._capped(m + d, t.mis_meta[i]["length"], m)
+        return self._pen_actions[self._applied:]
+
+    @staticmethod
+    def _capped(value: float, length: float, now: float = 0.0) -> float:
+        """``value`` never above the full time ``length`` (or above ``now``, a time the operator typed above it)."""
+        return min(value, max(float(length or 0.0), now)) if length else value
+
+    def _signature(self) -> tuple:
+        """The penalties as the panel shows them (whole seconds), to compare two boards."""
+        def sec(x: float) -> int:
+            return math.ceil(x - EPS) if x > 0 else 0
+
+        def pen(p: Penalty) -> tuple:
+            return (p.number, sec(p.remaining), sec(p.follow), sec(p.length), p.hold, p.name, p.chain)
+
+        return tuple((tuple(pen(p) if p.active else None for p in t.penalties), tuple(pen(p) for p in t.queue),
+                      tuple((m["number"], m["name"], sec(t.misconducts[i]), t.mis_waiting(i), m["started"], m["chain"])
+                            if t.misconducts[i] > 0 else None for i, m in enumerate(t.mis_meta)))
+                     for t in (self.home, self.guest))
+
+    def _replay_matches(self) -> bool:
+        """Self-check: playing the checkpoint and the actions to the game time the penalties stand at gives the live
+        state. Nothing changes on the board; nothing is corrected when it differs (tests and debug logging only)."""
+        with self.lock:
+            live, stash, replaying = self._signature(), self._stash(), self._replaying
+            try:
+                self._replay_to(self._pen_time())
+                return self._signature() == live
+            finally:
+                self._replaying = replaying
+                self._unstash(stash)
+
+    # ---- penalty times locked to the clock -----------------------------------
+    def _to_next_second(self, elapsed: float | None = None) -> float:
+        """Game time until the clock shows its next second, in (EPS, 1 + EPS], at ``elapsed`` (default: the game time
+        the penalties are brought up to). Uses the same EPS as GameClock.shown and penalty_display."""
+        e = self._last_elapsed if elapsed is None else elapsed
+        if self.clock.count_down:
+            d = self.clock.period_length - e
+            return d - math.ceil(d - EPS) + 1
+        return math.floor(e + EPS) + 1 - e
+
+    def _align(self, seconds: float, elapsed: float | None = None) -> float:
+        """``seconds`` with the clock's sub-second phase, keeping the whole second it shows: a penalty of 2:00 entered
+        at 0:33.37 holds 1:59.63 and shows 1:59 when the clock shows 0:34. 0 stays 0."""
+        n = math.ceil(seconds - EPS)
+        return n - 1 + self._to_next_second(elapsed) if n > 0 else 0.0
+
+    def _snap(self, seconds: float, elapsed: float) -> float:
+        """The value with the clock's phase nearest to ``seconds`` (removes float drift; exact for a time that ran on
+        game time from an aligned value, also for a negative overshoot past expiry)."""
+        f = self._to_next_second(elapsed)
+        return round(seconds - f) + f
+
+    def _end(self, p: Penalty) -> None:
+        """End a penalty outside a tick; a 2+2 follow-up starts now, aligned."""
+        p.end()
+        if p.active:
+            p.remaining = self._align(p.remaining)
+
+    def _rephase(self) -> None:
+        """After a manual change of the game time (clock set, period end or start, overtime, restore): every counting
+        penalty keeps the second it shows and takes the clock's new phase. Waiting 10s keep their whole time."""
+        for t in (self.home, self.guest):
+            for p in t.penalties:
+                if p.active:
+                    p.remaining = self._align(p.remaining)
+            for i in range(2):
+                if t.misconducts[i] > 0 and not t.mis_waiting(i):
+                    t.misconducts[i] = self._align(t.misconducts[i])
+
+    def _refuse_if_final(self, what: str) -> None:
+        """Phase "final" is terminal. Its only exits are the explicit ones (undo_period_end, start_overtime and
+        start_shootout after a period end, a sudden-death goal taken back by its score, reset, preset change);
+        every other action that could leave it or move game time is refused with this error (server: 409)."""
+        if self.phase == "final":
+            raise ValueError(f"The game is over, {what} is not possible. Start a new game, or after a period end "
+                             "use the explicit \"Undo period end\", overtime or shootout.")
+
+    def set_period(self, value: int) -> None:
+        with self.lock:
+            self._refuse_if_final("changing the period")
+            self.period = value
+            if value != 1:
+                self._end_pregame()
+            self.touch()
+
+    def set_clock_display(self, seconds: float) -> None:
+        """A clock correction. It never changes the phase: reopening a period that ended is undo_period_end(). The
+        penalties follow the new game time (#71, _show_clock)."""
+        with self.lock:
+            self._show_clock(seconds, correction=True)
+            self.touch()
+
+    def set_period_length(self, seconds: float, keep_played: bool = False) -> None:
+        """Regular period length (game settings). After an overtime started, only the saved regular length changes
+        (restored on reset); the panel resends the shown overtime length, which changes nothing.
+        ``keep_played`` (the training's duration dialog, #110): the time already played stays, so the remaining time
+        grows or shrinks by the difference; a length at or below the played time ends the period."""
+        with self.lock:
+            if keep_played and self._regular_length is None and self.clock.count_down:
+                if self.clock.running:
+                    self._catch_up()
+                played = self.clock.elapsed()
+                if played >= float(seconds) - EPS and self._penalties_follow_clock():
+                    # Shrinking to or below the played time cuts the game time back to the new end: a clock correction
+                    # (recorded, replayed, #71), so the penalties stand at the new end and replay after an undo.
+                    self._show_clock(self.clock.period_length - float(seconds), correction=True)
+                    self.clock.period_length = float(seconds)
+                else:
+                    self.clock.period_length = float(seconds)
+                    self._show_clock(max(0.0, self.clock.period_length - played))
+                # A manual mid-period break ends the period like "Drittel beenden" in a break (once: end_period
+                # leaves the break, writes one period.end and one end horn).
+                if played >= self.clock.period_length - EPS and (
+                        self.phase == "game" or (self.phase == "intermission" and self.intermission_resumes)):
+                    self.end_period()
+                self.touch()
+                return
+            if self._regular_length is not None:
+                if seconds != self.clock.period_length:
+                    self._regular_length = float(seconds)
+            else:
+                fresh = self.clock.count_down and self.clock.elapsed() == 0     # nothing played: the full new length (#110)
+                shown = self.clock.display_seconds()
+                self.clock.period_length = float(seconds)
+                if fresh:
+                    shown = self.clock.period_length
+                self._show_clock(min(shown, self.clock.period_length))   # a settings change is no clock correction
+            self.touch()
+
+    # ---- game flow ------------------------------------------------------
+    def start_clock(self) -> None:
+        """No-op once the game is over (final, shootout): the clock must not run again after a sudden-death goal."""
+        with self.lock:
+            if self.phase in ("final", "shootout"):
+                return
+            if self.phase == "intermission":
+                if self.intermission_resumes:
+                    # A manual intermission in the middle of a period: start resumes the same period.
+                    self.intermission.cancel()
+                    self.intermission_resumes = False
+                    self.phase = "game"
+                    self._end_horned = False
+                else:
+                    self.next_period()
+            if self.timeout.active:
+                self.timeout.cancel()
+                self.timeout_team = None
+            self._end_pregame()      # the first start of the game clock is the faceoff: the pregame is over
+            self.clock.start()
+            self.touch()
+
+    def stop_clock(self) -> None:
+        with self.lock:
+            self.clock.stop()
+            self.touch()
+
+    def next_period(self) -> None:
+        with self.lock:
+            self._refuse_if_final("starting the next period")
+            if self.period >= self.periods:
+                if self.phase == "intermission":      # never a period beyond the last: that intermission is the end
+                    self.end_period()
+                return
+            self.intermission.cancel()
+            self.intermission_resumes = False
+            self.period = min(9, self.period + 1)
+            self._end_pregame()
+            self.phase = "game"
+            self._end_horned = False
+            self.clock.stop()
+            self.clock.set_elapsed(0)
+            self._last_elapsed = 0.0
+            self._rephase()
+            self._rebase()
+            self.touch()
+
+    def end_period(self, now: float | None = None) -> None:
+        """End the current period (clock expiry and the operator's "Drittel beenden"). Sounds the end horn once."""
+        with self.lock:
+            if self.phase in ("shootout", "final"):   # final is terminal: a repeated end keeps the reason as it is
+                return
+            was_running = self.clock.running
+            if was_running:
+                self._catch_up(now)     # a manual end: the penalties are from the last tick (a no-op in tick's own call)
+            stood = self._pen_time()
+            self.clock.stop(now)
+            self.clock.set_elapsed(self.clock.period_length, now)
+            self._last_elapsed = self.clock.period_length
+            if stood < self.clock.period_length - EPS:
+                self._pen_at = stood    # a manual end: the penalties stand where the period was ended (#71)
+            self.intermission_resumes = False
+            self._rephase()          # a manual end at 15:33.4: the penalties keep their seconds, phase of 20:00
+            if self.period >= self.periods:
+                self.intermission.cancel()      # the game is over: no countdown, no intermission_end horn after it
+                self._finish("period_end", overtime=self.overtime_active, now=now)
+                self.overtime_active = False
+            else:
+                self.phase = "intermission"
+                if self.intermission_s > 0:
+                    self.intermission.start(self.intermission_s, now)
+            # A running clock makes the engine send its own period-end sequence (with the board horn "e"), a
+            # stopped one does not: that manual end needs its own automatic horn, so the board sounds once.
+            self._end_horn("period_end" if was_running else "period_end_manual")
+            self.touch()
+
+    def undo_period_end(self) -> None:
+        """Reopen a period that ended by the clock or by "end period" (video review: the end came too early).
+        The clock stays stopped at the period end; the operator corrects the time and starts. Only for
+        final_reason "period_end": a sudden-death goal is taken back by its score, end game and shootout are final."""
+        with self.lock:
+            if self.phase != "final":
+                raise ValueError("No period end to undo: the game is not over.")
+            reason = self.final_reason
+            if reason != "period_end":
+                raise ValueError({
+                    "sudden_death": "The game ended with a sudden-death goal. Take that goal back (score minus one) "
+                                    "to resume the overtime.",
+                    "end_game": "The game was ended with \"End game\" and cannot be reopened.",
+                    "shootout": "The shootout decided the game; it cannot be reopened.",
+                }.get(reason, "It is not known how this game ended (older save), so the period end cannot be undone."))
+            overtime = self._final_overtime
+            self.clock.stop()
+            self.phase = "game"
+            self.overtime_active = overtime
+            self._end_horned = False
+            self.touch()
+
+    def _end_horn(self, reason: str) -> None:
+        """Three blasts at the end of a period, overtime, shootout. Once per period end."""
+        if self._end_horned:
+            return
+        self._end_horned = True
+        if self.horns.period_end or self.horns.shift_enabled:
+            self.horn("end", reason)
+
+    # ---- overtime and shootout -----------------------------------------
+    def start_overtime(self, minutes: float | None = None, sudden_death: bool = True) -> None:
+        """After the last period: one more period of ``minutes`` (preset default, else 5), clock stopped."""
+        with self.lock:
+            if self.phase != "final":
+                raise ValueError("overtime is only possible after the game ended")
+            if self.final_reason != "period_end":
+                raise ValueError("overtime is only possible after a period end, not after sudden death, "
+                                 "\"End game\" or a shootout")
+            if self.shootout_winner is not None:
+                raise ValueError("the shootout is decided")
+            if self.period < self.periods:
+                raise ValueError("overtime is only possible after the last period")
+            if self.period >= 9:
+                raise ValueError("no more periods possible")
+            if minutes is None:
+                minutes = self.preset.overtime_minutes or DEFAULT_OVERTIME_MINUTES
+            if minutes <= 0:
+                raise ValueError("overtime needs minutes")
+            if self._regular_length is None:
+                self._regular_length = self.clock.period_length
+            self.clock.stop()
+            self.clock.period_length = float(minutes) * 60
+            self.clock.set_elapsed(0)
+            self._last_elapsed = 0.0
+            self._rephase()
+            self._rebase()
+            self.intermission.cancel()
+            self.timeout.cancel()
+            self.timeout_team = None
+            self.period += 1
+            self.phase = "game"
+            self.overtime_active, self.overtime_sudden_death = True, bool(sudden_death)
+            self.overtime_minutes = float(minutes)
+            self.shootout_active = False
+            self._end_horned = False
+            self.touch()
+
+    def start_shootout(self) -> None:
+        with self.lock:
+            if self.phase != "final":
+                raise ValueError("a shootout is only possible after the game ended")
+            if self.final_reason != "period_end":
+                raise ValueError("a shootout is only possible after a period end, not after sudden death, "
+                                 "\"End game\" or a shootout")
+            if self.shootout_winner is not None:
+                raise ValueError("the shootout is decided")
+            self.clock.stop()
+            self.overtime_active = False
+            self.phase = "shootout"
+            self.shootout_active = True
+            self.shootout_order = []
+            self.shootout_attempts = {"home": [], "guest": []}
+            self.touch()
+
+    def attempt(self, team: str, scored: bool) -> None:
+        with self.lock:
+            key = "home" if self.team(team) is self.home else "guest"
+            if self.phase != "shootout":
+                raise ValueError("no shootout running")
+            if len(self.shootout_attempts[key]) >= MAX_SHOOTOUT_ATTEMPTS:
+                raise ValueError("too many shootout attempts")
+            self.shootout_attempts[key].append(bool(scored))
+            self.shootout_order.append(key)
+            self.touch()
+
+    def undo_attempt(self) -> None:
+        with self.lock:
+            if self.phase != "shootout":
+                raise ValueError("no shootout running")
+            if not self.shootout_order:
+                raise ValueError("no attempt to remove")
+            self.shootout_attempts[self.shootout_order.pop()].pop()
+            self.touch()
+
+    def finish_shootout(self, winner: str) -> None:
+        """DEB rule: the shootout winner gets one goal."""
+        with self.lock:
+            t = self.team(winner)
+            if self.phase != "shootout":
+                raise ValueError("no shootout running")
+            t.score = min(99, t.score + 1)
+            self.shootout_winner = "home" if t is self.home else "guest"
+            self.shootout_active = False
+            self._finish("shootout")
+            self._end_horned = False
+            self._end_horn("shootout_end")
+            self.touch()
+
+    def end_game(self) -> None:
+        """Final without further changes (ends a running overtime or shootout)."""
+        with self.lock:
+            if self.phase == "final":   # already over: keep the existing reason
+                return
+            self.clock.stop()
+            self.intermission.cancel()
+            self.overtime_active = False
+            self.shootout_active = False
+            self._finish("end_game")
+            self.touch()
+
+    def set_score(self, team: str, value: int) -> None:
+        with self.lock:
+            t = self.team(team)
+            delta = value - t.score
+            t.score = value
+            self._score_changed(t, delta)
+            self.touch()
+
+    def _score_changed(self, t: Team, delta: int) -> None:
+        """A goal in sudden death ends the game. Taking back exactly that goal (the scoring team goes from the
+        recorded score to one less) resumes the overtime with the clock stopped where it stopped at the goal.
+        The record is persisted (autosave) and only leaving "final" forgets it."""
+        g = self._sd_goal
+        if delta > 0 and self.overtime_active and self.overtime_sudden_death and self.phase == "game":
+            self.clock.stop()
+            self.overtime_active = False
+            self._end_horned = False
+            self._end_horn("overtime_goal")
+            self._finish("sudden_death", overtime=True,
+                         goal={"team": self._key(t), "score": t.score, "elapsed": self.clock.elapsed()})
+        elif (delta < 0 and self.phase == "final" and self.final_reason == "sudden_death" and g is not None
+              and g["team"] == self._key(t) and t.score - delta == g["score"] and t.score == g["score"] - 1):
+            self.phase = "game"
+            self.overtime_active = True
+            self._end_horned = False
+            self.clock.stop()
+            self.clock.set_elapsed(g["elapsed"])
+            prev, e = self._last_elapsed, self.clock.elapsed()
+            if e > prev:
+                self._play(prev, e)     # the penalties ran until the goal
+            self._last_elapsed = e
+            self._rephase()
+
+    def start_intermission(self, seconds: float | None = None) -> None:
+        with self.lock:
+            self._refuse_if_final("an intermission")
+            if self.phase != "intermission":
+                if self.clock.expired():     # the period is over (even if no tick saw it yet): that is its end
+                    self.end_period()
+                    if seconds is not None and self.phase == "intermission":
+                        self.intermission.start(seconds)      # the requested length, not the configured one
+                    return
+                self.intermission_resumes = True
+            self.clock.stop()
+            self.phase = "intermission"
+            self.intermission.start(self.intermission_s if seconds is None else seconds)
+            self.touch()
+
+    def call_timeout(self, team: str) -> None:
+        with self.lock:
+            t = self.team(team)
+            if t.timeouts_used >= self.timeouts_per_team:
+                raise ValueError("no timeout left" if self.timeouts_per_team else "no timeouts in this game mode")
+            self.clock.stop()
+            t.timeouts_used += 1
+            self.timeout_team = "home" if t is self.home else "guest"
+            self.timeout.start(self.timeout_s)
+            self.touch()
+
+    def goal(self, team: str, delta: int = 1) -> None:
+        with self.lock:
+            t, o = self.team(team), self.other(team)
+            before = t.score
+            t.score = max(0, min(99, t.score + delta))  # two digits on the board
+            self._begin()
+            if delta > 0:
+                self._goal_release(t, o, self.auto_release)
+                self._record("goal", {"team": self._key(t), "auto": self.auto_release})
+            elif t.score < before:
+                self._revoke(t, before - t.score)
+            self._score_changed(t, t.score - before)
+            self.touch()
+
+    def _goal_release(self, t: Team, o: Team, auto: bool) -> None:
+        """A goal of ``t``: undo only ever applies to the release of the latest goal; a power-play goal ends the shortest
+        running minor of the team that conceded (the rule is looked at again whenever the goal is played again)."""
+        self.last_release = None
+        if auto and t.strength_penalties() < o.strength_penalties():
+            minors = [(i, p) for i, p in enumerate(o.penalties)
+                      if p.active and not p.hold and p.length <= MINOR_S]
+            if minors:
+                i, _ = min(minors, key=lambda x: round(x[1].remaining * 1000))
+                self._release_slot(o, i)
+                self.last_release["goal"] = self._aid      # the goal (action id) whose release this is
+
+    def _revoke(self, t: Team, n: int) -> None:
+        """"Minus one" for ``t``: the goal the operator entered last is gone from the game, as in hockey-online, so it
+        releases nothing, now or when the game time reaches it again, and an "undo release" of it goes with it. It removes
+        the last entered goal of ``t`` (entry order, the order of the recorded actions' ids) from the recorded actions;
+        when that goal has happened, the board is played again to now, so the penalty it released runs again. When it was
+        the newest goal of all and had happened, it stays as a clear_release marker (with its id): no older goal's
+        release is on offer after it, but a later goal's release is. A score with no goal of this period behind it (an
+        earlier period) removes nothing; a typed score (set_score) never removes a goal."""
+        key, acts, resync, marked = self._key(t), self._pen_actions, False, None
+        for _ in range(n):
+            goals = [i for i, a in enumerate(acts) if a.op == "goal" and a.kw["team"] == key]
+            if not goals:
+                break
+            idx = max(goals, key=lambda i: acts[i].aid)
+            gid = acts[idx].aid
+            drop = {idx} | {i for i, a in enumerate(acts) if a.op == "undo_release" and a.guard == ("goal", gid)}
+            if idx < self._applied and gid == max(a.aid for a in acts if a.op == "goal"):
+                # a goal that waits was never on the board: its take-back clears nothing. The one that happened stays
+                # as a marker at its own place and game time, so the offer follows the play at every game time
+                drop.discard(idx)
+                acts[idx] = _Act(acts[idx].at, gid, "clear_release", {"goal": gid}, None)
+                resync, marked = True, max(marked or 0, gid)
+            for i in sorted(drop, reverse=True):
+                if i < self._applied:
+                    self._applied -= 1
+                    resync = True
+                del acts[i]
+        if resync:
+            stash, last = self._stash(), self._last_elapsed
+            try:
+                self._replay_to(self._pen_time())
+            except Exception:
+                log.exception("a goal taken back: replaying the penalties failed, they stay as they are")
+                self._unstash(stash)
+                r = self.last_release       # the marker did not run: an older goal's release is not on offer
+                if marked is not None and r is not None and (r.get("goal") is None or r["goal"] < marked):
+                    self.last_release = None
+            self._last_elapsed = last
+
+    def _release_slot(self, o: Team, i: int) -> None:
+        """A power-play goal ends the minor in slot ``i`` of the team that conceded; what that moves up is kept for undo."""
+        p = o.penalties[i]
+        saved = dataclasses.replace(p)
+        mis = [{"number": o.mis_meta[k]["number"], "chain": o.mis_meta[k].get("chain"),
+                "waiting": o.mis_waiting(k), "remaining": o.misconducts[k]} for k in range(2)]
+        self._end(p)
+        self.last_release = {"team": self._key(o), "slot": i, "penalty": saved, "mis": mis, "obj": p,
+                             "pulled": [o.penalties[k] for k in self._pull_queue(o)]}
+        if not self._replaying:
+            self.events.append({"type": "penalty_released", **self._release_info()})
+
+    def _replay_goal(self, team: str, auto: bool) -> None:
+        """A recorded goal again (the score stays): the power-play rule at this game time."""
+        self._goal_release(self.team(team), self.other(team), auto)
+
+    def _release_info(self) -> dict:
+        r = self.last_release
+        return {"team": r["team"], "slot": r["slot"], "number": r["penalty"].number,
+                "remaining": tenth_up(r["penalty"].remaining)}
+
+    def undo_release(self) -> None:
+        """Restore the penalty that the last goal released, with its remaining time."""
+        with self.lock:
+            r = self.last_release
+            if r is None:
+                raise ValueError("nothing to restore")
+            self._begin()
+            t = self.team(r["team"])
+            # only what the release moved up from the queue goes back there (a 2+2 continuing in its row does not)
+            for p in reversed(r.get("pulled", [])):
+                for i, s in enumerate(t.penalties):
+                    if s is p:
+                        t.penalties[i] = Penalty()
+                        if p.active:
+                            t.queue.insert(0, p)
+            # its row, unless a clock set has put another running penalty there since (#71): then a free row, or that
+            # penalty waits at the head of the queue. The released penalty's own 2+2 second minor is replaced.
+            slot = r["slot"]
+            cur = t.penalties[slot]
+            if cur.active and cur is not r.get("obj"):
+                free = next((k for k, s in enumerate(t.penalties) if not s.active), None)
+                if free is not None:
+                    slot = free
+                else:
+                    t.queue.insert(0, cur)
+            t.penalties[slot] = r["penalty"]
+            r["penalty"].remaining = self._align(r["penalty"].remaining)   # its time, in the clock's current phase
+            # a 10 that began counting because of the release goes back to what it was: waiting, with its time
+            # (only rows that were waiting at the release and have counted since; never a row added or running before)
+            for i, m in enumerate(r.get("mis", [])):
+                if (m["waiting"] and t.misconducts[i] > 0 and t.mis_meta[i]["number"] == m["number"]
+                        and t.mis_meta[i].get("chain") == m["chain"] and t.mis_meta[i]["started"]):
+                    t.mis_meta[i]["started"], t.misconducts[i] = False, m["remaining"]
+            self.last_release = None
+            self._record("undo_release", {}, ("goal", r.get("goal")) if r.get("goal") is not None else None)
+            self.touch()
+
+    @staticmethod
+    def _locate(t: Team, slot: int | None, pid: object) -> tuple[int | None, int | None]:
+        """(slot, None) or (None, queue index) of the penalty an edit or a clear names: its slot (0, 1) or its stable
+        ``pid`` (#121: a waiting penalty is named by its pid; one in a slot is found there too). ValueError when both or
+        neither are given, or when no running or waiting penalty has that pid (it was ended, or it is not there at the
+        game time of a replay)."""
+        if pid is None:
+            if slot is None:
+                raise ValueError("give slot or pid")
+            return slot, None
+        if slot is not None:
+            raise ValueError("give slot or pid, not both")
+        pid = tuple(pid)
+        for i, p in enumerate(t.penalties):
+            if p.active and p.pid == pid:
+                return i, None
+        for i, p in enumerate(t.queue):
+            if p.active and p.pid == pid:
+                return None, i
+        raise ValueError("that penalty is not there (it has ended)")
+
+    @staticmethod
+    def _edit_waiting(t: Team, i: int, remaining: float | None, adjust: float | None) -> None:
+        """A time edit of a waiting penalty (#121). It does not count, so its time is whole seconds (the clock's phase
+        comes when it moves up). Like a slot edit it changes only the remaining time, never ``length`` (which decides
+        power-play releasability). 0 (or adjusted to 0) removes it from the queue with a 2+2 second minor: it never
+        starts (hockey-online: a stop before the start)."""
+        p = t.queue[i]
+        if remaining is not None:
+            p.remaining = max(0.0, float(remaining))
+        if adjust is not None and p.active:
+            p.remaining = max(0.0, p.remaining + adjust)
+        if p.remaining <= EPS:
+            del t.queue[i]
+
+    def edit_penalty(self, team: str, slot: int | None = None, remaining: float | None = None, number: int | None = None,
+                     hold: bool | None = None, adjust: float | None = None, set_number: bool = False,
+                     name: str | None = None, pid: tuple | None = None) -> None:
+        """Manual correction of one penalty, named by its ``slot`` or its ``pid`` (a waiting penalty, #121).
+        ``remaining`` 0 clears the slot (a waiting penalty: removes it). Recorded like every penalty action (#71); one
+        named by pid is found by its pid again in a replay, wherever it is then (slot or queue)."""
+        with self.lock:
+            t = self.team(team)
+            slot, qi = self._locate(t, slot, pid)
+            self._begin()
+            guard = None if pid is not None else self._slot_guard(t, slot)
+            kw = {"team": team, "slot": slot if pid is None else None, "remaining": remaining, "number": number,
+                  "hold": hold, "adjust": adjust, "set_number": set_number, "name": name}
+            if pid is not None:
+                kw["pid"] = tuple(pid)
+            if qi is not None:
+                p = t.queue[qi]
+                if set_number:
+                    p.number = number
+                if hold is not None:
+                    p.hold = hold
+                if name is not None:
+                    p.name = name
+                self._edit_waiting(t, qi, remaining, adjust)
+                self._record("edit_penalty", kw, guard)
+                self.touch()
+                return
+            p = t.penalties[slot]
+            if remaining is not None:
+                if remaining <= 0:
+                    self._end(p)
+                else:
+                    if not p.active:
+                        p.length = remaining
+                        p.pid = self._new_id()     # typed into a free slot: a new penalty starts now
+                    p.remaining = self._align(remaining)       # typed whole seconds, the fraction of the clock
+            if adjust is not None and p.active:
+                p.remaining = self._align(max(0.0, p.remaining + adjust))
+                if not p.active:
+                    self._end(p)
+            if set_number:
+                p.number = number
+            if hold is not None and p.active:
+                p.hold = hold
+            if name is not None and p.active:
+                p.name = name
+            if not p.active:
+                self._pull_queue(t)
+            self._record("edit_penalty", kw, guard)
+            self.touch()
+
+    def edit_misconduct(self, team: str, row: int, remaining: float | None = None, number: int | None = None,
+                        adjust: float | None = None, set_number: bool = False, name: str | None = None) -> None:
+        """Manual correction of one 10-min row (lamp ``row`` + 1). ``remaining`` 0 clears the row."""
+        with self.lock:
+            t = self.team(team)
+            self._begin()
+            guard = self._row_guard(t, row)
+            kw = {"team": team, "row": row, "remaining": remaining, "number": number, "adjust": adjust,
+                  "set_number": set_number, "name": name}
+            if remaining is not None:
+                if remaining <= 0:
+                    t.clear_misconduct(row)
+                else:
+                    if t.misconducts[row] <= 0:
+                        t.mis_meta[row] = {**Team.blank_meta(), "length": float(remaining), "mid": self._new_id()}
+                    t.misconducts[row] = float(remaining)
+            if adjust is not None and t.misconducts[row] > 0:
+                t.misconducts[row] = max(0.0, t.misconducts[row] + adjust)
+                if t.misconducts[row] <= EPS:
+                    t.clear_misconduct(row)
+            if t.misconducts[row] > 0 and not t.mis_waiting(row):    # counting: the clock's phase; waiting: whole
+                t.misconducts[row] = self._align(t.misconducts[row])
+            if t.misconducts[row] > 0:
+                if set_number:
+                    t.mis_meta[row]["number"] = number
+                if name is not None:
+                    t.mis_meta[row]["name"] = name
+            self._record("edit_misconduct", kw, guard)
+            self.touch()
+
+    def clear_misconduct(self, team: str, row: int) -> None:
+        with self.lock:
+            t = self.team(team)
+            self._begin()
+            guard = self._row_guard(t, row)
+            t.clear_misconduct(row)
+            self._record("clear_misconduct", {"team": team, "row": row}, guard)
+            self.touch()
+
+    def add_penalty(self, team: str, minutes: float, number: int | None = None, double: bool = False,
+                    name: str = "", misconduct: bool = False) -> None:
+        """``double``: 2+2, both minors in one row, the second starts when the first ends. ``misconduct``: 2+10 in one
+        action, a 10-min row for the same player that waits until this penalty is served, chained even without a
+        number. A running penalty gets the clock's sub-second phase (whole seconds, the fraction follows the clock)."""
+        with self.lock:
+            t = self.team(team)
+            if misconduct and minutes >= 10:
+                raise ValueError("2+10: the misconduct goes with a penalty under 10 minutes")
+            self._begin()
+            if minutes >= 10:
+                i = t.put_misconduct(minutes * 60, number, name)
+                t.mis_meta[i]["mid"] = self._new_id()
+                if not t.mis_waiting(i):
+                    t.misconducts[i] = self._align(t.misconducts[i])
+            else:
+                chain = None
+                if misconduct:
+                    self._chain_seq += 1
+                    chain = self._chain_seq
+                p = Penalty(number, minutes * 60, minutes * 60, follow=minutes * 60 if double else 0.0, name=name,
+                            chain=chain, pid=self._new_id())
+                free = next((i for i, s in enumerate(t.penalties) if not s.active), None)
+                if free is None:
+                    t.queue.append(p)
+                else:
+                    p.remaining = self._align(p.remaining)
+                    t.penalties[free] = p
+                if misconduct:
+                    i = t.put_misconduct(10 * 60, number, name, chain=chain)
+                    t.mis_meta[i]["mid"] = self._new_id()
+            self._record("add_penalty", {"team": team, "minutes": minutes, "number": number, "double": double,
+                                         "name": name, "misconduct": misconduct})
+            self.touch()
+
+    def clear_penalty(self, team: str, slot: int | None = None, pid: tuple | None = None) -> None:
+        """End a penalty by hand: the one in ``slot``, the waiting or running one with ``pid`` (#121; a waiting one is
+        removed from the queue, a 2+2 second minor with it), else the running one with the least time."""
+        with self.lock:
+            t = self.team(team)
+            qi = None
+            if pid is not None:
+                slot, qi = self._locate(t, None, pid)
+            self._begin()
+            guard = None if pid is not None else self._slot_guard(t, slot)
+            kw = {"team": team, "slot": slot if pid is None else None}
+            if pid is not None:
+                kw["pid"] = tuple(pid)
+            if qi is not None:
+                del t.queue[qi]
+            elif slot is None:
+                active = [p for p in t.penalties if p.active]
+                if active:
+                    self._end(min(active, key=lambda p: round(p.remaining * 1000)))
+            else:
+                self._end(t.penalties[slot])
+            self._pull_queue(t)
+            self._record("clear_penalty", kw, guard)
+            self.touch()
+
+    def set_penalty(self, team: str, slot: int, minutes: float, number: int | None) -> None:
+        with self.lock:
+            t = self.team(team)
+            self._begin()
+            guard = self._slot_guard(t, slot)
+            if minutes <= 0:
+                t.penalties[slot].clear()
+                self._pull_queue(t)
+            else:
+                old = t.penalties[slot]
+                # the slot keeps its chain: replacing a numberless 2+10 minor must not free its 10
+                t.penalties[slot] = Penalty(number, self._align(minutes * 60), minutes * 60,
+                                            chain=old.chain if old.active else None, pid=self._new_id())
+            self._record("set_penalty", {"team": team, "slot": slot, "minutes": minutes, "number": number}, guard)
+            self.touch()
+
+    def _pull_queue(self, t: Team, over: dict[int, float] | None = None) -> list[int]:
+        """Move queued penalties into free slots, each starting now with the clock's phase. Returns the slots filled.
+        In a tick, "now" is just after the expiry that freed the slot (a clock instant), so this is exact. ``over``:
+        per slot, how far (<= 0, game seconds) the tick ran past that expiry (a loop stall); the penalty starts at the
+        expiry, so it has that much less left."""
+        moved = []
+        for i, s in enumerate(t.penalties):
+            if not s.active and t.queue:
+                p = t.penalties[i] = t.queue.pop(0)
+                o = (over or {}).get(i, 0.0)
+                p.remaining = max(self._align(p.remaining, self._last_elapsed + o) + o,
+                                  self._to_next_second())    # (a stall longer than the penalty: its last second)
+                moved.append(i)
+        return moved
+
+    # ---- autosave -------------------------------------------------------
+    def is_pristine(self) -> bool:
+        """True for an untouched fresh game (nothing worth saving)."""
+        with self.lock:
+            def untouched(t: Team) -> bool:
+                return (t.score == 0 and t.misconduct_remaining == 0 and not t.ten_min_manual
+                        and t.timeouts_used == 0 and not t.queue and not t.active_penalties())
+            return (self.period == 1 and self.phase == "game" and not self.clock.running
+                    and self.clock.elapsed() == 0 and not self.intermission.active and not self.timeout.active
+                    and untouched(self.home) and untouched(self.guest))
+
+    def export_state(self) -> dict:
+        """Everything needed to resume the game after a restart. A running clock is saved as stopped."""
+        def pen(p: Penalty) -> dict:
+            return {"number": p.number, "remaining": p.remaining, "length": p.length, "hold": p.hold,
+                    "follow": p.follow, "name": p.name, "chain": p.chain}
+
+        def team(t: Team) -> dict:
+            return {"score": t.score, "misconducts": list(t.misconducts), "mis_meta": [{k: v for k, v in m.items() if k != "mid"} for m in t.mis_meta],
+                    "ten_min_manual": t.ten_min_manual, "timeouts_used": t.timeouts_used, "color": t.color,
+                    "penalties": [pen(p) for p in t.penalties], "queue": [pen(p) for p in t.queue]}
+
+        with self.lock:
+            now = time.monotonic()
+            # the saved clock and the saved penalties are of one instant: the last tick's (at most one step old). No
+            # catch-up here: moving the penalties outside tick() would skip the shift horn of that window.
+            saved_elapsed = self._last_elapsed if self.clock.running else self.clock.elapsed(now)
+            return {
+                "version": 1,
+                "preset": self.preset.key,
+                "settings": {"periods": self.periods, "period_length": self.clock.period_length,
+                             "count_down": self.clock.count_down, "intermission_s": self.intermission_s,
+                             "timeouts_per_team": self.timeouts_per_team, "timeout_s": self.timeout_s,
+                             "tenths_last_minute": self.tenths_last_minute},
+                "horns": vars(self.horns).copy(),
+                "clock_elapsed": saved_elapsed,
+                "period": self.period,
+                "phase": self.phase,
+                "auto_release": self.auto_release,
+                "intermission_remaining": self.intermission.remaining(now) if self.intermission.active else None,
+                "intermission_resumes": self.intermission_resumes and self.phase == "intermission",
+                "overtime": {"active": self.overtime_active, "sudden_death": self.overtime_sudden_death,
+                             "minutes": self.overtime_minutes, "regular_length": self._regular_length},
+                "shootout": {"active": self.shootout_active, "order": list(self.shootout_order),
+                             "home": list(self.shootout_attempts["home"]),
+                             "guest": list(self.shootout_attempts["guest"]), "winner": self.shootout_winner},
+                "final": {"reason": self.final_reason, "overtime": self._final_overtime,
+                          "goal": dict(self._sd_goal) if self._sd_goal else None},
+                "pregame": {"active": self.pregame_active, "mode": self.pregame_mode,
+                            "length": self.pregame_cd.length, "remaining": self.pregame_cd.remaining(now),
+                            "done": self.pregame_cd.done},
+                "home": team(self.home),
+                "guest": team(self.guest),
+            }
+
+    def import_state(self, d: dict) -> None:
+        """Load a dict from export_state. The clock comes back stopped."""
+        def chain(v: object) -> int | None:
+            return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+        def pen(x: dict) -> Penalty:
+            return Penalty(x.get("number"), float(x["remaining"]), float(x["length"]), bool(x.get("hold", False)),
+                           float(x.get("follow", 0.0)), str(x.get("name", "")), chain(x.get("chain")))
+
+        def team(x: dict, side: str) -> Team:
+            try:
+                color = valid_color(x.get("color"))
+            except ValueError:      # an older save, or anything unexpected: the side's default
+                color = DEFAULT_TEAM_COLORS[side]
+            slots = [pen(p) for p in x["penalties"]][:2]
+            slots += [Penalty() for _ in range(2 - len(slots))]
+            mis = [float(v) for v in x.get("misconducts", [x.get("misconduct_remaining", 0), 0])][:2]
+            mis += [0.0] * (2 - len(mis))
+            raw = list(x.get("mis_meta", []))[:2]
+            raw += [{} for _ in range(2 - len(raw))]
+            t = Team(int(x["score"]), mis, bool(x.get("ten_min_manual", False)),
+                     int(x.get("timeouts_used", 0)), slots, [pen(p) for p in x.get("queue", [])],
+                     [Team.blank_meta(), Team.blank_meta()], color)
+            for i, m in enumerate(raw):
+                meta = {k: m[k] for k in ("number", "name", "length") if k in m}
+                t.mis_meta[i] = {**Team.blank_meta(), **meta, "chain": chain(m.get("chain"))}
+                if "started" in m:
+                    t.mis_meta[i]["started"] = bool(m["started"])
+                elif "wait" in m:                               # save from before 2+10 chaining had "started"
+                    t.mis_meta[i]["started"] = not m["wait"]
+                else:
+                    t.mis_meta[i]["started"] = 0 < mis[i] < float(t.mis_meta[i]["length"] or 0)
+            return t
+
+        with self.lock:
+            s = d["settings"]
+            self.preset = self.find_preset(d["preset"]) or PRESETS[DEFAULT_PRESET]
+            self.clock = GameClock(float(s["period_length"]), bool(s["count_down"]))
+            self.periods = int(s["periods"])
+            self.intermission_s = float(s["intermission_s"])
+            self.timeouts_per_team = int(s["timeouts_per_team"])
+            self.timeout_s = int(s["timeout_s"])
+            self.tenths_last_minute = bool(s.get("tenths_last_minute", False))
+            for k, v in d.get("horns", {}).items():
+                if hasattr(self.horns, k):
+                    setattr(self.horns, k, v)
+            self.clock.set_elapsed(float(d["clock_elapsed"]))
+            self._last_elapsed = self.clock.elapsed()
+            self.period = int(d["period"])
+            self.phase = d["phase"]
+            self.auto_release = bool(d.get("auto_release", True))
+            self.home, self.guest = team(d["home"], "home"), team(d["guest"], "guest")
+            self.intermission_resumes = d.get("intermission_resumes") is True and self.phase == "intermission"
+            self.intermission.cancel()
+            if d.get("intermission_remaining"):
+                self.intermission.start(float(d["intermission_remaining"]))
+            self.timeout.cancel()
+            self.timeout_team = None
+            self.last_release = None
+            ot, so = d.get("overtime") or {}, d.get("shootout") or {}
+            self.overtime_active = bool(ot.get("active", False))
+            self.overtime_sudden_death = bool(ot.get("sudden_death", False))
+            self.overtime_minutes = float(ot.get("minutes", 0.0))
+            reg = ot.get("regular_length")
+            self._regular_length = float(reg) if reg is not None else None
+            self.shootout_active = bool(so.get("active", False))
+            self.shootout_attempts = {"home": [bool(v) for v in so.get("home", [])],
+                                      "guest": [bool(v) for v in so.get("guest", [])]}
+            self.shootout_order = [t for t in so.get("order", []) if t in ("home", "guest")]
+            self.shootout_winner = so.get("winner") if so.get("winner") in ("home", "guest") else None
+            self._import_final(d.get("final") or {})
+            self.final_at = -math.inf          # after a restart the final time was long visible: postgame at once
+            self._import_pregame(d.get("pregame"))
+            self._end_horned = self.phase != "game"
+            chains = [p.chain for t in (self.home, self.guest) for p in [*t.penalties, *t.queue] if p.chain is not None]
+            chains += [m["chain"] for t in (self.home, self.guest) for m in t.mis_meta if m["chain"] is not None]
+            self._chain_seq = max([self._chain_seq, *chains])
+            self._rephase()
+            self._rebase()              # the saved state is the checkpoint (the autosave format is unchanged)
+            self.touch()
+
+    def _import_pregame(self, pg: object) -> None:
+        """A save from before the pregame (no key) of an untouched game comes back as the pregame in clock mode (the
+        board showed the time of day before the update); one of a game under way, or anything unexpected, has no
+        pregame. The countdown comes back paused at its saved time, like the game clock comes back stopped."""
+        self._pregame, self.pregame_mode = False, "clock"
+        self.pregame_cd.reset(DEFAULT_PREGAME_MINUTES * 60)
+        if pg is None and self.is_pristine():
+            self._pregame = True
+            return
+        if not isinstance(pg, dict) or not pg.get("active"):
+            return
+        try:
+            length = min(3600.0, max(60.0, float(pg.get("length", DEFAULT_PREGAME_MINUTES * 60))))
+            left = float(pg.get("remaining", length))
+        except (TypeError, ValueError):
+            return
+        self._pregame = True
+        self.pregame_mode = pg.get("mode") if pg.get("mode") in PREGAME_MODES else "clock"
+        self.pregame_cd.restore(length, left, bool(pg.get("done", False)))
+
+    def _import_final(self, f: dict) -> None:
+        """An older save without it, or anything unexpected: no reason, so nothing can be reopened."""
+        reason = f.get("reason") if self.phase == "final" and f.get("reason") in FINAL_REASONS else None
+        goal = f.get("goal")
+        sd_goal = None
+        if reason == "sudden_death" and isinstance(goal, dict) and goal.get("team") in ("home", "guest"):
+            try:
+                sd_goal = {"team": goal["team"], "score": int(goal["score"]), "elapsed": float(goal["elapsed"])}
+            except (KeyError, TypeError, ValueError):
+                sd_goal = None
+        self.final_reason, self._final_overtime, self._sd_goal = None, False, None
+        if reason is not None:
+            self._finish(reason, overtime=bool(f.get("overtime", False)), goal=sd_goal)
+
+    # ---- time -----------------------------------------------------------
+    def tick(self, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            self.tick_at = now             # the instant the penalties are brought up to (readers snapshot at it)
+            elapsed = self.clock.elapsed(now)
+            delta = elapsed - self._last_elapsed
+            prev = self._last_elapsed
+            if delta > 0:
+                self._play(prev, elapsed)     # expiry by expiry: a loop stall is as exact as a clock set (#71)
+                if delta <= MANUAL_JUMP_S:
+                    self._shift_horn(prev, elapsed)
+                else:
+                    log.warning("loop stall: game clock moved %.1f s in one tick, penalties caught up", delta)
+            self._last_elapsed = elapsed
+            if self.clock.running and self.clock.expired(now):
+                self.end_period(now)   # sounds the end horn
+            if self.intermission.active and self.intermission.remaining(now) <= 0:
+                self.intermission.cancel()
+                if self.horns.intermission_end:
+                    self.horn("end", "intermission_end")
+                self.touch()
+            if self.timeout.active and self.timeout.remaining(now) <= 0:
+                self.timeout.cancel()
+                self.timeout_team = None
+                if self.horns.timeout_end:
+                    self.horn("short", "timeout_end")
+                self.touch()
+            cd = self.pregame_cd
+            if cd.running and cd.remaining(now) <= 0:
+                # warm-up over: the automatic horn once (done is terminal until reset), the board shows the game's
+                # starting time. Game time, periods, penalties and timeouts are not touched.
+                cd.expire()
+                self.horn("end", "pregame_end")
+                self.touch()
+
+    def _advance_penalties(self, dt: float, prev: float, elapsed: float) -> None:
+        """Run the penalties on from game time ``prev`` to ``elapsed`` (= self._last_elapsed). Every value is taken in
+        the clock's phase at ``prev`` (a no-op for an aligned value) and snapped to the phase at ``elapsed``, so all
+        penalty times stay locked to the clock and expire at a clock instant; what starts in this tick (2+2 follow-up,
+        a queued penalty, a 10 whose minor ended) starts at that instant."""
+        for team in (self.home, self.guest):
+            changed = False
+            blocked = [team.mis_blocked(i) for i in range(2)]
+            over: dict[int, float] = {}                # slot -> game seconds the tick ran past its expiry (<= 0)
+            ended: list[tuple[int | None, int | None, float]] = []     # (number, chain, overshoot) of minors done
+            for k, p in enumerate(team.penalties):
+                if p.active:
+                    left = self._snap(self._align(p.remaining, prev) - dt, elapsed)
+                    if left > EPS:
+                        p.remaining = left
+                        continue
+                    number, chain = p.number, p.chain
+                    p.end()
+                    changed = True
+                    if p.active:                       # 2+2: the second minor runs from the expiry of the first
+                        rest = self._snap(p.remaining + min(left, 0.0), elapsed)
+                        if rest > EPS:
+                            p.remaining = rest
+                        else:                          # (a loop stall longer than the second minor)
+                            p.clear()
+                            over[k] = rest
+                            ended.append((number, chain, rest))
+                    else:
+                        over[k] = min(left, 0.0)
+                        ended.append((number, chain, over[k]))
+            for i in range(2):
+                m = team.misconducts[i]
+                if m <= 0 or team.mis_waiting(i):
+                    continue
+                if not team.mis_meta[i]["started"] and blocked[i]:
+                    # its minor ended in this tick: it starts at that expiry (a clock instant, whole time shown) and
+                    # has run on since, like the follow-up of a 2+2
+                    n, c = team.mis_meta[i]["number"], team.mis_meta[i].get("chain")
+                    o = max((v for (en, ec, v) in ended if (n is not None and en == n) or (c is not None and ec == c)),
+                            default=0.0)
+                    left = self._snap(self._align(m, elapsed + o) + o, elapsed)
+                else:
+                    left = self._snap(self._align(m, prev) - dt, elapsed)
+                team.mis_meta[i]["started"] = True
+                if left > EPS:
+                    team.misconducts[i] = left
+                else:
+                    team.clear_misconduct(i)
+                    changed = True
+            if changed:
+                self._pull_queue(team, over)
+                self.touch()
+
+    def _shift_horn(self, prev: float, elapsed: float) -> None:
+        if not self.horns.shift_enabled:
+            return
+        iv = self.horns.shift_interval_s
+        if elapsed >= self.clock.period_length:
+            return  # period end horn wins
+        if int(elapsed // iv) > int(prev // iv):
+            self.horn("short", "shift")
+
+    def tenths_active(self, secs: float | None = None) -> bool:
+        """Last minute of a counting-down clock with the tenths option on."""
+        if secs is None:
+            secs = self.clock.display_seconds()
+        return self.tenths_last_minute and self.clock.count_down and 0 < secs < 60
+
+    # ---- output ---------------------------------------------------------
+    def snapshot(self, now: float | None = None) -> dict:
+        """``now``: the instant of the last tick (the engine passes it), so the clock and the penalty times shown
+        together are of the same game time."""
+        with self.lock:
+            now = time.monotonic() if now is None else now
+            secs = self.clock.display_seconds(now)
+            tenths = self.tenths_active(secs)
+            return {
+                "preset": self.preset.key,
+                "phase": self.phase,
+                "final_reason": self.final_reason if self.phase == "final" else None,
+                "clock": {
+                    "seconds": round(secs, 1),
+                    "elapsed": round(self.clock.elapsed(now), 1),
+                    "display": f"{int(secs)}.{int(secs * 10) % 10}" if tenths else fmt_clock(self.clock.shown(secs)),
+                    "tenths_last_minute": self.tenths_last_minute,
+                    "tenths_active": tenths,
+                    "running": self.clock.running,
+                    "count_down": self.clock.count_down,
+                    "period_length": self.clock.period_length,
+                },
+                "period": self.period,
+                "periods": self.periods,
+                "pristine": self.is_pristine(),      # the panel's "untouched game" (Zurück ins Pregame, no reset question)
+                "intermission": {"active": self.intermission.active,
+                                 "remaining": round(self.intermission.remaining(now), 1),
+                                 "display": fmt_clock(math.ceil(self.intermission.remaining(now))),
+                                 "length": self.intermission_s,
+                                 "resumes": self.intermission_resumes and self.phase == "intermission"},
+                "timeout": {"active": self.timeout.active, "team": self.timeout_team,
+                            "remaining": math.ceil(self.timeout.remaining(now)), "length": self.timeout_s,
+                            "per_team": self.timeouts_per_team},
+                "horns": vars(self.horns).copy(),
+                "auto_release": self.auto_release,
+                "last_release": self._release_info() if self.last_release else None,
+                "overtime": {"active": self.overtime_active, "sudden_death": self.overtime_active and self.overtime_sudden_death,
+                             "minutes": self.overtime_minutes if self.overtime_active else 0,
+                             "default_minutes": self.preset.overtime_minutes},
+                "shootout": {"active": self.shootout_active, "home": list(self.shootout_attempts["home"]),
+                             "guest": list(self.shootout_attempts["guest"]), "winner": self.shootout_winner},
+                "pregame": self._pregame_dict(now),
+                "postgame": {"active": self.phase == "final", "forced": self.postgame_clock_forced,
+                             "pending": self.decision_pending},
+                "tied": self.home.score == self.guest.score,
+                "powerplay": self._powerplay(),
+                "home": self._team_dict(self.home),
+                "guest": self._team_dict(self.guest),
+            }
+
+    def _pregame_dict(self, now: float) -> dict:
+        cd = self.pregame_cd
+        rem = cd.remaining(now)
+        return {"active": self.pregame_active, "mode": self.pregame_mode, "minutes": round(cd.length / 60),
+                "countdown": {"state": cd.state(now), "remaining": round(rem, 1), "length": cd.length,
+                              "display": fmt_clock(math.ceil(rem - EPS))}}
+
+    def _powerplay(self) -> dict:
+        """Read-only strength on ice (as hockey-online's chip). Skaters = 5 minus the counting penalties (a held
+        penalty and the 10-minute misconducts do not reduce the team), never below 3. ``next_change_s`` is when the
+        strength of either team next changes (None at even strength or when no running penalty will change it): the
+        running penalties are played forward with their 2+2 follow-ups and the queue, so an expiry that changes nothing
+        (a second minor takes over, a held penalty ends) is skipped. A goal that releases a minor is not predicted."""
+        sk = {n: max(3, 5 - t.strength_penalties()) for n, t in (("home", self.home), ("guest", self.guest))}
+        adv = "home" if sk["home"] > sk["guest"] else "guest" if sk["guest"] > sk["home"] else None
+        nxt = None
+        if adv:
+            times = [x for x in (self._strength_change_in(self.home), self._strength_change_in(self.guest)) if x is not None]
+            nxt = round(min(times), 1) if times else None
+        return {"home_skaters": sk["home"], "guest_skaters": sk["guest"], "advantage": adv, "next_change_s": nxt}
+
+    @staticmethod
+    def _strength_change_in(team: Team) -> float | None:
+        """Seconds until the skater count of ``team`` first differs from now, played forward on game time."""
+        slots = [[p.remaining, p.follow, p.hold] for p in team.penalties]          # [left, follow, hold]; left 0 = free
+        queue = [[p.remaining, p.follow, p.hold] for p in team.queue]
+        counting = lambda: sum(1 for r, _, h in slots if r > 0 and not h)
+        now_count, t = counting(), 0.0
+        while any(r > 0 for r, _, _ in slots):
+            dt = min(r for r, _, _ in slots if r > 0)
+            t += dt
+            for sl in slots:
+                if sl[0] > 0:
+                    sl[0] = max(0.0, sl[0] - dt)
+                    if sl[0] <= 1e-9:
+                        sl[0] = 0.0
+                        if sl[1] > 0:
+                            sl[0], sl[1] = sl[1], 0.0                              # 2+2: the second minor takes over
+            for sl in slots:
+                if sl[0] <= 0 and queue:
+                    sl[:] = queue.pop(0)
+            if max(3, 5 - counting()) != max(3, 5 - now_count):
+                return t
+        return None
+
+    @staticmethod
+    def _team_dict(team: Team) -> dict:
+        return {
+            "score": team.score,
+            "color": team.color,
+            "ten_min": team.ten_min,
+            "misconduct_remaining": tenth_up(team.misconduct_remaining),
+            "misconducts": [tenth_up(m) for m in team.misconducts],
+            "misconduct_rows": [{"number": team.mis_meta[i]["number"], "name": team.mis_meta[i]["name"],
+                                 "remaining": tenth_up(team.misconducts[i]), "length": team.mis_meta[i]["length"],
+                                 "waiting": team.mis_waiting(i), "lamp": team.lamp(i)} for i in range(2)],
+            "timeouts_used": team.timeouts_used,
+            "queued": len(team.queue),
+            # read-only, derived from team.queue in queue order (#121): the waiting penalties for the reserve row
+            "queued_penalties": [{"number": p.number, "remaining": tenth_up(p.remaining), "length": p.length,
+                                  "follow": p.follow, "hold": p.hold, "name": p.name,
+                                  "pid": list(p.pid) if p.pid is not None else None} for p in team.queue],
+            "penalties": [{"number": p.number, "remaining": tenth_up(p.remaining), "length": p.length,
+                           "hold": p.hold, "follow": p.follow, "name": p.name,
+                           "display": penalty_display(p.remaining)} for p in team.penalties],
+        }

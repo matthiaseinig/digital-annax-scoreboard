@@ -1,0 +1,38 @@
+// StadionUhr: what the service user may do without a password, nothing more.
+//  1. start the update unit (not stop, not restart, not any other unit)
+//  2. NetworkManager: add, change and delete ANY system connection (not only Wi-Fi: polkit cannot scope an action
+//     to one connection or connection type), activate and deactivate connections, switch the Wi-Fi radio, scan.
+//     The app only ever touches Wi-Fi profiles, but the service user could change wired settings too.
+//  3. start the log sync unit (stadionuhr-logsync.service: RAM journal to the card), run right before a power-off
+//  4. power the machine off (org.freedesktop.login1.power-off only: not reboot, not suspend, not the multiple-sessions
+//     or ignore-inhibit variants). The panel's "Herunterfahren" runs `systemctl poweroff` as the service user (issue #72).
+// Installed by deploy/install-units.sh to /etc/polkit-1/rules.d/ (__USER__ is replaced by the service user).
+polkit.addRule(function(action, subject) {
+  if (subject.user !== "__USER__") {
+    return polkit.Result.NOT_HANDLED;
+  }
+  if (action.id === "org.freedesktop.systemd1.manage-units" &&
+      action.lookup("unit") === "stadionuhr-update.service" &&
+      action.lookup("verb") === "start") {
+    return polkit.Result.YES;
+  }
+  if (action.id === "org.freedesktop.systemd1.manage-units" &&
+      action.lookup("unit") === "stadionuhr-logsync.service" &&
+      action.lookup("verb") === "start") {
+    return polkit.Result.YES;
+  }
+  if (action.id === "org.freedesktop.login1.power-off") {
+    return polkit.Result.YES;
+  }
+  var nm = [
+    "org.freedesktop.NetworkManager.settings.modify.system",
+    "org.freedesktop.NetworkManager.settings.modify.own",
+    "org.freedesktop.NetworkManager.network-control",
+    "org.freedesktop.NetworkManager.enable-disable-wifi",
+    "org.freedesktop.NetworkManager.wifi.scan"
+  ];
+  if (nm.indexOf(action.id) !== -1) {
+    return polkit.Result.YES;
+  }
+  return polkit.Result.NOT_HANDLED;
+});

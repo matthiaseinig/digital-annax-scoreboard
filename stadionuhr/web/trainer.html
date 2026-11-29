@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trainer">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="/trainer/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/panel/pwa/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/panel/pwa/icon-192.png">
+<title>StadionUhr Trainer</title>
+<!-- the trainer phone (issue #29) may load only /panel/ and /i18n/: everything else is 403 for it -->
+<link rel="stylesheet" href="/panel/panel.css">
+<link rel="stylesheet" href="/panel/hall.css">
+<link rel="stylesheet" href="/panel/trainer.css">
+</head>
+<body>
+<div id="app" class="app" data-bare="true" data-role="loading">
+  <main id="view" class="view" aria-live="polite"></main>
+</div>
+<div id="dialog-root"></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script type="module" src="/panel/trainer.js"></script>
+</body>
+</html>

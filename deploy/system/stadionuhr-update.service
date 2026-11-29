@@ -1,0 +1,18 @@
+[Unit]
+Description=StadionUhr: install a new version from GitHub (started from the admin page or "stadionuhr update")
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Runs as root so it can restart stadionuhr.service by itself; git and pip run as the service user (runuser).
+# Only the service user may start exactly this unit, see 50-stadionuhr.rules. The script is installed root-owned
+# by install-units.sh; it only accepts a commit the remote in /etc/stadionuhr/update.conf publishes right now.
+Type=oneshot
+ExecStart=/usr/local/lib/stadionuhr/update.sh /home/pi/StadionUhr __USER__
+# After a timeout kill (or any other end) the journal of an unfinished install is rolled back here.
+ExecStopPost=/usr/local/lib/stadionuhr/update.sh --recover /home/pi/StadionUhr __USER__
+# Larger than the sum of the inner timeouts of update.sh (ls-remote, fetch, verify, pip forward and back, two health
+# checks); tests/test_update_sh.py pins that. TERM rolls back, which may need another pip run: TimeoutStopSec.
+TimeoutStartSec=40min
+TimeoutStopSec=15min
+UnsetEnvironment=SU_DESTDIR SU_PORT SU_HEALTH_SECONDS

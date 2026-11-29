@@ -1,0 +1,234 @@
+[English](CONNECTING.md) | Deutsch
+
+# Alles anschließen: Anzeigetafel, Display, Licht, Lautsprecher, Handys, hockey-online, Eisplan
+
+Eine Seite für alles, womit sich die StadionUhr verbindet. Zuerst die Software installieren ([INSTALL.de.md](INSTALL.de.md)). Alle
+Adressen, Namen und Schlüssel unten sind Platzhalter: `192.168.1.50`, `<hostname>`, `<token>` und die Feed-Adresse durch die eigenen
+ersetzen. Wo etwas nicht an echter Hardware getestet wurde, steht **nicht an Hardware verifiziert**.
+
+![Alles, was sich mit der StadionUhr verbindet](connecting-network.svg)
+
+Inhalt:
+[1. Die ANNAX-Tafelleitungen (XP und XD)](#1-die-annax-tafelleitungen-xp-und-xd) |
+[2. Das Display](#2-das-display) |
+[3. Audioausgang zum Hallenmischpult](#3-audioausgang-zum-hallenmischpult) |
+[4. Showlicht (Daslight) und Hallenlicht (Shelly)](#4-showlicht-daslight-und-hallenlicht-shelly) |
+[5. Bluetooth: der Pi als Lautsprecher](#5-bluetooth-der-pi-als-lautsprecher) |
+[6. Handys: Bediener, Trainerseite, Notfall-Blatt](#6-handys-bediener-trainerseite-notfall-blatt) |
+[7. hockey-online](#7-hockey-online) |
+[8. Eisplan (Eiszeiten)](#8-eisplan-eiszeiten) |
+[9. Skripte und die API](#9-skripte-und-die-api)
+
+## 1. Die ANNAX-Tafelleitungen (XP und XD)
+
+Die ANNAX-Anzeigetafel wird über zwei serielle Leitungen angesteuert, 9600 Baud 8N1, RS-485:
+
+| Leitung | Überträgt | Pi-Pin (physischer Pin der Stiftleiste) | Gerät in der Software |
+|---|---|---|---|
+| **XP** (XP 280) | Uhr, Spielstand, Drittel, Hupe | Pin 8, GPIO14 (TX) | `/dev/serial0` |
+| **XD** (XD 280) | Strafen | Pin 7, GPIO4 (UART3 TX) | `/dev/ttyAMA3` |
+
+Die Pins stammen aus [HARDWARE.md](HARDWARE.md#wiring); das Signal selbst ist in [PROTOCOL.md](PROTOCOL.md) beschrieben. Der Pi
+treibt nie direkt eine ANNAX-Leitung: Zwischen den 3,3-V-Pins und den beiden Tafelbuchsen, die die ANNAX-Stecker aufnehmen, sitzt eine
+Interface-Platine mit zwei MAX485-RS-485-Leitungstreibern.
+
+![Verdrahtung: Pi-Stiftleiste, Interface-Platine, ANNAX-Buchsen](connecting-wiring.svg)
+
+| Stiftleisten-Pin | Signal | Geht zu |
+|---|---|---|
+| 4 | 5 V | Versorgung der Interface-Platine (die Platine reicht 5 V an das Display weiter) |
+| 9 und 14 | GND | Masse der Interface-Platine |
+| 8 | GPIO14 (TX) | MAX485 der XP-Leitung |
+| 7 | GPIO4 (UART3 TX) | MAX485 der XD-Leitung |
+
+**Nur Senden.** Im Spielbetrieb empfängt der Pi nie. DE und RE beider MAX485-Chips sind fest auf "Senden" gelegt, daher wird kein
+GPIO für die Richtungssteuerung gebraucht. Das bedeutet auch: Der Signal-Assistent und die Telegramm-Aufzeichnung funktionieren mit
+dieser Verdrahtung nicht; für die Aufzeichnung müssten DE und RE wieder auf Empfang geschaltet werden.
+
+**Softwareseite.** `deploy/install.sh` setzt `enable_uart=1` (XP auf dem Mini-UART, `/dev/serial0`) und `dtoverlay=uart3` (XD auf
+`/dev/ttyAMA3`) in `/boot/firmware/config.txt` und braucht einen Neustart. Prüfen mit `ls -l /dev/serial0 /dev/ttyAMA3`. Der Dienst
+wird als `stadionuhr serve --port /dev/serial0 --xd-port /dev/ttyAMA3` gestartet.
+
+**Variante: ein USB-RS-485-Adapter an der XD-Leitung** (empfohlen, wenn UART3 nicht genutzt werden kann; galvanisch getrennt ist
+besser, und an der Pi-Stiftleiste ist keine Verdrahtung nötig). Den festen Namen des Adapters in
+`/etc/systemd/system/stadionuhr.service` verwenden:
+
+```
+ExecStart=... serve --port /dev/serial0 --xd-port /dev/serial/by-id/usb-<adapter> --no-log
+```
+
+danach `sudo systemctl daemon-reload && sudo systemctl restart stadionuhr`. Fehlt der XD-Port, warnt der Dienst nur.
+
+**Sicher anschließen.**
+
+1. Den Pi ausschalten. Den **originalen Controller** (XP 280, und XD 280, falls genutzt) abziehen: Zwei Sender dürfen nie
+   gleichzeitig auf einer Leitung aktiv sein. **Nie einen Pi-GPIO direkt an eine ANNAX-Leitung anschließen.**
+2. Die ANNAX-Kabel in die Buchsen mit der Gravur XP und XD stecken.
+3. Einschalten. Der Dienst sendet ab jedem Start. Der Schalter **An die Tafel senden** (Admin > System) schaltet das Senden bis zum
+   nächsten Start aus.
+4. Ein Spiel starten: Die Tafel zeigt Uhr, Spielstand und Strafen. Die Hupe testen. Kommt nichts an, die Adern A und B prüfen
+   (vertauschte Adern invertieren die Bits), ob der originale Controller abgezogen ist, und `journalctl -u stadionuhr -f`.
+
+Der genaue elektrische Pegel auf der Leitung, Bias und Terminierung ohne angeschlossenen Controller sowie die KFV-Pinbelegung sind
+offene Punkte, die in [HARDWARE.md](HARDWARE.md#open-points) aufgelistet sind. Senden wurde auf beiden Leitungen an einer echten
+Tafel verifiziert; die Pinbelegung der Stecker wird auf dieser Seite nicht behandelt. Ein erster Test mit einer zweiten Person:
+[TEST-AM-PI.de.md](TEST-AM-PI.de.md). Zurück zum originalen Controller: den Pi ausschalten, die StadionUhr abziehen, den Controller
+wieder einstecken.
+
+## 2. Das Display
+
+Das Waveshare 10.1-DSI-TOUCH-A wird mit seinem **DSI-Flachbandkabel** an den DSI-Anschluss des Pi gesteckt (der Pi 4 hat einen,
+DSI1). Sein Stromkabel geht an die **Interface-Platine**, die die 5 V durchreicht; es wird nicht auf die Stiftleisten-Pins 2 und 6
+des Pi gesteckt. Das Panel ist ein Hochformat-Display (800 x 1280), daher dreht die Software es:
+
+1. `/boot/firmware/config.txt`, Abschnitt `[all]`: `dtoverlay=vc4-kms-v3d` und
+   `dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a`, danach neu starten ([INSTALL.de.md](INSTALL.de.md#4-display-einstellungen-configtxt)).
+2. Einmal `./deploy/kiosk.sh` ausführen und neu starten: Das Panel öffnet beim Start im Vollbild, und die Touch-Eingabe folgt der
+   Drehung.
+3. Admin > System > Karte Logo > **Bildschirm drehen** > 90 oder 270 Grad.
+
+Ein **zweiter Bildschirm** (ein HDMI-Monitor oder Fernseher als große Anzeigetafel) zeigt dieselbe Tafel: Am Panel **Mehr > Anzeige**
+öffnen, oder `http://<hostname>.local:8080/panel#board` in einem Browser auf diesem Bildschirm öffnen und **Vollbild** antippen. Ein
+Browser, der nicht gekoppelt ist, sieht nur die Live-Tafel, und genau das ist für einen Zuschauerbildschirm richtig.
+
+## 3. Audioausgang zum Hallenmischpult
+
+Die Musik und die Hupentöne spielen vom Pi über den **USB-Audioadapter** (3,5-mm-Klinke, dann ein Kabel 3,5 mm auf Cinch zum
+Mischpult). Das Panel wählt den Adapter als Ausgabegerät (Admin > Sounds > **Ausgabe**); der Dienst braucht `mpv` und eine laufende
+PipeWire-Sitzung (der Installer aktiviert dafür Lingering). Prüfen mit Admin > Sounds, dem Testton, oder `POST
+/api/sound/test_tone`. Details: [SOUND.de.md](SOUND.de.md). Nicht an Hardware verifiziert: Der Sound-Prozess auf einem echten Pi
+ist in diesem Dokument unter den auf dem Pi noch zu prüfenden Punkten aufgelistet.
+
+## 4. Showlicht (Daslight) und Hallenlicht (Shelly)
+
+Beides ist optional und setzt voraus, dass der Pi im selben Netzwerk wie das Licht ist. Mehr Details, die Regeln und das Protokoll:
+[LIGHTS.de.md](LIGHTS.de.md).
+
+**Daslight (Showlicht).** Der Pi ist eine weitere Fernbedienung für den Daslight-5-Laptop, wie die Handy-App. Der Laptop bleibt.
+
+1. Den Pi und den Daslight-Laptop im selben Subnetz betreiben (Daslight öffnet seinen Fernsteuer-Port nur auf der eigenen Adresse).
+   Dem Laptop eine DHCP-Reservierung geben, zum Beispiel `192.168.1.20`.
+2. Admin > **Licht** > **Daslight-PC**: **Suchen** antippen, den Laptop wählen (oder seine IP-Adresse eintippen) und **Speichern**.
+3. Unter **Zuordnung** die Touch-Tasten der eigenen Show den Rollen Torjubel (**Torjubel**), **Tor Links**, **Tor Rechts**,
+   **Mitte** und **Strafbank Heim** zuweisen und pro Rolle **Test** nutzen. Die Einlauf-Cues unter **Einlauf-Tasten** ergänzen.
+4. **Licht-Automatik** für jedes Spiel auf der Licht-Seite einschalten (sie ist pro Spiel auf Opt-in).
+
+![Daslight-Einrichtung in Admin > Licht](screenshots/admin-licht.png)
+
+**Shelly (Hallenlicht).** Ein Shelly-Relais hinter dem Wandschalter in der Sprecherkabine lässt das Panel das Hallenlicht schalten
+(bei den Einlauf- und Tor-Cues). Es ist nur lokales HTTP, keine Cloud, kein Konto.
+
+1. Den Shelly hinter dem Wandschalter verdrahten (für die Netzspannung eine Elektrofachkraft). Der Wandschalter funktioniert weiter.
+2. Den Shelly ins WLAN der Halle einbinden und ihm eine feste Adresse geben (eine DHCP-Reservierung oder eine statische IP im Shelly).
+3. Admin > Licht > **Hallenlicht (Shelly)**: die IP-Adresse eintragen (zum Beispiel `192.168.1.60`), die Generation (Shelly 1 oder 1PM
+   ist Gen 1; Plus, Pro und neuer ist Gen 2 und höher), den Kanal (0 bei einem Einkanal-Relais) und das Passwort, falls der Shelly
+   eines hat. Speichern, dann **Testen**.
+4. Den Webhook einrichten, damit ein Druck auf den Wandschalter sofort im Panel erscheint: In derselben Karte die Webhook-Adresse
+   erzeugen (wird einmal angezeigt, `http://192.168.1.50:8080/api/light/hall/hook/<secret>`) und sie im Shelly als Aktion (Gen 1)
+   oder Webhook (Gen 2 und höher) eintragen. Siehe [LIGHTS.de.md](LIGHTS.de.md#webhook-vom-shelly). Der Pi selbst sollte eine feste Adresse behalten
+   ([INSTALL.de.md](INSTALL.de.md#9-wlan-zu-hause-und-in-der-halle)), denn der Shelly ruft ihn über die Adresse auf.
+
+Nicht an Hardware verifiziert: Das Daslight-Protokoll und die Shelly-Aufrufe wurden gegen einen Simulator und die dokumentierten
+Schnittstellen entwickelt; beim ersten Mal in der Halle dem Hallentest in [LIGHTS.de.md](LIGHTS.de.md#hallentest-erstes-mal-in-der-halle) folgen.
+
+## 5. Bluetooth: der Pi als Lautsprecher
+
+Der Pi kann ein **Bluetooth-Lautsprecher** sein (A2DP-Sink, sichtbar als **Stadion**): Ein Handy verbindet sich, und seine Musik
+läuft über denselben Ausgang in die Halle, mit den Spielregeln (stumm, solange die Uhr läuft, leiser unter Hupen, still bei MUSIK
+STOPP). Nicht an Hardware verifiziert: Die Tests verwenden einen strikten Fake von BlueZ.
+
+1. Einmal auf dem Pi: `cd ~/StadionUhr && ./deploy/bluetooth.sh`. Es installiert BlueZ, das PipeWire-Bluetooth-Plugin und
+   `python3-dbus-next`, setzt den Namen `Stadion` und fügt den Dienstbenutzer zur Gruppe `bluetooth` hinzu. Nach einem Update erneut
+   ausführen. `--remove` nimmt die Audioregel wieder heraus.
+2. **Nur am Panel** koppeln: Musik > **Bluetooth / Handy** > **Neues Handy koppeln**. Der Pi ist 2 Minuten sichtbar. Am Handy
+   "Stadion" wählen; die sechs Ziffern, die das Panel zeigt, mit dem Handy vergleichen, am Panel **Annehmen** und am Handy "Koppeln"
+   antippen.
+3. Später verbindet sich das Handy von selbst wieder, oder vom Panel aus mit **Verbinden**. Immer nur ein Handy. **Trennen** und
+   **Entfernen** (löscht die Kopplung) sind in derselben Box.
+4. Musik am Handy abspielen. Zurück, Wiedergabe/Pause und Vor funktionieren vom Panel aus, wenn das Handy AVRCP anbietet; Titel und
+   Interpret werden angezeigt.
+
+Ein Bluetooth-Lautsprecher als **Ausgabe** (der Pi spielt per Bluetooth auf einen Lautsprecher) ist nicht Teil des Panels: den
+USB-Audioadapter und das Kabel nutzen ([Abschnitt 3](#3-audioausgang-zum-hallenmischpult)), oder ein Mischpult oder einen Verstärker
+mit eigenem Bluetooth-Eingang. Details und Fehlersuche: [SOUND.de.md](SOUND.de.md#bluetooth-optional).
+
+## 6. Handys: Bediener, Trainerseite, Notfall-Blatt
+
+Jeder im Hallennetzwerk kann `http://<hostname>.local:8080` (oder die IP-Adresse) öffnen und sieht die **Live-Tafel**. Zum Bedienen
+ist eine Kopplung nötig, die immer am Panel gestartet wird:
+
+* **Bediener-Handy oder -Tablet** (Zeitnehmer, Musik): Admin (PIN) > **Fernbedienung** zeigt einen QR-Code. Mit der Handykamera
+  scannen; das Gerät darf dann das Spiel bedienen. Jeder Code funktioniert nur einmal. Die Liste **Gekoppelte Geräte** zeigt die
+  gekoppelten Geräte, **Alle trennen** entfernt sie alle. Ein Laptop unter einer anderen Adresse (zum Beispiel nach einer Änderung der
+  festen Adresse) wird neu gekoppelt.
+
+  ![Handys koppeln in Admin > Fernbedienung](screenshots/admin-fernbedienung.png)
+
+* **Trainer-Handy:** Am Panel (oder an einem Bediener-Handy) **Trainer-Handy koppeln** nutzen: ein QR-Code, einmal und 10 Minuten
+  gültig, braucht keine PIN. Das Handy öffnet die Trainerseite: Sie startet von einer unberührten Tafel aus nur **Training**,
+  **Freier Lauf** und **Eiskunstlauf**, steuert die Musik (Playlists, Lautstärke, eigene Playlists) und das Hallenlicht, sonst
+  nichts. Ein laufendes Spiel sperrt sie. Die Seite lässt sich als Startbildschirm-App installieren und bleibt gekoppelt. Die
+  Trainerseite ist in [SCREENS.de.md](SCREENS.de.md#trainer-handy) gezeigt.
+* **Eismeister-Seite** (`#eismeister`, Mehr > **Eismeister**): die Handy-Seite für Musik, Freien Lauf, Eisdisco, Hupe und Licht, für
+  gekoppelte Handys. Admin > Fernbedienung bietet außerdem einen festen **Eismeister-Link** (ein Lesezeichen) für den Computer des
+  Eismeisters; wer ihn kennt, kann die Anlage bedienen, also nicht weitergeben.
+* **Notfall-Blatt:** Admin > **Notfall-Zugang** > **Notfall-Blatt erzeugen**. Fällt das Touch-Panel einmal aus, macht das
+  ausgedruckte Blatt (ein QR-Code, optional mit dem WLAN-QR-Code) jedes Handy, Tablet oder jeden Laptop im Hallen-WLAN zum Bediener.
+  Im Zeitnehmerhäuschen aufbewahren. Siehe [NOTFALL.de.md](NOTFALL.de.md).
+
+Gekoppelte Geräte werden in Admin > Fernbedienung widerrufen. `.local`-Namen werden auf manchen Android-Geräten nicht aufgelöst: Dann
+die auf dem Blatt gedruckte IP-Adresse nutzen und dem Pi eine feste Adresse geben.
+
+## 7. hockey-online
+
+[hockey-online](https://hockeyonline.app) ist eine eigenständige Online-App für die Spielführung. Die StadionUhr funktioniert auch
+ohne sie. Wenn beide genutzt werden, sind sie auf zwei Arten verbunden, beide vom Zeitnehmer am Panel gestartet:
+
+1. **Lesekanal.** Die StadionUhr liest das Spiel über die öffentlichen Routen von hockey-online mit einfachen HTTPS-GET-Anfragen:
+   Mannschaften, Farben, Wappen, Aufstellungen und die Live-Ereignisse. Über diesen Kanal wird nie etwas geschrieben. Auf der Seite
+   vor dem Spiel den Button **HockeyOnline** antippen, den Link der Live-Seite des Spiels oder die Spiel-ID eingeben (das Blatt
+   **Spiel verbinden**) und **Verbinden** antippen.
+2. **Relay-Verbindung als Zeitnehmer-Gerät.** Der Spielführer zeigt in hockey-online einen **Verbindungscode** (acht Zeichen,
+   angezeigt als `XXXX-XXXX`, 10 Minuten gültig, einmalig). Ihn in dasselbe Blatt eintippen. Die StadionUhr meldet dann die Spielzeit
+   sowie Beginn und Ende der Drittel über einen WebSocket an die App des Spielführers. **Stadionuhr trennen** trennt die Verbindung.
+
+Braucht nur eine ausgehende Internetverbindung (HTTPS und WebSocket); nichts verbindet sich von außen herein. Der Pi speichert den
+Verbindungs-Token in seiner Konfigurationsdatei (Modus 0600), schreibt ihn nie ins Log und zeigt ihn nie an. Ist das Relay nicht
+erreichbar, bleiben die Ergebnisse erhalten und werden erneut gesendet. Vollständiger Datenfluss, Zuverlässigkeit und Testspiele:
+[ARCHITECTURE.de.md](ARCHITECTURE.de.md#verbindung-zu-hockey-online). Die Routen für Skripte stehen in [API.de.md](API.de.md). Nicht an Hardware verifiziert: Die
+Relay-Verbindung wurde gegen das dokumentierte Protokoll entwickelt; vor einem echten Spiel mit einem Testspiel ausprobieren.
+
+## 8. Eisplan (Eiszeiten)
+
+Der Eisplan zeigt den heutigen Eisplan (Training, Spiele, öffentlicher Lauf) aus einem **ICS-Kalender-Feed** und bietet Einträge zur
+Übernahme in ein Spiel oder einen Modus an. Er braucht eine öffentliche `https`-Kalenderadresse (einen iCal-Link des Vereinskalenders);
+der Pi aktualisiert sie ein paar Mal am Tag und behält die letzte gute Kopie für den Offline-Betrieb.
+
+1. Im Kalenderdienst den iCal-(ICS-)Link des Eiskalenders erzeugen. **Als Geheimnis behandeln**: Solche Links enthalten meist einen
+   privaten Schlüssel.
+2. Admin > **System** > Karte **Eisplan**: die Adresse einfügen, zum Beispiel `https://example.invalid/calendar/<secret>.ics`, und
+   speichern. Nach dem Speichern wird die Adresse nie wieder angezeigt; **Entfernen** löscht sie.
+3. Das Panel zeigt **Eisplan heute**. Einträge können mit **Aus dem Eisplan übernehmen** ins Spiel übernommen werden.
+
+Regeln: nur Hostnamen (keine IP-Adressen), nur öffentliche Adressen (Namen, die auf private oder Loopback-Adressen auflösen, werden
+abgelehnt). Ein defekter Eintrag im Feed wird übersprungen, ohne die Aktualisierung scheitern zu lassen. Eine Konfigurationssicherung
+ohne Geheimnisse behält die aktuelle Adresse; eine Wiederherstellung, die Geheimnisse importiert, ersetzt sie, daher danach die
+Adresse neu setzen. Das Feed-Format, Aliase von Vereinsnamen und die Aktualisierungsregeln stehen in
+[EISPLAN-ANALYSE.md](EISPLAN-ANALYSE.md).
+
+## 9. Skripte und die API
+
+Skripte und Claude auf dem eigenen Computer nutzen **API-Tokens**: Admin > **API-Zugriff** > dem Token einen Namen geben >
+**Erstellen**. Der Token wird einmal angezeigt; kopieren. Ein Token kann alles, was der Admin kann, ohne die PIN, also privat halten
+und widerrufen (**Widerrufen**), wenn er nicht mehr gebraucht wird. **Sicherung herunterladen** lädt die Konfiguration als ZIP herunter
+(ohne PIN und Tokens).
+
+![Seite API-Tokens](screenshots/admin-api.png)
+
+```bash
+export STADIONUHR_URL=http://192.168.1.50:8080
+export STADIONUHR_TOKEN=<token>
+curl -H "Authorization: Bearer $STADIONUHR_TOKEN" $STADIONUHR_URL/api/admin/state
+```
+
+Jede Route steht in [API.de.md](API.de.md). Ein API-Token kann kein Update starten und den Pi nicht herunterfahren.

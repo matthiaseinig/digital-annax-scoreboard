@@ -1,0 +1,8 @@
+/var/log/stadionuhr/stadionuhr.log {
+    size 5M
+    rotate 3
+    compress
+    missingok
+    notifempty
+    copytruncate
+}

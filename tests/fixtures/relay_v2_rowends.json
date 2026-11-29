@@ -1,0 +1,6 @@
+[
+  {"scenario": "minor1_adjust", "body": {"target": "<target>", "gs": 30, "rowEnds": [140, 260]}},
+  {"scenario": "minor2_adjust", "body": {"target": "<target>", "gs": 150, "rowEnds": [230]}},
+  {"scenario": "cut_to_zero_in_minor1", "body": {"target": "<target>", "gs": 30, "rowEnds": [150]}},
+  {"scenario": "number_only", "body": {"target": "<target>", "gs": 40, "number": 9}}
+]

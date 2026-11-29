@@ -1,0 +1,326 @@
+[English](SCREENS.md) | Deutsch
+
+# Bildschirme: ein Leitfaden zur App
+
+Jeder Bildschirm des StadionUhr-Panels, wofür er da ist, seine Bedienelemente und die typischen Abläufe. Das Panel läuft auf dem
+Touch-Display des Pi und in jedem Browser im Hallennetzwerk (`http://<hostname>.local:8080/panel`); was ein Gerät darf, hängt davon
+ab, wie es gekoppelt ist ([CONNECTING.de.md](CONNECTING.de.md#6-handys-bediener-trainerseite-notfall-blatt)).
+
+Die App wird mit deutscher Oberfläche ausgeliefert. Die Buttons sind hier so zitiert, wie die App sie zeigt, zum Beispiel
+**Strafe**. Die Oberfläche lässt sich unter **Mehr** > **Sprache** auf Englisch umstellen. Die Screenshots zeigen fiktive Mannschaften
+(EV Nordstadt gegen EC Südhafen) auf dem Mock-Server; die Uhr, der Hinweis "Kein Audio-Player (mpv) installiert" und die leeren
+Playlists spiegeln also einen Rechner ohne Audio wider, keinen Fehler. Die Screenshots werden mit `scripts/screenshots.mjs`
+([../CONTRIBUTING.md](../CONTRIBUTING.md)) neu erzeugt.
+
+Inhalt:
+[Navigation](#navigation) |
+[Startseite](#startseite) |
+[Spielvorbereitung](#spielvorbereitung) |
+[Spiel](#spiel) |
+[Strafen](#strafen) |
+[Modus](#modus) |
+[Die Anzeige auf dem Display](#die-anzeige-auf-dem-display) |
+[Musik](#musik) |
+[Eisdisco und die Eismeister-Seite](#eisdisco-und-die-eismeister-seite) |
+[Licht](#licht) |
+[Mehr](#mehr) |
+[Admin](#admin) |
+[Trainer-Handy](#trainer-handy) |
+[Bildschirmschoner](#bildschirmschoner) |
+[Typische Abläufe](#typische-abläufe)
+
+## Navigation
+
+Die obere Leiste ist auf jedem Bildschirm außer dem Bildschirmschoner zu sehen:
+
+* **Start** (ganz links oder rechts, mit einem Türsymbol): zurück zur Startseite. Es beendet oder setzt das Spiel nie zurück und ist
+  gesperrt, solange die Spieluhr läuft.
+* Die Tabs **Spiel**, **Musik**, **Licht**, **Modus** und **Mehr**.
+* Bei breiteren Layouts (wie in den Admin-Screenshots): ein Play- oder Pause-Button für die Musik, der Lautstärke-Button, der
+  Lichtzustand, der **HUPE**-Button, die Uhrzeit und der Herunterfahren-Button.
+* Die Uhr rechts ist die Uhrzeit (sie braucht eine synchronisierte Systemuhr, siehe [INSTALL.de.md](INSTALL.de.md#8-erste-inbetriebnahme-und-admin)).
+* Ein Banner **Update verfügbar** erscheint, wenn eine neuere Version existiert ([UPDATING.de.md](UPDATING.de.md)).
+
+Ein Gerät, das nicht gekoppelt ist, ist ein Zuschauer: Es sieht nur die Live-Tafel und die Uhr, ohne Tabs.
+
+## Startseite
+
+![Startseite](screenshots/start.png)
+
+Hier beginnt jeder Abend: wählen, **was die Tafel tut**. Die Kacheln sind die Spielmodi **DEB Standard** (Senioren: 3 x 20 Minuten,
+Stoppzeit, 15 Minuten Pause, ein Timeout von 30 s pro Mannschaft; **Varianten** öffnet die Varianten), **Nachwuchs**,
+**Freundschaftsspiel**, **Hobby 2x30** und **Training mit Wechselhupe**, sowie die Musikmodi **Eisdisco**, **Freier Lauf**,
+**Eiskunstlauf** und **Training**. Ein Spielmodus öffnet die [Spielvorbereitung](#spielvorbereitung); ein Musikmodus öffnet seine
+[Musikseite](#eisdisco-und-die-eismeister-seite). Oben: der Button für das Shelly-Hallenlicht (hier "Shelly nicht eingerichtet"),
+**HUPE**, der Musikstatus mit **ABSPIELEN** und die Lautstärke. Solange ein Spiel auf der Tafel ist, bietet die Startseite **Zurück
+zum Spiel** und **Neues Spiel** an. **Herunterfahren** schaltet den Pi sauber aus ([INSTALL.de.md](INSTALL.de.md#12-herunterfahren-vom-panel)).
+
+## Spielvorbereitung
+
+![Spielvorbereitung](screenshots/pregame.png)
+
+Alles vor dem ersten Bully, auf dem Tab **Spiel**. In der Mitte zeigt die Tafel **AUFWÄRMEN** mit einer großen Uhr; **Uhrzeit** zeigt
+die Tageszeit auf der Anzeigetafel, **Countdown** zählt bis zum Start herunter (die Minuten mit - und + einstellen, **COUNTDOWN
+STARTEN** startet ihn, **Zurücksetzen** setzt zurück; bei 0:00 ertönt die Hupe und die Tafel zeigt den Spielbeginn). **HUPE** lässt
+die Hupe ertönen, **EINLAUF STARTEN** spielt die Einlaufmusik und das Einlauflicht. Unter **SPIEL EINRICHTEN**: **Mannschaften und
+Spielmodus** (die Seite [Modus](#modus)) und **HockeyOnline: Nicht verbunden**
+([CONNECTING.de.md](CONNECTING.de.md#7-hockey-online)). **SPIEL BEGINNEN** verlässt die Spielvorbereitung; die Spieluhr wird dann von
+Hand gestartet. Links: ein kleiner Musikplayer mit der Playlist und **Bluetooth / Handy**; rechts: die Lichtsteuerung (**Lichtsteuerung**
+automatisch für Tor und Torjubel, die Einlauf-Buttons **Intro**, **Einlauf 1**, **Einlauf 2** und **Licht aus**).
+
+## Spiel
+
+![Spielseite](screenshots/spiel.png)
+
+Die Seite, auf der der Zeitnehmer lebt, der Tab **Spiel**. Layout: die Heimmannschaft links, der Gast rechts, die Spieluhr in der Mitte.
+
+| Bedienelement | Was es tut |
+|---|---|
+| **START** / **Pause** (der große Button) | startet und stoppt die Spieluhr. Vor einem Drittel steht dort **Start Drittel** |
+| **- / +** neben jedem Spielstand | ein Tor zurücknehmen oder hinzufügen. Ein Tor spielt auch den Torsound und das Torlicht, wenn sie an sind |
+| **Drittel beenden** | beendet das aktuelle Drittel, mit einer Bestätigung (siehe [Abläufe](#typische-abläufe)). Danach **Nächstes Drittel** |
+| **Uhr stellen** | korrigiert die Spielzeit |
+| **Spielmodus ändern** | öffnet die Seite [Modus](#modus) |
+| **Auszeit** (eine pro Mannschaft) | startet die Auszeit der Mannschaft; der Button wird zu **Auszeit beenden (30 s)**, solange sie läuft. Der Mannschaftskopf zeigt **Auszeit: 1** (verbleibende Auszeiten) |
+| **Strafe** (eine pro Mannschaft) | öffnet den Strafendialog ([Strafen](#strafen)); die Strafenzeilen darüber zeigen **#12 2:00** und so weiter |
+| **Alle Strafen** | öffnet die [Strafenseite](#strafen) |
+| **HUPE** | die Hupe an der Tafel: Sie ertönt, solange der Button gehalten wird (ein kurzes Tippen gibt einen kurzen Stoß; nach 10 s Dauerton pausiert sie) |
+| **MUSIK STOPP** | schaltet alles stumm und sperrt die Musik, bis sie freigegeben wird (die Musik ist außerdem stumm, solange die Uhr läuft) |
+| kleine Buttons über der Uhr | die Glühbirne und **Licht aus** (Licht), **Spiel** und **Verlauf** (Spielansicht und Verlauf der Ereignisse) |
+
+Die beiden "10 MIN"-Plätze unter den Strafen jeder Mannschaft sind die Plätze für 10-Minuten-Disziplinarstrafen, die nicht auf der Uhr
+laufen: "10 Min frei" heißt frei. Die Zeile unter der Uhr zeigt das Drittel (**P2**) und die Spielphase.
+
+## Strafen
+
+![Strafendialog](screenshots/strafe-neu.png)
+
+**Strafe** öffnet **Strafe eingeben**. Die Spielernummer auf dem Pad antippen (oder als **ohne Nummer** lassen), die Mannschaft wählen,
+dann die Strafe antippen: **2** (**Kleine Strafe**), **2+2** (doppelte Kleine Strafe), **2+10** (Kleine Strafe, dann Disziplinarstrafe),
+**5** (**Große Strafe**), **10** (**Disziplinarstrafe**), **5+SD** (Große Strafe plus Spieldauer-Disziplinarstrafe). Das Antippen trägt
+sie sofort ein. An einer Tastatur: Ziffern sind die Spielernummer, H oder G die Mannschaft, Enter gibt 2 Minuten.
+
+![Laufende Strafe bearbeiten](screenshots/strafe-bearbeiten.png)
+
+Eine Strafenzeile auf der Spielseite antippen, um sie zu bearbeiten: **-1:00**, **-10 s**, **-1 s**, **+1 s**, **+10 s**, **+1:00**
+ändern die Zeit; **Zeit eingeben** tippt die Zeit ein, **Nummer ändern** und **Name bearbeiten** ändern den Spieler; **Halten**
+stoppt das Ablaufen der Strafe (eine gehaltene Strafe behält ihren Platz), **Freigeben** beendet sie. **Folgestrafe für diesen
+Spieler**: **+ 2 Min** oder **+ 5 Min** wartet, bis eine Zeile frei ist. **Fertig** schließt den Dialog.
+
+![Strafenseite](screenshots/strafen.png)
+
+**Alle Strafen** zeigt beide Mannschaften nebeneinander: zwei Zeilen pro Mannschaft (**ZEILE 1**, **ZEILE 2**, die beiden Spieler,
+die gleichzeitig auf der Tafel absitzen), die wartenden Strafen, die 10-Minuten-Plätze und pro Zeile dieselben Zeit-Buttons sowie
+**Halten** oder **Freigeben**. Der Schalter **Automatische Freigabe** lässt ein Tor im Powerplay die kürzeste Kleine Strafe beenden;
+gehaltene Strafen bleiben. **Zurück** geht zum Spiel.
+
+## Modus
+
+![Modusseite](screenshots/modus.png)
+
+Der Tab **Modus** enthält die Einstellungen **dieses Spiels**, zum Beispiel **Senioren (DEB)** mit 3 x 20 Minuten: Anzahl der Drittel
+(**Drittel**), Minuten pro Drittel, Pause (**Pause (Min)**), Auszeiten pro Mannschaft und ihre Länge sowie die Zählrichtung
+(**Vorwärts**, **Rückwärts**; Zehntel in der letzten Minute nur bei Rückwärtszählung). **Übernehmen** speichert eine Änderung. Die
+mittlere Karte ist **Hupen**: die Wechselhupe (**Wechselhupe**, für Training mit festem Intervall) sowie die Hupe am Ende eines
+Drittels, einer Pause und einer Auszeit; darunter **Drittel korrigieren** (das auf der Tafel angezeigte Drittel korrigieren) und die
+vorsichtigen **Spiel zurücksetzen** und **Tafel leeren**. Die rechte Karte legt die beiden **Mannschaften** fest: Name, Kurzname, Farbe
+und Wappen. **Zurück zum Spiel** kehrt zurück; **Modus wechseln** ändert den Modus.
+
+![Mannschaftsauswahl](screenshots/modus-teamwahl.png)
+
+**Mannschaft wählen** öffnet die Mannschaftsbibliothek mit einem Suchfeld. **In Liga suchen** durchsucht die Ligadaten, **Eigenen Verein
+anlegen** fügt einen Verein mit Farbe und Wappen hinzu, **Schließen** schließt.
+
+## Die Anzeige auf dem Display
+
+![Die Tafelansicht](screenshots/anzeige.png)
+
+Die Vollbild-Anzeigetafel für einen zweiten Bildschirm oder einen Fernseher: Mannschaftsnamen und Farben, große Spielstände, die
+Spieluhr mit dem Drittel (**P2**) und die Strafenzeilen jeder Mannschaft unter ihrer Karte. Öffnen über **Mehr** > **Anzeige** oder
+mit der URL `http://<hostname>.local:8080/panel#board`, dann **Vollbild** antippen; **Zurück** verlässt sie. Ein nicht gekoppelter
+Browser zeigt diese Ansicht von selbst, was ein Zuschauerbildschirm braucht.
+
+## Musik
+
+![Musikseite](screenshots/musik.png)
+
+Der Tab **Musik** ist der Player. Oben der Player: Titel, Fortschritt, zurück, Wiedergabe oder Pause, weiter, Zufallswiedergabe und
+Wiederholen sowie der Lautstärkeregler. Darunter: die Quelle (**Playlists** mit der Playlist-Auswahl, **USB-Stick** und **Bluetooth /
+Handy**), die Titelliste der gewählten Playlist mit Ziehgriffen, Verschieben- und Löschen-Buttons, **Aus der Bibliothek** (aus der
+Bibliothek hinzufügen) und **Playlists verwalten**. Ereignismusik (Einlauf, Tor, Hupe) kommt aus den Regeln in Admin > Sounds. Regeln
+wie "stumm, solange die Uhr läuft" und die Sperre **MUSIK STOPP** stehen in [SOUND.de.md](SOUND.de.md).
+
+## Eisdisco und die Eismeister-Seite
+
+![Eisdisco](screenshots/eisdisco.png)
+
+Ein Musikmodus (Startseite: **Eisdisco**, **Freier Lauf**, **Eiskunstlauf**, **Training**) zeigt die Tageszeit auf der Anzeigetafel,
+spielt eine Playlist mit Zufallswiedergabe und Wiederholen und hält **HUPE** bereit. **Beenden** stoppt den Modus und kehrt zur
+Startseite zurück. Der orange Hinweis sagt, dass die Tageszeit erst angezeigt werden kann, wenn die Uhr synchronisiert ist.
+
+![Eismeister-Seite](screenshots/eismeister.png)
+
+**Mehr** > **Eismeister** ist die Seite für das Handy des Eismeisters: Sie startet **Freier Lauf**, **Eiskunstlauf**, **Training** oder
+**Eisdisco**, beendet den Modus (**Beenden**), spielt die Hupe und steuert die Musik und **Licht-Automatik**. **Gerät koppeln** zeigt
+den QR-Code. Solange die Tafel im **Leerlauf** ist, zeigt sie keine Tageszeit.
+
+## Licht
+
+![Lichtseite](screenshots/licht.png)
+
+Der Tab **Licht** ist die Seite des Bedieners für das Showlicht. Das Bild der Eisfläche zeigt die beiden Tore (**Tor Links**,
+**Tor Rechts**) und die Mitte (**Mitte**) und welche Seite angreift (hier "NOR greift an" im ersten Drittel). **Licht-Automatik**
+schaltet das automatische Torlicht und den Torjubel **für dieses Spiel** ein (sie ist nach jedem neuen Spiel aus). **Heim spielt im 1.
+Drittel** **links (Wertach)** oder **rechts (Waldstr.)** sagt dem System, welches Tor zu welcher Mannschaft gehört. Weiter unten: die
+Einlauf-Buttons und die vollständige Liste der Show-Buttons. Die Einrichtung (Daslight-Laptop, Rollen, Shelly) steht in Admin > Licht
+([unten](#admin), [LIGHTS.de.md](LIGHTS.de.md)). Das grüne "Verbunden" zeigt die Verbindung (hier der Simulator).
+
+## Mehr
+
+![Seite Mehr](screenshots/mehr.png)
+
+**Mehr** bündelt die Geräteeinstellungen: **Sprache** (Deutsch oder English), **Darstellung** (automatisch, hell, dunkel), **Dieses
+Gerät**: **Hupe hier abspielen** spielt die Hupe auch auf diesem Gerät, **Bildschirmtastatur** (automatisch, an, aus). Rechts:
+**Eismeister**, **Anzeige** (die Tafel), **Neues Spiel** (einen Modus wählen oder ein Spiel fortsetzen), **Übungsmodus** (ein Übungsspiel
+Schritt für Schritt, ohne hockey-online) und **Admin**.
+
+## Admin
+
+![Admin-Startseite](screenshots/admin.png)
+
+**Admin** liegt hinter der PIN (Standard `0000`, die gelbe Leiste fordert mit **PIN ändern** zum Ändern auf). Es sperrt sich nach 10
+Minuten selbst (**Sperrt in 9:58**); **Sperren** sperrt sofort. Die Kacheln:
+
+| Kachel | Wofür |
+|---|---|
+| **Fernbedienung** | Handys und Tablets als Bediener koppeln |
+| **Notfall-Zugang** | das Notfall-Blatt |
+| **API-Zugriff** | Tokens für Skripte, Sicherung |
+| **Signal-Assistent** | die Tasten eines anderen Controllers aufzeichnen |
+| **Eigene Befehle** | gelernte Telegramme als Buttons |
+| **Experimentell** | Effekte, Rohdaten, Aufzeichnungen |
+| **WLAN und Update** | WLAN, feste Adresse, neue Versionen |
+| **Licht** | Daslight-Laptop, Rollen, Einlauf-Buttons, Shelly |
+| **Sounds** | Bibliothek, Kacheln, Playlists, Ereignisse |
+| **System** | Senden, PIN, Version, Logo, Eisplan |
+
+### System
+
+![Admin, System](screenshots/admin-system.png)
+
+Karte **Tafel**: der Schalter **An die Tafel senden** (aus heißt, der Pi hört nur zu, bis zum nächsten Start) und die Gerätedaten
+(Adresse, Version, Transport, Rolle). Karte **Sicherheit**: **PIN ändern**, **Sperren**. Karte **System-Zustand**: CPU-Temperatur,
+Last, freier Speicherplatz. Weiter unten: **Vereinslogo (Bildschirmschoner)** mit **Bildschirm drehen**, **Eisplan**
+([CONNECTING.de.md](CONNECTING.de.md#8-eisplan-eiszeiten)) und **Spielort**.
+
+### Fernbedienung
+
+![Admin, Fernbedienung](screenshots/admin-fernbedienung.png)
+
+Ein QR-Code: Mit einem Handy scannen, und das Handy darf das Spiel bedienen; jeder Code funktioniert nur einmal, **Neuer Code** erzeugt
+den nächsten. **Gekoppelte Geräte** listet die gekoppelten Geräte (**Alle trennen** hebt alle Kopplungen auf). **Eismeister-Link für den
+Computer** erzeugt einen festen Link für den Browser des Eismeisters. (Das Wort "null" neben den Buttons ist ein Anzeigefehler der
+aktuellen Version.)
+
+### Notfall-Zugang
+
+![Admin, Notfall-Zugang](screenshots/admin-notfall.png)
+
+**Notfall-Blatt erzeugen** erstellt das Blatt mit dem QR-Code, der jedes Gerät zum Bediener macht, wenn das Touch-Display ausfällt. Der
+Code wird nur direkt nach der Erstellung angezeigt; ein neues Blatt macht das alte ungültig. **Mit dem Notfall-Blatt gekoppelt** listet
+die Geräte, die es genutzt haben. Die Anleitung des Vereins: [NOTFALL.de.md](NOTFALL.de.md).
+
+### API-Zugriff
+
+![Admin, API-Zugriff](screenshots/admin-api.png)
+
+**Neuer Token**: einen Namen eintippen (zum Beispiel "Scoreboard script") und **Erstellen**. Der Token wird einmal angezeigt;
+**Tokens** listet sie mit der letzten Nutzung und **Widerrufen**. **Sicherung**: **Sicherung herunterladen** lädt die Konfiguration
+als ZIP ohne PIN und Tokens herunter, **API-Referenz** öffnet [API.de.md](API.de.md).
+
+### WLAN und Update
+
+![Admin, WLAN und Update](screenshots/admin-wlan-update.png)
+
+Karte **WLAN**: Funk an oder aus, **Netzwerke suchen**, **Verstecktes Netzwerk**. Karte **Feste Adresse**: **Diese Adresse behalten**,
+**Adresse eingeben**, **Zurück zu DHCP**. Karte **Update**: **Installiert**, **Neueste Version**, **Zuletzt geprüft**, **Was ist neu**,
+**Jetzt prüfen** und **Update installieren**. Der Screenshot zeigt eine fiktive neuere Version. Wie Updates funktionieren:
+[UPDATING.de.md](UPDATING.de.md). Die WLAN-Karte sagt "NetworkManager ist nicht installiert" nur auf dem Mock-Server.
+
+### Licht (Einrichtung)
+
+![Admin, Licht](screenshots/admin-licht.png)
+
+**Daslight-PC**: die Adresse des Laptops (**Suchen**, **Speichern**, **Neu verbinden**). **Zuordnung**: welche Touch-Taste der Show
+welche Rolle übernimmt (**Torjubel**, **Tor Links**, **Tor Rechts**, **Mitte**, **Strafbank Heim**), mit einem Status ("gefunden",
+"fehlt") und **Test** pro Rolle. Weiter unten: die Einlauf-Buttons, die Regeln und Zeiten, die Modi und das Shelly-Hallenlicht.
+
+### Sounds
+
+![Admin, Sounds](screenshots/admin-sounds.png)
+
+Tabs **Bibliothek**, **Kacheln** (Kacheln des Soundboards), **Playlists**, **Ereignisse** (welche Musik bei welchem Spielereignis
+spielt), **Import** und **Ausgabe** (Ausgabegerät, Ducking). Die Bibliothek nimmt **Dateien wählen**, **ZIP hochladen** oder Drag and
+Drop (mp3, ogg, wav, m4a, flac) und importiert von einem **USB-Stick**.
+
+### Signal-Assistent
+
+![Admin, Signal-Assistent](screenshots/admin-signal.png)
+
+Misst, was ein Controller an die Anzeigetafel sendet: eine Taste am Original drücken, die Telegramme aufzeichnen, notieren, was die Tafel
+zeigt. **Empfang** zeigt, ob Telegramme pro Leitung ankommen (**Leitung XP**, **Leitung XD**). Der gelbe Hinweis ist wichtig: Der
+Empfang braucht die Empfangsverdrahtung, im Spielbetrieb (nur Senden) kommt nichts an. **Neues Gerät** und die Vorlage **Unbekanntes
+Steuergerät** führen Schritt für Schritt, und **Export (ZIP)** gibt das Ergebnis weiter. Siehe [SIGNAL-ASSISTANT.de.md](SIGNAL-ASSISTANT.de.md).
+
+## Trainer-Handy
+
+![Trainerseite am Handy](screenshots/trainer-handy.png)
+
+Die Seite, die ein Handy bekommt, wenn es als **Trainer** gekoppelt ist (**Trainer-Handy koppeln**, siehe
+[CONNECTING.de.md](CONNECTING.de.md#6-handys-bediener-trainerseite-notfall-blatt)). Sie startet **Training**, **Freier Lauf** oder
+**Eiskunstlauf** von einer unberührten Tafel aus (**Beenden** beendet es), steuert die Musik (Player, **Musik stoppen**,
+Playlist-Auswahl) und das Hallenlicht, sonst nichts. Solange ein Spiel oder eine Eisdisco die Tafel belegt, sind die Buttons aus.
+
+## Bildschirmschoner
+
+![Bildschirmschoner](screenshots/bildschirmschoner.png)
+
+Nach 10 Minuten ohne Berührung (Einstellung in Admin > System) wird das Display schwarz mit dem wandernden Vereinslogo, das es vor
+Einbrennen schützt. Eine Berührung weckt es und löst darunter nichts aus. Er startet nicht, solange die Tafelansicht oder die
+Eismeister-Seite geöffnet ist.
+
+## Typische Abläufe
+
+**Ein Spiel starten.**
+
+1. **Start** > die Modus-Kachel wählen (zum Beispiel **DEB Standard**). Die Spielvorbereitung öffnet sich.
+2. **Mannschaften und Spielmodus**: die Mannschaften wählen (**Mannschaft wählen**), Drittel und Zeiten prüfen, **Zurück zum Spiel**.
+3. Optional: **HockeyOnline** (das Spiel verknüpfen), **Lichtsteuerung** an, **COUNTDOWN STARTEN** fürs Aufwärmen, **EINLAUF STARTEN**.
+4. **SPIEL BEGINNEN**, dann **START** beim Bully. Die Uhr läuft; die Tafel zeigt Uhr, Spielstand und Strafen.
+
+**Tore und Strafen.** **+** für die Mannschaft antippen, die getroffen hat. Für eine Strafe **Strafe** der Mannschaft antippen, die
+Nummer, dann die Strafen-Kachel. Zum späteren Ändern die Zeile antippen; um alles zu sehen, **Alle Strafen** nutzen. **Halten**
+verhindert das Ablaufen einer Strafe (zum Beispiel bei einer verzögerten Strafe), **Freigeben** gibt sie frei.
+
+**Auszeiten.** **Auszeit** der Mannschaft antippen, solange die Uhr steht. Die Auszeit läuft (standardmäßig 30 s) und endet von selbst
+mit der Hupe, oder früher mit **Auszeit beenden**. Die verbleibenden Auszeiten stehen im Mannschaftskopf.
+
+**Ende eines Drittels.** Bei 0:00 ertönt die Hupe (wenn im Modus aktiviert). **Drittel beenden** antippen und bestätigen ("Drittel 1
+jetzt beenden?"). Die Pausenuhr läuft; **Nächstes Drittel** und **START** starten das nächste Drittel. Zu früh beendet? **Drittelende
+rückgängig** bringt das Drittel zurück, die Uhr steht am Ende: die Zeit korrigieren, dann starten. Steht es nach dem letzten Drittel
+unentschieden, fragt die App **Unentschieden: Verlängerung oder Penaltyschießen?** (Verlängerung mit Minuten oder **Sudden Death**,
+oder Penaltyschießen); **Spiel beenden** schließt das Spiel ab.
+
+**Musik.** Vor und zwischen den Dritteln: der Tab **Musik**, eine Playlist wählen, abspielen. Einlauf-, Tor- und Hupentöne folgen den
+Ereignisregeln. Die Musik ist stumm, solange die Uhr läuft, und kommt zurück, wenn sie stoppt; **MUSIK STOPP** schaltet sofort alles
+stumm. Ein Handy kann mit **Bluetooth / Handy** über den Pi spielen ([CONNECTING.de.md](CONNECTING.de.md#5-bluetooth-der-pi-als-lautsprecher)).
+
+**Licht.** Tab **Licht** > **Licht-Automatik** für dieses Spiel an; Tore lösen dann das Torlicht und den Jubel aus. Einlauf-Buttons
+und **Licht aus** sind auf derselben Seite. Einmalige Einrichtung in Admin > Licht.
+
+**Admin.** **Mehr** > **Admin** > PIN. Zuerst die PIN ändern. Typische Aufgaben: ein Handy koppeln (**Fernbedienung**), das
+Notfall-Blatt drucken (**Notfall-Zugang**), das Vereinslogo hochladen und das Display drehen (**System**), ein Update installieren
+(**WLAN und Update**), die Soundbibliothek pflegen (**Sounds**). Mit **Sperren** wieder sperren.
+
+**Nach dem Spiel.** **Spiel beenden**, dann **Start** > **Neues Spiel**. Ein Update oder ein Herunterfahren ([INSTALL.de.md](INSTALL.de.md#12-herunterfahren-vom-panel))
+wird abgelehnt, solange ein Spiel auf der Tafel ist.

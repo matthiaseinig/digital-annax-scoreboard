@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="de" translate="no" data-theme="dark">
+<head>
+<!-- first thing: no white flash before panel.css is there (issue #54) -->
+<style>html{background:#000;color-scheme:dark}</style>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<!-- no pinch or double-tap zoom on the touch panel -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>StadionUhr</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="StadionUhr">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<!-- boot placeholder (issue #103): the same look as deploy/kiosk/loading.html (logo, "Wird geladen"), inline, until app.js has rendered its first page and removes #boot -->
+<style>
+  #boot { position: fixed; inset: 0; z-index: 2147483647; background: #000; color: #e6e6e6; cursor: none;
+          font-family: "DejaVu Sans", "Bitstream Vera Sans", sans-serif; }
+  #boot-box { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); line-height: 0; }
+  /* fixed box: the text does not jump when the (configurable) logo arrives or fails. 60vmin like loading.html where logo and text
+     fit; on a short screen (a phone in landscape) the box shrinks so the text below it stays on screen: the box is centred, so
+     half of it plus 40px margin plus the text (51px + padding) must fit in half the height, with a few px to spare */
+  #boot-logo { display: block; width: max(0px, min(60vmin, calc(100vh - 200px))); height: max(0px, min(60vmin, calc(100vh - 200px)));
+               object-fit: contain; }
+  #boot-text { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 40px; padding: 2px;
+               font-size: min(44px, 11vw); line-height: 51px; white-space: nowrap; }
+  #boot-text span { animation: 1.5s step-end infinite; }
+  /* the hint sits at the top edge (the logo box and the text are centred below it) and wraps: it fits 390x844, 800x480, 1024x600 */
+  #boot-hint { display: none; position: fixed; top: 2vh; left: 5vw; width: 90vw; max-width: 90vw; box-sizing: border-box;
+               font-size: clamp(16px, 3.2vw, 28px); line-height: 1.3; color: #b0b0b0; white-space: normal; text-align: center; }
+  #boot-d2 { animation-name: boot-d2; }
+  #boot-d3 { animation-name: boot-d3; }
+  @keyframes boot-d2 { 0% { visibility: hidden; } 33.333% { visibility: visible; } }
+  @keyframes boot-d3 { 0% { visibility: hidden; } 66.667% { visibility: visible; } }
+</style>
+<link rel="manifest" href="/eismeister/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/panel/pwa/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/panel/pwa/icon-192.png">
+<link rel="stylesheet" href="/panel/panel.css">
+<link rel="stylesheet" href="/panel/teampicker.css">
+<link rel="stylesheet" href="/panel/hall.css">
+<link rel="stylesheet" href="/panel/ho-ext.css">
+</head>
+<body>
+<div id="boot" role="status"><div id="boot-box"><img id="boot-logo" src="/api/logo" alt="" onerror="this.style.visibility='hidden'"><div id="boot-text">Wird geladen<span>.</span><span id="boot-d2">.</span><span id="boot-d3">.</span></div></div><div id="boot-hint">Steuerung startet nicht. Neu laden oder kurz warten.</div></div>
+<!-- fallback without any module JS: after 20 s (?bootwait=SECONDS for tests) show the hint; in kiosk mode reload at 30 s, then every 60 s. endBoot() in app.js stops it.
+     Defense in depth: once any app version (also one without endBoot, from a stale cache) has rendered a page into #view, this script
+     removes the placeholder by itself. While a reload is under way (__bootReloading) nothing resets the reload counter: the dying page
+     can still render (its aborted requests are swallowed) and must not undo the backoff -->
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), w = Math.min(20, Math.max(1, parseFloat(q.get('bootwait')) || 20)) * 1000, ids = [], n = 0, mo = null;
+  function stop() { ids.forEach(clearTimeout); ids = []; if (mo) { mo.disconnect(); mo = null; } }
+  ids.push(setTimeout(function () { var e = document.getElementById('boot-hint'); if (e) e.style.display = 'block'; }, w));
+  if (q.get('kiosk') === '1') {
+    try { n = +sessionStorage.getItem('bootTries') || 0; } catch (e) { /* no storage */ }
+    ids.push(setTimeout(function () {
+      window.__bootReloading = true;
+      try { sessionStorage.setItem('bootTries', String(n + 1)); } catch (e) { /* no storage */ }
+      location.reload();
+    }, (n === 0 ? 1.5 : 3) * w));
+  }
+  window.__bootStop = stop;
+  function rendered() {
+    var v = document.getElementById('view');
+    if (!v || !v.firstElementChild) return;   // nothing yet, or only boot()'s error text
+    stop();
+    if (!window.__bootReloading) try { sessionStorage.removeItem('bootTries'); } catch (e) { /* no storage */ }
+    var b = document.getElementById('boot');
+    if (b) b.remove();
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    var v = document.getElementById('view');
+    if (!v || !document.getElementById('boot')) return;
+    rendered();
+    if (document.getElementById('boot')) { mo = new MutationObserver(rendered); mo.observe(v, {childList: true}); }
+  });
+})();
+</script>
+<div id="app" class="app" data-role="loading">
+  <nav id="tabbar" class="tabbar" aria-label="">
+    <button type="button" id="tab-home" class="tab tab-home" data-tab="start"><span data-i18n="tab.homeLabel">Start</span></button>
+    <button type="button" class="tab" data-tab="game"><span class="tab-icon" aria-hidden="true">&#9201;</span><span data-i18n="tab.game">Spiel</span></button>
+    <button type="button" class="tab" data-tab="sound"><span class="tab-icon" aria-hidden="true">&#9835;</span><span data-i18n="tab.sound">Musik</span></button>
+    <button type="button" class="tab" data-tab="light"><span class="tab-icon" aria-hidden="true">&#9728;</span><span data-i18n="tab.light">Licht</span></button>
+    <button type="button" class="tab" data-tab="mode"><span class="tab-icon" aria-hidden="true">&#9881;</span><span data-i18n="tab.mode">Modus</span></button>
+    <button type="button" class="tab" data-tab="more"><span class="tab-icon" aria-hidden="true">&#8943;</span><span data-i18n="tab.more">Mehr</span></button>
+    <div class="tab-status">
+      <button type="button" id="st-warn" class="chip chip-warn" hidden></button>
+      <time id="st-clock" class="tab-clock"></time>
+    </div>
+  </nav>
+  <main id="view" class="view" aria-live="polite"></main>
+</div>
+<div id="dialog-root"></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script type="module" src="/panel/app.js"></script>
+</body>
+</html>

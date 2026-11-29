@@ -1,0 +1,3111 @@
+"""HTTP API, WebSocket and web UI."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import copy
+import datetime as dt
+import io
+import json
+import logging
+import os
+import re
+import socket
+import threading
+import time
+import unicodedata
+from pathlib import Path
+from typing import Annotated, Callable, Literal
+
+import segno
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
+from starlette.concurrency import run_in_threadpool
+
+from . import crests, hdindex, hdkey, modememory, protocol, teams
+from .display_power import DisplayPower
+from .display_rotation import ALLOWED as ALLOWED_ROTATIONS, DisplayRotation, check_rotation
+from .auth import ADMIN_COOKIE, OP_COOKIE, OVERRIDE_PAIR_WINDOW_S, Auth, Identity, device_name, install_log_redaction, lan_ip
+from .capture import read_any
+from . import eismeister_link
+from .web_assets import PanelFiles, RevalidatedFiles, build_id, versioned_html
+from .config import Config
+from .engine import Engine
+from .presets import PRESETS, Preset
+from .resume import Resume
+from .state import DEFAULT_TEAM_COLORS
+from .wallclock import WallClock
+
+WEB = Path(__file__).parent / "web"
+INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})     # control, format (bidi, zero width), line and paragraph separators
+
+
+class ClockSet(BaseModel):
+    seconds: float | None = Field(None, ge=0)
+    display: str | None = Field(None, description="mm:ss")
+    count_down: bool | None = None
+    period_length: float | None = Field(None, gt=0, le=99 * 60 + 59)   # the board shows at most 99:59
+
+
+class ScoreChange(BaseModel):
+    team: str
+    delta: int | None = None
+    value: int | None = Field(None, ge=0, le=99)  # two digits on the board
+
+
+class PeriodSet(BaseModel):
+    value: int = Field(ge=0, le=9)  # small single digit between the scores
+
+
+class PenaltyAdd(BaseModel):
+    team: str
+    minutes: float = Field(2, gt=0, le=10)
+    number: int | None = Field(None, ge=0, le=99)
+    double: bool = Field(False, description="2+2: both minors in one row, the second starts when the first ends")
+    name: str = Field("", max_length=40, description="optional player name, never sent to the board")
+    misconduct: bool = Field(False, description="2+10 in one action: also a 10-min misconduct for the same player that "
+                                                "starts when this penalty is served (chained even without a number)")
+
+
+class PenaltySet(BaseModel):
+    team: str
+    slot: int = Field(ge=0, le=1)
+    number: int | None = Field(None, ge=0, le=99)
+    minutes: float = Field(2, ge=0, le=10)
+
+
+PID_DESC = ("the penalty's stable id from the snapshot (``queued_penalties[].pid``, #121): names a waiting penalty "
+            "(the reserve row), which has no slot; give it instead of ``slot``")
+
+
+class PenaltyEdit(BaseModel):
+    team: str
+    slot: int | None = Field(None, ge=0, le=1, description="the slot (0, 1); or give ``pid``")
+    pid: list[int] | None = Field(None, min_length=2, max_length=2, description=PID_DESC)
+    remaining: str | float | None = Field(None, description="mm:ss or seconds, 0 clears the slot")
+    adjust: float | None = Field(None, ge=-600, le=600, description="seconds to add or subtract")
+    number: int | None = Field(None, ge=0, le=99)
+    set_number: bool = False
+    hold: bool | None = None
+    name: str | None = Field(None, max_length=40, description="player name, empty string clears it")
+
+
+class MisconductEdit(BaseModel):
+    team: str
+    row: int = Field(ge=0, le=1, description="0 = lamp 1 (row 1), 1 = lamp 2 (row 2)")
+    remaining: str | float | None = Field(None, description="mm:ss or seconds, 0 clears the row")
+    adjust: float | None = Field(None, ge=-600, le=600)
+    number: int | None = Field(None, ge=0, le=99)
+    set_number: bool = False
+    name: str | None = Field(None, max_length=40)
+
+
+class MisconductClear(BaseModel):
+    team: str
+    row: int = Field(ge=0, le=1)
+
+
+class OvertimeStart(BaseModel):
+    minutes: float | None = Field(None, gt=0, le=30, description="default: the preset's overtime, else 5")
+    sudden_death: bool = True
+
+
+class ShootoutAttempt(BaseModel):
+    team: str
+    scored: bool
+
+
+class ShootoutFinish(BaseModel):
+    winner: str
+
+
+class AutoRelease(BaseModel):
+    on: bool
+
+
+class PenaltyClear(BaseModel):
+    team: str
+    slot: int | None = Field(None, ge=0, le=1, description="none (and no pid): the running penalty with the least time")
+    pid: list[int] | None = Field(None, min_length=2, max_length=2, description=PID_DESC)
+
+
+class TeamOnly(BaseModel):
+    team: str
+
+
+class TenMin(BaseModel):
+    team: str
+    on: bool
+
+
+class LogoUrl(BaseModel):
+    url: str = Field(min_length=8, max_length=500)
+
+
+class CrestUrl(BaseModel):
+    url: str = Field(min_length=8, max_length=500)
+
+
+class CrestPick(BaseModel):
+    id: str
+
+
+class TeamBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(None, max_length=teams.NAME_MAX)       # empty or null = back to the default label (Heim, Gast)
+    short: str | None = Field(None, max_length=teams.SHORT_MAX)
+    color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")     # "#rrggbb"; omitted or null = unchanged
+    ho_team_id: str | None = Field(None, max_length=64)  # set once hockey-online links the team (docs/REMOTE-WEBRTC.md)
+    # which jersey the team plays in this game: the club's home or away colour from the library, or a colour only for this
+    # game ("custom"). A ``color`` without ``jersey`` is a colour of this side only: on a club from the library it is the
+    # one-game colour ("custom"), the library is never changed by it.
+    jersey: Literal["home", "away", "custom"] | None = None
+    # no library field here (422 when sent): club data changes only by PATCH /api/teams/{club_id} (TeamLibEdit)
+
+
+class TeamLibEdit(BaseModel):
+    """The explicit library edit of one club by its id ("In der Bibliothek speichern", "Farbe als ... speichern"):
+    only the fields sent change. ``color_home`` / ``color_away`` are the club's jersey colours. null is refused."""
+    model_config = ConfigDict(extra="forbid")
+    short: str | None = Field(None, max_length=teams.SHORT_MAX)
+    abbr: str | None = Field(None, max_length=teams.ABBR_MAX)                  # hockeydata abbreviation (Türkheim = TUR)
+    aliases: list[Annotated[str, Field(max_length=teams.ALIAS_MAX)]] | None = Field(None, max_length=teams.ALIASES_MAX)
+    color_home: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    color_away: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class TokenNew(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=40, pattern=r"\S")
+
+
+class TeamPick(BaseModel):
+    id: str
+
+
+class BeginBody(BaseModel):
+    """"Spiel beginnen"; ``override``: begin although hockey-online is not Live ("Trotzdem beginnen")."""
+    model_config = ConfigDict(extra="forbid")
+    override: bool = False
+
+
+class MuteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on: bool
+
+
+class TeamNew(BaseModel):
+    """A club typed in by hand (picker: "Eigenen Verein anlegen"); it goes into the library, without a crest."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=teams.NAME_MAX)
+    short: str = Field("", max_length=teams.SHORT_MAX)
+    color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")      # sent only when the user picked one (custom)
+    color_custom: bool = False      # ignored (an older panel sends it): a sent colour is the user's choice, nothing else
+    side: str | None = Field(None, pattern=r"^(home|guest)$")      # a NEW club without a colour starts with this default
+
+
+class DiscoSet(BaseModel):
+    active: bool
+    kind: Literal["disco", "free", "figure", "training"] = "disco"      # Eisdisco, Freier Lauf, Eiskunstlauf or Training (the
+    # same mechanism); ignored when leaving
+
+
+class ModeMemorySet(BaseModel):
+    """The playlist the operator picked, or the light scene they switched on, for the running mode (the volume is noted by
+    /api/sound/volume)."""
+    model_config = ConfigDict(extra="forbid")
+    playlist: str | None = Field(None, pattern=modememory.PLAYLIST_PATTERN)
+    scene: str | None = Field(None, pattern=modememory.SCENE_PATTERN)     # the light scene last switched on (offered, never pressed)
+    mode: str | None = Field(None, pattern=r"^[A-Za-z0-9_]{0,64}$")      # the mode the panel is in ("" none); else the running one
+
+    @model_validator(mode="after")
+    def _one(self):
+        if (self.playlist is None) == (self.scene is None):
+            raise ValueError("exactly one of playlist and scene")
+        return self
+
+
+class PresetSet(BaseModel):
+    key: str
+    keep: bool = False      # pregame only: change the mode of the pristine game without resetting it (409 otherwise)
+    midgame: bool = False   # after "Spiel beginnen": new rules for the rest of the game, score and events stay (the confirmation)
+
+
+class EisplanAdopt(BaseModel):
+    """One Eisplan entry of a day: found by its start and title (the feed gives no stable id)."""
+    model_config = ConfigDict(extra="forbid")
+    date: str = Field(max_length=10)
+    start: str = Field(max_length=40)
+    title: str = Field(max_length=400)
+
+
+class PregameSet(BaseModel):
+    """Pregame display (docs/SPEC.md 4.11): "clock" (time of day) or "countdown" (warm-up), and its minutes."""
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["clock", "countdown"] | None = None
+    minutes: StrictInt | None = Field(None, ge=1, le=60)
+
+
+class GameSettings(BaseModel):
+    periods: int | None = Field(None, ge=1, le=9)
+    period_minutes: float | None = Field(None, gt=0, le=90)
+    intermission_minutes: float | None = Field(None, ge=0, le=60)
+    timeouts_per_team: int | None = Field(None, ge=0, le=3)
+    timeout_seconds: int | None = Field(None, ge=10, le=120)
+    tenths_last_minute: bool | None = None
+    keep_played: bool = False       # the training's duration dialog: the time already played stays (#110)
+
+
+class HornSettings(BaseModel):
+    shift_enabled: bool | None = None
+    shift_interval_s: int | None = Field(None, ge=10, le=600)
+    period_end: bool | None = None
+    intermission_end: bool | None = None
+    timeout_end: bool | None = None
+
+
+class HornManual(BaseModel):
+    pattern: str = Field("long", pattern="^(short|end|long)$")
+
+
+HOLD_ID = r"^[A-Za-z0-9_-]{1,64}$"
+
+
+class HoldOwner:
+    """A WebSocket connection as the owner of its horn leases. ``closed`` (under ``lock``) once the connection ended:
+    a lease message still being handled in the threadpool then changes nothing."""
+    __slots__ = ("closed", "lock")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.closed = False
+
+
+class HornHoldMsg(BaseModel):
+    """Held horn (HUPE button): ``on`` true starts or renews the lease ``id``, false releases it (docs/SPEC.md 4.5)."""
+    id: str = Field(pattern=HOLD_ID)
+    on: StrictBool = True
+
+
+class Intermission(BaseModel):
+    minutes: float | None = Field(None, ge=0, le=60)
+
+
+class RawSend(BaseModel):
+    hex: str
+    repeat: int = Field(1, ge=1, le=10)
+    line: str = "xp"
+
+
+class EffectPlay(BaseModel):
+    name: str
+    loops: int = Field(0, ge=0, le=100)
+    speed: float = Field(1.0, gt=0, le=1.0)
+    max_duration_s: float = Field(30, ge=1, le=60)
+
+
+class Mark(BaseModel):
+    label: str = Field(min_length=1, max_length=200)
+
+
+class Replay(BaseModel):
+    file: str
+    index: int = Field(ge=0)
+
+
+class PinBody(BaseModel):
+    pin: str = Field(min_length=1, max_length=32)
+
+
+class NewPin(BaseModel):
+    current: str = Field(min_length=1, max_length=32)      # the PIN in force: an unattended unlocked panel is not enough
+    new: str = Field(pattern=r"^\d{4,8}$")
+    repeat: str | None = Field(None, max_length=32)        # the panel asks twice; when sent, it must match ``new``
+
+
+class RevokeBody(BaseModel):
+    id: str | None = None
+
+
+class RenameBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=40)
+
+
+class OverrideBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revoke_devices: bool = False      # also revoke every device paired with an earlier emergency sheet
+
+
+OVERRIDE_PAGE = """<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>StadionUhr</title>
+<style>
+body{{font:18px/1.5 system-ui,sans-serif;max-width:32rem;margin:0 auto;padding:max(1.5rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1.5rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left));overflow-wrap:anywhere}}
+h1{{font-size:1.6rem;line-height:1.2}}
+a.home{{display:flex;align-items:center;justify-content:center;min-height:56px;padding:0 1rem;border-radius:12px;background:#1d5bd6;color:#fff;font-weight:700;text-decoration:none}}
+</style>
+</head><body><h1>{title}</h1><p>{text}</p><p lang="en">{en}</p><p><a class="home" href="/panel">Zur Startseite</a></p></body></html>"""
+
+
+class ConfigSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    language: Literal["de", "en"] | None = None
+    default_preset: str | None = None
+    public_url: str | None = Field(None, max_length=200)
+    tx_enabled: bool | None = None
+    screensaver_minutes: int | None = Field(None, ge=0, le=120)   # 0 = off
+    display_off_minutes: StrictInt | None = Field(None, ge=0, le=240)   # panel display off after this long in the screensaver, 0 = never
+    display_rotation: Annotated[StrictInt, AfterValidator(check_rotation)] | None = None   # panel picture turned 0, 90, 180 or 270 degrees (exactly those ints)
+    idle_clock: bool | None = None   # time of day on the board while no game runs (default on)
+    postgame_clock_delay_s: StrictInt | None = Field(None, ge=0, le=600)   # postgame: final time first, then time of day
+
+
+class DisplaySet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on: StrictBool
+
+
+class CustomPreset(BaseModel):
+    """Same fields and limits as presets.Preset plus the GameSettings limits. ``key`` only to replace one."""
+    model_config = ConfigDict(extra="forbid")
+    key: str | None = None
+    label: str = Field(min_length=1, max_length=40)
+    periods: int = Field(ge=1, le=9)
+    period_minutes: float = Field(gt=0, le=90)
+    intermission_minutes: float = Field(15, ge=0, le=60)
+    running_time: bool = False
+    timeouts_per_team: int = Field(1, ge=0, le=3)
+    timeout_seconds: int = Field(30, ge=10, le=120)
+    shift_horn: bool = False
+    shift_interval_s: int = Field(60, ge=10, le=600)
+    count_down: bool = False
+    overtime_minutes: float = Field(5, ge=0, le=30)
+
+
+def parse_mmss(text: str) -> float:
+    try:
+        m, s = text.strip().split(":")
+        return int(m) * 60 + float(s)
+    except ValueError as e:
+        raise HTTPException(400, f"expected mm:ss, got {text!r}") from e
+
+
+_CREST_MU = threading.Lock()      # crest_keep and crest_prune (read-modify-write of the library) run one at a time
+
+
+def remaining_arg(value):
+    """A penalty or misconduct time as seconds, from a number, "mm:ss" or "seconds"; anything else is a 422."""
+    if not isinstance(value, str):
+        return value
+    try:
+        return parse_mmss(value) if ":" in value else float(value)
+    except (ValueError, HTTPException) as e:
+        raise HTTPException(422, f"remaining must be seconds or mm:ss, got {value!r}") from e
+
+
+ROTATION_RETRY_S = 5.0        # a rotation that could not be applied (no compositor yet) is retried this often ...
+ROTATION_RETRY_MAX_S = 300.0  # ... for this long after it was set or the server started
+ENTRANCE_GRACE_S = 3.0   # the Einlauf song may not show in the snapshot for a moment after it was started
+
+
+def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str | None = None,
+               data_dir: str | Path | None = None,
+               extra_routers: list[Callable[[Engine, Config, Auth], APIRouter]] | None = None,
+               trusted_hosts: set[str] | frozenset[str] | None = None, sound=None,
+               crest_fetch: Callable[[str], bytes] | None = None, hd_http: Callable | None = None,
+               hd_key: str | None = None, lights=None, ho_relay_kw: dict | None = None,
+               ho_http: Callable | None = None, network=None, display: DisplayPower | None = None,
+               rotation: DisplayRotation | None = None) -> FastAPI:
+    """``pin``: initial admin PIN, used only if the config has none yet (default 0000).
+    ``data_dir``: config.json and game.json live here. None keeps config in memory and disables autosave.
+    ``trusted_hosts``: client hosts treated as the panel itself (default 127.0.0.1 and ::1).
+    ``extra_routers``: factories called with (engine, config, auth), the routers are included.
+    ``crest_fetch``: downloads a crest from a URL (default: crests.fetch_image, the strict one; tests pass a fake).
+    ``hd_http``/``hd_key``: transport and key of the hockeydata team source (stadionuhr/hdindex.py; tests pass a fake).
+    ``hd_key`` replaces the environment and built-in key; a key set in Admin still wins (stadionuhr/hdkey.py).
+    ``sound``: a SoundClient (the separate sound process) or, in tests, an in-process SoundService; by default a
+    SoundClient is made when there is a data folder (docs/SOUND.md, "Isolation"). Its process starts with the lifespan.
+    ``lights``: a LightService (docs/LIGHTS.md); by default one is made when there is a data folder. It touches the
+    network only once a Daslight PC is set up; its worker thread starts with the lifespan.
+    ``ho_relay_kw``: keyword arguments of the hockey-online relay link (stadionuhr/horelay, HoRelay: base, timings; tests
+    point it at a fake relay). It shares this config and board, touches the network and runs its thread only while
+    paired.
+    ``ho_http``: transport of the hockey-online reads (stadionuhr/ho/client.py; tests pass tests/ho_fakes.FakeHo).
+    ``network``: a NetPin for the static IP address (stadionuhr/netpin.py); default: the root helper on Linux, a
+    simulation elsewhere (``serve --mock`` passes the simulation).
+    ``display``: panel display power (stadionuhr/display_power.py); the display is switched on at every start.
+    ``rotation``: panel picture rotation (stadionuhr/display_rotation.py); applied at every start and on a config change."""
+    captures_dir = Path(captures_dir)
+    asset_build = build_id(WEB)       # the /panel/v/<build>/ prefix of the page assets, taken once at startup (web_assets.py, #103)
+    display = display or DisplayPower()
+    rotation = rotation or DisplayRotation()
+    board = engine.board
+    config = Config(data_dir, initial_pin=pin)
+    auth = Auth(config, trusted_hosts)
+    board.preset_lookup = config.get_custom_preset
+    if engine.wallclock is None:
+        engine.wallclock = WallClock()
+    engine.idle_clock = bool(config.get("idle_clock", True))
+    try:
+        engine.postgame_delay_s = float(min(600, max(0, int(config.get("postgame_clock_delay_s", 60)))))
+    except (TypeError, ValueError):
+        engine.postgame_delay_s = 60.0
+    for line in engine.lines.values():   # TX is always on at start for everyone: same as --enable-tx --auto-send
+        line.tx_enabled = True
+    engine.auto_send = True
+    if data_dir is not None and engine.autosave_path is None:
+        engine.autosave_path = Path(data_dir) / "game.json"
+    if sound is None and data_dir is not None:
+        from .sound.client import SoundClient
+        sound = SoundClient(data_dir)
+    if sound is not None:
+        from .sound.client import adapt
+        sound = adapt(sound)
+    if lights is None and data_dir is not None:
+        from .lights.service import LightService
+        from .lights.settings import LightSettings
+        lights = LightService(LightSettings(data_dir))
+    if getattr(lights, "shelly", None) is not None:
+        lights.shelly.bind(config)    # the Shelly password lives in config.json ("shelly_pass", a backup secret)
+    from .eisplan.service import EisplanService
+    # the team library (defined further down, read on every lookup) feeds its aliases into the Eisplan matching; they win
+    # over the built-in table (stadionuhr/eisplan/aliases.py)
+    eisplan_service = EisplanService(config, data_dir, alias_extra=lambda: {
+        e["name"]: {"abbr": e["abbr"], "aliases": e["aliases"]} for e in library.all()})
+    from .horelay import HoRelay
+    ho_relay = HoRelay(config, data_dir, board=board, wallclock=engine.wallclock, **(ho_relay_kw or {}))
+    op = APIRouter(dependencies=[Depends(auth.require_operator)])
+    lab = APIRouter(dependencies=[Depends(auth.require_admin)])
+    # After an update the device comes back where it was (stadionuhr/resume.py, docs/UPDATING.md#what-an-update-does)
+    resume = Resume(data_dir, engine, lights=lights, sound=sound)
+    memory = modememory.ModeMemory(config, engine, sound)    # per-mode memory of playlist and volume (issue #20)
+    # While a restore applies (backup.py) the game clock stays stopped. The restore sets the hold under board.lock
+    # after checking that the clock is not running; every start (panel routes, remote commands) checks it under the
+    # same lock, so a start either happens before the check (the restore is refused) or is refused itself.
+    restore_hold = threading.Event()
+    _start_clock = board.start_clock
+
+    def start_clock_unless_restoring() -> None:
+        with board.lock:
+            if restore_hold.is_set():
+                raise PermissionError("A restore is running: the game clock cannot start until it is done.")
+            _start_clock()
+    board.start_clock = start_clock_unless_restoring
+    # the local journal of every state action in game seconds (stadionuhr/journal.py); after the wrapper above, so a
+    # start refused by the restore hold writes nothing
+    from .journal import Journal
+    from .journal import attach as attach_journal
+    journal = Journal(data_dir, wall_ok=lambda: bool(engine.wallclock.synced()))
+
+    def journal_new_game() -> None:
+        engine.board_mute = journal.board_mute     # a new game ends "Tafel nicht ansteuern"
+    attach_journal(board, journal, on_new_game=journal_new_game)
+    ho_relay.attach_journal(journal)       # period start and end go to hockey-online while paired (stadionuhr/horelay)
+    app_journal = journal
+
+    # ---- panel rotation: apply, retry while the compositor is not up yet ------------------------------------
+    rot_lock = threading.RLock()        # config.set and rotation.set of this key happen together
+    rot_stop = threading.Event()
+    rot_state: dict = {"applied": False, "thread": None, "shown": 0, "deadline": 0.0}
+
+    def saved_rotation() -> int:
+        v = config.get("display_rotation", 0)
+        if isinstance(v, int) and not isinstance(v, bool) and v in ALLOWED_ROTATIONS:
+            return v
+        logging.getLogger(__name__).warning("saved display_rotation %r is not 0, 90, 180 or 270: using 0", v)
+        return 0
+
+    def _set_rotation_locked() -> bool:
+        value = saved_rotation()
+        ok = bool(rotation.set(value))
+        rot_state["applied"] = ok
+        if ok:
+            rot_state["shown"] = value
+        return ok
+
+    def _rotation_needs_retry() -> bool:
+        # a turned picture to apply, or one that may still be on screen after a failed switch back to 0
+        return saved_rotation() != 0 or rot_state.get("shown", 0) != 0
+
+    def apply_rotation() -> bool:
+        with rot_lock:
+            ok = _set_rotation_locked()
+        if not ok:
+            ensure_rotation_retry()
+        return ok
+
+    def _rotation_retry() -> None:
+        try:
+            while not rot_stop.wait(ROTATION_RETRY_S):
+                with rot_lock:             # the decision to stop is taken under the lock, so a new save never races it
+                    if time.monotonic() > rot_state["deadline"] or not _rotation_needs_retry() or _set_rotation_locked():
+                        rot_state["thread"] = None
+                        return
+        except Exception:  # noqa: BLE001 - a broken rotation must not disable later retries
+            logging.getLogger(__name__).exception("rotation retry stopped")
+        finally:
+            with rot_lock:
+                if rot_state["thread"] is threading.current_thread():
+                    rot_state["thread"] = None
+
+    def ensure_rotation_retry() -> None:
+        """A rotation that could not be applied (labwc not up yet, restarted) is tried again every few seconds, for a
+        few minutes after the latest failed attempt. One retry thread at a time."""
+        if rot_stop.is_set():
+            return
+        with rot_lock:
+            if not _rotation_needs_retry():
+                return
+            rot_state["deadline"] = time.monotonic() + ROTATION_RETRY_MAX_S   # every failed save gets the full window
+            if rot_state["thread"] is not None:
+                return
+            t = threading.Thread(target=_rotation_retry, name="rotation-retry", daemon=True)
+            rot_state["thread"] = t
+            t.start()
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        await asyncio.to_thread(display.set, True)   # a restart while the panel display was off: it comes back on
+        await asyncio.to_thread(apply_rotation)     # the saved rotation at every start; retried while labwc is not up
+        resume.on_start()          # before the lines and the engine loop: the first telegrams already show it
+        for line in engine.lines.values():
+            line.start()
+        if sound is not None:
+            sound.start()          # threads only: the sound process is spawned by its watchdog, never awaited here
+        if lights is not None:
+            lights.start()         # one worker thread, socket timeouts only (docs/LIGHTS.md, "Isolation")
+        eisplan_service.start()    # one daemon thread, fetches only once a feed address is set (stadionuhr/eisplan)
+        ho_service.start()         # one daemon thread, reads only while a hockey-online game is linked (stadionuhr/ho)
+        task = asyncio.create_task(engine.run())
+        ho_relay.start()           # its own thread, only while paired (stadionuhr/horelay)
+        yield
+        rot_stop.set()
+        task.cancel()
+        await asyncio.to_thread(ho_relay.close, 2.0)
+        resume.on_shutdown()       # the update's restart: the marker with the latest state (otherwise nothing)
+        engine.autosave(force=True)
+        await asyncio.to_thread(eisplan_service.close, 2.0)     # after the state is saved, never on the event loop
+        await asyncio.to_thread(ho_service.close, 2.0)
+        if lights is not None:
+            lights.close()
+        if sound is not None:
+            sound.close()
+        engine.effects.stop()
+        engine.close()   # TX threads first, then the lines they write to
+        for line in engine.lines.values():
+            line.stop()
+
+    # /docs, /redoc and /openapi.json are admin only (a bearer token or the PIN-unlocked admin area), see below
+    app = FastAPI(title="StadionUhr", version="0.3.0", lifespan=lifespan, docs_url=None, redoc_url=None,
+                  openapi_url=None)
+    app.state.config, app.state.auth = config, auth
+    app.state.mode_memory = memory
+    from .apiguard import ApiGuard
+    from .apiguard import install_log_redaction as install_token_log_mask
+    install_token_log_mask()
+    app.add_middleware(ApiGuard, auth=auth)
+    from . import trainer as trainer_mod
+    app.add_middleware(trainer_mod.TrainerGuard, auth=auth, router=app.router)   # default deny for trainer phones (#29)
+
+    def trainer_gate() -> str | None:
+        """Why a trainer phone may not act now (None: it may): only while Training, Freier Lauf or Eiskunstlauf runs, or
+        nothing holds the board (an untouched fresh game, as on the start page). Never during a game, Eisdisco,
+        Gott-Modus or a test game: those belong to the panel. Gott-Modus and a test game are checked first: they gate the
+        trainer also while one of its own modes runs (a HockeyOnline test link during Training)."""
+        if engine.god.active:
+            return "Gott-Modus läuft: Musik und Licht nur am Panel."
+        if journal.test:
+            return "Ein Testspiel läuft: Musik und Licht nur am Panel."
+        if engine.disco:
+            return None if engine.disco_kind in trainer_mod.TRAINER_KINDS else "Eisdisco läuft: Musik und Licht nur am Panel."
+        if not (board.pregame_active and board.is_pristine() and not board.pregame_touched()):
+            return "Ein Spiel ist auf der Tafel: Musik und Licht nur am Panel."
+        return None
+    auth.trainer_gate = trainer_gate
+
+    @app.exception_handler(teams.LibraryUnavailable)
+    async def team_library_unavailable(_request: Request, err: teams.LibraryUnavailable):
+        """teams.json cannot be written (a directory in its place, no space, no permission): nothing changed."""
+        return JSONResponse(status_code=503, content={"detail": {
+            "code": "library_unavailable", "message": "The team library cannot be saved on the clock right now."}})
+
+    def team_or_400(name: str):
+        try:
+            return board.team(name)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    def tx_guard(fn, *args, **kw):
+        try:
+            return fn(*args, **kw)
+        except (PermissionError, TimeoutError) as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.get("/", include_in_schema=False)
+    def index(request: Request):
+        if auth.resolve(request).trainer:
+            return RedirectResponse("/trainer", status_code=303)        # a trainer phone has its own page (#29)
+        if (WEB / "panel.html").exists():
+            return RedirectResponse("/panel", status_code=307)
+        return FileResponse(WEB / "index.html")
+
+    @app.get("/classic", include_in_schema=False)
+    def classic():
+        return FileResponse(WEB / "index.html")
+
+    @app.get("/api/state")
+    def state():
+        return engine.state()
+
+    @app.get("/api/presets")
+    def presets():
+        return [p.to_dict() for p in PRESETS.values()]
+
+    @op.post("/api/preset")
+    def preset(body: PresetSet):
+        if board.find_preset(body.key) is None:
+            raise HTTPException(404, f"unknown preset {body.key}")
+        if body.midgame:
+            # confirmed in the panel: score, penalties and events stay, the new rules apply to the rest of the game; 409 while
+            # the clock runs ("Uhr anhalten") or after the game
+            if engine.disco:
+                raise HTTPException(409, "Eisdisco or Freier Lauf is on: pick the mode from the start page.")
+            refuse_409_coded(board.change_preset_midgame, body.key)
+            engine.refresh_board()
+            return state()
+        if body.keep:
+            # "Spielmodus wählen" in the pregame setup sheet: the mode changes, the game is not reset (teams, colours, the
+            # warm-up countdown, the lights master switch stay). Only before "Spiel beginnen" and while nothing happened.
+            if engine.disco:
+                raise HTTPException(409, "Eisdisco or Freier Lauf is on: pick the mode from the start page.")
+            refuse_409(board.change_preset, body.key)
+            engine.refresh_board()
+            memory.restore()     # a mode picked in the pregame starts like one picked on the start page
+            return state()
+        engine.disco, engine.disco_kind = False, "disco"     # picking a game mode leaves Eisdisco and Freier Lauf
+        engine.god_stop()                                    # ... and Gott-Modus
+        end_test_game(reset=False)                           # ... and a test game (the panel asked first)
+        board.apply_preset(body.key)
+        one_game_colours_end()
+        engine.refresh_board()   # like selecting the sport mode on the XP 280: 0:00 stopped, then the score
+        if lights is not None:
+            lights.new_game()    # the board was reset: light automation is opt-in per game (docs/LIGHTS.md)
+        memory.restore()         # the mode's last volume; the playlist is preselected by the panel, nothing plays
+        return state()
+
+    def disco_apply(body: DiscoSet) -> bool:
+        """The switch of ``POST /api/disco``; True when a mode (re)starts (its remembered volume is to be restored)."""
+        if not body.active:
+            if not engine.disco:
+                return False
+            end_test_game(reset=False)
+            board.reset()
+            engine.disco, engine.disco_kind = False, "disco"
+            one_game_colours_end()           # leaving Eisdisco is a fresh game: a one-game colour ends
+        elif engine.disco:
+            engine.disco_kind = body.kind
+            return True
+        else:
+            engine.god_stop()                # Eisdisco / Freier Lauf leaves Gott-Modus
+            end_test_game(reset=False)       # ... and a test game (the panel asked first)
+            board.reset()
+            engine.disco, engine.disco_kind = True, body.kind
+        engine.refresh_board()
+        return body.active
+
+    def trainer_disco(body: DiscoSet) -> None:
+        """A trainer phone (issue #29): only Training, Freier Lauf and Eiskunstlauf; started only from an untouched board
+        (trainer_gate), switched or stopped only while one of them runs. Called under board.lock."""
+        if body.active and body.kind not in trainer_mod.TRAINER_KINDS:
+            raise HTTPException(403, {"code": "trainer_forbidden", "message": "Dieser Modus nur am Panel."})
+        if not body.active and not engine.disco:
+            return
+        why = trainer_gate()
+        if why:
+            raise HTTPException(409, {"code": "trainer_busy", "message": why})
+
+    @app.post("/api/trainer/training", dependencies=[Depends(auth.require_same_origin)])
+    def trainer_training(ident: Identity = Depends(auth.require_music_ungated)):
+        """"Training starten" on the trainer's phone (issue #75): only a trainer phone, only an idle board (no mode, no
+        game or Eisdisco, nothing touched, not Gott-Modus or a test game): else 409 ``trainer_busy`` with the reason."""
+        if not ident.trainer:
+            raise HTTPException(403, {"code": "trainer_only", "message": "Nur für ein gekoppeltes Trainer-Handy."})
+        with board.lock:
+            why = trainer_gate() if not engine.disco else "Es läuft schon ein Modus."
+            if why:
+                raise HTTPException(409, {"code": "trainer_busy", "message": why})
+            disco_apply(DiscoSet(active=True, kind="training"))
+        memory.restore()
+        return state()
+
+    @app.post("/api/disco")
+    def disco(body: DiscoSet, request: Request, ident: Identity = Depends(auth.require_music_ungated)):
+        """Eisdisco mode (docs/SPEC.md 4.9): a fresh game, the board shows the time of day until the operator leaves.
+        Leaving returns to the idle state (a fresh game, time of day when the idle clock is on). Asking for the state
+        that already holds changes nothing (a leave outside Eisdisco never resets a running game). Freier Lauf is the
+        same mode with kind "free" (public skating: time of day, own playlist, no light); switching between the two
+        kinds keeps the fresh game and only changes the kind. A trainer phone: trainer_disco."""
+        if ident.trainer:
+            with board.lock:         # the check and the switch in one hold (the gate rules out a test game and Gott-Modus)
+                trainer_disco(body)
+                started = disco_apply(body)
+        else:
+            started = disco_apply(body)
+        if started:
+            memory.restore()     # the mode's last volume (a switch between the kinds too); nothing plays
+        return state()
+
+    def mode_known(key: str) -> bool:
+        """A mode the memory can belong to: Eisdisco, Freier Lauf, Eiskunstlauf, Training or a preset (built in or custom)."""
+        return key in modememory.KINDS or board.find_preset(key) is not None
+
+    @app.get("/api/mode-memory", dependencies=[Depends(auth.require_music)])
+    def mode_memory():
+        """What the running mode remembers: ``{mode, playlist, volume}`` (None for what was never set)."""
+        return memory.get()
+
+    @app.put("/api/mode-memory")
+    def mode_memory_set(body: ModeMemorySet, ident: Identity = Depends(auth.require_music)):
+        """The operator picked a playlist (or switched on a light scene) in the running mode; the playlist is preselected and
+        the scene offered the next time the mode starts. A trainer: only a playlist, only for its own kinds."""
+        if body.mode and not mode_known(body.mode):
+            raise HTTPException(422, f"unknown mode {body.mode}")
+        key = (body.mode or None) if body.mode is not None else modememory.active_key(engine)
+        if ident.trainer and (body.scene is not None or (key is not None and key not in trainer_mod.TRAINER_KINDS)):
+            raise HTTPException(403, {"code": "trainer_forbidden", "message": "Nur die Playlist von Training, Freier Lauf "
+                                                                               "oder Eiskunstlauf."})
+        return memory.get() if key is None else memory.remember(playlist=body.playlist, scene=body.scene, key=key)
+
+    @op.post("/api/settings")
+    def settings(body: GameSettings):
+        with board.lock:
+            if board.phase == "final" and (
+                    (body.periods is not None and body.periods != board.periods)
+                    or (body.period_minutes is not None and body.period_minutes * 60
+                        != (board.clock.period_length if board._regular_length is None else board._regular_length))):
+                raise HTTPException(409, "The game is over: the number or length of periods cannot be changed. "
+                                         "Start a new game first.")
+            if body.periods is not None:
+                board.periods = body.periods
+            if body.period_minutes is not None:
+                board.set_period_length(body.period_minutes * 60, keep_played=body.keep_played and board.preset.key == "TRAINING")
+            if body.intermission_minutes is not None:
+                board.intermission_s = body.intermission_minutes * 60
+            if body.timeouts_per_team is not None:
+                board.timeouts_per_team = body.timeouts_per_team
+            if body.timeout_seconds is not None:
+                board.timeout_s = body.timeout_seconds
+            if body.tenths_last_minute is not None:
+                board.tenths_last_minute = body.tenths_last_minute
+            board.touch()
+        return state()
+
+    @op.post("/api/horns")
+    def horns(body: HornSettings):
+        with board.lock:
+            for k, v in body.model_dump(exclude_none=True).items():
+                setattr(board.horns, k, v)
+            board.touch()
+        return state()
+
+    @op.post("/api/horn")
+    def horn(body: HornManual):
+        with board.lock:
+            board.horn(body.pattern, "manual")
+        return {"horn": body.pattern}
+
+    @op.post("/api/horn/hold")
+    def horn_hold(body: HornHoldMsg):
+        """The lease over HTTP (remote, API, panel without a WebSocket). Only the lease changes here: the engine
+        step and its TX thread send, so this never waits for the serial line. No disconnect release over HTTP:
+        a holder that goes away is stopped by the lease time."""
+        if body.on:
+            reason = engine.horn_press(body.id)
+            return {"id": body.id, "active": True} if reason is None else {"id": body.id, "active": False,
+                                                                             "reason": reason}
+        engine.horn_release(body.id)
+        return {"id": body.id, "active": False}
+
+    GOD_NO_CLOCK = "Gott-Modus is on: the game clock cannot start. Leave Gott-Modus first (Admin, Beenden)."
+
+    def disco_no_clock() -> str:
+        if engine.god.active:
+            return GOD_NO_CLOCK
+        if engine.disco_kind == "free":
+            return "Freier Lauf is on: the game clock cannot start. Leave Freier Lauf first (Freien Lauf beenden)."
+        if engine.disco_kind == "figure":
+            return "Eiskunstlauf is on: the game clock cannot start. Leave Eiskunstlauf first (Eiskunstlauf beenden)."
+        if engine.disco_kind == "training":
+            return "Training is on: the game clock cannot start. Leave Training first (Training beenden)."
+        return "Eisdisco is on: the game clock cannot start. Leave Eisdisco first (Eisdisco beenden)."
+
+    @op.post("/api/clock/start")
+    def clock_start():
+        with board.lock:   # the god check and the start in one hold: god_play checks and sets under this lock too
+            if engine.disco or engine.god.active:
+                raise HTTPException(409, disco_no_clock())
+            if board.phase == "final":
+                raise HTTPException(409, "The game is over. After a period end by the clock use \"Undo period end\" "
+                                         "first (then correct the time), after a sudden-death goal take that goal back.")
+            tx_guard(board.start_clock)        # 409 while a restore applies
+        return state()
+
+    @op.post("/api/clock/stop")
+    def clock_stop():
+        board.stop_clock()
+        return state()
+
+    @op.post("/api/clock/toggle")
+    def clock_toggle():
+        with board.lock:
+            if not board.clock.running and (engine.disco or engine.god.active):
+                raise HTTPException(409, disco_no_clock())
+            board.stop_clock() if board.clock.running else tx_guard(board.start_clock)
+        return state()
+
+    @op.post("/api/clock")
+    def clock_set(body: ClockSet):
+        with board.lock:
+            if body.period_length is not None:
+                board.set_period_length(body.period_length)   # overtime guard
+            if body.count_down is not None and body.count_down != board.clock.count_down:
+                shown = board.clock.display_seconds()
+                board.clock.count_down = body.count_down
+                board.set_clock_display(board.clock.period_length - shown)
+            if body.display is not None:
+                board.set_clock_display(parse_mmss(body.display))
+            elif body.seconds is not None:
+                board.set_clock_display(body.seconds)
+            board.touch()
+        return state()
+
+    @op.post("/api/period/next")
+    def period_next():
+        return refuse_409(board.next_period)
+
+    @op.post("/api/period/end")
+    def period_end():
+        board.end_period()
+        return state()
+
+    def refuse_409(fn, *args):
+        try:
+            fn(*args)
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
+        return state()
+
+    def refuse_409_coded(fn, *args):
+        """Like ``refuse_409``, the answer is {"code", "message"} so the panel can show its own text."""
+        try:
+            fn(*args)
+        except ValueError as e:
+            raise HTTPException(409, {"code": getattr(e, "code", "refused"), "message": str(e)}) from e
+        return state()
+
+    @op.post("/api/period/undo-end")
+    def period_undo_end():
+        """Reopen a period that ended by the clock or by "end period" (final_reason "period_end" only)."""
+        refuse_409(board.undo_period_end)
+        engine.refresh_board()   # the period end left the digits dark: show the stopped clock again
+        return state()
+
+    @op.post("/api/game/overtime")
+    def game_overtime(body: OvertimeStart):
+        return refuse_409(board.start_overtime, body.minutes, body.sudden_death)
+
+    @op.post("/api/game/shootout")
+    def game_shootout():
+        return refuse_409(board.start_shootout)
+
+    @op.post("/api/game/end")
+    def game_end():
+        board.end_game()
+        return state()
+
+    # ---- pregame and postgame (docs/SPEC.md 4.11) -------------------------
+    @op.post("/api/pregame")
+    def pregame_set(body: PregameSet):
+        return refuse_409(board.set_pregame, body.mode, body.minutes)
+
+    @op.post("/api/pregame/start")
+    def pregame_start():
+        if engine.disco:
+            raise HTTPException(409, disco_no_clock())
+        return refuse_409(board.pregame_start)
+
+    @op.post("/api/pregame/pause")
+    def pregame_pause():
+        return refuse_409(board.pregame_pause)
+
+    @op.post("/api/pregame/reset")
+    def pregame_reset():
+        return refuse_409(board.pregame_reset)
+
+    @op.post("/api/pregame/back")
+    def pregame_back():
+        """"Zurück ins Pregame" after an accidental "Spiel beginnen": only while the game is pristine (409 otherwise)."""
+        refuse_409_coded(board.back_to_pregame)
+        engine.refresh_board()
+        return state()
+
+    @op.post("/api/pregame/begin")
+    def pregame_begin(body: BeginBody | None = None):
+        """"Spiel beginnen": leave the pregame, the board shows the game's starting time; the clock is not started.
+        Linked to hockey-online: while hockey-online is not Live (or cannot be read) the answer is 409
+        ``ho_not_live`` / ``ho_offline`` and nothing changes, unless ``override`` is true ("Trotzdem beginnen")."""
+        ho = ho_service.status()
+        if board.pregame_active and ho.get("linked") and not ho.get("live") and not (body and body.override):
+            if not ho.get("reachable"):
+                raise HTTPException(409, {"code": "ho_offline", "message": "Ohne Verbindung zu HockeyOnline beginnen?"})
+            raise HTTPException(409, {"code": "ho_not_live", "message": "Der Punktrichter hat noch nicht auf Live "
+                                      "geschaltet. Trotzdem beginnen?"})
+        board.begin_game()
+        return state()
+
+    # The Einlauf (docs/SPEC.md 4.11, "Einlauf"): the Einlauf song, then hall light off (the Shelly), the Einlauf light scene.
+    # Its state is only "running" for the panel's button: ``pregame.entrance`` in the snapshot, off again when the song
+    # ended, the operator stopped it or the pregame is over. Cost: one Shelly request (at most 2 s), one light press and
+    # one sound call per tap, nothing in the background (the song's end is read from the snapshot that is published anyway).
+    entrance = {"on": False, "tile": None, "at": 0.0, "starting": False, "cancel": False}
+    entrance_mu = threading.Lock()      # guards ``entrance``; never held across a light or sound call
+
+    def entrance_conf() -> dict:
+        from .lights.settings import DEFAULT_ENTRANCE
+        return lights.settings.get()["entrance"] if lights is not None else dict(DEFAULT_ENTRANCE)
+
+    def entrance_song(conf: dict) -> dict:
+        """Start the Einlauf song: {ok, message?, tile?}. Never raises: the lights run whatever the song does."""
+        from .sound.entrance import find_tile
+        from .sound.errors import SoundError
+        if sound is None:
+            return {"ok": False, "code": "unavailable", "message": "Kein Sound-System: der Einlauf-Song wird nicht gespielt."}
+        try:
+            tile = find_tile(sound.request("board").json(), sound.request("library").json(), conf["song"])
+            if tile is None:
+                return {"ok": False, "code": "not_found",
+                        "message": f"Einlauf-Song \u201e{conf['song']}\u201c nicht gefunden: erst einem Soundboard-Feld zuordnen oder im Admin einen anderen Song wählen."}
+            sound.request("play", {"tile_id": tile["id"]})
+        except SoundError as e:
+            return {"ok": False, "code": e.code, "message": e.message}
+        return {"ok": True, "tile": tile["id"], "name": tile.get("label")}
+
+    def entrance_lights(**args) -> dict:
+        """The Daslight part: {ok, ...}; Daslight not connected is silent (ok False, code offline, no message)."""
+        from .lights.service import LightError
+        if lights is None:
+            return {"ok": False, "code": "offline"}
+        try:
+            return {"ok": True, **lights.call("entrance", **args)}
+        except LightError as e:
+            return {"ok": False, "code": e.code, **({} if e.code == "offline" else {"message": e.message})}
+
+    def entrance_hall(conf: dict) -> dict:
+        """The hall light off (the Shelly): {ok, code, message?}. Not set up or switched off in the admin: skipped silently
+        (the reason is only in ``entrance_result``); an unreachable relay never stops the song or the scene. Runs in this
+        request's thread (this route is a plain ``def``), with the Shelly's own 2 s timeout."""
+        from .lights.shelly import ShellyError
+        if lights is None or not conf["hall_off"]:
+            return {"ok": False, "code": "skipped"}
+        try:
+            lights.shelly.set(False)
+        except ShellyError as e:
+            return {"ok": False, "code": e.code, **({} if e.code == "unconfigured" else {"message": e.message})}
+        return {"ok": True, "code": "off"}
+
+    def entrance_stop_parts(tile: str | None, scene: str) -> None:
+        """Silence the Einlauf song (only while it is the one that plays: never a song the operator started since) and
+        switch the Einlauf scene off."""
+        if sound is not None and tile and (sound.snapshot().get("music") or {}).get("tile_id") == tile:
+            from .sound.errors import SoundError
+            with contextlib.suppress(SoundError):
+                sound.request("stop", {"layer": "music"})
+        entrance_lights(scene=scene, stop=True)
+
+    @op.post("/api/pregame/entrance")
+    def pregame_entrance():
+        """"Einlauf starten": only in the pregame (409 otherwise). The result of the song and the lights comes with the
+        state as ``entrance_result``; a missing song or MUSIK STOPP does not stop the lights. While it runs (or starts) a
+        second call is a no-op that returns the state (a double tap never restarts the song). It counts as running only
+        when the song or the lights did something; otherwise the reasons come back in ``entrance_result``."""
+        if not board.pregame_active:
+            raise HTTPException(409, "No pregame: the Einlauf is only possible before the first faceoff of a new game.")
+        with entrance_mu:
+            if entrance["on"] or entrance["starting"]:
+                return state()
+            entrance.update(starting=True, cancel=False)
+        conf = entrance_conf()
+        try:
+            song = entrance_song(conf)      # the music first: neither the Shelly nor Daslight may delay it
+            result = {"hall": entrance_hall(conf), "lights": entrance_lights(scene=conf["scene"]), "song": song}
+        except BaseException:
+            with entrance_mu:
+                entrance["starting"] = False
+            raise
+        ran = bool(result["song"].get("ok") or result["lights"].get("ok") or result["hall"].get("ok"))
+        with entrance_mu:
+            cancelled = entrance["cancel"]
+            entrance.update(starting=False, cancel=False, on=ran and not cancelled, tile=result["song"].get("tile"), at=time.monotonic())
+        if ran and cancelled:       # "Einlauf stoppen" came in while it was starting: undo what the start did
+            entrance_stop_parts(result["song"].get("tile"), conf["scene"])
+            entrance["tile"] = None
+        board.touch()
+        return {**state(), "entrance_result": result}
+
+    @op.post("/api/pregame/entrance/stop")
+    def pregame_entrance_stop():
+        """"Einlauf stoppen": the song stops (only while it is the Einlauf song that plays) and the Einlauf scene goes off;
+        the hall light stays as it is. Does not wait for a start that is still in flight (that start undoes itself).
+        409 outside the pregame."""
+        if not board.pregame_active:
+            raise HTTPException(409, "No pregame: the Einlauf is only possible before the first faceoff of a new game.")
+        with entrance_mu:
+            tile, was_on, starting = entrance["tile"], entrance["on"], entrance["starting"]
+            if starting:
+                entrance["cancel"] = True
+            entrance.update(on=False, tile=None)
+        if not starting:
+            entrance_stop_parts(tile, entrance_conf()["scene"])
+        board.touch()
+        return state()
+
+    @op.post("/api/postgame/clock")
+    def postgame_clock():
+        """"Uhrzeit auf der Tafel": the time of day on the board now instead of after the delay."""
+        return refuse_409(board.show_postgame_clock)
+
+    @op.post("/api/shootout/attempt")
+    def shootout_attempt(body: ShootoutAttempt):
+        team_or_400(body.team)
+        return refuse_409(board.attempt, body.team, body.scored)
+
+    @op.post("/api/shootout/undo")
+    def shootout_undo():
+        return refuse_409(board.undo_attempt)
+
+    @op.post("/api/shootout/finish")
+    def shootout_finish(body: ShootoutFinish):
+        team_or_400(body.winner)
+        return refuse_409(board.finish_shootout, body.winner)
+
+    @op.post("/api/intermission")
+    def intermission(body: Intermission):
+        with board.lock:   # check and start in one hold (see clock_start)
+            if engine.god.active:
+                raise HTTPException(409, "Gott-Modus is on: no intermission countdown. Leave Gott-Modus first.")
+            return refuse_409(board.start_intermission, None if body.minutes is None else body.minutes * 60)
+
+    @op.post("/api/period")
+    def period(body: PeriodSet):
+        return refuse_409(board.set_period, body.value)
+
+    def no_pregame(what: str) -> None:
+        """Before the first faceoff there is no goal, penalty or timeout (docs/SPEC.md 4.11): the pregame screen has no
+        such keys, and a stray call must not leave hidden state behind."""
+        try:
+            board.refuse_in_pregame(what)
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @op.post("/api/score")
+    def score(body: ScoreChange):
+        team_or_400(body.team)
+        no_pregame("goal")
+        gid = None
+        if body.value is not None:
+            board.set_score(body.team, body.value)
+        elif body.delta is not None:
+            with board.lock:           # the goal and its id in one hold: concurrent presses each get their own goal_id
+                board.goal(body.team, body.delta)
+                if body.delta > 0:     # the added goal's id: the scorer pad targets exactly this goal
+                    from .history import local_rows
+                    mine = [r for r in local_rows(journal.entries(), board._regular_length or board.clock.period_length)
+                            if r["kind"] == "goal" and r["side"] == body.team]
+                    gid = mine[-1]["id"] if mine else None
+        else:
+            raise HTTPException(400, "give delta or value")
+        out = state()
+        return {**out, "goal_id": gid} if gid else out
+
+    @op.post("/api/penalty/add")
+    def penalty_add(body: PenaltyAdd):
+        team_or_400(body.team)
+        no_pregame("penalty")
+        try:
+            board.add_penalty(body.team, body.minutes, body.number, double=body.double, name=body.name.strip(),
+                              misconduct=body.misconduct)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return state()
+
+    def one_target(slot: int | None, pid: list[int] | None, required: bool) -> tuple | None:
+        """The pid as the board takes it; 400 for both a slot and a pid (or for neither, when one is required)."""
+        if slot is not None and pid is not None:
+            raise HTTPException(400, "give slot or pid, not both")
+        if required and slot is None and pid is None:
+            raise HTTPException(400, "give slot or pid")
+        return tuple(pid) if pid is not None else None
+
+    @op.post("/api/penalty/clear")
+    def penalty_clear(body: PenaltyClear):
+        team_or_400(body.team)
+        pid = one_target(body.slot, body.pid, required=False)
+        if pid is None:
+            board.clear_penalty(body.team, body.slot)
+        else:
+            try:
+                board.clear_penalty(body.team, pid=pid)
+            except ValueError as e:      # it has ended or moved on meanwhile (another panel, the clock)
+                raise HTTPException(409, str(e)) from e
+        return state()
+
+    @op.post("/api/penalty/edit")
+    def penalty_edit(body: PenaltyEdit):
+        team_or_400(body.team)
+        pid = one_target(body.slot, body.pid, required=True)
+        remaining = remaining_arg(body.remaining)
+        if remaining is not None and not 0 <= remaining <= 1200:
+            raise HTTPException(400, "remaining must be between 0 and 20:00")
+        extra = {} if pid is None else {"pid": pid}      # a slot edit calls the board exactly as before (#121)
+        try:
+            board.edit_penalty(body.team, body.slot, remaining=remaining, number=body.number,
+                               hold=body.hold, adjust=body.adjust, set_number=body.set_number,
+                               name=None if body.name is None else body.name.strip(), **extra)
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
+        return state()
+
+    @op.post("/api/misconduct/edit")
+    def misconduct_edit(body: MisconductEdit):
+        team_or_400(body.team)
+        remaining = remaining_arg(body.remaining)
+        if remaining is not None and not 0 <= remaining <= 1200:
+            raise HTTPException(400, "remaining must be between 0 and 20:00")
+        board.edit_misconduct(body.team, body.row, remaining=remaining, number=body.number, adjust=body.adjust,
+                              set_number=body.set_number, name=None if body.name is None else body.name.strip())
+        return state()
+
+    @op.post("/api/misconduct/clear")
+    def misconduct_clear(body: MisconductClear):
+        team_or_400(body.team)
+        board.clear_misconduct(body.team, body.row)
+        return state()
+
+    @op.post("/api/penalty/undo-release")
+    def penalty_undo_release():
+        try:
+            board.undo_release()
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
+        return state()
+
+    @op.post("/api/penalty/auto-release")
+    def penalty_auto_release(body: AutoRelease):
+        with board.lock:
+            board.auto_release = body.on
+            board.touch()
+        return state()
+
+    @op.post("/api/penalty")
+    def penalty(body: PenaltySet):
+        team_or_400(body.team)
+        no_pregame("penalty")
+        board.set_penalty(body.team, body.slot, body.minutes, body.number)
+        return state()
+
+    @op.post("/api/timeout")
+    def timeout(body: TeamOnly):
+        team_or_400(body.team)
+        no_pregame("timeout")
+        with board.lock:   # check and start in one hold (see clock_start)
+            if engine.god.active:
+                raise HTTPException(409, "Gott-Modus is on: no timeout countdown. Leave Gott-Modus first.")
+            try:
+                board.call_timeout(body.team)
+            except ValueError as e:
+                raise HTTPException(409, str(e)) from e
+        return state()
+
+    @op.post("/api/timeout/cancel")
+    def timeout_cancel():
+        with board.lock:
+            team = board.timeout_team
+            board.timeout.cancel()
+            board.timeout_team = None
+            board.touch()
+            journal.append(board, "timeout.cancel", {"team": team})
+        return state()
+
+    @op.post("/api/tenmin")
+    def tenmin(body: TenMin):
+        with board.lock:
+            t = team_or_400(body.team)
+            no_pregame("ten-minute lamp")
+            t.ten_min_manual = body.on
+            if not body.on:
+                t.misconduct_remaining = 0.0
+            board.touch()
+            journal.append(board, "misconduct.lamp", {"team": body.team, "on": body.on})
+        return state()
+
+    @op.post("/api/board/clear")
+    def board_clear():
+        if not engine.transport.tx_enabled:
+            raise HTTPException(409, "TX disabled")
+        tx_guard(engine.clear_board)          # 409 while "Tafel nicht ansteuern" is on
+        return {"cleared": True}
+
+    @op.post("/api/reset")
+    def reset():
+        engine.disco, engine.disco_kind = False, "disco"
+        engine.god_stop()
+        end_test_game(reset=False)   # a test game ends with its files (the panel asked "Testspiel beenden?" first)
+        board.reset()
+        ho_service.unlink()      # "Neues Spiel": the hockey-online link ends
+        set_board_mute(False)
+        one_game_colours_end()
+        engine.refresh_board()
+        if lights is not None:
+            lights.new_game()    # "Neues Spiel": light automation is opt-in per game (docs/LIGHTS.md)
+        return state()
+
+    # ---- frame lab ----------------------------------------------------
+    @app.get("/api/frames")
+    def frames(limit: int = 100):
+        return list(engine.recent)[-limit:]
+
+    @app.post("/api/decode")
+    def decode(body: RawSend):
+        try:
+            return protocol.decode(protocol.parse_hex(body.hex)).to_dict()
+        except protocol.ProtocolError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @lab.post("/api/send/raw")
+    def send_raw(body: RawSend):
+        try:
+            data = protocol.parse_hex(body.hex)
+        except protocol.ProtocolError as e:
+            raise HTTPException(400, str(e)) from e
+        if body.line not in engine.lines:
+            raise HTTPException(400, f"no line {body.line!r} configured")
+        tx_guard(engine.send, data, body.repeat, line=body.line)
+        return {"sent": data.hex(" "), "repeat": body.repeat, "line": body.line}
+
+    @lab.post("/api/send/score")
+    def send_score():
+        return {"sent": tx_guard(engine.send_score, wait=True).hex(" ")}
+
+    @lab.get("/api/effects")
+    def effects_list():
+        from .effects import EFFECTS
+        return {"available": sorted(EFFECTS), "current": engine.effects.current}
+
+    @lab.post("/api/effects/play")
+    def effects_play(body: EffectPlay):
+        if not engine.transport.tx_enabled:
+            raise HTTPException(409, "TX disabled")
+        tx_guard(engine.refuse_if_muted)        # 409 while "Tafel nicht ansteuern" is on
+        try:
+            engine.effects.play(body.name, body.loops, body.speed, body.max_duration_s)
+        except KeyError as e:
+            raise HTTPException(404, f"unknown effect {body.name}") from e
+        return {"playing": body.name}
+
+    @lab.post("/api/effects/stop")
+    def effects_stop():
+        engine.effects.stop()
+        return {"playing": None}
+
+    @lab.post("/api/mark")
+    def mark(body: Mark):
+        return engine.mark(body.label)
+
+    @lab.get("/api/captures")
+    def captures():
+        if not captures_dir.exists():
+            return []
+        return sorted(p.name for p in captures_dir.iterdir() if p.suffix in (".md", ".jsonl", ".txt"))
+
+    @lab.get("/api/captures/{name}")
+    def capture(name: str):
+        path = (captures_dir / name).resolve()
+        if path.parent != captures_dir.resolve() or not path.exists():
+            raise HTTPException(404, "capture not found")
+        out, prev = [], None
+        for i, r in enumerate(read_any(path)):
+            if r.mark is not None:
+                out.append({"i": i, "t": r.t, "mark": r.mark})
+            elif (r.line, r.data) != prev:
+                out.append({"i": i, "t": r.t, "line": r.line, **protocol.decode(r.data).to_dict()})
+            prev = (r.line, r.data)
+        return out
+
+    @lab.post("/api/replay")
+    def replay(body: Replay):
+        path = (captures_dir / body.file).resolve()
+        if path.parent != captures_dir.resolve() or not path.exists():
+            raise HTTPException(404, "capture not found")
+        records = read_any(path)
+        if body.index >= len(records) or records[body.index].data is None:
+            raise HTTPException(400, "no frame at that index")
+        rec = records[body.index]
+        if rec.line not in engine.lines:
+            raise HTTPException(400, f"capture is from line {rec.line!r}, which is not configured")
+        data = protocol.strip_idle(rec.data)
+        tx_guard(engine.send, data, line=rec.line)
+        return {"sent": data.hex(" "), "line": rec.line}
+
+    # ---- platform: session, admin, remote pairing, config, custom presets, autosave ----
+    def session_info(ident: Identity) -> dict:
+        out = {"role": ident.role, "admin_until": ident.admin_until, "language": config.language,
+               "pin_is_default": config.pin_is_default, "paired": ident.paired}
+        if ident.trainer:            # the playlists this trainer phone created (it edits and deletes only these, #29)
+            out["own_playlists"] = own_playlists(ident.device_id or "")
+        return out
+
+    def own_playlists(device_id: str) -> list[str]:
+        """The trainer's owned ids that are still on the board (an operator may have deleted one, a restore dropped it).
+        Read only; api_sound.py forgets stale ids when a trainer creates or deletes. Without an answer from the sound
+        process there is nothing to edit anyway: empty."""
+        owned = config.trainer_playlists(device_id)
+        if not owned or sound is None:
+            return []
+        from .api_sound import board_playlist_ids
+        from .sound.errors import SoundError
+        try:
+            ids = board_playlist_ids(sound)
+        except SoundError:
+            return []
+        except (ValueError, TypeError, KeyError, AttributeError):   # a garbled reply never breaks the session
+            logging.getLogger(__name__).warning("own playlists: unexpected answer from the sound process")
+            return []
+        return [pid for pid in owned if pid in ids]
+
+    @app.get("/api/session")
+    def get_session(request: Request):
+        return session_info(auth.resolve(request))
+
+    @app.post("/api/admin/unlock", dependencies=[Depends(auth.require_operator)])
+    def admin_unlock(body: PinBody, request: Request, response: Response):
+        if auth.resolve(request).token_id is not None:  # a token never opens an admin session (and its credentials)
+            raise HTTPException(403, "the admin area is unlocked with the PIN on the panel, not with an API token")
+        sid = auth.unlock(request, body.pin)
+        response.set_cookie(ADMIN_COOKIE, sid, httponly=True, samesite="lax", path="/")
+        ident = auth.resolve(request)
+        return session_info(Identity("admin", auth.admin_until(sid), ident.device_id, sid))
+
+    @app.post("/api/admin/lock")
+    def admin_lock(request: Request, response: Response):
+        auth.lock(request.cookies.get(ADMIN_COOKIE))
+        response.delete_cookie(ADMIN_COOKIE, path="/")
+        ident = auth.resolve(request)
+        role = ident.role if ident.role in ("viewer", "trainer") else "operator"
+        return session_info(Identity(role, None, ident.device_id))
+
+    # ---- security credentials: the PIN, API tokens, paired devices and the pairing link need the PIN-unlocked admin
+    #      area (require_admin_session); an API token operates and configures the rink but gets 403 here ----
+    @app.post("/api/admin/pin", dependencies=[Depends(auth.require_same_origin)])
+    def admin_pin(body: NewPin, request: Request, ident: Identity = Depends(auth.require_admin_session)):
+        if body.repeat is not None and body.repeat != body.new:
+            raise HTTPException(422, "the new PIN and its repetition differ")
+        auth.change_pin(request, ident.admin_sid, body.current, body.new)
+        return session_info(ident)
+
+    def server_port(request: Request) -> int | None:
+        return (request.scope.get("server") or (None, 8080))[1]
+
+    # ---- API tokens (super admin API, docs/API.md): created in the admin area with the PIN, shown once ----
+    @app.get("/api/admin/tokens", dependencies=[Depends(auth.require_admin)])
+    def tokens_list():
+        return auth.tokens.list()
+
+    @app.post("/api/admin/tokens", dependencies=[Depends(auth.require_admin_session)])
+    def tokens_create(body: TokenNew):
+        from .tokens import TokenError
+        try:
+            rec, token = auth.tokens.create(body.name)
+        except TokenError as e:
+            raise HTTPException(409, str(e)) from e
+        return {**rec, "token": token}
+
+    @app.delete("/api/admin/tokens/{token_id}", dependencies=[Depends(auth.require_admin_session)])
+    def tokens_revoke(token_id: str):
+        if not auth.tokens.revoke(token_id[:16]):
+            raise HTTPException(404, "unknown token")
+        return {"revoked": token_id[:16], "tokens": auth.tokens.list()}
+
+    def pairing_base(request: Request) -> str:
+        """The address a phone reaches the clock under: public_url, else the LAN IP and port."""
+        base = config.get("public_url")
+        if not base:
+            port = server_port(request)
+            host = lan_ip() or request.url.hostname or "localhost"
+            base = f"http://{host}:{port}" if port else f"http://{host}"
+        return base
+
+    def pairing_url(request: Request) -> tuple[str, float]:
+        token, expires = auth.current_pairing_token()
+        return f"{pairing_base(request).rstrip('/')}/r/{token}", expires
+
+    trainer_mod.install(app, auth, WEB, pairing_base, asset_build=asset_build)   # trainer QR, /t/<token>, /trainer (issue #29)
+    eismeister_link.install(app, auth, pairing_base)       # permanent Eismeister link, /e/<token> (issue #66)
+
+    @app.get("/api/remote/qr.svg", dependencies=[Depends(auth.require_admin_session)])
+    def remote_qr(request: Request):
+        url, _ = pairing_url(request)
+        buf = io.BytesIO()
+        segno.make(url, error="m").save(buf, kind="svg", scale=8, border=2)
+        return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/remote", dependencies=[Depends(auth.require_admin_session)])
+    def remote_info(request: Request):
+        url, expires = pairing_url(request)
+        return {"url": url, "expires_at": expires, "devices": config.devices()}
+
+    @app.post("/api/remote/revoke", dependencies=[Depends(auth.require_admin_session)])
+    def remote_revoke(body: RevokeBody | None = None):
+        n = config.revoke_devices(body.id if body else None)
+        return {"revoked": n, "devices": config.devices()}
+
+    @app.post("/api/remote/rename", dependencies=[Depends(auth.require_same_origin), Depends(auth.require_admin)])
+    def remote_rename(body: RenameBody):
+        name = " ".join(body.name.split())          # no control characters or runs of white space
+        if (not name or any(ord(c) < 32 or ord(c) == 127 or unicodedata.category(c) in INVISIBLE_CATEGORIES
+                            for c in body.name)
+                or not any(unicodedata.category(c)[0] not in "CZ" for c in name)):
+            raise HTTPException(422, "name must be 1 to 40 visible characters")
+        if config.rename_device(body.id, name) is None:
+            raise HTTPException(404, "unknown device")
+        return {"devices": config.devices()}
+
+    # ---- emergency override (Notfall-Zugang, docs/SPEC.md 5.2) ----
+    # The printed sheet carries /o/<code>: a reusable code that pairs any device as operator. Admin creates it; the
+    # plain code is returned once (with the QR codes for the sheet) and only its salted hash is kept.
+    install_log_redaction()         # uvicorn's access log would otherwise write /o/<code> to the journal
+
+    def override_bases(request: Request) -> list[str]:
+        """Base URLs for the sheet: public_url if set, else the mDNS name (<hostname>.local) and the current LAN IP."""
+        public = config.get("public_url")
+        if public:
+            return [public.rstrip("/")]
+        port = server_port(request)
+        suffix = f":{port}" if port and port != 80 else ""
+        bases = []
+        name = socket.gethostname().split(".")[0]
+        if name and name != "localhost":
+            bases.append(f"http://{name}.local{suffix}")
+        ip = lan_ip()
+        if ip:
+            bases.append(f"http://{ip}{suffix}")
+        return bases or [f"http://{request.url.hostname or 'localhost'}{suffix}"]
+
+    def override_view(request: Request, **extra) -> dict:
+        info = config.override_info()
+        return {"configured": info is not None, "created_at": info["created_at"] if info else None,
+                "devices": config.devices(via="override"), "bases": override_bases(request), **extra}
+
+    @app.get("/api/override", dependencies=[Depends(auth.require_admin)])
+    def override_get(request: Request):
+        return override_view(request)
+
+    @app.post("/api/override", dependencies=[Depends(auth.require_same_origin), Depends(auth.require_admin_session)])
+    def override_create(request: Request, body: OverrideBody | None = None):
+        """Create or regenerate. The only response that ever carries the plain code (not cached)."""
+        revoked = config.revoke_devices(via="override") if body and body.revoke_devices else 0
+        _, code = config.create_override()
+        urls = [f"{b}/o/{code}" for b in override_bases(request)]
+        qr = []
+        for u in urls:
+            buf = io.BytesIO()
+            segno.make(u, error="m").save(buf, kind="svg", border=4, xmldecl=False, omitsize=True)   # viewBox: scales
+            qr.append(buf.getvalue().decode())
+        data = override_view(request, code=code, urls=urls, qr=qr, revoked=revoked)
+        return Response(json.dumps(data), media_type="application/json",
+                        headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+
+    @app.post("/api/override/disable", dependencies=[Depends(auth.require_same_origin), Depends(auth.require_admin_session)])
+    def override_disable(request: Request, body: OverrideBody | None = None):
+        revoked = config.revoke_devices(via="override") if body and body.revoke_devices else 0
+        config.clear_override()
+        return override_view(request, revoked=revoked)
+
+    def override_page(status: int, title: str, text: str, en: str, headers: dict | None = None) -> HTMLResponse:
+        return HTMLResponse(OVERRIDE_PAGE.format(title=title, text=text, en=en), status_code=status,
+                            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", **(headers or {})})
+
+    @app.get("/o/{code}", include_in_schema=False)
+    def override_pair(code: str, request: Request):
+        try:
+            ok = auth.check_override(request, code)
+        except HTTPException as e:
+            if e.status_code != 429:
+                raise
+            return override_page(429, "Zu viele Versuche", "Bitte eine Minute warten und den QR-Code erneut scannen.",
+                                 "Too many attempts. Wait a minute and scan again.", {"Retry-After": str(60)})
+        if not ok:
+            return override_page(404, "Link ungültig",
+                                 "Dieser Notfall-Link gilt nicht (mehr). Bitte das aktuelle Notfall-Blatt verwenden "
+                                 "oder einen Admin fragen.",
+                                 "This emergency link is not valid. Use the current emergency sheet or ask an admin.")
+        resp = RedirectResponse("/panel", status_code=303)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        if auth.resolve(request).role not in ("viewer", "trainer"):    # already operator (paired cookie or the panel)
+            return resp
+        if not auth.allow_override_pairing(request):
+            return override_page(429, "Zu viele Geräte", "Von diesem Gerät wurden zu viele Notfall-Zugänge eingerichtet. "
+                                 "Bitte zehn Minuten warten.", "Too many emergency pairings from this address. "
+                                 "Wait ten minutes.", {"Retry-After": str(OVERRIDE_PAIR_WINDOW_S)})
+        _, device_token = config.add_override_device("Notfall: " + device_name(request.headers.get("user-agent", "")))
+        resp.set_cookie(OP_COOKIE, device_token, httponly=True, samesite="lax", path="/",
+                        max_age=10 * 365 * 24 * 3600)
+        return resp
+
+    @app.get("/r/{token}", include_in_schema=False)
+    def pair(token: str, request: Request):
+        if not auth.consume_pairing_token(token):
+            return override_page(410, "Link abgelaufen", "Dieser Kopplungs-Link gilt nicht mehr (abgelaufen oder schon benutzt). "
+                                 "Bitte am Panel einen neuen QR-Code zeigen lassen.",
+                                 "This pairing link has expired or was already used. Ask for a new QR code on the panel.")
+        _, device_token = config.add_device(device_name(request.headers.get("user-agent", "")))
+        resp = RedirectResponse("/panel", status_code=303)
+        resp.set_cookie(OP_COOKIE, device_token, httponly=True, samesite="lax", path="/",
+                        max_age=10 * 365 * 24 * 3600)
+        return resp
+
+    def config_view() -> dict:
+        from . import __version__
+        return {"language": config.language, "default_preset": config.get("default_preset"),
+                "public_url": config.get("public_url"), "ip": lan_ip(), "version": __version__,
+                "tx_enabled": engine.transport.tx_enabled,
+                "screensaver_minutes": config.get("screensaver_minutes", 10),
+                "display_off_minutes": config.get("display_off_minutes", 30),
+                "display_rotation": config.get("display_rotation", 0),
+                "idle_clock": engine.idle_clock,
+                "postgame_clock_delay_s": int(engine.postgame_delay_s),
+                "logo": logo_path() is not None or bool(memory_logo)}
+
+    @app.get("/api/config", dependencies=[Depends(auth.require_operator)])
+    def get_config():
+        return config_view()
+
+    @app.post("/api/config")
+    def set_config(body: ConfigSet, request: Request, ident: Identity = Depends(auth.require_operator)):
+        changes = body.model_dump(exclude_none=True)
+        if set(changes) - {"language"} and ident.role != "admin":
+            raise HTTPException(401, "admin required")  # operators may switch the language only
+        if "default_preset" in changes and board.find_preset(changes["default_preset"]) is None:
+            raise HTTPException(404, f"unknown preset {changes['default_preset']}")
+        url = changes.pop("public_url").strip() if "public_url" in changes else None
+        if url is not None and url and not url.startswith(("http://", "https://")):
+            raise HTTPException(400, "public_url must start with http:// or https://")
+        if url is not None and (url or None) != config.get("public_url"):
+            # the host of the pairing link: a security credential, changed only from the PIN-unlocked admin area
+            auth.require_admin_session(request)
+        if url is not None:
+            config.set("public_url", url) if url else config.delete("public_url")
+        if "tx_enabled" in changes:
+            # Runtime switch, not persisted (TX is on at every start). On also turns auto send on, so the
+            # switch alone drives the board; off leaves auto_send alone, nothing is sent without TX.
+            on = changes.pop("tx_enabled")
+            if on:
+                engine.auto_send = True
+            for line in engine.lines.values():
+                line.tx_enabled = on
+            if on:
+                engine.refresh_board()   # the board may have been driven by something else meanwhile
+            engine.board.touch()
+        warnings: list[str] = []
+        if "display_rotation" in changes:
+            with rot_lock:      # the save and the apply of two requests never interleave; this runs in the thread pool
+                config.set("display_rotation", changes.pop("display_rotation"))
+                if not apply_rotation():     # always applied, also when the value is the same (a re-press)
+                    warnings.append("display_rotation_not_applied")   # saved; the retry loop applies it later
+        for k, v in changes.items():
+            config.set(k, v)
+        if "idle_clock" in changes:
+            engine.idle_clock = changes["idle_clock"]
+            engine.board.touch()
+        if "postgame_clock_delay_s" in changes:
+            engine.postgame_delay_s = float(changes["postgame_clock_delay_s"])
+            engine.board.touch()
+        view = config_view()
+        if warnings:
+            view["warnings"] = warnings
+        return view
+
+    @app.post("/api/display", dependencies=[Depends(auth.require_same_origin)])
+    def set_display(body: DisplaySet, request: Request, ident: Identity = Depends(auth.require_operator)):
+        """Switch the local panel display. Only from the kiosk itself (a trusted host) or the PIN-unlocked admin area:
+        never a paired phone, never an API token. Idempotent; ``supported: false`` on a machine without a display."""
+        host = request.client.host if request.client else None
+        if host not in auth.trusted_hosts and not (ident.role == "admin" and ident.token_id is None):
+            raise HTTPException(403, "only the panel itself or the admin area may switch the display")
+        answer = display.set(body.on)
+        if body.on and answer["supported"] and answer["ok"] and saved_rotation() != 0:
+            apply_rotation()      # the session is there: a rotation that did not take (labwc restarted) is put back
+        if answer["supported"] and not answer["ok"]:
+            raise HTTPException(502, "display_failed")
+        return answer
+
+    @app.post("/api/display/rotation", dependencies=[Depends(auth.require_same_origin)])
+    def apply_display_rotation(request: Request, ident: Identity = Depends(auth.require_operator)):
+        """Apply the saved rotation now. Called by the kiosk launcher (deploy/kiosk.sh) before Chromium starts, so the
+        session applies it itself. Same rule as ``POST /api/display``: the panel itself or the PIN-unlocked admin area."""
+        host = request.client.host if request.client else None
+        if host not in auth.trusted_hosts and not (ident.role == "admin" and ident.token_id is None):
+            raise HTTPException(403, "only the panel itself or the admin area may turn the display")
+        return {"display_rotation": saved_rotation(), "applied": apply_rotation()}
+
+    def custom_dict(p: Preset) -> dict:
+        return {**p.to_dict(), "custom": True}
+
+    def new_custom_key(label: str) -> str:
+        slug = re.sub(r"[^A-Z0-9]+", "_", label.upper()).strip("_")[:24] or "MODE"
+        key, n = f"CUSTOM_{slug}", 2
+        taken = {p.key for p in config.custom_presets()}
+        while key in taken:
+            key, n = f"CUSTOM_{slug}_{n}", n + 1
+        return key
+
+    @app.get("/api/presets/custom", dependencies=[Depends(auth.require_operator)])
+    def custom_list():
+        return [custom_dict(p) for p in config.custom_presets()]
+
+    @app.get("/api/presets/custom/{key}", dependencies=[Depends(auth.require_operator)])
+    def custom_get(key: str):
+        p = config.get_custom_preset(key)
+        if p is None:
+            raise HTTPException(404, f"unknown custom preset {key}")
+        return custom_dict(p)
+
+    @app.post("/api/presets/custom", dependencies=[Depends(auth.require_operator)])
+    def custom_save(body: CustomPreset):
+        """Create a custom preset, or replace one when ``key`` names an existing custom preset."""
+        fields = body.model_dump(exclude={"key"})
+        if body.key is None:
+            key = new_custom_key(body.label)
+        elif config.get_custom_preset(body.key) is None:
+            raise HTTPException(404, f"unknown custom preset {body.key}")
+        else:
+            key = body.key
+        p = Preset(key=key, **fields)
+        config.save_custom_preset(p)
+        return custom_dict(p)
+
+    @app.delete("/api/presets/custom/{key}", dependencies=[Depends(auth.require_operator)])
+    def custom_delete(key: str):
+        if not config.delete_custom_preset(key):
+            raise HTTPException(404, f"unknown custom preset {key}")
+        if config.get("default_preset") == key:
+            config.delete("default_preset")
+        return {"deleted": key}
+
+    def saved_team_names() -> dict:
+        """The team names go into the autosave (extra keys), so the bar shows the saved game's teams."""
+        out = {}
+        for side in ("home", "guest"):
+            c = team_cfg(side)
+            out[f"{side}_name"] = c.get("name") or None
+            out[f"{side}_short"] = c.get("short") or None
+        return out
+
+    engine.autosave_extra = saved_team_names
+
+    @app.get("/api/game/saved", dependencies=[Depends(auth.require_operator)])
+    def game_saved():
+        if engine.discard_saved_if_stale():     # more than 4 h without activity, clock synchronised (engine.py)
+            raise HTTPException(404, "saved game expired")
+        s = engine.saved_summary()
+        if s is not None:
+            s["on_board"] = engine.game_on_board()      # a game is on the board: Verwerfen does not clear it
+            for k, v in saved_team_names().items():     # an older save has no names: the current ones (config.json)
+                s.setdefault(k, v)
+        return s
+
+    @app.delete("/api/game/saved", dependencies=[Depends(auth.require_operator), Depends(auth.require_same_origin)])
+    def game_saved_discard():
+        if not engine.discard_saved():
+            raise HTTPException(404, "no saved game")
+        return {"discarded": True}
+
+    @app.post("/api/game/restore", dependencies=[Depends(auth.require_operator)])
+    def game_restore():
+        if engine.discard_saved_if_stale() or not engine.restore_saved():
+            raise HTTPException(404, "no saved game")
+        engine.disco, engine.disco_kind = False, "disco"
+        engine.god_stop()
+        return state()
+
+    # ---- club logo for the screensaver ----------------------------------
+    LOGO_TYPES = {"image/png": "png", "image/svg+xml": "svg"}
+    LOGO_MAX = 2 * 1024 * 1024
+    # SVG can carry scripts: never let the logo run as a document
+    LOGO_HEADERS = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
+                    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:"}
+    memory_logo: dict = {}
+
+    def logo_path() -> Path | None:
+        if data_dir is None:
+            return None
+        for ext in LOGO_TYPES.values():
+            p = Path(data_dir) / f"logo.{ext}"
+            if p.exists():
+                return p
+        return None
+
+    @app.get("/api/logo", include_in_schema=False)
+    def get_logo():
+        p = logo_path()
+        if p is not None:
+            return FileResponse(p, headers=LOGO_HEADERS,
+                                media_type="image/svg+xml" if p.suffix == ".svg" else "image/png")
+        if memory_logo:
+            return Response(memory_logo["data"], media_type=memory_logo["type"], headers=LOGO_HEADERS)
+        default = WEB / "panel" / "default-logo.png"   # neutral default logo shipped with the app; the club logo is uploaded in Admin
+        if default.exists():
+            return FileResponse(default, media_type="image/png", headers={**LOGO_HEADERS, "X-Logo-Default": "1"})
+        raise HTTPException(404, "no logo")
+
+    def sniff_logo(data: bytes, declared: str | None) -> str:
+        """Content type by content, not by the claim: PNG signature or an SVG root element."""
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return "image/png"
+        head = data[:2048].lstrip().lower()
+        if b"<svg" in head and (head.startswith(b"<svg") or head.startswith(b"<?xml") or head.startswith(b"<!--")
+                                or head.startswith(b"<!doctype svg")):
+            return "image/svg+xml"
+        raise HTTPException(415, "PNG or SVG only")
+
+    def store_logo(data: bytes, ctype: str) -> None:
+        if len(data) > LOGO_MAX:
+            raise HTTPException(413, "max 2 MB")
+        ext = LOGO_TYPES[ctype]
+        if data_dir is None:
+            memory_logo.update(data=data, type=ctype)
+        else:
+            old = logo_path()
+            if old is not None:
+                old.unlink()
+            Path(data_dir).mkdir(parents=True, exist_ok=True)
+            (Path(data_dir) / f"logo.{ext}").write_bytes(data)
+
+    @lab.post("/api/logo")
+    async def put_logo(file: UploadFile = File(...)):
+        data = await file.read(LOGO_MAX + 1)
+        store_logo(data, sniff_logo(data, file.content_type))
+        return {"logo": True}
+
+    @lab.post("/api/logo/url")
+    def logo_from_url(body: LogoUrl):
+        """Download the logo once (the Pi needs internet for this), then it is stored locally."""
+        import urllib.request
+        url = body.url.strip()
+        if not url.startswith(("http://", "https://")):
+            raise HTTPException(400, "URL must start with http:// or https://")
+        req = urllib.request.Request(url, headers={"User-Agent": "StadionUhr"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:   # noqa: S310 - admin-only, scheme checked
+                data = r.read(LOGO_MAX + 1)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(502, f"download failed: {e}") from e
+        store_logo(data, sniff_logo(data, None))
+        return {"logo": True}
+
+    @lab.delete("/api/logo")
+    def delete_logo():
+        p = logo_path()
+        if p is not None:
+            p.unlink()
+        memory_logo.clear()
+        return {"logo": False}
+
+    # ---- team names and crests (local until a hockey-online connection fills them) -----------------
+    TEAM_LOGO_MAX = 1024 * 1024
+    team_memory: dict = {}
+
+    def team_side(side: str) -> str:
+        if side not in ("home", "guest"):
+            raise HTTPException(404, "unknown team")
+        return side
+
+    def team_cfg(side: str) -> dict:
+        return config.get("teams", {}).get(side, {})
+
+    def team_logo_path(side: str) -> Path | None:
+        if data_dir is None:
+            return None
+        for ext in LOGO_TYPES.values():
+            p = Path(data_dir) / f"team-{side}.{ext}"
+            if p.exists():
+                return p
+        return None
+
+    def team_update(side: str, **kw) -> None:
+        config.update("teams", lambda d: {**d, side: {**d.get(side, {}), **kw}}, {})
+
+    # ---- team library: every team used in a game is kept on the clock (stadionuhr/teams.py) ----------
+    def team_key_of(side: str) -> str | None:
+        c = team_cfg(side)
+        return library.key_for(c["name"]) if c.get("name") else None
+
+    library = teams.TeamLibrary(None if data_dir is None else Path(data_dir) / "teams.json",
+                                in_use=lambda: {k for k in map(team_key_of, ("home", "guest")) if k})
+
+    def jersey_of(side: str, e: dict | None) -> str | None:
+        """The jersey of ``side`` now: what the team config says, else (an older game) the library colour the board shows."""
+        j = team_cfg(side).get("jersey")
+        if j in ("home", "away", "custom"):
+            return j
+        col = board.team(side).color.lower()
+        if e and col == e["color"].lower():
+            return "home"
+        if e and e["color_away"] and col == e["color_away"].lower():
+            return "away"
+        return None
+
+    def team_problem(status: int, code: str, message: str) -> HTTPException:
+        """A refused team change: {"code", "message"}, the panel shows its own text for the code (tedit.err.*)."""
+        return HTTPException(status, {"code": code, "message": message})
+
+    def apply_jersey(side: str, jersey: str) -> None:
+        """Puts the club's home or away colour on ``side`` (409 when the team has no library entry or no such colour)."""
+        e = library.get(team_key_of(side)) if team_cfg(side).get("name") else None
+        if e is None:
+            raise team_problem(409, "team_no_name", "This team is not in the team library: give it a name first.")
+        color = e["color"] if jersey == "home" else e["color_away"]
+        if not color:
+            raise team_problem(409, "no_away_color", "This club has no away jersey colour.")
+        board.set_team_color(side, color)
+        own = jersey == "home"
+        team_update(side, jersey=jersey, color_custom=e["color_custom"] if own else True,
+                    color_auto=e["color_auto"] if own else False)
+
+    def one_game_colours_end() -> None:
+        """A new game: a colour "only for this game" (jersey custom) goes back to the club's home jersey. Club jerseys
+        (home, away) stay; an unnamed team keeps its colour, it only loses the one-game mark."""
+        for side in ("home", "guest"):
+            if team_cfg(side).get("jersey") != "custom":
+                continue
+            if library.get(team_key_of(side)) if team_cfg(side).get("name") else None:
+                apply_jersey(side, "home")
+            else:
+                team_update(side, jersey=None)
+
+    def add_team_info(s: dict) -> dict:
+        for side in ("home", "guest"):
+            c = team_cfg(side)
+            if isinstance(s.get(side), dict):
+                s[side]["name"] = c.get("name") or None
+                s[side]["short"] = c.get("short") or None
+                s[side]["logo_url"] = f"/api/team/{side}/logo?v={c['logo_v']}" if c.get("logo_v") else None
+                s[side]["color_auto"] = bool(c.get("color_auto")) and not c.get("color_custom")   # colour taken from the crest
+                e = library.get(team_key_of(side)) if c.get("name") else None
+                s[side]["jersey"] = jersey_of(side, e)
+                s[side]["jerseys"] = {"home": e["color"], "away": e["color_away"]} if e else None
+                s[side]["club_id"] = e["id"] if e else None
+                s[side]["abbr"] = e["abbr"] if e else ""
+                s[side]["aliases"] = e["aliases"] if e else []
+                s[side]["manual"] = e["manual"] if e else []        # club fields changed by hand (teams.py)
+                s[side]["from_ho"] = e["ho"] if e else []           # club fields whose value came from hockey-online
+        if isinstance(s.get("home"), dict) and isinstance(s.get("guest"), dict):
+            s["color_clash"] = teams.colors_clash(s["home"]["color"], s["guest"]["color"])
+        return s
+
+    orig_state = engine.state
+    engine.state = lambda: add_team_info(orig_state())
+
+    def club_crest_sync(side: str, *, crest_removed: bool = False) -> None:
+        """The crest on the side goes to its club's entry (the crest is not one of the club fields a board edit leaves
+        alone): a crest set on the board, or none when the user removed it in this action (``crest_removed``). Nothing
+        else of the entry changes and no entry is created; a side without a club in the library is left out."""
+        logo = current_logo(side)
+        cid = crest_keep(*logo) if logo else None      # outside the library lock: crest_keep reads the library
+        with library.lock:
+            e = library.get(team_key_of(side)) if team_cfg(side).get("name") else None
+            if e is None:
+                return
+            if cid:                                   # the user's crest: "manuell geaendert" (hockey-online keeps off)
+                library.update(e["id"], crest=cid, manual_add=("crest",))
+            elif crest_removed:
+                library.update(e["id"], crest=None, manual_add=("crest",))
+
+    def crest_sync_best_effort(side: str, *, crest_removed: bool = False) -> bool:
+        """``club_crest_sync`` for the crest routes: the side's crest change is the user's action and stands when the
+        library cannot be written (answer 200 with ``library_synced: false``, logged once). True when it synced."""
+        try:
+            club_crest_sync(side, crest_removed=crest_removed)
+            return True
+        except OSError as err:
+            if not fill_warned:
+                fill_warned.append(True)
+                logging.getLogger(__name__).warning("team library crest sync skipped, the library is not writable (%s)", err)
+            return False
+
+    def load_club_crest(side: str, e: dict) -> None:
+        """The club's crest on the side (none when the club has none or it was pruned)."""
+        crest = None
+        if e["crest"]:
+            try:
+                crest = crest_read(e["crest"])
+            except HTTPException:        # pruned meanwhile: the club still applies, without its crest
+                crest = None
+        if crest:
+            write_team_logo(side, *crest)
+        else:
+            clear_team_logo(side)
+
+    def team_set_checks(body: TeamBody, name: str, club: dict | None, new_club: bool) -> None:
+        """Every refusal of ``team_set`` before anything changes."""
+        if body.jersey in ("home", "away") and body.color is not None:
+            raise team_problem(422, "jersey_color_conflict", "A colour cannot be sent with the home or away jersey: the "
+                               "club's colour is used. Edit the colour without a jersey, or use the jersey \"custom\".")
+        if body.jersey in ("home", "away") and not name:
+            raise team_problem(409, "team_no_name", "This team is not in the team library: give it a name first.")
+        if body.jersey in ("home", "away") and club is None and not new_club and journal.test:
+            raise team_problem(409, "board_only", "Team nur für dieses Spiel gesetzt: ein Testspiel schreibt nicht in die "
+                               "Teamliste.")
+        if body.jersey in ("home", "away") and club is None and not new_club:
+            raise team_problem(409, "not_in_library", "This team is not in the team library (deleted meanwhile): pick it "
+                               "from the list first.")
+        if body.jersey == "away" and (new_club or not club["color_away"]):
+            raise team_problem(409, "no_away_color", "This club has no away jersey colour.")
+
+    def alias_taken(err: teams.AliasTaken) -> HTTPException:
+        return team_problem(409, "alias_taken", str(err))
+
+    recency_warned: list[bool] = []
+
+    def touch_recency(key: str) -> dict | None:
+        """Best-effort recency (``used_at``) of a known club that is only loaded, not edited: when the library cannot be
+        written the club still loads, the recency update is skipped and logged once. None when the club is gone."""
+        try:
+            return library.touch(key)
+        except OSError as err:
+            if not recency_warned:
+                recency_warned.append(True)
+                logging.getLogger(__name__).warning("team library recency skipped, the library is not writable (%s)", err)
+            return library.get(key)
+
+    fill_warned: list = []                   # the hockeydata id/crest fill of a known club is logged once when unwritable
+
+    def club_exists(err: teams.ClubExists) -> HTTPException:
+        return HTTPException(409, {"code": "exists", "id": err.id, "message": str(err)})
+
+    @op.post("/api/team/{side}")
+    def team_set(side: str, body: TeamBody):
+        """A board edit of one side: name, short name, colour, jersey. It never writes a club field of the team library
+        (club data: PATCH /api/teams/{club_id}); the only library writes are a new club for a name that is no club yet,
+        the recency of a club loaded by its name, and the hockeydata link:
+        - a new name of a known club (full name, abbreviation or alias, folded: teams.py ``_find``) loads that club onto
+          the side: its short name, crest and hockeydata id, and its colour of the jersey worn (home when the jersey is
+          unknown or a one-game colour, or when the club has no away colour);
+        - a new name of no known club creates a new entry: name, short name (typed with it, else none), home colour = the
+          colour sent with the name, else the side's colour when it wears its home jersey without a one-game colour, else
+          the side default; no away colour. No other entry changes;
+        - a short name, a colour (on a club: the one-game colour) and a jersey change the side only.
+        The answer is the state; ``<side>.club_id`` names the club on the side (the id a library edit names). Check and
+        writes hold the library lock, so no other library write lands between the match and the write."""
+        side = team_side(side)
+        with library.lock:
+            return team_set_locked(side, body)
+
+    def team_set_locked(side: str, body: TeamBody) -> dict:
+        fields = body.model_fields_set
+        c0 = team_cfg(side)
+        old_name, old_short = c0.get("name") or "", c0.get("short") or ""
+        name = " ".join((body.name or "").split())[:teams.NAME_MAX] if "name" in fields else old_name
+        typed_short = " ".join((body.short or "").split())[:teams.SHORT_MAX] if "short" in fields else old_short
+        short_changed = "short" in fields and typed_short != old_short
+        old_e = library.get(team_key_of(side)) if old_name else None
+        worn_before = jersey_of(side, old_e)
+        renamed = "name" in fields and name != old_name
+        club = library.get(library.key_for(name)) if name else None
+        other_club = renamed and club is not None and (old_e is None or club["id"] != old_e["id"])
+        new_club = renamed and bool(name) and club is None
+        team_set_checks(body, name, club, new_club)
+
+        # the library writes come first: when one fails (503 library_unavailable, 422) the side has not changed
+        kw: dict = {}
+        load_jersey = None
+        if new_club:
+            if body.color is not None and body.jersey != "custom":
+                home, custom, auto = body.color, True, False
+            elif worn_before in ("home", None):
+                home, custom, auto = board.team(side).color, bool(c0.get("color_custom")), bool(c0.get("color_auto"))
+            else:                                    # an away or one-game colour is never the new club's home colour
+                home, custom, auto = DEFAULT_TEAM_COLORS[side], False, False
+            new_short = typed_short if short_changed or not old_name else ""     # the old club's short name stays behind
+            try:
+                club = library.create(name, short=new_short, color=home, color_away=None, color_custom=custom,
+                                      color_auto=auto, ho_team_id=body.ho_team_id or None,
+                                      manual=["short"] if new_short else [])
+            except teams.ClubExists as err:          # cannot happen under the lock (key_for found none); never a merge
+                raise club_exists(err) from err
+            except ValueError as err:
+                raise HTTPException(422, str(err)) from err
+            kw.update(name=name, short=new_short, jersey="home", color_custom=custom, color_auto=auto, ho_team_id=None)
+        elif other_club:
+            touch_recency(club["id"])                # recency only, no field of the entry changes
+            load_jersey = body.jersey if body.jersey in ("home", "away") else (
+                "away" if worn_before == "away" and club["color_away"] else "home")
+            kw.update(name=name if teams.fold(name) == teams.fold(club["name"]) else club["name"],
+                      short=typed_short if short_changed else club["short"], ho_team_id=club["ho_team_id"])
+        elif renamed and club is not None:           # the same club: another spelling, its abbreviation or an alias
+            kw["name"] = name if teams.fold(name) == teams.fold(club["name"]) else club["name"]
+            if short_changed:
+                kw["short"] = typed_short
+        elif renamed:                                # name cleared: the jersey mark stays (a later name reads it)
+            kw.update(name="", short=typed_short if short_changed else "", ho_team_id=None)
+        elif short_changed:
+            kw["short"] = typed_short
+        if body.ho_team_id and not new_club and club is not None and club["ho_team_id"] != body.ho_team_id:
+            try:                                     # the hockeydata link is no club field of the rule; best-effort
+                library.update(club["id"], ho_team_id=body.ho_team_id)
+            except OSError as err:
+                if not fill_warned:
+                    fill_warned.append(True)
+                    logging.getLogger(__name__).warning(
+                        "team library fill skipped, the library is not writable (%s)", err)
+        if "ho_team_id" in fields:
+            kw["ho_team_id"] = body.ho_team_id or None
+        if new_club:
+            board.set_team_color(side, home)
+        if kw:
+            team_update(side, **kw)
+        if other_club:
+            load_club_crest(side, club)
+            apply_jersey(side, load_jersey)
+        elif body.jersey in ("home", "away"):
+            apply_jersey(side, body.jersey)
+        if body.color is not None:
+            board.set_team_color(side, body.color)
+            on_club = club is not None and not (new_club and body.jersey != "custom")
+            team_update(side, color_custom=True, color_auto=False,      # the user chose it: no crest overwrites it
+                        jersey="custom" if on_club or body.jersey == "custom" else ("home" if new_club else None))
+        elif body.jersey == "custom":
+            team_update(side, jersey="custom")
+        board.touch()
+        return state()
+
+    @op.post("/api/eisplan/adopt")
+    def eisplan_adopt(body: EisplanAdopt):
+        """The mode's remembered volume is restored after the library and board locks are released (the sound process may
+        take up to 2 s); the rest is ``eisplan_apply``."""
+        started: list[bool] = []
+        answer = eisplan_apply(body, started)
+        if started:
+            memory.restore()
+            answer = state()
+        return answer
+
+    def eisplan_apply(body: EisplanAdopt, started: list[bool]) -> dict:
+        """"Übernehmen" of an Eisplan entry (issue #19): the suggested mode (the rules of a game mode kept, or Freier Lauf /
+        Eisdisco) and both teams in ONE step. Only in the pregame of an untouched game. Check and apply hold the library
+        and the board lock; all or nothing: when a step fails the board, the team settings, the crests and the clubs
+        created by this call are put back (409 ``apply_failed``) and no journal entry of it is written. Refusals are 409/404 with a code: ``disco_on``,
+        ``not_pregame``, ``touched``, ``entry_gone``, ``nothing``, ``same``, ``unknown_preset``, ``test_running`` (a test or
+        practice game runs, every kind: the panel ends it with "Testspiel beenden" first). The answer is the state."""
+        try:
+            day = dt.date.fromisoformat(body.date)
+        except ValueError:
+            raise team_problem(422, "bad_date", "Datum im Format JJJJ-MM-TT angeben") from None
+        entry = next((e for e in eisplan_service.day(day)["entries"]
+                      if e["start"] == body.start and e["title"] == body.title), None)
+        if entry is None:
+            raise team_problem(404, "entry_gone", "Der Termin ist nicht mehr im Eisplan.")
+        kind, key = entry["mode_kind"], entry["mode"] if entry["mode_kind"] == "game" else None
+        wanted = ({"home": entry["home"], "guest": entry["away"]} if entry["home"] and entry["away"] else {})
+        if not (key or kind in modememory.KINDS or wanted):
+            raise team_problem(409, "nothing", "Dieser Termin schlägt nichts vor.")
+        with library.lock, board.lock:
+            if journal.test:                     # every kind, also Freier Lauf / Eisdisco: the panel ends the test first
+                raise team_problem(409, "test_running", "Ein Testspiel oder eine Übung läuft: erst beenden.")
+            if engine.disco:
+                if kind in modememory.KINDS:
+                    disco_apply(DiscoSet(active=True, kind=kind))       # switches the kind or changes nothing
+                    started.append(True)
+                    return state()
+                raise team_problem(409, "disco_on", "Eisdisco, Freier Lauf, Eiskunstlauf oder Training läuft: erst beenden.")
+            if not board.pregame_active:
+                raise team_problem(409, "not_pregame", "Nur vor dem Spiel möglich.")
+            if not board.is_pristine() or board.pregame_cd.state() != "ready":
+                raise team_problem(409, "touched", "Das Spiel ist schon angefasst (Aufwärmzeit gestartet oder Spielstand).")
+            if key and board.find_preset(key) is None:
+                raise team_problem(409, "unknown_preset", f"Der Spielmodus {key} ist auf dieser Uhr nicht vorhanden.")
+            changes = {side: n for side, n in wanted.items() if (team_cfg(side).get("name") or "") != n}
+            if key and board.preset.key == key:
+                key = None
+            if not (key or changes or kind in modememory.KINDS):
+                raise team_problem(409, "same", "Modus und Teams stehen schon so.")
+            fresh = {teams.fold(n) for n in changes.values() if library.key_for(n) is None}
+            # library.all() is a small in-memory list (at most library.max clubs), not a database query
+            if len(library.all()) + len(fresh) > library.max:  # nosemgrep  (a new club would prune another one)
+                raise team_problem(409, "library_full", "Die Teambibliothek ist voll: erst einen Verein löschen.")
+            snap = {"board": board.export_state(), "teams": copy.deepcopy(config.get("teams", {})),
+                    "logos": {side: current_logo(side) for side in ("home", "guest")},
+                    "clubs": {c["id"] for c in library.all()},
+                    "recency": {c["id"]: c["used_at"] for c in library.all()}}
+            try:
+                with journal.transaction():      # the journal gets the entries only when every step went through
+                    if kind in modememory.KINDS:
+                        disco_apply(DiscoSet(active=True, kind=kind))
+                        started.append(True)
+                        return state()
+                    if key:
+                        board.change_preset(key)
+                    for side, name in changes.items():
+                        team_set_locked(side, TeamBody(name=name))
+                engine.refresh_board()
+                answer = state()
+                if key:
+                    started.append(True)         # a game mode was set: it starts like one picked in the setup sheet
+            except Exception as err:
+                eisplan_rollback(snap)
+                if isinstance(err, HTTPException) and not isinstance(err.detail, dict):
+                    detail = str(err.detail)
+                elif isinstance(err, HTTPException):
+                    detail = err.detail.get("message", "")
+                else:
+                    detail = f"{type(err).__name__}"
+                logging.getLogger(__name__).warning("eisplan adopt rolled back: %s", detail)
+                raise team_problem(409, "apply_failed", f"Nichts wurde geändert: {detail}") from err
+            # committed: the user confirmed the match, the title's spellings become aliases (a failure here is only logged)
+            for side, text in (("home", entry.get("home_text")), ("guest", entry.get("away_text"))):
+                if side in wanted and text and (cid := team_key_of(side)):
+                    teams.confirm_alias(library, cid, text)
+            return answer
+
+    def eisplan_rollback(snap: dict) -> None:
+        """Put back what ``eisplan_adopt`` may have changed (call with both locks held)."""
+        for fn in (
+                lambda: board.import_state(snap["board"]),
+                lambda: [write_team_logo(side, *logo) if logo else clear_team_logo(side)
+                         for side, logo in snap["logos"].items()],
+                lambda: config.update("teams", lambda _d: snap["teams"], {}),
+                lambda: [library.delete(c["id"]) for c in library.all() if c["id"] not in snap["clubs"]],
+                lambda: library.restore_recency(snap["recency"]),
+                engine.refresh_board):
+            try:
+                fn()
+            except Exception:       # keep putting back what can be put back
+                logging.getLogger(__name__).exception("eisplan adopt rollback step failed")
+
+    def team_view(e: dict) -> dict:
+        return {**e, "crest_url": f"/api/crests/{e['crest']}/image" if e["crest"] and crest_exists(e["crest"]) else None}
+
+    @op.patch("/api/teams/{club_id}")
+    def team_library_edit(club_id: str, body: TeamLibEdit):
+        """The explicit library edit of exactly the club ``club_id`` ("In der Bibliothek speichern", "Farbe als Heim-/
+        Auswärtstrikot speichern"): short name, abbreviation, aliases, home and away colour, only the fields sent. It
+        never looks at a side to find the club and never writes another entry. Everything is checked before anything is
+        written (404 unknown_club, 409 alias_taken, 422 bad values); check and write hold the library lock. A side that
+        has this club refreshes its display from the entry: the short name when it was sent, the colour of the jersey it
+        wears when that colour was sent (a one-game colour stays). Answer: {"team": entry, "state": state}."""
+        fields = body.model_fields_set
+        nulls = sorted(f for f in fields if getattr(body, f) is None)
+        if nulls:
+            raise HTTPException(422, f"null is not a value here: {', '.join(nulls)} (leave a field out to keep it)")
+        upd: dict = {}
+        if "short" in fields:
+            upd["short"] = " ".join(body.short.split())
+        # the fields edited here are "manuell geaendert": hockey-online never overwrites them;
+        # a colour saved explicitly always is, a short name only when it changed (the save sends it with the aliases)
+        manual_colours = tuple(f for f in ("color_home", "color_away") if f in fields)
+        if "abbr" in fields:
+            upd["abbr"] = " ".join(body.abbr.split())
+        if "aliases" in fields:
+            upd["aliases"] = list(body.aliases)
+        if "color_home" in fields:
+            upd.update(color=body.color_home, color_custom=True, color_auto=False)    # the user chose it
+        if "color_away" in fields:
+            upd["color_away"] = body.color_away
+        with library.lock:
+            old = library.get(club_id)
+            if old is None:
+                raise team_problem(404, "unknown_club", "This club is not in the team library (deleted meanwhile).")
+            worn = {side: jersey_of(side, old) for side in ("home", "guest") if team_key_of(side) == club_id}
+            e = old
+            if set(upd):
+                upd["id_guessed"] = False            # the user saved the club: a hockeydata id guessed before is confirmed
+            upd["manual_add"] = manual_colours + (("short",) if "short" in upd and upd["short"] != old["short"] else ())
+            if set(upd) - {"manual_add"}:
+                try:
+                    e = library.update(club_id, **upd)
+                except teams.AliasTaken as err:
+                    raise alias_taken(err) from err
+                except ValueError as err:
+                    raise HTTPException(422, str(err)) from err
+            for side, jersey in worn.items():
+                if "short" in fields:
+                    team_update(side, short=e["short"])
+                if (jersey == "home" and "color_home" in fields) or (jersey == "away" and "color_away" in fields):
+                    apply_jersey(side, jersey)
+        if worn:
+            board.touch()
+        return {"team": team_view(e), "state": state()}
+
+    @op.post("/api/teams/clash/switch")
+    def team_clash_switch():
+        """"Trikot wechseln": when the two jerseys look alike, the guest changes to its other jersey if that helps, else the
+        home team. 409 when no change of jersey resolves it (no second jersey on either club). The library stays."""
+        if not teams.colors_clash(board.home.color, board.guest.color):
+            return state()
+        for side, other in (("guest", "home"), ("home", "guest")):
+            e = library.get(team_key_of(side)) if team_cfg(side).get("name") else None
+            if e is None:
+                continue
+            now = jersey_of(side, e)
+            want = "away" if now in (None, "home", "custom") else "home"
+            color = e["color"] if want == "home" else e["color_away"]
+            if color and not teams.colors_clash(color, board.team(other).color):
+                apply_jersey(side, want)
+                board.touch()
+                return state()
+        raise HTTPException(409, "No jersey change helps: the clubs have no other jersey that looks different.")
+
+    @op.get("/api/teams")
+    def team_list(q: str = ""):
+        out = library.search(q[:40])
+        for e in out:
+            e["crest_url"] = f"/api/crests/{e['crest']}/image" if e["crest"] and crest_exists(e["crest"]) else None
+        return out
+
+    @op.post("/api/team/{side}/library")
+    def team_from_library(side: str, body: TeamPick):
+        side = team_side(side)
+        with library.lock:      # exactly the picked entry, by its id: no re-match by name, nothing cleared
+            e = touch_recency(body.id) if library.get(body.id) else None      # recency is best-effort
+            if e is None:
+                raise HTTPException(404, "unknown team")
+        crest = None
+        if e["crest"]:
+            try:
+                crest = crest_read(e["crest"])
+            except HTTPException:        # pruned meanwhile: the team still applies, without its crest
+                crest = None
+        board.set_team_color(side, e["color"])
+        team_update(side, name=e["name"], short=e["short"], ho_team_id=e["ho_team_id"], jersey="home",
+                    color_custom=e["color_custom"], color_auto=e["color_auto"])
+        if crest:
+            write_team_logo(side, *crest)
+        else:
+            clear_team_logo(side)
+        board.touch()
+        return state()
+
+    # ---- team picker: local library and hockeydata teams in one list (stadionuhr/hdindex.py) ----------
+    # the key by precedence on every use: Admin (config.json hd_key), else STADIONUHR_HD_KEY, else built in (hdkey.py)
+    hd = hdindex.HdIndex(None if data_dir is None else Path(data_dir) / "hd-teams.json",
+                         logo_dir=None if data_dir is None else Path(data_dir) / "hd-logos", http=hd_http,
+                         key_source=lambda: hdkey.resolve(config, hd_key).key)
+    app.state.hd = hd
+    from .api_hdkey import install as install_hdkey
+    install_hdkey(app, config, auth, hd, override=hd_key)
+
+    def hd_call(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except hdindex.HdError as e:
+            headers = {"Retry-After": str(int(e.retry_after) + 1)} if e.retry_after else None
+            raise HTTPException(e.status, e.message, headers=headers) from e
+
+    def hd_logo_url(tid: int) -> str:
+        return f"/api/hd/logo/{tid}.png"
+
+    @op.get("/api/teams/search")
+    def team_search(q: str = ""):
+        """Local library first (most recent first), then cached hockeydata teams that are not in the library yet.
+        Every row has ``source`` "local" or "hd"; no request leaves the clock."""
+        q = q[:40]
+        out = []
+        for e in library.search(q):
+            out.append({"source": "local", "id": e["id"], "name": e["name"], "short": e["short"], "color": e["color"],
+                        "crest_url": f"/api/crests/{e['crest']}/image" if e["crest"] and crest_exists(e["crest"]) else None,
+                        "leagues": []})
+        have = {e["id"] for e in out}
+        for t in hd.search(q):
+            held = library.get(library.key_for(t["name"]))
+            if held and held["id"] in have:          # the same team (exact names) is listed as local already
+                continue
+            out.append({"source": "hd", "id": str(t["id"]), "name": t["name"], "short": t["short"], "color": None,
+                        "crest_url": hd_logo_url(t["id"]), "leagues": t["leagues"]})
+        return out
+
+    @op.post("/api/teams")
+    def team_create(body: TeamNew):
+        """A club typed in by hand: a NEW entry in the library only; the client then applies it with /library. A name
+        that already identifies a club (full name, abbreviation or alias, folded) is 409 ``exists`` with that club's
+        ``id``, and nothing changes (club data changes only by PATCH /api/teams/{club_id}). The panel sends ``color`` only
+        when the user picked one (custom); without it the club gets the side's default colour."""
+        kw: dict = {"color": body.color, "color_custom": True} if body.color else (
+            {"color": DEFAULT_TEAM_COLORS[body.side]} if body.side else {})
+        if (body.short or "").strip():
+            kw["manual"] = ["short"]                 # typed by the user
+        try:
+            e = library.create(body.name, short=body.short, **kw)
+        except teams.ClubExists as err:
+            raise club_exists(err) from err
+        except ValueError as err:
+            raise HTTPException(422, str(err)) from err
+        return team_view(e)
+
+    @op.get("/api/hd/leagues")
+    def hd_leagues(q: str = ""):
+        return hd.search_leagues(q[:40])
+
+    def league_view(r: dict) -> dict:
+        for t in r["teams"]:
+            held = library.get(library.key_for(t["name"]))
+            t["logo_url"] = hd_logo_url(t["id"])
+            t["in_library"] = held is not None
+        return r
+
+    @op.get("/api/hd/leagues/{did}")
+    def hd_league(did: int):
+        """Teams of one league: cached when it was opened before, else exactly one fetch."""
+        return league_view(hd_call(hd.league, did))
+
+    @op.post("/api/hd/leagues/{did}/refresh")
+    def hd_league_refresh(did: int):
+        """"Liste aktualisieren": fetches the league again (the only way a cached league is refetched)."""
+        return league_view(hd_call(hd.league, did, refresh=True))
+
+    @op.get("/api/hd/logo/{tid}.png")
+    def hd_logo(tid: int):
+        data = hd_call(hd.logo, tid)
+        if data is None:
+            raise HTTPException(404, "no logo")
+        return Response(data, media_type="image/png", headers={**LOGO_HEADERS, "Cache-Control": "private, max-age=86400"})
+
+    @op.post("/api/team/{side}/hd/{tid}")
+    def team_from_hd(side: str, tid: int):
+        """Takes a cached hockeydata team:
+        - a club of the library that is this team (full name, abbreviation or alias, hockeydata id, or the hockeydata
+          short name as its abbreviation or alias: teams.py ``find_hd``) is loaded onto the side as it is; only its empty
+          fields are filled: the hockeydata id, and the crest (the logo, downloaded once) when it has none. Short name,
+          colours and abbreviation never change; the pick is a confirmed match, so hockeydata's long name (never the short
+          name) is appended as an alias of a club found by id, name, abbreviation or alias, not by the short name
+          (teams.confirm_alias: never moved from another club). In a test or practice game the pick sets the board only:
+          no club is created, nothing is filled, no alias is added;
+        - no such club: a new entry from the hockeydata data (long and short name, id, logo as crest, colour from the
+          crest, else the side default)."""
+        side = team_side(side)
+        t = hd.team(tid)
+        if t is None:
+            raise HTTPException(404, "unknown team")
+
+        def crest_from_logo() -> tuple[str | None, bytes | None]:
+            try:
+                logo = hd.logo(tid)
+            except hdindex.HdError:
+                logo = None                              # offline or busy: the team applies without a crest
+            return (crest_keep(logo, "image/png") if logo else None), logo
+
+        def has_crest(e: dict) -> bool:
+            return bool(e["crest"] and crest_exists(e["crest"]))
+
+        if journal.test:       # owner rule: a test or practice game never writes the library; the pick sets the board only
+            with library.lock:
+                held = library.find_hd(t["name"], t["short"], str(tid))
+            try:
+                logo = hd.logo(tid) if held is None or not has_crest(held) else None
+            except hdindex.HdError:
+                logo = None
+            picked = crests.dominant_color(logo) if logo and held is None else None
+            e = held or {"name": t["name"], "short": t["short"], "color": picked or DEFAULT_TEAM_COLORS[side],
+                         "color_custom": False, "color_auto": bool(picked), "ho_team_id": str(tid), "crest": None}
+            board.set_team_color(side, e["color"])
+            team_update(side, name=e["name"], short=e["short"], ho_team_id=e["ho_team_id"] or str(tid), jersey="home",
+                        color_custom=e["color_custom"], color_auto=e["color_auto"])
+            if logo:
+                write_team_logo(side, logo, "image/png")
+            else:
+                load_club_crest(side, e)
+            board.touch()
+            return state()
+
+        # the logo is fetched and stored as a crest before the library lock is taken (crest_keep reads the library);
+        # the match and the write then run in one hold of the lock
+        held = library.find_hd(t["name"], t["short"], str(tid))
+        cid, logo = crest_from_logo() if held is None or not has_crest(held) else (None, None)
+        with library.lock:
+            held = library.find_hd(t["name"], t["short"], str(tid))
+            # decided before the id is filled below: a club found only by the short name is a guess
+            sure = (library.find_hd(t["name"], "", "" if held["id_guessed"] else str(tid))
+                    if held is not None else None)         # an id that a guess filled confirms nothing
+            if held is not None:
+                upd: dict = {}
+                if not held["ho_team_id"]:
+                    upd["ho_team_id"] = str(tid)
+                    upd["id_guessed"] = sure is None
+                if cid and not has_crest(held):
+                    upd["crest"] = cid
+                e = None
+                if upd:
+                    try:
+                        e = library.update(held["id"], **upd)
+                    except OSError as err:               # filling the id or crest is best-effort like recency
+                        if not fill_warned:
+                            fill_warned.append(True)
+                            logging.getLogger(__name__).warning(
+                                "team library fill skipped, the library is not writable (%s)", err)
+                if e is None:
+                    e = touch_recency(held["id"]) or held
+                # the pick is the confirmation: hockeydata's long name is an alias, but only of a club found by the
+                # hockeydata id, name, abbreviation or alias (the short-name fallback of find_hd is a guess) and never its short name
+                if sure is not None and sure["id"] == held["id"]:
+                    teams.confirm_alias(library, held["id"], t["name"])
+                    e = library.get(held["id"]) or e
+            else:
+                picked = crests.dominant_color(logo) if logo else None
+                try:
+                    e = library.create(t["name"], short=t["short"], color=picked or DEFAULT_TEAM_COLORS[side],
+                                       crest=cid or teams.UNSET, ho_team_id=str(tid), color_custom=False,
+                                       color_auto=bool(picked))
+                except teams.ClubExists as err:          # cannot happen under the lock (find_hd found none)
+                    raise club_exists(err) from err
+        board.set_team_color(side, e["color"])
+        team_update(side, name=e["name"], short=e["short"], ho_team_id=e["ho_team_id"], jersey="home",
+                    color_custom=e["color_custom"], color_auto=e["color_auto"])
+        load_club_crest(side, e)
+        board.touch()
+        return state()
+
+    @lab.delete("/api/teams/{tid}")
+    def team_delete(tid: str):
+        with library.lock:
+            if not library.delete(tid):
+                raise HTTPException(404, "unknown team")
+        return {"deleted": tid}
+
+    @app.get("/api/team/{side}/logo", include_in_schema=False)
+    def team_logo(side: str):
+        side = team_side(side)
+        p = team_logo_path(side)
+        if p is not None:
+            return FileResponse(p, headers=LOGO_HEADERS, media_type="image/svg+xml" if p.suffix == ".svg" else "image/png")
+        if side in team_memory:
+            return Response(team_memory[side]["data"], media_type=team_memory[side]["type"], headers=LOGO_HEADERS)
+        raise HTTPException(404, "no crest")
+
+    # ---- crest library: every crest that was ever set is kept; operators pick, admins delete ------------
+    crest_memory: dict = {}          # id -> {"data", "type"} when there is no data folder
+    CREST_ID = re.compile(r"^[0-9a-f]{16}$")
+    fetch_crest = crest_fetch or crests.fetch_image
+
+    def crest_dir() -> Path | None:
+        return None if data_dir is None else Path(data_dir) / "crests"
+
+    def crest_file(cid: str) -> Path | None:
+        d = crest_dir()
+        if d is None or not CREST_ID.match(cid):
+            return None
+        for ext in LOGO_TYPES.values():
+            p = d / f"{cid}.{ext}"
+            if p.exists():
+                return p
+        return None
+
+    def crest_checked(data: bytes, declared: str | None = None) -> str:
+        if len(data) > TEAM_LOGO_MAX:
+            raise HTTPException(413, "Bild zu groß (max. 1 MB)")
+        ctype = sniff_logo(data, declared)
+        if ctype == "image/svg+xml" and not crests.svg_is_safe(data):
+            raise HTTPException(415, "SVG enthält nicht erlaubte Inhalte (Skripte, Verweise)")
+        return ctype
+
+    CREST_LIBRARY_MAX = 50           # ceiling of the library (and of crest_memory); the oldest unused crest goes first
+
+    def crest_prune(keep: str) -> None:
+        d = crest_dir()
+        entries = []                 # (age key, id, remover)
+        if d is not None and d.exists():
+            for p in d.iterdir():
+                if p.suffix[1:] in LOGO_TYPES.values() and CREST_ID.match(p.stem):
+                    try:
+                        entries.append((p.stat().st_mtime, p.stem, p.unlink))
+                    except FileNotFoundError:          # deleted meanwhile
+                        pass
+        for cid, c in crest_memory.items():
+            entries.append((c["at"], cid, lambda cid=cid: crest_memory.pop(cid, None)))
+        excess = len(entries) - CREST_LIBRARY_MAX
+        if excess <= 0:
+            return
+        protected = crest_in_use() | {keep}
+        for _, cid, remove in sorted(entries, key=lambda e: e[0]):
+            if excess <= 0:
+                break
+            if cid not in protected:
+                try:
+                    remove()
+                except FileNotFoundError:
+                    pass
+                excess -= 1
+
+    def crest_keep(data: bytes, ctype: str) -> str | None:
+        """Adds the crest to the library; returns None for an unsafe SVG (an upload may still be a team crest,
+        but the library only holds what the URL path would also accept)."""
+        import hashlib
+        if ctype == "image/svg+xml" and not crests.svg_is_safe(data):
+            return None
+        cid = hashlib.sha256(data).hexdigest()[:16]
+        d = crest_dir()
+        with _CREST_MU:
+            if d is None:
+                crest_memory[cid] = {"data": data, "type": ctype, "at": time.time()}
+            elif (p := crest_file(cid)) is None:
+                d.mkdir(parents=True, exist_ok=True)
+                (d / f"{cid}.{LOGO_TYPES[ctype]}").write_bytes(data)
+            else:
+                try:
+                    os.utime(p)      # used again: it is the youngest now
+                except FileNotFoundError:
+                    pass
+            crest_prune(cid)
+        return cid
+
+    def crest_read(cid: str) -> tuple[bytes, str]:
+        p = crest_file(cid)
+        if p is not None:
+            return p.read_bytes(), "image/svg+xml" if p.suffix == ".svg" else "image/png"
+        if cid in crest_memory:
+            return crest_memory[cid]["data"], crest_memory[cid]["type"]
+        raise HTTPException(404, "unknown crest")
+
+    def write_team_logo(side: str, data: bytes, ctype: str) -> None:
+        if data_dir is None:
+            team_memory[side] = {"data": data, "type": ctype}
+        else:
+            old = team_logo_path(side)
+            if old is not None:
+                old.unlink()
+            Path(data_dir).mkdir(parents=True, exist_ok=True)
+            (Path(data_dir) / f"team-{side}.{LOGO_TYPES[ctype]}").write_bytes(data)
+        team_update(side, logo_v=int(time.time() * 1000))
+
+    def clear_team_logo(side: str) -> None:
+        p = team_logo_path(side)
+        if p is not None:
+            p.unlink()
+        team_memory.pop(side, None)
+        team_update(side, logo_v=0)
+
+    def crest_color(side: str, data: bytes, ctype: str) -> None:
+        """A new crest sets the team colour from the crest, unless the user chose a colour. A PNG without a usable
+        colour falls back to the side default; an SVG leaves the colour alone (no rasteriser on the clock)."""
+        if team_cfg(side).get("color_custom"):
+            return
+        if ctype != "image/png":
+            team_update(side, color_auto=False)
+            return
+        picked = crests.dominant_color(data)
+        color = picked or DEFAULT_TEAM_COLORS[side]
+        kw: dict = {"color_auto": bool(picked)}
+        if color.lower() != board.team(side).color.lower():
+            # on a club from the library the crest colour is a one-game colour (saved only by "In der Bibliothek
+            # speichern"); on a side without a club it is the side's own colour
+            kw["jersey"] = "custom" if team_cfg(side).get("name") and library.get(team_key_of(side)) else None
+        board.set_team_color(side, color)
+        team_update(side, **kw)
+
+    def set_team_crest(side: str, data: bytes, ctype: str) -> dict:
+        crest_keep(data, ctype)
+        write_team_logo(side, data, ctype)
+        crest_color(side, data, ctype)
+        synced = crest_sync_best_effort(side)
+        board.touch()
+        return state() if synced else {**state(), "library_synced": False}
+
+    def current_logo(side: str) -> tuple[bytes, str] | None:
+        """The crest of the team in the game: (bytes, type), or None."""
+        p = team_logo_path(side)
+        if p is not None:
+            return p.read_bytes(), "image/svg+xml" if p.suffix == ".svg" else "image/png"
+        if side in team_memory:
+            return team_memory[side]["data"], team_memory[side]["type"]
+        return None
+
+    def crest_exists(cid: str) -> bool:
+        return crest_file(cid) is not None or cid in crest_memory
+
+    def crest_in_use() -> set[str]:
+        """Crest ids that must not be pruned: the crests of both teams in the game and of every library team."""
+        import hashlib
+        used = set(library.crest_ids()) | ho_service.crest_ids()
+        for side in ("home", "guest"):
+            logo = current_logo(side)
+            if logo:
+                used.add(hashlib.sha256(logo[0]).hexdigest()[:16])
+        return used
+
+    app.state.crest_in_use = crest_in_use
+
+    # ---- hockey-online, P1 read only (stadionuhr/ho) -------------------------
+    from .ho.client import HoClient
+    from .ho.libsync import slot_of
+    from .ho.service import Hooks as HoHooks
+    from .ho.service import HoService
+
+    def ho_apply_sides(copy: dict, clubs: dict) -> None:
+        """At link and "Aktualisieren": each side takes the game's team (the club entry where the library has it), the
+        game colour hockey-online gives (a one-game colour unless it is the club's colour of the jersey worn) and the
+        game's crest (else the club's; a club crest set by hand comes first)."""
+        for side in ("home", "guest"):
+            t = (copy.get("teams") or {}).get(side) or {}
+            if not t.get("name"):
+                continue
+            e = clubs.get(side)
+            hand = e if e else (library.find_hd(t["name"], t.get("short") or "", t.get("hd_id") or "") if copy.get("test") else None)
+            slot = slot_of(side, team_cfg(side).get("jersey"))
+            club_color = (e["color"] if slot == "home" else e["color_away"]) if e else None
+            color = t.get("color") or club_color or board.team(side).color
+            jersey = (slot if club_color and color.lower() == club_color.lower() else "custom") if e else None
+            crest = None
+            mine = bool(hand) and "crest" in hand["manual"]       # a crest the user set by hand stays on the board too
+            for cid in ((hand["crest"], t.get("crest")) if mine else (t.get("crest"), e and e["crest"])):   # (a test game: the club is only read)
+                if cid and crest_exists(cid):
+                    crest = crest_read(cid)
+                    break
+            board.set_team_color(side, color)
+            team_update(side, name=e["name"] if e else t["name"],
+                        short=e["short"] if e else t.get("short", "")[:teams.SHORT_MAX],
+                        ho_team_id=(e["ho_team_id"] if e else t.get("hd_id")) or None, jersey=jersey,
+                        color_custom=bool(t.get("color")), color_auto=False)
+            if crest:
+                write_team_logo(side, *crest)
+            else:
+                clear_team_logo(side)
+        board.touch()
+
+    class ServerHoHooks(HoHooks):
+        def store_crest(self, data: bytes):
+            import hashlib
+            new = not crest_exists(hashlib.sha256(data).hexdigest()[:16])
+            cid = crest_keep(data, "image/png")
+            return cid, bool(cid) and new
+
+        def drop_crests(self, ids: list[str]) -> None:
+            prune_test_crests(ids)
+
+        def crest_exists(self, cid: str) -> bool:
+            return crest_exists(cid)
+
+        def apply_sides(self, copy: dict, clubs: dict) -> None:
+            ho_apply_sides(copy, clubs)
+
+        def clock_running(self) -> bool:
+            return board.clock.running
+
+        def jerseys(self) -> dict:
+            return {side: team_cfg(side).get("jersey") for side in ("home", "guest")}
+
+        def changed(self) -> None:
+            with board.lock:                 # called from the reader thread
+                board.touch()
+
+    ho_hooks = ServerHoHooks()
+    ho_hooks.library = library
+    ho_service = HoService(data_dir, client=HoClient(http=ho_http), hooks=ho_hooks)
+
+    @op.post("/api/team/{side}/logo")
+    async def team_logo_put(side: str, file: UploadFile = File(...)):
+        side = team_side(side)
+        data = await file.read(TEAM_LOGO_MAX + 1)
+        ctype = sniff_logo(data, file.content_type)      # an upload keeps the old rules (strict serving headers hold SVG scripts back)
+        if len(data) > TEAM_LOGO_MAX:
+            raise HTTPException(413, "max 1 MB")
+        return set_team_crest(side, data, ctype)
+
+    @op.post("/api/team/{side}/logo/url")
+    def team_logo_url(side: str, body: CrestUrl):
+        side = team_side(side)
+        try:
+            data = fetch_crest(body.url)
+        except crests.FetchError as e:
+            raise HTTPException(e.status, e.message) from e
+        return set_team_crest(side, data, crest_checked(data))
+
+    @op.post("/api/team/{side}/logo/library")
+    def team_logo_library(side: str, body: CrestPick):
+        side = team_side(side)
+        data, ctype = crest_read(body.id)
+        return set_team_crest(side, data, ctype)
+
+    @op.get("/api/crests")
+    def crest_list():
+        out = []
+        d = crest_dir()
+        if d is not None and d.exists():
+            def mtime(x: Path) -> float:
+                try:
+                    return x.stat().st_mtime
+                except FileNotFoundError:        # deleted or pruned meanwhile
+                    return 0.0
+            for p in sorted((x for x in d.iterdir() if x.suffix[1:] in LOGO_TYPES.values() and CREST_ID.match(x.stem)),
+                            key=mtime, reverse=True):
+                out.append({"id": p.stem, "type": "image/svg+xml" if p.suffix == ".svg" else "image/png"})
+        for cid, c in sorted(crest_memory.items(), key=lambda kv: kv[1]["at"], reverse=True):
+            out.append({"id": cid, "type": c["type"]})
+        for c in out:
+            c["url"] = f"/api/crests/{c['id']}/image"
+        return out
+
+    @app.get("/api/crests/{cid}/image", include_in_schema=False)
+    def crest_image(cid: str):
+        data, ctype = crest_read(cid)
+        return Response(data, media_type=ctype, headers=LOGO_HEADERS)
+
+    @lab.delete("/api/crests/{cid}")
+    def crest_delete(cid: str):
+        p = crest_file(cid)
+        if p is None and cid not in crest_memory:
+            raise HTTPException(404, "unknown crest")
+        if p is not None:
+            p.unlink()
+        crest_memory.pop(cid, None)
+        return {"deleted": cid}
+
+    @op.delete("/api/team/{side}/logo")
+    def team_logo_delete(side: str):
+        side = team_side(side)
+        clear_team_logo(side)
+        team_update(side, color_auto=False)
+        synced = crest_sync_best_effort(side, crest_removed=True)     # the user removed the crest: the entry loses it too
+        board.touch()
+        return state() if synced else {**state(), "library_synced": False}
+
+    @app.get("/panel", include_in_schema=False)
+    def panel(request: Request):
+        if auth.resolve(request).trainer:
+            return RedirectResponse("/trainer", status_code=303)        # a trainer phone has its own page (#29)
+        page = WEB / "panel.html"
+        if not page.exists():
+            raise HTTPException(404, "panel not installed")
+        # no-cache, and the asset URLs under this build's prefix (web_assets.py): an update never runs a cached old app.js (#103)
+        return HTMLResponse(versioned_html(page.read_text("utf-8"), asset_build), headers={"Cache-Control": "no-cache"})
+
+    # ---- live updates -------------------------------------------------
+    def ws_message(socket: WebSocket, owner: HoldOwner, raw: str, push: Callable[[dict], None]) -> None:
+        """One client message. Only {"type": "horn_hold", "id", "on"} (the held horn lease, operator only); anything
+        else is ignored. Leases of this connection end when it closes. Runs in the threadpool, never on the event
+        loop: the role check may write the config (touch_device); ``push`` must be thread safe."""
+        if len(raw) > 512:
+            return
+        try:
+            msg = json.loads(raw)
+            if not isinstance(msg, dict) or msg.get("type") != "horn_hold":
+                return
+            body = HornHoldMsg.model_validate(msg)
+        except ValueError:                        # not JSON, or a bad lease message (ValidationError is one)
+            return
+        socket.state.identity = None             # resolve again: a revoked device loses the horn at its next renewal
+        if auth.resolve(socket).role in ("viewer", "trainer"):   # type: ignore[arg-type]  # a WebSocket is an HTTPConnection
+            push({"type": "horn_hold_ended", "id": body.id, "reason": "operator"})
+            return
+        with owner.lock:
+            if owner.closed:                      # the connection ended meanwhile: its leases are released
+                return
+            if not body.on:
+                engine.horn_release(body.id)
+                return
+            reason = engine.horn_press(body.id, owner)
+        if reason is not None:
+            push({"type": "horn_hold_ended", "id": body.id, "reason": reason})
+
+    @app.websocket("/ws")
+    async def ws(socket: WebSocket):
+        await socket.accept()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=1000)
+        owner = HoldOwner()                       # this connection, as the owner of its horn leases
+
+        def push(event: dict) -> None:
+            with contextlib.suppress(asyncio.QueueFull):
+                queue.put_nowait(event)
+
+        async def sender() -> None:
+            await socket.send_json({"type": "state", "state": engine.state()})
+            while True:
+                await socket.send_json(await queue.get())
+
+        loop = asyncio.get_running_loop()
+
+        def push_from_thread(event: dict) -> None:
+            with contextlib.suppress(RuntimeError):   # the loop is gone (shutdown): nobody listens any more
+                loop.call_soon_threadsafe(push, event)
+
+        async def reader() -> None:
+            while True:
+                msg = await socket.receive()
+                if msg["type"] == "websocket.disconnect":
+                    return
+                if msg.get("text"):              # one at a time, in order, off the event loop (disk I/O in auth)
+                    await run_in_threadpool(ws_message, socket, owner, msg["text"], push_from_thread)
+
+        engine.add_listener(push)
+        tasks = [asyncio.create_task(sender()), asyncio.create_task(reader())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            engine.remove_listener(push)
+            with owner.lock:                      # a message still in the threadpool (cancelled reader) opens nothing
+                owner.closed = True
+            engine.horn_release_owner(owner)      # a holder that went away never keeps the horn on
+            for t in tasks:
+                t.cancel()
+            for t in tasks:
+                with contextlib.suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError):
+                    await t
+
+    # ---- super admin: the whole picture in one read, the API reference (admin only) -----------------
+    @app.get("/api/admin/state", dependencies=[Depends(auth.require_admin)])
+    def admin_state():
+        out = {"state": engine.state(), "config": config_view(),
+               "custom_presets": [custom_dict(p) for p in config.custom_presets()],
+               "presets": [p.to_dict() for p in PRESETS.values()],
+               "devices": config.devices(), "tokens": auth.tokens.list(),
+               "sound": sound.snapshot() if sound is not None else None,
+               "lights": None}
+        if lights is not None:
+            out["lights"] = {"status": lights.status(), "config": lights.settings.get()}
+        return out
+
+    def openapi_spec() -> dict:
+        if app.openapi_schema is None:
+            from fastapi.openapi.utils import get_openapi
+            spec = get_openapi(title=app.title, version=app.version, routes=app.routes,
+                               description="StadionUhr API. Super admin: `Authorization: Bearer su_...` (docs/API.md).")
+            spec.setdefault("components", {})["securitySchemes"] = {"bearerAuth": {"type": "http", "scheme": "bearer"}}
+            spec["security"] = [{"bearerAuth": []}]
+            app.openapi_schema = spec
+        return app.openapi_schema
+
+    @app.get("/openapi.json", include_in_schema=False, dependencies=[Depends(auth.require_admin)])
+    def openapi_json():
+        return openapi_spec()
+
+    @app.get("/docs", include_in_schema=False, dependencies=[Depends(auth.require_admin)])
+    def swagger_docs():
+        from fastapi.openapi.docs import get_swagger_ui_html
+        return get_swagger_ui_html(openapi_url="/openapi.json", title="StadionUhr API")
+
+    @app.get("/redoc", include_in_schema=False, dependencies=[Depends(auth.require_admin)])
+    def redoc_docs():
+        from fastapi.openapi.docs import get_redoc_html
+        return get_redoc_html(openapi_url="/openapi.json", title="StadionUhr API")
+
+    app.include_router(op)
+    app.include_router(lab)
+    from .api_system import create_system_router
+    app.include_router(create_system_router(engine, config, auth, resume=resume))
+    from .api_god import create_god_router
+    app.include_router(create_god_router(engine, config, auth))
+    if sound is not None:
+        from .api_sound import install as install_sound
+        sound.attach(engine)
+        install_sound(app, sound, auth, on_volume=memory.note_volume, mode_now=lambda: modememory.active_key(engine),
+                      mode_known=mode_known)
+    if lights is not None:
+        from .api_light import install as install_light
+        lights.attach(engine)
+        install_light(app, lights, auth)
+    from .api_eisplan import install as install_eisplan
+    install_eisplan(app, eisplan_service, auth)
+    app.state.eisplan = eisplan_service
+    from .api_ho import install as install_ho
+
+    def test_journal(kind: str) -> bool:
+        """The journal of a test game lives with the test files. False when a test or practice journal runs that could
+        not end (the card takes no pointer): the journal and everything else stay as they were."""
+        with board.lock:
+            if journal.test == kind:
+                return True
+            if not journal.new_game(test=kind):      # a practice journal that was running is deleted
+                return False
+            journal_new_game()
+            return True
+
+    def refuse_unless_pristine_pregame() -> None:
+        """A test link or a practice starts only from the untouched pregame of a fresh game (also of a test or practice
+        game that was not begun): never over a game that runs (409 ``game_running``)."""
+        with board.lock:
+            if not (board.pregame_active and board.is_pristine() and board.pregame_cd.state() == "ready"):
+                raise HTTPException(409, {"code": "game_running", "message": "Ein Spiel läuft: Testspiel und Übung nur "
+                                          "vor dem Spiel (erst \u201eNeues Spiel\u201c)."})
+
+    def ho_before_link(test: bool) -> None:
+        if test:
+            refuse_unless_pristine_pregame()         # before any read
+
+    def ho_read_done(test: bool, copy: dict) -> None:
+        """The game's first read worked (nothing is applied yet): a real game never runs on a test journal, so a running
+        test or practice game ends now. The crests the real game just read stay, also when the test added them. A test
+        link checks again (the clock may have started during the read)."""
+        if test:
+            refuse_unless_pristine_pregame()
+            if not test_journal("manual-test"):      # before the link is applied
+                raise HTTPException(503, {"code": "journal_error", "message": "Die Speicherkarte nimmt gerade nichts an: "
+                                          "die laufende Übung bleibt, es wurde nichts verbunden. Bitte gleich noch "
+                                          "einmal versuchen."})
+            return
+        keep = {t.get("crest") for t in (copy.get("teams") or {}).values() if isinstance(t, dict) and t.get("crest")}
+        end_test_game(reset=True, keep_crests=keep)
+    install_ho(app, ho_service, auth, state=state, library=library,
+               before_link=ho_before_link, on_read=ho_read_done, config=config)
+    # "Tafel nicht ansteuern": game-scoped (kept with the game's journal across a restart, a new game ends it), never
+    # the TX setting (TX is always on); engine.board_mute holds back every telegram and horn frame
+    engine.board_mute = journal.board_mute
+
+    def set_board_mute(on: bool) -> None:
+        with board.lock:
+            was = engine.board_mute
+            journal.set_board_mute(on)
+            engine.board_mute = journal.board_mute
+        if was and not on:
+            engine.refresh_board()           # the board shows the game again at once
+
+    @op.post("/api/ho/board-mute")
+    def ho_board_mute(body: MuteBody):
+        """"Tafel nicht ansteuern" for this game: the panel and the Anzeige view keep running, the board gets nothing,
+        not even its horn (the devices with "Hupe hier abspielen" still sound it). TX stays on. Ends with the game
+        ("Neues Spiel", a new mode, "Testspiel beenden")."""
+        set_board_mute(body.on)
+        board.touch()
+        return state()
+
+    def clear_ho_test_sides(sides=("home", "guest")) -> None:
+        for side in sides:
+            team_update(side, name="", short="", ho_team_id=None, jersey=None, color_custom=False, color_auto=False)
+            clear_team_logo(side)
+            board.set_team_color(side, DEFAULT_TEAM_COLORS[side])
+
+    def prune_test_crests(added: list[str], keep: set[str] = frozenset()) -> None:
+        used = crest_in_use() | set(keep)
+        for cid in added:
+            if cid not in used and (f := crest_file(cid)) is not None:
+                f.unlink(missing_ok=True)
+
+    def end_test_game(*, reset: bool, keep_crests: set[str] = frozenset()) -> bool:
+        """Ends the running test or practice game. Whether one runs is the journal's call alone
+        (``journal.test``): without one nothing is touched and False comes back, so a real game, its journal and its
+        link are never changed here. Deletes the test journal (the journal's next epoch is real), every test game copy
+        and the crests only those copies added; clears the sides a hockey-online test named; ends the board mute. The
+        team library is never touched. ``reset``: also back into the pregame of a fresh game (callers that reset
+        anyway pass False). ``keep_crests``: crests that stay although the test added them (a real game read them).
+        Only the sides the test's own record filled are cleared, decided before anything is deleted or applied. When the
+        card takes no journal pointer the test keeps running, its files and link stay and 503 ``journal_error`` comes
+        back (journal.new_game runs first: nothing else, the board included, has changed then)."""
+        with board.lock:
+            if not journal.test:
+                return False
+        test_sides = ho_service.test_sides()
+        with board.lock:                      # the journal switch first: a card that takes no pointer changes nothing
+            journal.new_game()
+            journal_new_game()
+            if journal.test:
+                raise HTTPException(503, {"code": "journal_error", "message": "Die Speicherkarte nimmt gerade nichts an: "
+                                          "das Testspiel läuft weiter, es wurde nichts geändert. Bitte gleich noch "
+                                          "einmal versuchen."})
+            if reset:
+                engine.god_stop()
+                board.reset()                 # the reset wrapper starts one more (real) epoch
+        added = ho_service.end_test()
+        if test_sides:
+            clear_ho_test_sides(sorted(test_sides))
+        prune_test_crests(added, keep_crests)
+        set_board_mute(False)
+        engine.refresh_board()
+        return True
+
+    def reconcile_test_state() -> None:
+        """At start: the journal and the hockey-online link agree on "test" (the journal decides). A test copy without
+        a test journal (a crash between link and journal, or leftovers) is removed with its crests; a real link on a
+        test journal ends."""
+        with board.lock:
+            kind = journal.test
+        linked_test = bool(ho_service.test)
+        if kind is None and (linked_test or ho_service.test_copies()):
+            added = ho_service.end_test()
+            if linked_test:
+                clear_ho_test_sides()
+            prune_test_crests(added)
+        elif kind and ho_service.ref is not None and not ho_service.test:
+            ho_service.unlink()
+    reconcile_test_state()
+
+    @op.post("/api/practice/start")
+    def practice_start():
+        """Mehr > Uebungsmodus "ohne HockeyOnline ueben": a fresh game in pregame whose journal is a test
+        journal ("practice"); it never becomes a real game and ends with "Testspiel beenden" (or with any new game).
+        A test game that runs ends first (the panel asked). Only from an untouched pregame (409 ``game_running``)."""
+        refuse_unless_pristine_pregame()
+        engine.disco, engine.disco_kind = False, "disco"
+        end_test_game(reset=False)
+        ho_service.unlink()
+        board.reset()
+        test_journal("practice")
+        engine.refresh_board()
+        return state()
+
+    @op.post("/api/ho/test/end")
+    def ho_test_end():
+        """"Testspiel beenden": deletes the test journal and the test game copies, prunes the crests
+        only the test added, leaves the team library as it is, resets into pregame (a new real epoch), ends the link
+        and the board mute. A side a hockey-online test game named is cleared. 409 when the journal says no test game
+        runs: a real game is never touched."""
+        if not end_test_game(reset=True):
+            raise HTTPException(409, {"code": "no_test", "message": "Es läuft kein Testspiel."})
+        return state()
+    app.state.ho = ho_service
+    _state_before_ho = engine.state
+    engine.state = lambda: {**_state_before_ho(), "ho": ho_service.status(), "journal": journal.head(),
+                            "goalies": journal.goalies(), "board_mute": journal.board_mute,
+                            "journal_error": journal.error or journal.pointer_error}   # entries wait for the card
+                                                                                           # (journal.head()["pending"])
+    app.state.journal = app_journal
+
+    from .api_history import install as install_history
+    install_history(app, board=board, journal=journal, ho=ho_service, auth=auth, state=state)
+
+    @app.get("/api/journal", dependencies=[Depends(auth.require_operator)])
+    def journal_list(after: int = 0):
+        """The journal of the current game (stadionuhr/journal.py): ``{head, entries}`` with seq > ``after``."""
+        with board.lock:
+            return {"head": journal.head(), "entries": journal.since(max(0, after))}
+    from .horelay.api import install as install_ho_relay
+    install_ho_relay(app, ho_relay, auth)
+    app.state.ho_relay = ho_relay
+    from .api_netpin import install as install_netpin
+    from .netpin import NetPin
+    install_netpin(app, network or NetPin.for_platform(), auth, clock_running=lambda: board.clock.running)
+    _state_before_entrance = engine.state
+
+    def state_with_entrance() -> dict:
+        s = _state_before_entrance()
+        pg = s.get("pregame")
+        if entrance["on"] and entrance["tile"] and sound is not None and time.monotonic() - entrance["at"] > ENTRANCE_GRACE_S:
+            playing = (s.get("sound") or {}).get("music") or {}
+            if not (playing.get("playing") and playing.get("tile_id") == entrance["tile"]):
+                entrance["on"] = False      # the song ended (a lights-only Einlauf stays until "Einlauf stoppen")
+        if not (pg and pg.get("active")):
+            entrance["on"] = False
+        if pg is not None:
+            pg["entrance"] = bool(entrance["on"])
+        return s
+
+    engine.state = state_with_entrance
+    for factory in extra_routers or []:
+        app.include_router(factory(engine, config, auth))
+    from .backup import install as install_backup
+    install_backup(app, engine=engine, config=config, auth=auth, data_dir=data_dir, sound=sound, lights=lights,
+                   teams=library, restore_hold=restore_hold, apply_rotation=apply_rotation)
+    if (WEB / "panel").is_dir():
+        app.mount("/panel/", PanelFiles(web_dir=WEB), name="panel-assets")   # also /panel/v/<build>/{panel,i18n}/ (#103)
+    if (WEB / "i18n").is_dir():
+        app.mount("/i18n", RevalidatedFiles(directory=WEB / "i18n"), name="i18n")
+    app.mount("/static", RevalidatedFiles(directory=WEB), name="static")
+    return app

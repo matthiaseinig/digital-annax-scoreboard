@@ -1,0 +1,12 @@
+/* The hall light button (hall.js): the icon button in the top bar (topbar.js). Yellow while the light is on,
+   like the pregame toggle (.pg-hall); a touch target of the critical size. */
+.hall-btn { min-height: var(--tap-crit); gap: 12px; padding: 4px 16px; font-weight: 800; justify-content: flex-start; flex: none; }
+.hall-btn[hidden] { display: none; }
+.hall-btn.is-on { background: var(--boards-yellow); color: var(--on-boards-yellow); border-color: transparent; }
+.hall-btn:disabled.is-on { opacity: .75; }
+.hall-btn.is-unreachable .hall-btn-text { opacity: .8; }
+.page-mode .btn.hall-btn { min-height: var(--tap-crit); }
+/* the webhook card in Admin > Licht (admin-shelly-hook.js) */
+.hook-url { width: 100%; font-family: var(--font-mono, monospace); font-size: 0.9rem; }
+.hook-steps { margin: 8px 0 0; padding-left: 1.2em; }
+.hook-steps li { margin: 4px 0; }

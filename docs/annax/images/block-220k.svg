@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 510" width="760" height="510" role="img" aria-labelledby="t d">
+<title id="t">ANNAX 220 K block diagram of the display</title>
+<desc id="d">CAS-S3 with CAS-A3 and the NT/8A power supply feeding rows of display modules: segment displays A20 SEG, point displays PA-Z, SA-Z and additional units ZPA-Z, with the horn relay and the 220 V feed.</desc>
+<style>text{font-family:Helvetica,Arial,sans-serif;font-size:12px;fill:#1a1a1a}.t{font-size:15px;font-weight:bold}.s{font-size:10.5px;fill:#444}.b{fill:#fff;stroke:#222;stroke-width:1.5}.k{fill:#f4d56a;stroke:#222;stroke-width:1.2}.g{fill:#e8e8e8;stroke:#222;stroke-width:1.2}.l{stroke:#222;stroke-width:1.5;fill:none}.d{stroke:#222;stroke-width:1.2;fill:none;stroke-dasharray:5 3}.n{fill:#fff;stroke:#222;stroke-width:1}.ic{fill:#d9d9d9;stroke:#222;stroke-width:1.2}.u{fill:#fff3cd;stroke:#b8860b;stroke-width:1.2}.pk{fill:#f4b6c2;stroke:#222}.wh{fill:#fff;stroke:#222}.br{fill:#a0673a;stroke:#222}.gn{fill:#6cbf6c;stroke:#222}.ye{fill:#f2d94e;stroke:#222}.gy{fill:#999;stroke:#222}.rt{fill:#d9534f;stroke:#222}</style>
+<rect width="760" height="510" fill="#fff"/>
+<text x="20" y="26" class="t">ANNAX 220 K block diagram (Blockschaltbild Anzeige)</text>
+<text x="20" y="44" class="s">Simplified from drawing 306-40.0203.6300. Module numbers run 0 to 8 on the left and 0 to 7 on the right;</text>
+<text x="20" y="58" class="s">"+ add-on" is one module with an add-on, "and" is two modules.</text>
+<rect x="250" y="70" width="190" height="130" class="b"/><text x="290" y="90" class="t">CAS-S3</text>
+<text x="262" y="112" class="s">+24V 0V  L1 L2</text><text x="262" y="126" class="s">DP DN UP UM HP HM</text><text x="262" y="140" class="s">row address a, b</text><text x="262" y="154" class="s">(Zeilenadresse)</text>
+<rect x="470" y="90" width="90" height="46" class="b"/><text x="490" y="118" class="t">CAS-A3</text>
+<rect x="250" y="250" width="190" height="70" class="b"/><text x="290" y="276" class="t">NT/8A</text><text x="262" y="296" class="s">power supply, +24 V, 8 A</text><text x="262" y="310" class="s">(handwritten note)</text>
+<path d="M345 200 V250" class="l"/><path d="M440 110 H470" class="l"/>
+<g class="s"><text x="40" y="84">Left row of modules</text></g>
+<rect x="40" y="94" width="150" height="26" class="g"/><text x="50" y="112">PA-Z  7  (point display)</text>
+<rect x="40" y="126" width="150" height="26" class="g"/><text x="50" y="144">SA-Z  0  (segment display)</text>
+<rect x="40" y="158" width="150" height="26" class="g"/><text x="50" y="176">A20 SEG  1</text>
+<rect x="40" y="190" width="150" height="26" class="g"/><text x="50" y="208">A20 SEG  2</text>
+<rect x="40" y="222" width="150" height="26" class="g"/><text x="50" y="240">A1/4 SEG, SA-Z  6 and 3</text>
+<rect x="40" y="254" width="150" height="26" class="g"/><text x="50" y="272">A20 SEG  4 and 5</text>
+<rect x="40" y="286" width="150" height="26" class="g"/><text x="50" y="304">PA-Z  8</text>
+<text x="570" y="84" class="s">Right row of modules</text>
+<rect x="570" y="94" width="150" height="26" class="g"/><text x="580" y="112">ZPA-Z  6 + add-on ②</text>
+<rect x="570" y="126" width="150" height="26" class="g"/><text x="580" y="144">PA-Z  4 + add-on ①</text>
+<rect x="570" y="158" width="150" height="26" class="g"/><text x="580" y="176">A20 SEG  0 and 1</text>
+<rect x="570" y="190" width="150" height="26" class="g"/><text x="580" y="208">A20 SEG  2 and 3</text>
+<rect x="570" y="222" width="150" height="26" class="g"/><text x="580" y="240">PA-Z  5 + add-on ①</text>
+<rect x="570" y="254" width="150" height="26" class="g"/><text x="580" y="272">ZPA-Z  7 + add-on ②</text>
+<path d="M190 107 H250 M190 270 H250 M560 107 H570 M345 200 L345 210" class="d"/>
+<rect x="20" y="350" width="226" height="110" class="b"/><text x="30" y="370" class="t">Horn relay</text><text x="30" y="388" class="s">Relais 240010 (as printed)</text><text x="30" y="402" class="s">Horn contacts Mp, Sl, R</text><text x="30" y="416" class="s">driven from HM, HP</text><text x="30" y="430" class="s">(24 V, max 2 A)</text>
+<rect x="267" y="350" width="226" height="110" class="b"/><text x="277" y="370" class="t">Mains (220 V / 50 Hz)</text><text x="277" y="388" class="s">display (Anzeige) and lighting</text><text x="277" y="402" class="s">(Beleuchtung); interference</text><text x="277" y="416" class="s">suppression kit (Entstörsatz)</text><text x="277" y="430" class="s">only when needed (nur bei Bedarf)</text>
+<rect x="514" y="350" width="226" height="110" class="b"/><text x="524" y="370" class="t">Legend (Legende)</text><text x="524" y="388" class="s">PA = point display (Punktanzeige)</text><text x="524" y="402" class="s">SA = segment display, A20 SEG too</text><text x="524" y="416" class="s">① start/stop add-on, ② timeout add-on</text><text x="524" y="430" class="s">④ lighting add-on, * horizontal</text><text x="524" y="444" class="s">address (Horizontaladresse)</text>
+<text x="20" y="480" class="s">The modules hang on a 24 pin ribbon cable (24-pol. Bandkabel). Never plug boards or ribbon cables under power.</text><text x="20" y="494" class="s">Redrawn from ANNAX 220 K block diagram 306-40.0203.6300 for documentation and repair.</text>
+</svg>

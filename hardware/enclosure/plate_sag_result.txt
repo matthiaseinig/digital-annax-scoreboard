@@ -1,0 +1,7 @@
+ohne Rippen | A Platte nur auf den 4 Fuessen (Huelle nicht angesetzt): max Durchbiegung 0.567 mm bei x 0 y 29
+ohne Rippen | B Platte mit 8 Schrauben an der starren Huelle: max Durchbiegung 0.117 mm bei x 0 y 73
+Rippen quer y 34 (x +-18..88, 2 x 3) | A Platte nur auf den 4 Fuessen (Huelle nicht angesetzt): max Durchbiegung 0.536 mm bei x 0 y 29
+Rippen quer y 34 (x +-18..88, 2 x 3) | B Platte mit 8 Schrauben an der starren Huelle: max Durchbiegung 0.107 mm bei x 0 y 73
+Rippen quer y 34 + 44 | A Platte nur auf den 4 Fuessen (Huelle nicht angesetzt): max Durchbiegung 0.526 mm bei x 0 y 29
+Rippen quer y 34 + 44 | B Platte mit 8 Schrauben an der starren Huelle: max Durchbiegung 0.102 mm bei x 0 y 81
+Last: Streifen 18.5 N (auf Mittel- und Seitenbuckeln), Eckbloecke 2 x 2.36 N (auf ihrem Sockel); E 3500 MPa, nu 0.36, Netz 4 mm

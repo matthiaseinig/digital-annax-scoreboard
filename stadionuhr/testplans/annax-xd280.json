@@ -1,0 +1,3267 @@
+{
+ "id": "annax-xd280",
+ "controller": "ANNAX XD 280",
+ "line": "xd",
+ "line_selectable": false,
+ "decoded": true,
+ "reference": {
+  "docs": [
+   "docs/PROTOCOL.md"
+  ],
+  "captures": [
+   "captures/2026-11-21_xd280.md"
+  ],
+  "telegrams": [
+   {
+    "title": {
+     "de": "Heim 2 Min, Zeile 1 (g und h zusammen)",
+     "en": "Home 2 min, row 1 (g and h together)"
+    },
+    "hex": "673f3f3f3f3f323f3f3f3f03",
+    "source": "captures/2026-11-21_xd280.md"
+   },
+   {
+    "title": {
+     "de": "Gast: beide 10-Min-Lampen, Zeile 1 = 56 s, Zeile 2 = 5 Min",
+     "en": "Guest: both 10 min lamps, row 1 = 56 s, row 2 = 5 min"
+    },
+    "hex": "683d3d3f3f35363f3f3f3503",
+    "source": "captures/2026-11-21_xd280.md"
+   },
+   {
+    "title": {
+     "de": "10 Min Heim, linke Lampe",
+     "en": "10 min home, left lamp"
+    },
+    "hex": "673d3f3f3f3f3f3f3f3f3f03",
+    "source": "captures/2026-11-21_xd280.md"
+   },
+   {
+    "title": {
+     "de": "Zeile 1 abgelaufen (zeigt 0 bis gelöscht)",
+     "en": "Row 1 expired (shows 0 until deleted)"
+    },
+    "hex": "673f3f3f3f3f303f3f3f3403",
+    "source": "captures/2026-11-21_xd280.md"
+   }
+  ]
+ },
+ "title": {
+  "de": "ANNAX XD 280 (Strafen)",
+  "en": "ANNAX XD 280 (penalties)"
+ },
+ "groups": [
+  {
+   "id": "prep",
+   "title": {
+    "de": "Vorbereitung",
+    "en": "Preparation"
+   },
+   "steps": [
+    {
+     "id": "prep-cable",
+     "title": {
+      "de": "Kabel umstecken",
+      "en": "Move the cable"
+     },
+     "instruction": {
+      "de": "Das Messkabel zwischen XD 280 (rot) und Tafel stecken. XP 280 bleibt an seinem eigenen Kabel angeschlossen. Dann Aufnahme kurz starten und beenden.",
+      "en": "Plug the measurement cable between the XD 280 (red) and the board. The XP 280 stays on its own cable. Start and stop a short recording."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "prep-idle-off",
+     "title": {
+      "de": "Ruhe, Programmschalter auf x",
+      "en": "Idle, program switch on x"
+     },
+     "instruction": {
+      "de": "Programmschalter (B) auf x stellen, nichts drücken. Aufnahme 10 Sekunden laufen lassen.",
+      "en": "Set the program switch (B) to x, press nothing. Let the recording run for 10 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "prep-eishockey",
+     "title": {
+      "de": "Programmschalter auf Eishockey",
+      "en": "Program switch to Eishockey"
+     },
+     "instruction": {
+      "de": "Programmschalter (B) auf EISHOCKEY drehen.",
+      "en": "Turn the program switch (B) to EISHOCKEY."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "prep-t10",
+     "title": {
+      "de": "Programm starten mit T10",
+      "en": "Start program with T10"
+     },
+     "instruction": {
+      "de": "Einschreibtaste T10 (*) drücken. Die rote Programmlampe sollte leuchten (Anleitung Punkt 3).",
+      "en": "Press the entry key T10 (*). The red program lamp should light up (manual item 3)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Lampe leuchtet, Tafel unverändert",
+       "en": "Lamp on, board unchanged"
+      },
+      {
+       "de": "Lampe leuchtet, Tafel ändert sich",
+       "en": "Lamp on, board changes"
+      },
+      {
+       "de": "Lampe aus",
+       "en": "Lamp off"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "prep-idle-on",
+     "title": {
+      "de": "Ruhe, Programm läuft",
+      "en": "Idle, program running"
+     },
+     "instruction": {
+      "de": "Nichts drücken. Aufnahme 10 Sekunden laufen lassen (sendet das XD auch ohne Tastendruck?).",
+      "en": "Press nothing. Let the recording run for 10 seconds (does the XD send without key presses?)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "selector",
+   "title": {
+    "de": "Sportart-Wahlschalter",
+    "en": "Sport selector"
+   },
+   "steps": [
+    {
+     "id": "sel-handball",
+     "title": {
+      "de": "Wahlschalter Handball",
+      "en": "Selector Handball"
+     },
+     "instruction": {
+      "de": "Stelle den Sportart-Wahlschalter auf Handball und warte 5 Sekunden.",
+      "en": "Set the sport selector to Handball and wait 5 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "sel-basketball",
+     "title": {
+      "de": "Wahlschalter Basketball",
+      "en": "Selector Basketball"
+     },
+     "instruction": {
+      "de": "Stelle den Sportart-Wahlschalter auf Basketball und warte 5 Sekunden.",
+      "en": "Set the sport selector to Basketball and wait 5 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "sel-volleyball",
+     "title": {
+      "de": "Wahlschalter Volleyball",
+      "en": "Selector Volleyball"
+     },
+     "instruction": {
+      "de": "Stelle den Sportart-Wahlschalter auf Volleyball und warte 5 Sekunden.",
+      "en": "Set the sport selector to Volleyball and wait 5 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "sel-eishockey",
+     "title": {
+      "de": "Wahlschalter Eishockey",
+      "en": "Selector Ice hockey"
+     },
+     "instruction": {
+      "de": "Stelle den Sportart-Wahlschalter auf Eishockey und warte 5 Sekunden.",
+      "en": "Set the sport selector to Ice hockey and wait 5 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "sel-tennis",
+     "title": {
+      "de": "Wahlschalter Tennis",
+      "en": "Selector Tennis"
+     },
+     "instruction": {
+      "de": "Stelle den Sportart-Wahlschalter auf Tennis und warte 5 Sekunden.",
+      "en": "Set the sport selector to Tennis and wait 5 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "sel-manuell-st",
+     "title": {
+      "de": "Wahlschalter Manuell ST",
+      "en": "Selector Manual ST"
+     },
+     "instruction": {
+      "de": "Stelle den Sportart-Wahlschalter auf Manuell ST und warte 5 Sekunden.",
+      "en": "Set the sport selector to Manual ST and wait 5 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "sel-manuell-sp",
+     "title": {
+      "de": "Wahlschalter Manuell SP",
+      "en": "Selector Manual SP"
+     },
+     "instruction": {
+      "de": "Stelle den Sportart-Wahlschalter auf Manuell SP und warte 5 Sekunden.",
+      "en": "Set the sport selector to Manual SP and wait 5 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "sel-extern",
+     "title": {
+      "de": "Wahlschalter Extern",
+      "en": "Selector External"
+     },
+     "instruction": {
+      "de": "Stelle den Sportart-Wahlschalter auf Extern und warte 5 Sekunden.",
+      "en": "Set the sport selector to External and wait 5 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "penalties",
+   "title": {
+    "de": "Strafen",
+    "en": "Penalties"
+   },
+   "steps": [
+    {
+     "id": "pen-home-2-r1",
+     "title": {
+      "de": "Strafe Heim 2 Min, Zeile 1",
+      "en": "Penalty home 2 min, row 1"
+     },
+     "instruction": {
+      "de": "T18 drücken, dann T6 (2-Min). Spielzeit am XP 280 muss gestoppt sein (Anleitung Punkt 4).",
+      "en": "Press T18, then T6 (2-Min). The game clock on the XP 280 must be stopped (manual item 4)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "pen-home-5-r2",
+     "title": {
+      "de": "Strafe Heim 5 Min, Zeile 2",
+      "en": "Penalty home 5 min, row 2"
+     },
+     "instruction": {
+      "de": "T19 drücken, dann T8 (5-Min). Spielzeit am XP 280 muss gestoppt sein (Anleitung Punkt 4).",
+      "en": "Press T19, then T8 (5-Min). The game clock on the XP 280 must be stopped (manual item 4)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "pen-home-2plus2",
+     "title": {
+      "de": "Strafe Heim 2+2 in Zeile 1",
+      "en": "Penalty home 2+2 in row 1"
+     },
+     "instruction": {
+      "de": "Zeile 1 ist schon belegt. Nochmal T18 und T6 drücken: zweite Strafe in derselben Zeile (Anleitung Punkt 6). Spielzeit am XP 280 muss gestoppt sein (Anleitung Punkt 4).",
+      "en": "Row 1 is already in use. Press T18 and T6 again: second penalty in the same row (manual item 6). The game clock on the XP 280 must be stopped (manual item 4)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "pen-home-delete-r1",
+     "title": {
+      "de": "Strafe Heim Zeile 1 löschen",
+      "en": "Delete penalty home row 1"
+     },
+     "instruction": {
+      "de": "T18 und gleichzeitig SHIFT (T1) drücken. Die zweite Strafe der Zeile sollte nachrücken (Punkt 6 und 7).",
+      "en": "Press T18 together with SHIFT (T1). The second penalty of the row should move up (items 6 and 7)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "pen-home-delete-all",
+     "title": {
+      "de": "Strafen Heim komplett löschen",
+      "en": "Delete all penalties home"
+     },
+     "instruction": {
+      "de": "T18 + SHIFT und T19 + SHIFT drücken, bis beide Zeilen leer sind.",
+      "en": "Press T18 + SHIFT and T19 + SHIFT until both rows are empty."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "pen-guest-2-r1",
+     "title": {
+      "de": "Strafe Gast 2 Min, Zeile 1",
+      "en": "Penalty guest 2 min, row 1"
+     },
+     "instruction": {
+      "de": "T14 drücken, dann T6 (2-Min). Spielzeit am XP 280 muss gestoppt sein (Anleitung Punkt 4).",
+      "en": "Press T14, then T6 (2-Min). The game clock on the XP 280 must be stopped (manual item 4)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "pen-guest-5-r2",
+     "title": {
+      "de": "Strafe Gast 5 Min, Zeile 2",
+      "en": "Penalty guest 5 min, row 2"
+     },
+     "instruction": {
+      "de": "T15 drücken, dann T8 (5-Min). Spielzeit am XP 280 muss gestoppt sein (Anleitung Punkt 4).",
+      "en": "Press T15, then T8 (5-Min). The game clock on the XP 280 must be stopped (manual item 4)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "pen-guest-2plus2",
+     "title": {
+      "de": "Strafe Gast 2+2 in Zeile 1",
+      "en": "Penalty guest 2+2 in row 1"
+     },
+     "instruction": {
+      "de": "Zeile 1 ist schon belegt. Nochmal T14 und T6 drücken: zweite Strafe in derselben Zeile (Anleitung Punkt 6). Spielzeit am XP 280 muss gestoppt sein (Anleitung Punkt 4).",
+      "en": "Row 1 is already in use. Press T14 and T6 again: second penalty in the same row (manual item 6). The game clock on the XP 280 must be stopped (manual item 4)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "pen-guest-delete-r1",
+     "title": {
+      "de": "Strafe Gast Zeile 1 löschen",
+      "en": "Delete penalty guest row 1"
+     },
+     "instruction": {
+      "de": "T14 und gleichzeitig SHIFT (T1) drücken. Die zweite Strafe der Zeile sollte nachrücken (Punkt 6 und 7).",
+      "en": "Press T14 together with SHIFT (T1). The second penalty of the row should move up (items 6 and 7)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "pen-guest-delete-all",
+     "title": {
+      "de": "Strafen Gast komplett löschen",
+      "en": "Delete all penalties guest"
+     },
+     "instruction": {
+      "de": "T14 + SHIFT und T15 + SHIFT drücken, bis beide Zeilen leer sind.",
+      "en": "Press T14 + SHIFT and T15 + SHIFT until both rows are empty."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ten",
+   "title": {
+    "de": "10-Min-Tasten",
+    "en": "10 Min keys"
+   },
+   "steps": [
+    {
+     "id": "ten-home-r1",
+     "title": {
+      "de": "10 Min Heim, Zeile 1",
+      "en": "10 min home, row 1"
+     },
+     "instruction": {
+      "de": "T16 drücken, dann T9 (10-Min). Spielzeit am XP 280 muss gestoppt sein (Anleitung Punkt 4).",
+      "en": "Press T16, then T9 (10-Min). The game clock on the XP 280 must be stopped (manual item 4)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "ten-home-r2",
+     "title": {
+      "de": "10 Min Heim, Zeile 2",
+      "en": "10 min home, row 2"
+     },
+     "instruction": {
+      "de": "T17 drücken, dann T9 (10-Min). Spielzeit am XP 280 muss gestoppt sein (Anleitung Punkt 4).",
+      "en": "Press T17, then T9 (10-Min). The game clock on the XP 280 must be stopped (manual item 4)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "ten-home-delete",
+     "title": {
+      "de": "10 Min Heim löschen",
+      "en": "Delete 10 min home"
+     },
+     "instruction": {
+      "de": "T16 + SHIFT, dann T17 + SHIFT drücken.",
+      "en": "Press T16 + SHIFT, then T17 + SHIFT."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "ten-guest-r1",
+     "title": {
+      "de": "10 Min Gast, Zeile 1",
+      "en": "10 min guest, row 1"
+     },
+     "instruction": {
+      "de": "T12 drücken, dann T9 (10-Min). Spielzeit am XP 280 muss gestoppt sein (Anleitung Punkt 4).",
+      "en": "Press T12, then T9 (10-Min). The game clock on the XP 280 must be stopped (manual item 4)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "ten-guest-r2",
+     "title": {
+      "de": "10 Min Gast, Zeile 2",
+      "en": "10 min guest, row 2"
+     },
+     "instruction": {
+      "de": "T13 drücken, dann T9 (10-Min). Spielzeit am XP 280 muss gestoppt sein (Anleitung Punkt 4).",
+      "en": "Press T13, then T9 (10-Min). The game clock on the XP 280 must be stopped (manual item 4)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "ten-guest-delete",
+     "title": {
+      "de": "10 Min Gast löschen",
+      "en": "Delete 10 min guest"
+     },
+     "instruction": {
+      "de": "T12 + SHIFT, dann T13 + SHIFT drücken.",
+      "en": "Press T12 + SHIFT, then T13 + SHIFT."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "timerow",
+   "title": {
+    "de": "Zeitreihe 30/35/45/60 Sekunden",
+    "en": "Time row 30/35/45/60 seconds"
+   },
+   "steps": [
+    {
+     "id": "time-home-30",
+     "title": {
+      "de": "30\" Heim (Auszeit)",
+      "en": "30\" home (timeout)"
+     },
+     "instruction": {
+      "de": "Drücke die Taste 30\" in der Zeitreihe und die Team-Taste Heim. Aufnahme laufen lassen, bis der Countdown endet oder 20 Sekunden vergangen sind. Wo erscheint der Countdown?",
+      "en": "Press the 30\" key in the time row and the home team key. Keep recording until the countdown ends or 20 seconds have passed. Where does the countdown appear?"
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "time-home-35",
+     "title": {
+      "de": "35\" Heim (Auszeit)",
+      "en": "35\" home (timeout)"
+     },
+     "instruction": {
+      "de": "Drücke die Taste 35\" in der Zeitreihe und die Team-Taste Heim. Aufnahme laufen lassen, bis der Countdown endet oder 20 Sekunden vergangen sind. Wo erscheint der Countdown?",
+      "en": "Press the 35\" key in the time row and the home team key. Keep recording until the countdown ends or 20 seconds have passed. Where does the countdown appear?"
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "time-home-45",
+     "title": {
+      "de": "45\" Heim (Auszeit)",
+      "en": "45\" home (timeout)"
+     },
+     "instruction": {
+      "de": "Drücke die Taste 45\" in der Zeitreihe und die Team-Taste Heim. Aufnahme laufen lassen, bis der Countdown endet oder 20 Sekunden vergangen sind. Wo erscheint der Countdown?",
+      "en": "Press the 45\" key in the time row and the home team key. Keep recording until the countdown ends or 20 seconds have passed. Where does the countdown appear?"
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "time-home-60",
+     "title": {
+      "de": "60\" Heim (Auszeit)",
+      "en": "60\" home (timeout)"
+     },
+     "instruction": {
+      "de": "Drücke die Taste 60\" in der Zeitreihe und die Team-Taste Heim. Aufnahme laufen lassen, bis der Countdown endet oder 20 Sekunden vergangen sind. Wo erscheint der Countdown?",
+      "en": "Press the 60\" key in the time row and the home team key. Keep recording until the countdown ends or 20 seconds have passed. Where does the countdown appear?"
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "time-guest-30",
+     "title": {
+      "de": "30\" Gast (Auszeit)",
+      "en": "30\" guest (timeout)"
+     },
+     "instruction": {
+      "de": "Drücke die Taste 30\" in der Zeitreihe und die Team-Taste Gast. Aufnahme laufen lassen, bis der Countdown endet oder 20 Sekunden vergangen sind. Wo erscheint der Countdown?",
+      "en": "Press the 30\" key in the time row and the guest team key. Keep recording until the countdown ends or 20 seconds have passed. Where does the countdown appear?"
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "time-guest-35",
+     "title": {
+      "de": "35\" Gast (Auszeit)",
+      "en": "35\" guest (timeout)"
+     },
+     "instruction": {
+      "de": "Drücke die Taste 35\" in der Zeitreihe und die Team-Taste Gast. Aufnahme laufen lassen, bis der Countdown endet oder 20 Sekunden vergangen sind. Wo erscheint der Countdown?",
+      "en": "Press the 35\" key in the time row and the guest team key. Keep recording until the countdown ends or 20 seconds have passed. Where does the countdown appear?"
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "time-guest-45",
+     "title": {
+      "de": "45\" Gast (Auszeit)",
+      "en": "45\" guest (timeout)"
+     },
+     "instruction": {
+      "de": "Drücke die Taste 45\" in der Zeitreihe und die Team-Taste Gast. Aufnahme laufen lassen, bis der Countdown endet oder 20 Sekunden vergangen sind. Wo erscheint der Countdown?",
+      "en": "Press the 45\" key in the time row and the guest team key. Keep recording until the countdown ends or 20 seconds have passed. Where does the countdown appear?"
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "time-guest-60",
+     "title": {
+      "de": "60\" Gast (Auszeit)",
+      "en": "60\" guest (timeout)"
+     },
+     "instruction": {
+      "de": "Drücke die Taste 60\" in der Zeitreihe und die Team-Taste Gast. Aufnahme laufen lassen, bis der Countdown endet oder 20 Sekunden vergangen sind. Wo erscheint der Countdown?",
+      "en": "Press the 60\" key in the time row and the guest team key. Keep recording until the countdown ends or 20 seconds have passed. Where does the countdown appear?"
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "minrow",
+   "title": {
+    "de": "Minutenreihe 2/3/4/5/10",
+    "en": "Minutes row 2/3/4/5/10"
+   },
+   "steps": [
+    {
+     "id": "mins-home-2",
+     "title": {
+      "de": "Minutenreihe 2 (Heim)",
+      "en": "Minutes row 2 (home)"
+     },
+     "instruction": {
+      "de": "Drücke in der Minutenreihe die Taste 2 und die Team-Taste Heim, ohne Spielernummer. Falls das Gerät eine andere Reihenfolge verlangt, notiere sie im Textfeld.",
+      "en": "Press 2 in the minutes row and the home team key, no player number. If the device needs a different order, write it in the text field."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mins-home-3",
+     "title": {
+      "de": "Minutenreihe 3 (Heim)",
+      "en": "Minutes row 3 (home)"
+     },
+     "instruction": {
+      "de": "Drücke in der Minutenreihe die Taste 3 und die Team-Taste Heim, ohne Spielernummer. Falls das Gerät eine andere Reihenfolge verlangt, notiere sie im Textfeld.",
+      "en": "Press 3 in the minutes row and the home team key, no player number. If the device needs a different order, write it in the text field."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mins-home-4",
+     "title": {
+      "de": "Minutenreihe 4 (Heim)",
+      "en": "Minutes row 4 (home)"
+     },
+     "instruction": {
+      "de": "Drücke in der Minutenreihe die Taste 4 und die Team-Taste Heim, ohne Spielernummer. Falls das Gerät eine andere Reihenfolge verlangt, notiere sie im Textfeld.",
+      "en": "Press 4 in the minutes row and the home team key, no player number. If the device needs a different order, write it in the text field."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mins-home-5",
+     "title": {
+      "de": "Minutenreihe 5 (Heim)",
+      "en": "Minutes row 5 (home)"
+     },
+     "instruction": {
+      "de": "Drücke in der Minutenreihe die Taste 5 und die Team-Taste Heim, ohne Spielernummer. Falls das Gerät eine andere Reihenfolge verlangt, notiere sie im Textfeld.",
+      "en": "Press 5 in the minutes row and the home team key, no player number. If the device needs a different order, write it in the text field."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mins-home-10",
+     "title": {
+      "de": "Minutenreihe 10 (Heim)",
+      "en": "Minutes row 10 (home)"
+     },
+     "instruction": {
+      "de": "Drücke in der Minutenreihe die Taste 10 und die Team-Taste Heim, ohne Spielernummer. Falls das Gerät eine andere Reihenfolge verlangt, notiere sie im Textfeld.",
+      "en": "Press 10 in the minutes row and the home team key, no player number. If the device needs a different order, write it in the text field."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mins-guest-3",
+     "title": {
+      "de": "Minutenreihe 3 (Gast)",
+      "en": "Minutes row 3 (guest)"
+     },
+     "instruction": {
+      "de": "Drücke in der Minutenreihe die Taste 3 und die Team-Taste Gast, ohne Spielernummer.",
+      "en": "Press 3 in the minutes row and the guest team key, no player number."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "teamkeys",
+   "title": {
+    "de": "Tasten T12 bis T19",
+    "en": "Keys T12 to T19"
+   },
+   "steps": [
+    {
+     "id": "key-home-t16",
+     "title": {
+      "de": "Heim T16",
+      "en": "Home T16"
+     },
+     "instruction": {
+      "de": "Drücke T16 (Heim) einzeln, ohne Eingabe davor.",
+      "en": "Press T16 (home) alone, with no input before."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "key-home-t17",
+     "title": {
+      "de": "Heim T17",
+      "en": "Home T17"
+     },
+     "instruction": {
+      "de": "Drücke T17 (Heim) einzeln, ohne Eingabe davor.",
+      "en": "Press T17 (home) alone, with no input before."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "key-home-t18",
+     "title": {
+      "de": "Heim T18",
+      "en": "Home T18"
+     },
+     "instruction": {
+      "de": "Drücke T18 (Heim) einzeln, ohne Eingabe davor.",
+      "en": "Press T18 (home) alone, with no input before."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "key-home-t19",
+     "title": {
+      "de": "Heim T19",
+      "en": "Home T19"
+     },
+     "instruction": {
+      "de": "Drücke T19 (Heim) einzeln, ohne Eingabe davor.",
+      "en": "Press T19 (home) alone, with no input before."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "key-guest-t12",
+     "title": {
+      "de": "Gast T12",
+      "en": "Guest T12"
+     },
+     "instruction": {
+      "de": "Drücke T12 (Gast) einzeln, ohne Eingabe davor.",
+      "en": "Press T12 (guest) alone, with no input before."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "key-guest-t13",
+     "title": {
+      "de": "Gast T13",
+      "en": "Guest T13"
+     },
+     "instruction": {
+      "de": "Drücke T13 (Gast) einzeln, ohne Eingabe davor.",
+      "en": "Press T13 (guest) alone, with no input before."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "key-guest-t14",
+     "title": {
+      "de": "Gast T14",
+      "en": "Guest T14"
+     },
+     "instruction": {
+      "de": "Drücke T14 (Gast) einzeln, ohne Eingabe davor.",
+      "en": "Press T14 (guest) alone, with no input before."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "key-guest-t15",
+     "title": {
+      "de": "Gast T15",
+      "en": "Guest T15"
+     },
+     "instruction": {
+      "de": "Drücke T15 (Gast) einzeln, ohne Eingabe davor.",
+      "en": "Press T15 (guest) alone, with no input before."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "shift",
+   "title": {
+    "de": "SHIFT-Kombinationen",
+    "en": "SHIFT combinations"
+   },
+   "steps": [
+    {
+     "id": "shift-alone",
+     "title": {
+      "de": "SHIFT allein",
+      "en": "SHIFT alone"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT einmal, sonst nichts.",
+      "en": "Press SHIFT once, nothing else."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Etwas hat sich geändert",
+       "en": "Something changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "shift-t16",
+     "title": {
+      "de": "SHIFT+T16 (Heim)",
+      "en": "SHIFT+T16 (home)"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT+T16 einmal.",
+      "en": "Press SHIFT+T16 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "shift-t12",
+     "title": {
+      "de": "SHIFT+T12 (Gast)",
+      "en": "SHIFT+T12 (guest)"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT+T12 einmal.",
+      "en": "Press SHIFT+T12 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "shift-min2",
+     "title": {
+      "de": "SHIFT+2-Min",
+      "en": "SHIFT+2-Min"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT, die Minutentaste 2 und eine Team-Taste.",
+      "en": "Press SHIFT, the minutes key 2 and a team key."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "shift-time30",
+     "title": {
+      "de": "SHIFT+30\"",
+      "en": "SHIFT+30\""
+     },
+     "instruction": {
+      "de": "Drücke SHIFT, die Taste 30\" und eine Team-Taste.",
+      "en": "Press SHIFT, the 30\" key and a team key."
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "third",
+   "title": {
+    "de": "Dritte Strafe",
+    "en": "Third penalty"
+   },
+   "steps": [
+    {
+     "id": "third-setup",
+     "title": {
+      "de": "Zwei Strafen Heim",
+      "en": "Two penalties home"
+     },
+     "instruction": {
+      "de": "Gib für Heim zwei Strafen ein: Nummer 7 mit 2 Min, Nummer 12 mit 2 Min.",
+      "en": "Enter two penalties for home: number 7 with 2 min, number 12 with 2 min."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "third-third",
+     "title": {
+      "de": "Dritte Strafe Heim",
+      "en": "Third penalty home"
+     },
+     "instruction": {
+      "de": "Gib eine dritte Strafe für Heim ein: Nummer 23 mit 2 Min. Was zeigt die Tafel?",
+      "en": "Enter a third penalty for home: number 23 with 2 min. What does the board show?"
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "third-guest",
+     "title": {
+      "de": "Drei Strafen Gast",
+      "en": "Three penalties guest"
+     },
+     "instruction": {
+      "de": "Gib für Gast drei Strafen nacheinander ein (Nummern 4, 8, 15, je 2 Min).",
+      "en": "Enter three penalties for guest in a row (numbers 4, 8, 15, 2 min each)."
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "countdown",
+   "title": {
+    "de": "Strafzeit unter einer Minute",
+    "en": "Penalty under one minute"
+   },
+   "steps": [
+    {
+     "id": "countdown-setup",
+     "title": {
+      "de": "Countdown vorbereiten",
+      "en": "Prepare countdown"
+     },
+     "instruction": {
+      "de": "Strafe Heim 2 Min eintragen (T18, T6). Gast 2+2 eintragen (T14, T6, T14, T6).",
+      "en": "Enter home 2 min (T18, T6). Enter guest 2+2 (T14, T6, T14, T6)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "countdown-run",
+     "title": {
+      "de": "Uhr am XP 280 starten",
+      "en": "Start the clock on the XP 280"
+     },
+     "instruction": {
+      "de": "Spielzeit am XP 280 (anderes Kabel) mit T15 starten und 30 Sekunden laufen lassen. Zählt die Tafel die Strafen herunter, und sendet das XD dabei etwas?",
+      "en": "Start the game clock on the XP 280 (other cable) with T15, let it run for 30 seconds. Does the board count the penalties down, and does the XD send anything?"
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Strafen zählen, XD sendet",
+       "en": "Penalties count, XD sends"
+      },
+      {
+       "de": "Strafen zählen, XD sendet nichts",
+       "en": "Penalties count, XD silent"
+      },
+      {
+       "de": "Strafen zählen nicht",
+       "en": "Penalties do not count"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "countdown-under-1min",
+     "title": {
+      "de": "Unter 1 Minute",
+      "en": "Under one minute"
+     },
+     "instruction": {
+      "de": "Uhr weiterlaufen lassen, bis eine Strafe unter 1:00 ist. Ab dann sollten Sekunden angezeigt werden (Punkt 5).",
+      "en": "Let the clock run until a penalty is below 1:00. From then on seconds should be shown (item 5)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Sekunden angezeigt",
+       "en": "Seconds shown"
+      },
+      {
+       "de": "Nur Minuten",
+       "en": "Minutes only"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "countdown-expire",
+     "title": {
+      "de": "Strafe läuft ab",
+      "en": "Penalty expires"
+     },
+     "instruction": {
+      "de": "Uhr laufen lassen, bis die Heim-Strafe abläuft. Bei Gast 2+2: rückt die zweite Strafe nach?",
+      "en": "Let the clock run until the home penalty expires. Guest 2+2: does the second penalty move up?"
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "countdown-clock-stopped",
+     "title": {
+      "de": "Uhr gestoppt",
+      "en": "Clock stopped"
+     },
+     "instruction": {
+      "de": "Uhr am XP 280 stoppen. Bleiben die Strafzeiten stehen?",
+      "en": "Stop the clock on the XP 280. Do the penalty times stop?"
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-handball",
+   "title": {
+    "de": "Sportart Handball",
+    "en": "Sport mode Handball"
+   },
+   "steps": [
+    {
+     "id": "mode-handball-home",
+     "title": {
+      "de": "Handball: Strafe Heim 2 Min",
+      "en": "Handball: penalty home 2 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Handball. Nummer 7, Minutentaste 2, Heim.",
+      "en": "Selector on Handball. Number 7, minutes key 2, home."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-handball-guest",
+     "title": {
+      "de": "Handball: Strafe Gast 5 Min",
+      "en": "Handball: penalty guest 5 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Handball. Nummer 12, Minutentaste 5, Gast.",
+      "en": "Selector on Handball. Number 12, minutes key 5, guest."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-basketball",
+   "title": {
+    "de": "Sportart Basketball",
+    "en": "Sport mode Basketball"
+   },
+   "steps": [
+    {
+     "id": "mode-basketball-home",
+     "title": {
+      "de": "Basketball: Strafe Heim 2 Min",
+      "en": "Basketball: penalty home 2 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Basketball. Nummer 7, Minutentaste 2, Heim.",
+      "en": "Selector on Basketball. Number 7, minutes key 2, home."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-basketball-guest",
+     "title": {
+      "de": "Basketball: Strafe Gast 5 Min",
+      "en": "Basketball: penalty guest 5 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Basketball. Nummer 12, Minutentaste 5, Gast.",
+      "en": "Selector on Basketball. Number 12, minutes key 5, guest."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-volleyball",
+   "title": {
+    "de": "Sportart Volleyball",
+    "en": "Sport mode Volleyball"
+   },
+   "steps": [
+    {
+     "id": "mode-volleyball-home",
+     "title": {
+      "de": "Volleyball: Strafe Heim 2 Min",
+      "en": "Volleyball: penalty home 2 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Volleyball. Nummer 7, Minutentaste 2, Heim.",
+      "en": "Selector on Volleyball. Number 7, minutes key 2, home."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-volleyball-guest",
+     "title": {
+      "de": "Volleyball: Strafe Gast 5 Min",
+      "en": "Volleyball: penalty guest 5 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Volleyball. Nummer 12, Minutentaste 5, Gast.",
+      "en": "Selector on Volleyball. Number 12, minutes key 5, guest."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-eishockey",
+   "title": {
+    "de": "Sportart Eishockey",
+    "en": "Sport mode Ice hockey"
+   },
+   "steps": [
+    {
+     "id": "mode-eishockey-home",
+     "title": {
+      "de": "Eishockey: Strafe Heim 2 Min",
+      "en": "Ice hockey: penalty home 2 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Eishockey. Nummer 7, Minutentaste 2, Heim.",
+      "en": "Selector on Ice hockey. Number 7, minutes key 2, home."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-eishockey-guest",
+     "title": {
+      "de": "Eishockey: Strafe Gast 5 Min",
+      "en": "Ice hockey: penalty guest 5 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Eishockey. Nummer 12, Minutentaste 5, Gast.",
+      "en": "Selector on Ice hockey. Number 12, minutes key 5, guest."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-tennis",
+   "title": {
+    "de": "Sportart Tennis",
+    "en": "Sport mode Tennis"
+   },
+   "steps": [
+    {
+     "id": "mode-tennis-home",
+     "title": {
+      "de": "Tennis: Strafe Heim 2 Min",
+      "en": "Tennis: penalty home 2 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Tennis. Nummer 7, Minutentaste 2, Heim.",
+      "en": "Selector on Tennis. Number 7, minutes key 2, home."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-tennis-guest",
+     "title": {
+      "de": "Tennis: Strafe Gast 5 Min",
+      "en": "Tennis: penalty guest 5 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Tennis. Nummer 12, Minutentaste 5, Gast.",
+      "en": "Selector on Tennis. Number 12, minutes key 5, guest."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-manuell-st",
+   "title": {
+    "de": "Sportart Manuell ST",
+    "en": "Sport mode Manual ST"
+   },
+   "steps": [
+    {
+     "id": "mode-manuell-st-home",
+     "title": {
+      "de": "Manuell ST: Strafe Heim 2 Min",
+      "en": "Manual ST: penalty home 2 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Manuell ST. Nummer 7, Minutentaste 2, Heim.",
+      "en": "Selector on Manual ST. Number 7, minutes key 2, home."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-st-guest",
+     "title": {
+      "de": "Manuell ST: Strafe Gast 5 Min",
+      "en": "Manual ST: penalty guest 5 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Manuell ST. Nummer 12, Minutentaste 5, Gast.",
+      "en": "Selector on Manual ST. Number 12, minutes key 5, guest."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-manuell-sp",
+   "title": {
+    "de": "Sportart Manuell SP",
+    "en": "Sport mode Manual SP"
+   },
+   "steps": [
+    {
+     "id": "mode-manuell-sp-home",
+     "title": {
+      "de": "Manuell SP: Strafe Heim 2 Min",
+      "en": "Manual SP: penalty home 2 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Manuell SP. Nummer 7, Minutentaste 2, Heim.",
+      "en": "Selector on Manual SP. Number 7, minutes key 2, home."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-sp-guest",
+     "title": {
+      "de": "Manuell SP: Strafe Gast 5 Min",
+      "en": "Manual SP: penalty guest 5 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Manuell SP. Nummer 12, Minutentaste 5, Gast.",
+      "en": "Selector on Manual SP. Number 12, minutes key 5, guest."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-extern",
+   "title": {
+    "de": "Sportart Extern",
+    "en": "Sport mode External"
+   },
+   "steps": [
+    {
+     "id": "mode-extern-home",
+     "title": {
+      "de": "Extern: Strafe Heim 2 Min",
+      "en": "External: penalty home 2 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Extern. Nummer 7, Minutentaste 2, Heim.",
+      "en": "Selector on External. Number 7, minutes key 2, home."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-extern-guest",
+     "title": {
+      "de": "Extern: Strafe Gast 5 Min",
+      "en": "External: penalty guest 5 min"
+     },
+     "instruction": {
+      "de": "Wahlschalter auf Extern. Nummer 12, Minutentaste 5, Gast.",
+      "en": "Selector on External. Number 12, minutes key 5, guest."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "off",
+   "title": {
+    "de": "Ausschalten",
+    "en": "Switch off"
+   },
+   "steps": [
+    {
+     "id": "off",
+     "title": {
+      "de": "Ausschalten",
+      "en": "Switch off"
+     },
+     "instruction": {
+      "de": "Programmschalter auf x stellen und SHIFT drücken (Anleitung Punkt 8).",
+      "en": "Set the program switch to x and press SHIFT (manual item 8)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Strafzeile zeigt Zeit",
+       "en": "Penalty row shows time"
+      },
+      {
+       "de": "Zweite Strafzeile",
+       "en": "Second penalty row"
+      },
+      {
+       "de": "10-Min-Anzeige leuchtet",
+       "en": "10 Min indicator lit"
+      },
+      {
+       "de": "Anzeige gelöscht",
+       "en": "Display cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "notes": {
+  "de": "Tastenfolgen laut Bedienungsanleitung STRAFZEITEN - ANNAX XD.",
+  "en": "Key sequences per the operating manual STRAFZEITEN - ANNAX XD."
+ }
+}

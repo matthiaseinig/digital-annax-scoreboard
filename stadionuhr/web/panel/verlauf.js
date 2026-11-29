@@ -1,0 +1,198 @@
+// Spielverlauf: the Verlauf sub view of the Spiel tab. It is opened by the fixed "Verlauf" button in the Spiel page's action row
+// (next to "Alle Strafen"; remembered per device) and left by its back bar at the top, like the Strafen page. LEFT the clock column, always controllable: teams with score and +, phase, clock,
+// START/STOPP (Space works as on the Spiel page), HUPE, Drittel beenden, Uhr stellen, the penalty slots of both teams (a
+// running one shows number and time and opens its penalty, a free one enters a penalty), and per team Auszeit, Torhüter,
+// Strafe. RIGHT the list in hockey-online's timeline layout (period, time played, team, number, name),
+// newest first (⇅ for game order), filters; a local row opens its sheet (time ±1 s / ±10 s, team, number, delete).
+// P1: local rows are "nur lokal", hockey-online's rows are marked "HockeyOnline". Names come from the game copy's lineup.
+import {api, confirmDialog, h, mmss, openDialog, setState, state, t, teamName, toast} from './core.js';
+import {clockDialog, penaltyDialog} from './dialogs.js';
+import {penaltyEditDialog} from './penalties.js';
+import {goalieButton} from './goalie.js';
+import {icon} from './icons.js';
+import {closeGoalPrompt, goalPrompt, scorerSheet} from './scorer.js';
+
+const VIEW_KEY = 'stadionuhr.game.view';
+const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
+const listeners = new Set();
+
+export function gameView() {
+  try { return localStorage.getItem(VIEW_KEY) === 'verlauf' ? 'verlauf' : 'spiel'; } catch { return 'spiel'; }
+}
+export function setGameView(v) {
+  try { localStorage.setItem(VIEW_KEY, v); } catch { /* private window: not remembered */ }
+  closeGoalPrompt();
+  listeners.forEach(fn => fn(v));
+}
+
+const FILTERS = {all: () => true, goal: r => r.kind === 'goal', penalty: r => r.kind === 'penalty', goalie: r => r.kind === 'goalie', timeout: r => r.kind === 'timeout'};
+
+function rowText(r) {
+  const who = r.n != null ? `#${r.n}${r.name ? ' ' + r.name : ''}` : (r.name || '');
+  if (r.kind === 'goal') {
+    const as = (r.assists || []).map(a => `#${a.n}${a.name ? ' ' + a.name : ''}`).join(', ');
+    return t('vl.goal', {team: teamName(r.side)}) + (who ? ' · ' + who : ' · ' + t('vl.scorerOpen')) + (as ? ` (${t('vl.assists')}: ${as})` : '');
+  }
+  if (r.kind === 'penalty') return `${r.minutes ? r.minutes + "'" : ''} ${teamName(r.side)}${who ? ' · ' + who : ''}`.trim();
+  if (r.kind === 'timeout') return t('vl.timeout', {team: teamName(r.side)});
+  if (r.kind === 'goalie') return `${teamName(r.side)} · ${r.action === 'empty' || r.action === 'off' ? t('vl.goalieEmpty') : t('vl.goalieIn')}${who ? ' · ' + who : ''}`;
+  return '';
+}
+
+function rowSheet(r, refresh) {
+  openDialog({
+    title: `${rowText(r)} · ${r.period}. ${t('vl.period')} ${r.clock}`,
+    className: 'dialog-small vl-sheet',
+    body: (el, close) => {
+      const send = async body => {
+        try { await api(`/api/history/${encodeURIComponent(r.id)}/correct`, body, {quiet: true}); refresh(); close(); }
+        catch { toast(t('vl.failed'), 'bad'); }
+      };
+      const num = h('input.text-input.vl-num', {type: 'number', min: 0, max: 999, inputmode: 'numeric', value: r.n ?? '', placeholder: t('vl.numberOptional'), 'aria-label': t('vl.numberOptional')});
+      el.append(
+        ...(r.kind === 'goal' ? [h('button.btn.btn-large', {onclick: () => { close(); scorerSheet(r, refresh); }}, t('sc.edit'))] : []),
+        h('span.field-label', t('vl.time')),
+        h('div.vl-steps', ...[-10, -1, 1, 10].map(d => h('button.btn.btn-large', {onclick: () => send({delta: d})}, (d > 0 ? '+' : '') + d + ' s'))),
+        h('button.btn.btn-large', {onclick: () => send({team: r.side === 'home' ? 'guest' : 'home'})}, t('vl.swapTeam')),
+        h('div.vl-numrow', num, h('button.btn', {onclick: () => send({number: num.value === '' ? null : Math.max(0, Math.min(999, parseInt(num.value, 10) || 0))})}, t('common.ok'))),
+        h('p.muted', t('vl.localOnly')),
+        h('div.dialog-actions',
+          h('button.btn.btn-large.btn-danger', {onclick: async () => {
+            if (!await confirmDialog(t('vl.deleteConfirm'), {ok: t('vl.delete'), danger: true})) return;
+            try { await api(`/api/history/${encodeURIComponent(r.id)}/delete`, {}, {quiet: true}); refresh(); close(); } catch { toast(t('vl.failed'), 'bad'); }
+          }}, t('vl.delete')),
+          h('button.btn.btn-large', {onclick: () => close()}, t('common.close'))));
+    },
+  });
+}
+
+/** The penalty slots of the clock column: per team its name and its two board slots, running or free. */
+export function penaltySlots(s) {
+  return ['home', 'guest'].map(side => ({
+    side, name: s[side]?.short || teamName(side),
+    slots: [0, 1].map(slot => {
+      const p = (s[side]?.penalties || [])[slot];
+      const on = !!p && p.remaining > 0;
+      return {side, slot, on, number: on ? (p.number ?? null) : null, time: on ? mmss(p.remaining) : '', hold: on && !!p.hold};
+    }),
+  }));
+}
+
+/** Per team a row of its two slot buttons (it sits in that team's action column, under the team's name). */
+function penaltyRows() {
+  const rows = ['home', 'guest'].map(side => {
+    const slots = [0, 1].map(slot => h('button.btn.vl-pen', {onclick: () => {
+      const p = state?.[side]?.penalties?.[slot];
+      if (p && p.remaining > 0) penaltyEditDialog(side, slot); else penaltyDialog(side);
+    }}, h('span.vl-pen-num'), h('span.vl-pen-time')));
+    return {el: h('div.vl-pen-row', ...slots), slots};
+  });
+  return {
+    el: {home: rows[0].el, guest: rows[1].el},
+    update(s) {
+      penaltySlots(s).forEach((team, i) => {
+        const r = rows[i];
+        team.slots.forEach((sl, k) => {
+          const b = r.slots[k];
+          b.classList.toggle('on', sl.on);
+          b.classList.toggle('held', sl.hold);
+          b.setAttribute('aria-label', sl.on ? t('pen.openEdit') : t('pen.freeSlot'));
+          b.children[0].textContent = sl.on ? (sl.number != null ? '#' + sl.number : t('game.noNumber')) : '-';
+          b.children[1].textContent = sl.time;
+        });
+      });
+    },
+  };
+}
+
+function clockColumn() {
+  const team = side => {
+    const name = h('span.vl-team-name'), score = h('output.vl-score', '0');
+    const plus = h('button.btn.vl-plus', {'aria-label': t('vl.goalFor', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(s => { setState(s); goalPrompt(side, s.goal_id, () => document.querySelector('.vl-main')); }).catch(() => {})}, icon('plus', 28));
+    return {el: h('div.vl-team', name, score, plus), update(s) { name.textContent = s[side].short || teamName(side); score.textContent = String(s[side].score); }};
+  };
+  const home = team('home'), guest = team('guest');
+  const phase = h('span.vl-phase'), clock = h('div.vl-clock');
+  const run = h('button.btn.startstop.vl-run', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : post('/api/clock/toggle'))}, h('span'));
+  const period = h('button.btn.btn-blue.vl-period', {onclick: async () => {
+    const s = state;
+    if (s.phase === 'intermission') post('/api/period/next');
+    else if (s.phase !== 'final' && await confirmDialog(t('game.endPeriodConfirm', {n: s.period}))) post('/api/period/end');
+  }});
+  const setClock = h('button.btn.vl-setclock', {onclick: () => { if (state && state.phase !== 'final') clockDialog(); }}, icon('stopwatch', 22), h('span', t('game.setClock')));
+  const pens = penaltyRows();   // the slots go in each team's action column
+  const goalies = [];
+  const perTeam = side => { const gk = goalieButton(side); goalies.push(gk); return h('div.vl-actions-team', h('strong', teamName(side)), pens.el[side],
+    h('button.btn.vl-act', {onclick: () => post('/api/timeout', {team: side})}, icon('timeout', 22), h('span', t('vl.timeoutBtn'))),
+    gk.el,
+    h('button.btn.vl-act', {onclick: () => penaltyDialog(side)}, icon('penalty', 22), h('span', t('vl.penaltyBtn')))); };
+  const acts = h('div.vl-actions', perTeam('home'), perTeam('guest'));
+  const el = h('section.vl-col', h('div.vl-teams', home.el, guest.el), h('div.vl-clockbox', phase, clock), run,
+    h('div.vl-row', period, setClock), acts);
+  return {
+    el,
+    update(s) {
+      home.update(s); guest.update(s);
+      const to = s.timeout.active, pause = s.phase === 'intermission';
+      phase.textContent = to ? t('game.timeoutLabel', {team: teamName(s.timeout.team)}) : pause ? t('game.pause') : `${s.period}. ${t('vl.period')}`;
+      clock.textContent = to ? mmss(s.timeout.remaining) : pause ? s.intermission.display : s.clock.display;
+      run.classList.toggle('running', s.clock.running && !to);
+      run.children[0].textContent = to ? t('game.endTimeout') : s.clock.running ? t('game.stop') : (pause ? t('game.startNext') : t('game.start'));
+      run.disabled = s.phase === 'final';
+      period.textContent = pause ? t('game.nextPeriod') : t('game.endPeriod');
+      period.disabled = s.phase === 'final';
+      pens.update(s);
+      goalies.forEach(g => g.update(s));
+    },
+  };
+}
+
+/** The Verlauf view (shown instead of the Spiel page while the switch says Verlauf). */
+export function verlaufView() {
+  const col = clockColumn();
+  let rows = [], filter = 'all', newest = true, seen = null, loading = false;
+  const list = h('div.vl-list', {role: 'list'});
+  const fbtn = k => h('button.btn.seg.vl-filter', {onclick: () => { filter = k; paintList(); }}, t('vl.filter.' + k));
+  const fbtns = Object.fromEntries(Object.keys(FILTERS).map(k => [k, fbtn(k)]));
+  const order = h('button.btn.vl-order', {'aria-label': t('vl.order'), title: t('vl.order'), onclick: () => { newest = !newest; paintList(); }}, '⇅');
+  const back = h('button.btn.btn-quiet.vl-back', {onclick: () => setGameView('spiel')}, icon('back'), h('span', t('common.back')));
+  const bar = h('div.vl-bar', back, h('h2', t('vl.title')));   // the back bar at the top, as on the Strafen page
+  const head = h('div.vl-head', h('div.seg-row.vl-filters', ...Object.values(fbtns)), order);
+  const jerr = h('p.vl-jerr', {hidden: true, role: 'alert'}, t('vl.journalError'));   // the card is full: rows wait
+  const el = h('div.page.page-verlauf', {hidden: true}, bar, col.el, h('section.vl-main', head, jerr, list));
+
+  async function refresh() {
+    if (loading) return;
+    loading = true;
+    try { rows = (await api('/api/history', undefined, {quiet: true})).rows; } catch { /* keep the last list */ }
+    loading = false;
+    paintList();
+  }
+  function paintList() {
+    for (const [k, b] of Object.entries(fbtns)) { b.classList.toggle('selected', k === filter); b.setAttribute('aria-pressed', String(k === filter)); }
+    const shown = rows.filter(r => r.kind === 'period' || r.kind === 'end' || FILTERS[filter](r));
+    const ordered = newest ? [...shown].reverse() : shown;
+    list.replaceChildren(...(ordered.length ? ordered.map(r => {
+      if (r.kind === 'period' || r.kind === 'end') {
+        const txt = r.kind === 'end' ? t('vl.gameEnd') : r.type === 'period.start' ? t('vl.periodStart', {n: r.period}) : t('vl.periodEnd', {n: r.period});
+        return h('div.vl-mark', {role: 'listitem'}, h('span', txt), h('span.muted', r.clock));
+      }
+      const local = r.source === 'local';
+      return h('button.vl-row-item.' + (r.side === 'guest' ? 'guest' : 'home'), {role: 'listitem', disabled: !local, onclick: () => local && rowSheet(r, refresh)},
+        h('span.vl-kind', r.kind === 'goal' ? (r.score || t('vl.kind.goal')) : t('vl.kind.' + r.kind)),
+        h('span.vl-text', rowText(r)),
+        h('span.vl-when', `P${r.period} ${r.clock}`),
+        h('span.vl-status.' + r.status, local ? t('vl.status.local') : t('vl.status.ho')));
+    }) : [h('p.muted.vl-empty', t('vl.empty'))]));
+  }
+  return {
+    el, onChange: fn => listeners.add(fn),
+    update(s) {
+      col.update(s);
+      jerr.hidden = !s.journal_error;
+      const key = `${s.journal?.epoch}:${s.journal?.seq}:${s.journal?.pending || 0}:${s.ho?.stand || ''}:${s.ho?.linked ? 1 : 0}`;
+      if (!el.hidden && key !== seen) { seen = key; refresh(); }
+    },
+    shown() { seen = null; },
+  };
+}

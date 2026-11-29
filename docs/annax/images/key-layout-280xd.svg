@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 540" width="760" height="540" role="img" aria-labelledby="t d">
+<title id="t">ANNAX 280XD penalty time (Strafzeit) control panel, key layout</title>
+<desc id="d">Redrawn layout of the ANNAX 280XD: SHIFT, program switch B with eight sport positions, eight time keys, the star key, home and guest penalty groups with selection keys, and the numeric keypad.</desc>
+<style>text{font-family:Helvetica,Arial,sans-serif;font-size:12px;fill:#1a1a1a}.t{font-size:15px;font-weight:bold}.s{font-size:10.5px;fill:#444}.b{fill:#fff;stroke:#222;stroke-width:1.5}.k{fill:#f4d56a;stroke:#222;stroke-width:1.2}.g{fill:#e8e8e8;stroke:#222;stroke-width:1.2}.l{stroke:#222;stroke-width:1.5;fill:none}.d{stroke:#222;stroke-width:1.2;fill:none;stroke-dasharray:5 3}.n{fill:#fff;stroke:#222;stroke-width:1}.rd{fill:#c0392b;stroke:#222}.gr{fill:#2e8b57;stroke:#222}.w{fill:#fff;stroke:#222;stroke-width:1.2}</style>
+<rect width="760" height="540" fill="#fff"/>
+<text x="20" y="26" class="t">ANNAX 280XD penalty time panel (STRAFZEIT), layout</text>
+<text x="20" y="44" class="s">Redrawn from a photo and a manufacturer drawing of the older 270 D1. Key numbers T2 to T9 are from that drawing.</text>
+<rect x="20" y="60" width="720" height="460" rx="12" class="b"/>
+<circle cx="60" cy="100" r="16" class="w"/><text x="34" y="132" class="s">connector (ANZEIGE BOARD)</text><text x="34" y="146" class="s">label: XD 280</text>
+<rect x="40" y="190" width="70" height="34" rx="4" class="k"/><text x="44" y="186" class="s">T1 (SHIFT)</text><text x="44" y="210">SHIFT</text>
+<circle cx="230" cy="130" r="16" class="g"/><text x="150" y="84" class="s">Program switch B (Programmschalter B), Sportart</text>
+<text x="265" y="108">Handball</text><text x="265" y="124">Basketball</text><text x="265" y="140">Volleyball</text><text x="265" y="156">Eishockey (ice hockey)</text><text x="265" y="172">Tennis</text><text x="265" y="188">Manuell ST</text><text x="265" y="204">Manuell SP</text><text x="265" y="220">Extern</text>
+<circle cx="250" cy="232" r="0" class="rd"/><circle cx="455" cy="150" r="6" class="rd"/><text x="435" y="172" class="s">lamp C</text>
+<rect x="500" y="100" width="48" height="34" rx="4" class="k"/><text x="504" y="96" class="s">T2 30"</text><text x="504" y="120">30&quot;</text>
+<rect x="552" y="100" width="48" height="34" rx="4" class="k"/><text x="556" y="96" class="s">T3 35"</text><text x="556" y="120">35&quot;</text>
+<rect x="604" y="100" width="48" height="34" rx="4" class="k"/><text x="608" y="96" class="s">T4 45"</text><text x="608" y="120">45&quot;</text>
+<rect x="656" y="100" width="48" height="34" rx="4" class="k"/><text x="660" y="96" class="s">T5 60"</text><text x="660" y="120">60&quot;</text>
+<rect x="500" y="150" width="48" height="34" rx="4" class="k"/><text x="504" y="146" class="s">T6 2'</text><text x="504" y="170">2'</text>
+<rect x="552" y="150" width="48" height="34" rx="4" class="k"/><text x="556" y="146" class="s">T7 3'</text><text x="556" y="170">3'</text>
+<rect x="604" y="150" width="48" height="34" rx="4" class="k"/><text x="608" y="146" class="s">T8 5'</text><text x="608" y="170">5'</text>
+<rect x="656" y="150" width="48" height="34" rx="4" class="k"/><text x="660" y="146" class="s">T9 10'</text><text x="660" y="170">10'</text>
+<rect x="520" y="215" width="70" height="34" rx="4" class="k"/><text x="524" y="211" class="s">T10 star (Einschreibetaste)</text><text x="524" y="235">*</text>
+<text x="40" y="256" class="s">T2 to T9 as in the 270 D1 drawing (assignment: see text)</text>
+<rect x="40" y="270" width="240" height="200" rx="8" class="g"/><text x="52" y="288" class="t">HEIM / HOME</text>
+<rect x="54" y="300" width="60" height="34" class="b"/><text x="62" y="321" class="s">2 digits</text><text x="118" y="321">-</text><rect x="130" y="300" width="60" height="34" class="b"/><text x="138" y="321" class="s">2 digits</text><rect x="204" y="300" width="56" height="34" rx="4" class="k"/><text x="210" y="322">T16</text>
+<rect x="54" y="342" width="60" height="34" class="b"/><text x="62" y="363" class="s">2 digits</text><text x="118" y="363">-</text><rect x="130" y="342" width="60" height="34" class="b"/><text x="138" y="363" class="s">2 digits</text><rect x="204" y="342" width="56" height="34" rx="4" class="k"/><text x="210" y="364">T17</text>
+<rect x="54" y="384" width="60" height="34" class="b"/><text x="62" y="405" class="s">2 digits</text><text x="118" y="405">-</text><rect x="130" y="384" width="60" height="34" class="b"/><text x="138" y="405" class="s">2 digits</text><rect x="204" y="384" width="56" height="34" rx="4" class="k"/><text x="210" y="406">T18</text>
+<rect x="54" y="426" width="60" height="34" class="b"/><text x="62" y="447" class="s">2 digits</text><text x="118" y="447">-</text><rect x="130" y="426" width="60" height="34" class="b"/><text x="138" y="447" class="s">2 digits</text><rect x="204" y="426" width="56" height="34" rx="4" class="k"/><text x="210" y="448">T19</text>
+<rect x="300" y="270" width="240" height="200" rx="8" class="g"/><text x="312" y="288" class="t">GAST / GUEST</text>
+<rect x="314" y="300" width="60" height="34" class="b"/><text x="322" y="321" class="s">2 digits</text><text x="378" y="321">-</text><rect x="390" y="300" width="60" height="34" class="b"/><text x="398" y="321" class="s">2 digits</text><rect x="464" y="300" width="56" height="34" rx="4" class="k"/><text x="470" y="322">T12</text>
+<rect x="314" y="342" width="60" height="34" class="b"/><text x="322" y="363" class="s">2 digits</text><text x="378" y="363">-</text><rect x="390" y="342" width="60" height="34" class="b"/><text x="398" y="363" class="s">2 digits</text><rect x="464" y="342" width="56" height="34" rx="4" class="k"/><text x="470" y="364">T13</text>
+<rect x="314" y="384" width="60" height="34" class="b"/><text x="322" y="405" class="s">2 digits</text><text x="378" y="405">-</text><rect x="390" y="384" width="60" height="34" class="b"/><text x="398" y="405" class="s">2 digits</text><rect x="464" y="384" width="56" height="34" rx="4" class="k"/><text x="470" y="406">T14</text>
+<rect x="314" y="426" width="60" height="34" class="b"/><text x="322" y="447" class="s">2 digits</text><text x="378" y="447">-</text><rect x="390" y="426" width="60" height="34" class="b"/><text x="398" y="447" class="s">2 digits</text><rect x="464" y="426" width="56" height="34" rx="4" class="k"/><text x="470" y="448">T15</text>
+<rect x="560" y="270" width="170" height="200" rx="8" class="g"/><text x="572" y="288" class="t">Numeric (T11)</text>
+<rect x="572" y="300" width="44" height="34" rx="4" class="w"/><text x="594" y="321" text-anchor="middle">7</text>
+<rect x="622" y="300" width="44" height="34" rx="4" class="w"/><text x="644" y="321" text-anchor="middle">8</text>
+<rect x="672" y="300" width="44" height="34" rx="4" class="w"/><text x="694" y="321" text-anchor="middle">9</text>
+<rect x="572" y="342" width="44" height="34" rx="4" class="w"/><text x="594" y="363" text-anchor="middle">4</text>
+<rect x="622" y="342" width="44" height="34" rx="4" class="w"/><text x="644" y="363" text-anchor="middle">5</text>
+<rect x="672" y="342" width="44" height="34" rx="4" class="w"/><text x="694" y="363" text-anchor="middle">6</text>
+<rect x="572" y="384" width="44" height="34" rx="4" class="w"/><text x="594" y="405" text-anchor="middle">1</text>
+<rect x="622" y="384" width="44" height="34" rx="4" class="w"/><text x="644" y="405" text-anchor="middle">2</text>
+<rect x="672" y="384" width="44" height="34" rx="4" class="w"/><text x="694" y="405" text-anchor="middle">3</text>
+<rect x="572" y="426" width="44" height="34" rx="4" class="w"/><text x="594" y="447" text-anchor="middle">SP</text>
+<rect x="622" y="426" width="44" height="34" rx="4" class="w"/><text x="644" y="447" text-anchor="middle">0</text>
+<rect x="672" y="426" width="44" height="34" rx="4" class="w"/><text x="694" y="447" text-anchor="middle">&gt;</text>
+<text x="40" y="492" class="s">Rows 1 to 4 = display groups (Anzeigegruppen), each row with two 2-digit displays (4 digits per row). Selection keys: home T16 to T19,</text><text x="40" y="506" class="s">guest T12 to T15. Redrawn from a photo of the 280XD and the ANNAX 270 D1 manual drawing for documentation and repair.</text>
+</svg>

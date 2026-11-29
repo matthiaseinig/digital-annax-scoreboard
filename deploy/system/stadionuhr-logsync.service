@@ -1,0 +1,7 @@
+[Unit]
+Description=StadionUhr: append new log lines from RAM to the SD card
+
+[Service]
+Type=oneshot
+# The cursor file remembers the last line written, so every line lands on the card exactly once.
+ExecStart=/bin/sh -c 'mkdir -p /var/log/stadionuhr /var/lib/stadionuhr && journalctl -u stadionuhr --cursor-file=/var/lib/stadionuhr/journal.cursor --no-pager -o short-iso -q >> /var/log/stadionuhr/stadionuhr.log && sync -f /var/log/stadionuhr/stadionuhr.log'

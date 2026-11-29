@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="de" translate="no" style="background:#000">
+<head>
+<meta charset="utf-8">
+<style>html,body{background:#000;color-scheme:dark}</style>
+<meta name="color-scheme" content="dark">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StadionUhr startet</title>
+<!--
+  Kiosk loading page (issue #69), installed by deploy/kiosk.sh into ~/.local/share/stadionuhr/kiosk/ and opened by the
+  kiosk launcher as file://.../loading.html#<panel URL> before the server is up. Black at once (inline style, no
+  external resource), the club logo (logo.png or logo.svg next to this file, copied by kiosk.sh and deploy/splash.sh)
+  and "Wird geladen" with animated dots, laid out like the Plymouth theme of deploy/splash.sh: the logo at most 60 % of
+  the short screen side, centred, the text 40 px below it, 44 px DejaVu Sans, light grey.
+  Every 500 ms it asks the server (the panel URL's origin, /api/state). A file:// page has the origin "null" and the
+  server sends no CORS headers, so the request is made with mode "no-cors": the answer is opaque, but it only arrives
+  when the server accepted the connection, and a refused connection rejects. Any answer means "up": the page replaces
+  itself with the panel URL. After 90 s without an answer it shows a hint at the top and keeps asking.
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; cursor: none; }
+  body { font-family: "DejaVu Sans", "Bitstream Vera Sans", sans-serif; color: #e6e6e6; }
+  #box { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); line-height: 0; }
+  #logo { display: block; max-width: 60vmin; max-height: 60vmin; }
+  #box.nologo { width: 0; height: 0; }
+  #box.nologo #logo { display: none; }
+  #text { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 40px; padding: 2px;
+          font-size: 44px; line-height: 51px; white-space: nowrap; }
+  #text span { animation: 1.5s step-end infinite; }
+  #d2 { animation-name: d2; }
+  #d3 { animation-name: d3; }
+  @keyframes d2 { 0% { visibility: hidden; } 33.333% { visibility: visible; } }
+  @keyframes d3 { 0% { visibility: hidden; } 66.667% { visibility: visible; } }
+  #hint { position: fixed; top: 4vh; left: 5vw; right: 5vw; text-align: center; font-size: 30px; line-height: 1.3;
+          color: #ffb42a; }
+  #hint[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="box"><img id="logo" src="logo.png" alt=""><div id="text">Wird geladen<span id="d1">.</span><span id="d2">.</span><span id="d3">.</span></div></div>
+<div id="hint" hidden>Die StadionUhr startet nicht. Strom aus und wieder ein; hilft das nicht: Notfall-Blatt.</div>
+<script>
+(function () {
+  'use strict';
+  var POLL_MS = 500, TIMEOUT_MS = 2000, HINT_MS = 90000;
+  var logo = document.getElementById('logo');
+  logo.onerror = function () {   // logo.png, then logo.svg, then the text alone
+    if (!logo.dataset.svg) { logo.dataset.svg = '1'; logo.src = 'logo.svg'; }
+    else { document.getElementById('box').className = 'nologo'; }
+  };
+  // The panel URL comes after the '#'; only http(s) is followed. Without one: the panel on this Pi's default port.
+  var target = location.hash.slice(1);
+  if (!/^https?:\/\/[^\s]+$/i.test(target)) target = 'http://localhost:8080/panel?kiosk=1';
+  var health;
+  try { health = new URL('/api/state', target).href; } catch (e) { health = 'http://localhost:8080/api/state'; }
+  var started = Date.now(), done = false;
+  function next() { setTimeout(poll, POLL_MS); }
+  function poll() {
+    if (done) return;
+    if (Date.now() - started >= HINT_MS) document.getElementById('hint').hidden = false;
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, TIMEOUT_MS) : 0;
+    fetch(health, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+      .then(function () { clearTimeout(timer); done = true; location.replace(target); },
+            function () { clearTimeout(timer); next(); });
+  }
+  poll();
+})();
+</script>
+</body>
+</html>

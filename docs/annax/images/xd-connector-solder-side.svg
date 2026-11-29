@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440" role="img" aria-labelledby="t d">
+<title id="t">XD connector sketch (XD-Anschluss, Lötseite unten) and its mirror image</title>
+<desc id="d">Round connector with five pins and a key notch at the bottom, no centre pin. Left: as sketched in the rink notes, with the colours Gelb top, Grün upper right, Rot lower right, Braun lower left, Grau upper left. Right: the mirror image. The sketch caption Lötseite unten is ambiguous: it may mean the solder side seen with the key at the bottom, or the solder side facing down so that the sketch shows the mating face.</desc>
+<style>text{font-family:Helvetica,Arial,sans-serif;font-size:12px;fill:#1a1a1a}.t{font-size:15px;font-weight:bold}.s{font-size:10.5px;fill:#444}.w2{font-size:11px;fill:#8a1c1c;font-weight:bold}.b{fill:#fff;stroke:#222;stroke-width:1.5}.g{fill:#e8e8e8;stroke:#222;stroke-width:1.2}.l{stroke:#222;stroke-width:1.5;fill:none}.n{fill:#fff;stroke:#222;stroke-width:1}.pk{fill:#f4b6c2;stroke:#222}.wh{fill:#fff;stroke:#222}.br{fill:#a0673a;stroke:#222}.gn{fill:#6cbf6c;stroke:#222}.ye{fill:#f2d94e;stroke:#222}.gy{fill:#999;stroke:#222}.rt{fill:#d9534f;stroke:#222}.bk{fill:#222;stroke:#222}.u{fill:#fff3cd;stroke:#b8860b;stroke-width:1.2}.tl{fill:#2aa198;stroke:#222}.hole{fill:#fff;stroke:#999;stroke-width:1}</style>
+<rect width="760" height="440" fill="#fff"/>
+<text x="20" y="26" class="t">XD connector sketch (XD-Anschluss, Lötseite unten)</text>
+<text x="20" y="44" class="s">Left: as sketched, five pins, key notch at the bottom, no centre pin. Right: the mirror image of the sketch (left and right swapped).</text>
+<g transform="translate(180,200)"><circle r="90" class="b"/><path d="M-14 90 h28" stroke="#222" stroke-width="8"/>
+<circle cx="0" cy="-65" r="11" class="ye"/><text x="-18" y="-98" class="t">Gelb</text>
+<circle cx="56" cy="-32" r="11" class="gn"/><text x="96" y="-28" class="t">Grün</text>
+<circle cx="56" cy="40" r="11" class="rt"/><text x="92" y="50" class="t">Rot</text>
+<circle cx="-56" cy="40" r="11" class="br"/><text x="-140" y="50" class="t">Braun</text>
+<circle cx="-56" cy="-32" r="11" class="gy"/><text x="-136" y="-28" class="t">Grau</text>
+<text x="-24" y="112" class="s">key (notch)</text></g>
+<text x="95" y="338" class="t">As sketched</text>
+<g transform="translate(570,200)"><circle r="90" class="b"/><path d="M-14 90 h28" stroke="#222" stroke-width="8"/>
+<circle cx="0" cy="-65" r="11" class="ye"/><text x="-18" y="-98" class="t">Gelb</text>
+<circle cx="-56" cy="-32" r="11" class="gn"/><text x="-140" y="-28" class="t">Grün</text>
+<circle cx="-56" cy="40" r="11" class="rt"/><text x="-122" y="50" class="t">Rot</text>
+<circle cx="56" cy="40" r="11" class="br"/><text x="92" y="50" class="t">Braun</text>
+<circle cx="56" cy="-32" r="11" class="gy"/><text x="96" y="-28" class="t">Grau</text>
+<text x="-24" y="112" class="s">key (notch)</text></g>
+<text x="470" y="338" class="t">Mirror image</text>
+<text x="20" y="366" class="s">"Lötseite unten" is ambiguous: it can mean the solder side seen with the key at the bottom, or the solder side facing down, so that the</text>
+<text x="20" y="380" class="s">sketch would show the mating face. The sketch does not decide which. How the colours map to pins 1 to 6 is unclear in source (see rink-wiring.md).</text>
+<text x="20" y="400" class="s">Colours as written on the sketch. Redrawn from the owner's hand sketch for documentation and repair.</text>
+</svg>

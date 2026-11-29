@@ -1,0 +1,17 @@
+[Unit]
+Description=StadionUhr: undo an IP address change that was not confirmed before the power went off
+# The confirm window of a static address (Admin > WLAN und Update > Feste Adresse) is a transient systemd timer; it
+# does not survive a reboot. The Pi is switched off by cutting the power, so a change still pending at boot is rolled
+# back here, from the backup the helper keeps in /var/lib/stadionuhr/netpin (root only).
+After=NetworkManager.service
+Wants=NetworkManager.service
+Before=stadionuhr.service
+ConditionPathExists=/var/lib/stadionuhr/netpin/backup.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/stadionuhr/netpin-helper boot
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target

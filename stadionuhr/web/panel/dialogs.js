@@ -1,0 +1,203 @@
+// Dialogs shared by several pages: number keypad, PIN pad, set clock, add penalty.
+import {api, dialogKeys, h, local, mm_ss, openDialog, repeatOnHold, setState, state, t, teamName, toast, typedTime} from './core.js';
+
+// ---- number keypad ----------------------------------------------------------------------------------
+/** A 3x4 keypad. onKey receives '0'..'9', 'back' or 'clear'. */
+export function keypad(onKey, {okLabel, onOk} = {}) {
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', onOk ? 'ok' : 'clear'];
+  const label = k => ({back: '⌫', clear: 'C', ok: okLabel || t('common.ok')}[k] || k);
+  return h('div.keypad', keys.map(k => h('button.btn.key' + (k === 'ok' ? '.btn-blue' : ''), {
+    'aria-label': k === 'back' ? t('keypad.back') : k === 'clear' ? t('keypad.clear') : label(k),
+    onclick: () => (k === 'ok' ? onOk() : onKey(k)),
+  }, label(k))));
+}
+
+/** Physical keyboard for a keypad: digits, Backspace, Delete (clear), Enter (ok). */
+export function keypadKeys(el, onKey, onOk) {
+  return dialogKeys(el, e => {
+    if (/^\d$/.test(e.key)) onKey(e.key);
+    else if (e.key === 'Backspace') onKey('back');
+    else if (e.key === 'Delete') onKey('clear');
+    else if (e.key === 'Enter' && onOk) onOk();
+    else return false;
+  });
+}
+
+// ---- PIN pad ------------------------------------------------------------------------------------------
+/** PIN entry with dots. onSubmit(pin) may return a promise; resolve false to shake and clear. */
+export function pinPad({title, onSubmit, okLabel}) {
+  let pin = '';
+  const dots = h('div.pin-dots', {'aria-live': 'polite'});
+  const msg = h('p.pin-msg');
+  const render = () => {
+    dots.replaceChildren(...Array.from({length: Math.max(4, pin.length)}, (_, i) => h('span.pin-dot' + (i < pin.length ? '.on' : ''))));
+  };
+  const submit = async () => {
+    if (!pin) return;
+    const ok = await onSubmit(pin);
+    if (ok === false) {
+      el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+      msg.textContent = t('admin.pinWrong');
+    }
+    pin = ''; render();
+  };
+  const el = h('div.pin-pad', title ? h('h2.pin-title', title) : null, dots, msg,
+    keypad(k => {
+      msg.textContent = '';
+      if (k === 'back') pin = pin.slice(0, -1);
+      else if (k === 'clear') pin = '';
+      else if (pin.length < 8) pin += k;
+      render();
+    }, {okLabel: okLabel || t('common.ok'), onOk: submit}));
+  render();
+  return el;
+}
+
+// ---- set clock --------------------------------------------------------------------------------------
+export function clockDialog() {
+  if (!state) return;
+  const maxSec = Math.round(state.clock.period_length);
+  let sec = Math.floor(state.clock.seconds);
+  openDialog({
+    title: t('clock.title'),
+    className: 'dialog-clock',
+    body: (el, close) => {
+      const mmEl = h('output.clock-digits'), ssEl = h('output.clock-digits');
+
+      const typed = typedTime();
+      const render = () => {
+        const [m, s] = mm_ss(sec).split(':');
+        mmEl.textContent = m; ssEl.textContent = s;
+        board.classList.toggle('typing', typed.active);
+      };
+      const change = d => { typed.reset(); sec = Math.max(0, Math.min(maxSec, sec + d)); render(); };
+      const apply = () => api('/api/clock', {display: mm_ss(sec)}).then(s => { setState(s); close(); }).catch(() => {});
+      const onKey = k => {
+        if (k === 'back') typed.back();
+        else if (k === 'clear') typed.clear();
+        else typed.press(k);
+        const v = typed.seconds();
+        sec = v === null ? 0 : Math.min(maxSec, v);
+        render();
+      };
+      // laptop keyboard keeps working silently: digits, Backspace, Delete, Enter, arrows (Shift = minutes)
+      dialogKeys(el, e => {
+        if (/^\d$/.test(e.key)) onKey(e.key);
+        else if (e.key === 'Backspace') onKey('back');
+        else if (e.key === 'Delete') onKey('clear');
+        else if (e.key === 'Enter') return void apply();
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') return void change((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 60 : 1));
+        else return false;
+      });
+      const arrow = (label, cls, glyph, d) => repeatOnHold(h('button.btn.btn-large.' + cls, {'aria-label': label}, glyph), () => change(d));
+      const col = (label, d, digits) => h('div.clock-col',
+        arrow(label + ' +', 'step-up', '▲', d), digits, arrow(label + ' −', 'step-down', '▼', -d));
+      const board = h('div.clock-board', {role: 'timer'}, col(t('clock.minutes'), 60, mmEl), h('span.clock-colon', ':'), col(t('clock.seconds'), 1, ssEl));
+      render();
+      el.append(
+        h('div.clock-set',
+          board,
+          keypad(onKey)),
+        h('div.dialog-actions',
+          h('button.btn.btn-large', {onclick: () => close()}, t('common.cancel')),
+          h('button.btn.btn-large.btn-blue', {onclick: apply}, t('clock.apply'))));
+    },
+  });
+}
+
+// ---- add penalty ------------------------------------------------------------------------------------
+// 5+SD (match penalty, game misconduct): the board runs 5 minutes; "SD" is kept on this device only.
+const SD_KEY = 'sdMarks';
+export function sdMarks() { return local.get(SD_KEY, []); }
+export function isSd(team, p) {
+  return p && p.remaining > 0 && p.length >= 300 && p.length < 600 &&
+    sdMarks().some(m => m.team === team && m.number === (p.number ?? null));
+}
+function addSd(team, number) {
+  const live = sdMarks().filter(m => Date.now() - m.at < 3 * 3600 * 1000);
+  live.push({team, number: number ?? null, at: Date.now()});
+  local.set(SD_KEY, live);
+}
+
+// One API call per kind. 2+10 is one call (misconduct: true), so the server chains the 10 to exactly that minor.
+// Any kind with a 10 needs the player number: a misconduct without a number is not valid on the scoresheet.
+export const PENALTY_KINDS = [
+  {id: '2', minutes: 2},
+  {id: '2+2', minutes: 2, double: true},
+  {id: '2+10', minutes: 2, misconduct: true, needsNumber: true},
+  {id: '5', minutes: 5},
+  {id: '10', minutes: 10, needsNumber: true},
+  {id: '5+SD', minutes: 5, sd: true},
+];
+
+export function penaltyDialog(initialTeam) {
+  let team = initialTeam;
+  let num = '';
+  openDialog({
+    title: t('pen.addTitle'),
+    className: 'dialog-penalty',
+    body: (el, close) => {
+      const display = h('output.pen-num');
+      const teamBtns = {};
+      const renderNum = () => {
+        display.textContent = num ? '#' + num : t('pen.noNumber');
+        display.classList.toggle('muted', !num);
+      };
+      const renderTeam = () => Object.entries(teamBtns).forEach(([k, b]) => {
+        b.classList.toggle('selected', k === team);
+        b.setAttribute('aria-pressed', String(k === team));
+      });
+      for (const k of ['home', 'guest']) {
+        teamBtns[k] = h('button.btn.seg', {onclick: () => { team = k; renderTeam(); }}, teamName(k));
+      }
+      const submit = async kind => {
+        const number = num === '' ? null : Number(num);
+        if (number === null && kind.needsNumber) {
+          toast(t('pen.numberRequired'));
+          display.classList.remove('shake'); void display.offsetWidth; display.classList.add('shake');
+          return;
+        }
+        try {
+          const body = {team, minutes: kind.minutes, number, double: !!kind.double};
+          if (kind.misconduct) body.misconduct = true;
+          const s = await api('/api/penalty/add', body);
+          if (kind.sd) addSd(team, number);
+          setState(s);
+          toast(t('pen.added', {kind: t('pen.kind.' + kind.id), team: teamName(team), number: number ?? '-'}));
+          close();
+        } catch { /* toast shown by api() */ }
+      };
+      renderNum(); renderTeam();
+      const numKey = k => {
+        if (k === 'back') num = num.slice(0, -1);
+        else if (k === 'clear') num = '';
+        else num = (num + k).replace(/^0(\d)/, '$1').slice(-2);
+        renderNum();
+      };
+      // keyboard: digits = player number, H / G = team, Enter = 2 min
+      dialogKeys(el, e => {
+        if (/^\d$/.test(e.key)) numKey(e.key);
+        else if (e.key === 'Backspace') numKey('back');
+        else if (e.key === 'Delete') numKey('clear');
+        else if (e.key === 'h' || e.key === 'H') { team = 'home'; renderTeam(); }
+        else if (e.key === 'g' || e.key === 'G') { team = 'guest'; renderTeam(); }
+        else if (e.key === 'Enter') submit(PENALTY_KINDS[0]);
+        else return false;
+      });
+      el.append(h('div.pen-dialog-grid',
+        h('div.pen-left',
+          h('span.field-label', t('pen.player')),
+          display,
+          keypad(numKey),
+          h('p.muted.small.kbd-hint', t('pen.keyboardHint'))),
+        h('div.pen-right',
+          h('span.field-label', t('pen.team')),
+          h('div.seg-row', teamBtns.home, teamBtns.guest),
+          h('span.field-label', t('pen.length')),
+          h('div.pen-kinds', PENALTY_KINDS.map(k => h('button.btn.btn-large.btn-penalty.pen-kind', {
+            onclick: () => submit(k), dataset: {kind: k.id},
+          }, h('span.pen-kind-main', t('pen.kind.' + k.id)), h('small', t('pen.kindHint.' + k.id))))),
+        )));
+    },
+  });
+}

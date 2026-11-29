@@ -1,0 +1,3578 @@
+{
+ "id": "annax-xp280",
+ "controller": "ANNAX XP 280",
+ "line": "xp",
+ "line_selectable": false,
+ "decoded": true,
+ "reference": {
+  "docs": [
+   "docs/PROTOCOL.md"
+  ],
+  "captures": [
+   "captures/2026-11-21_ascii_korrekte_polaritaet.md",
+   "captures/2026-11-21_daten3_xp280_komplett.md"
+  ],
+  "telegrams": [
+   {
+    "title": {
+     "de": "Zeit läuft, 5:35",
+     "en": "Clock running, 5:35"
+    },
+    "hex": "613f3533353f3d3f3f3f3f30303103",
+    "source": "captures/2026-11-21_ascii_korrekte_polaritaet.md"
+   },
+   {
+    "title": {
+     "de": "Zeit gestoppt, 0:45,7",
+     "en": "Clock stopped, 0:45.7"
+    },
+    "hex": "613f3034353d3f3f3f373f30303203",
+    "source": "docs/PROTOCOL.md"
+   },
+   {
+    "title": {
+     "de": "Spielstand Heim 12, Gast 10, Drittel 1",
+     "en": "Score home 12, guest 10, period 1"
+    },
+    "hex": "623f31323f3130313f3f2003",
+    "source": "captures/2026-11-21_ascii_korrekte_polaritaet.md"
+   },
+   {
+    "title": {
+     "de": "Tor Gast 1",
+     "en": "Goal guest 1"
+    },
+    "hex": "623f3f303f313f313f3f2003",
+    "source": "captures/2026-11-21_ascii_korrekte_polaritaet.md"
+   },
+   {
+    "title": {
+     "de": "Auszeit Heim, 30 s Countdown",
+     "en": "Home timeout, 30 s countdown"
+    },
+    "hex": "613f3032363d3f383f3f3f31303203",
+    "source": "docs/PROTOCOL.md"
+   },
+   {
+    "title": {
+     "de": "Hupe von Hand (T7), wiederholt",
+     "en": "Manual horn (T7), repeated"
+    },
+    "hex": "6603",
+    "source": "docs/PROTOCOL.md"
+   },
+   {
+    "title": {
+     "de": "Automatische Hupe (Drittelende, Auszeitende)",
+     "en": "Automatic horn (period end, timeout end)"
+    },
+    "hex": "6503",
+    "source": "docs/PROTOCOL.md"
+   },
+   {
+    "title": {
+     "de": "Tafel löschen (T1)",
+     "en": "Clear board (T1)"
+    },
+    "hex": "613f3f3f3f3f3f3f3f3f3f20202003",
+    "source": "docs/PROTOCOL.md"
+   },
+   {
+    "title": {
+     "de": "Zurücksetzen, Betriebsart gewählt",
+     "en": "Reset, sport mode selected"
+    },
+    "hex": "613f3030303d3f3f3f303f30303203",
+    "source": "docs/PROTOCOL.md"
+   }
+  ]
+ },
+ "title": {
+  "de": "ANNAX XP 280 (Uhr und Spielstand)",
+  "en": "ANNAX XP 280 (clock and score)"
+ },
+ "groups": [
+  {
+   "id": "prep",
+   "title": {
+    "de": "Vorbereitung",
+    "en": "Preparation"
+   },
+   "steps": [
+    {
+     "id": "prep-idle-off",
+     "title": {
+      "de": "Ruhe, Steuergerät aus",
+      "en": "Idle line, controller off"
+     },
+     "instruction": {
+      "de": "Steuergerät XP 280 ausschalten (nichts drücken). Aufnahme 10 Sekunden laufen lassen.",
+      "en": "Switch the XP 280 controller off (press nothing). Let the recording run for 10 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Tafel unverändert",
+       "en": "Board unchanged"
+      },
+      {
+       "de": "Tafel dunkel",
+       "en": "Board dark"
+      },
+      {
+       "de": "Tafel zeigt Zahlen",
+       "en": "Board shows digits"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "prep-power-on",
+     "title": {
+      "de": "Steuergerät einschalten",
+      "en": "Switch controller on"
+     },
+     "instruction": {
+      "de": "Aufnahme starten, dann das Steuergerät XP 280 einschalten und 10 Sekunden warten.",
+      "en": "Start the recording, then switch the XP 280 controller on and wait 10 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Tafel unverändert",
+       "en": "Board unchanged"
+      },
+      {
+       "de": "Tafel dunkel",
+       "en": "Board dark"
+      },
+      {
+       "de": "Tafel zeigt Zahlen",
+       "en": "Board shows digits"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "prep-idle-on",
+     "title": {
+      "de": "Ruhe, Steuergerät an",
+      "en": "Idle line, controller on"
+     },
+     "instruction": {
+      "de": "Steuergerät ist an, keine Taste drücken. Aufnahme 15 Sekunden laufen lassen.",
+      "en": "Controller is on, press no key. Let the recording run for 15 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Tafel unverändert",
+       "en": "Board unchanged"
+      },
+      {
+       "de": "Tafel dunkel",
+       "en": "Board dark"
+      },
+      {
+       "de": "Tafel zeigt Zahlen",
+       "en": "Board shows digits"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "basic",
+   "title": {
+    "de": "Grundfunktionen",
+    "en": "Basic functions"
+   },
+   "steps": [
+    {
+     "id": "basic-shift-alone",
+     "title": {
+      "de": "SHIFT allein",
+      "en": "SHIFT alone"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT einmal, sonst nichts.",
+      "en": "Press SHIFT once, nothing else."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Etwas hat sich geändert",
+       "en": "Something changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "basic-start-stop",
+     "title": {
+      "de": "Uhr kurz laufen lassen",
+      "en": "Run the clock briefly"
+     },
+     "instruction": {
+      "de": "Drücke T15 (Start/Stop), warte 5 Sekunden, drücke T15 erneut.",
+      "en": "Press T15 (Start/Stop), wait 5 seconds, press T15 again."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "basic-score-quick",
+     "title": {
+      "de": "Ein Tor Heim",
+      "en": "One goal home"
+     },
+     "instruction": {
+      "de": "Drücke T13 (Ergebnis Heim) einmal.",
+      "en": "Press T13 (Score home) once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "clock",
+   "title": {
+    "de": "Uhr",
+    "en": "Clock"
+   },
+   "steps": [
+    {
+     "id": "clock-start",
+     "title": {
+      "de": "Start (T15)",
+      "en": "Start (T15)"
+     },
+     "instruction": {
+      "de": "Uhr steht. Drücke T15 (Start/Stop) einmal, warte 10 Sekunden. Nicht stoppen.",
+      "en": "Clock is stopped. Press T15 (Start/Stop) once and wait 10 seconds. Do not stop."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-stop",
+     "title": {
+      "de": "Stopp (T15)",
+      "en": "Stop (T15)"
+     },
+     "instruction": {
+      "de": "Uhr läuft. Drücke T15 einmal und warte 5 Sekunden.",
+      "en": "Clock is running. Press T15 once and wait 5 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-set-2000",
+     "title": {
+      "de": "Uhr stellen 20:00",
+      "en": "Set clock 20:00"
+     },
+     "instruction": {
+      "de": "Uhr steht. Stelle mit T5 (Minuten) und T6 (Sekunden) die Zeit 20:00 ein. Tasten einzeln drücken, danach 3 Sekunden warten. Notiere, wie oft du welche Taste gedrückt hast.",
+      "en": "Clock is stopped. Use T5 (minutes) and T6 (seconds) to set 20:00. Press keys one at a time, then wait 3 seconds. Note how often you pressed which key."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-set-1959",
+     "title": {
+      "de": "Uhr stellen 19:59",
+      "en": "Set clock 19:59"
+     },
+     "instruction": {
+      "de": "Uhr steht. Stelle mit T5 (Minuten) und T6 (Sekunden) die Zeit 19:59 ein. Tasten einzeln drücken, danach 3 Sekunden warten. Notiere, wie oft du welche Taste gedrückt hast.",
+      "en": "Clock is stopped. Use T5 (minutes) and T6 (seconds) to set 19:59. Press keys one at a time, then wait 3 seconds. Note how often you pressed which key."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-set-1000",
+     "title": {
+      "de": "Uhr stellen 10:00",
+      "en": "Set clock 10:00"
+     },
+     "instruction": {
+      "de": "Uhr steht. Stelle mit T5 (Minuten) und T6 (Sekunden) die Zeit 10:00 ein. Tasten einzeln drücken, danach 3 Sekunden warten. Notiere, wie oft du welche Taste gedrückt hast.",
+      "en": "Clock is stopped. Use T5 (minutes) and T6 (seconds) to set 10:00. Press keys one at a time, then wait 3 seconds. Note how often you pressed which key."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-set-0100",
+     "title": {
+      "de": "Uhr stellen 01:00",
+      "en": "Set clock 01:00"
+     },
+     "instruction": {
+      "de": "Uhr steht. Stelle mit T5 (Minuten) und T6 (Sekunden) die Zeit 01:00 ein. Tasten einzeln drücken, danach 3 Sekunden warten. Notiere, wie oft du welche Taste gedrückt hast.",
+      "en": "Clock is stopped. Use T5 (minutes) and T6 (seconds) to set 01:00. Press keys one at a time, then wait 3 seconds. Note how often you pressed which key."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-set-0059",
+     "title": {
+      "de": "Uhr stellen 00:59",
+      "en": "Set clock 00:59"
+     },
+     "instruction": {
+      "de": "Uhr steht. Stelle mit T5 (Minuten) und T6 (Sekunden) die Zeit 00:59 ein. Tasten einzeln drücken, danach 3 Sekunden warten. Notiere, wie oft du welche Taste gedrückt hast.",
+      "en": "Clock is stopped. Use T5 (minutes) and T6 (seconds) to set 00:59. Press keys one at a time, then wait 3 seconds. Note how often you pressed which key."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-set-0000",
+     "title": {
+      "de": "Uhr stellen 00:00",
+      "en": "Set clock 00:00"
+     },
+     "instruction": {
+      "de": "Uhr steht. Stelle mit T5 (Minuten) und T6 (Sekunden) die Zeit 00:00 ein. Tasten einzeln drücken, danach 3 Sekunden warten. Notiere, wie oft du welche Taste gedrückt hast.",
+      "en": "Clock is stopped. Use T5 (minutes) and T6 (seconds) to set 00:00. Press keys one at a time, then wait 3 seconds. Note how often you pressed which key."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-shift-t5-t6",
+     "title": {
+      "de": "SHIFT+T5 und SHIFT+T6",
+      "en": "SHIFT+T5 and SHIFT+T6"
+     },
+     "instruction": {
+      "de": "Uhr steht. Drücke SHIFT+T5 einmal, warte 3 Sekunden, dann SHIFT+T6 einmal.",
+      "en": "Clock is stopped. Press SHIFT+T5 once, wait 3 seconds, then SHIFT+T6 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-t3-toggle",
+     "title": {
+      "de": "Richtung umschalten (T3)",
+      "en": "Toggle direction (T3)"
+     },
+     "instruction": {
+      "de": "Uhr steht. Drücke T3 (Vorwärts/Rückwärts) einmal und warte 3 Sekunden.",
+      "en": "Clock is stopped. Press T3 (Forward/Backward) once and wait 3 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-t3-run",
+     "title": {
+      "de": "Lauf nach Richtungswechsel",
+      "en": "Run after direction change"
+     },
+     "instruction": {
+      "de": "Drücke T15, lass die Uhr 5 Sekunden laufen, drücke T15 erneut. Zählt sie vorwärts oder rückwärts?",
+      "en": "Press T15, let the clock run for 5 seconds, press T15 again. Does it count up or down?"
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-t3-back",
+     "title": {
+      "de": "Richtung zurückschalten",
+      "en": "Toggle direction back"
+     },
+     "instruction": {
+      "de": "Drücke T3 noch einmal, drücke T15, lass die Uhr 5 Sekunden laufen, drücke T15 erneut.",
+      "en": "Press T3 once more, press T15, let the clock run for 5 seconds, press T15 again."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clock-t4",
+     "title": {
+      "de": "Normalzeit (T4)",
+      "en": "Standard time (T4)"
+     },
+     "instruction": {
+      "de": "Uhr steht. Drücke T4 (Normalzeit) einmal und warte 3 Sekunden.",
+      "en": "Clock is stopped. Press T4 (Standard time) once and wait 3 seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "score",
+   "title": {
+    "de": "Spielstand",
+    "en": "Score"
+   },
+   "steps": [
+    {
+     "id": "score-home-plus",
+     "title": {
+      "de": "Heim +1 (T13)",
+      "en": "Home +1 (T13)"
+     },
+     "instruction": {
+      "de": "Drücke T13 (Ergebnis Heim) einmal.",
+      "en": "Press T13 (Score home) once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "score-guest-plus",
+     "title": {
+      "de": "Gast +1 (T14)",
+      "en": "Guest +1 (T14)"
+     },
+     "instruction": {
+      "de": "Drücke T14 (Ergebnis Gast) einmal.",
+      "en": "Press T14 (Score guest) once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "score-home-minus",
+     "title": {
+      "de": "Heim -1 (SHIFT+T13)",
+      "en": "Home -1 (SHIFT+T13)"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT+T13 einmal (Spielstand Heim mindestens 1).",
+      "en": "Press SHIFT+T13 once (home score at least 1)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "score-guest-minus",
+     "title": {
+      "de": "Gast -1 (SHIFT+T14)",
+      "en": "Guest -1 (SHIFT+T14)"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT+T14 einmal (Spielstand Gast mindestens 1).",
+      "en": "Press SHIFT+T14 once (guest score at least 1)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "score-home-ten",
+     "title": {
+      "de": "Heim bis 10",
+      "en": "Home up to 10"
+     },
+     "instruction": {
+      "de": "Drücke T13 so oft, bis Heim von 9 auf 10 springt (Aufnahme nicht stoppen).",
+      "en": "Press T13 until home goes from 9 to 10 (do not stop the recording)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "score-home-100",
+     "title": {
+      "de": "Heim bis 100",
+      "en": "Home up to 100"
+     },
+     "instruction": {
+      "de": "Drücke T13 weiter, bis Heim 100 erreicht, und einmal darüber. Zeigt die Tafel die Hunderterstelle?",
+      "en": "Keep pressing T13 until home reaches 100, and once more. Does the board show the hundreds digit?"
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "score-guest-100",
+     "title": {
+      "de": "Gast bis 100",
+      "en": "Guest up to 100"
+     },
+     "instruction": {
+      "de": "Drücke T14 so oft, bis Gast 100 erreicht, und einmal darüber.",
+      "en": "Press T14 until guest reaches 100, and once more."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "score-home-minus-zero",
+     "title": {
+      "de": "Heim -1 bei 0",
+      "en": "Home -1 at 0"
+     },
+     "instruction": {
+      "de": "Setze Heim auf 0 und drücke SHIFT+T13 einmal.",
+      "en": "Set home to 0 and press SHIFT+T13 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "period",
+   "title": {
+    "de": "Spielabschnitt",
+    "en": "Period"
+   },
+   "steps": [
+    {
+     "id": "period-plus",
+     "title": {
+      "de": "Spielabschnitt +1 (T10)",
+      "en": "Period +1 (T10)"
+     },
+     "instruction": {
+      "de": "Drücke T10 (Spielabschnitt) einmal.",
+      "en": "Press T10 (Period) once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "period-cycle",
+     "title": {
+      "de": "Spielabschnitt durchschalten",
+      "en": "Cycle the period"
+     },
+     "instruction": {
+      "de": "Drücke T10 mehrmals, jeweils 2 Sekunden Pause, bis die Anzeige wieder von vorn beginnt (höchstens 10 Mal).",
+      "en": "Press T10 several times, 2 seconds apart, until the display wraps around (at most 10 times)."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "period-minus",
+     "title": {
+      "de": "Spielabschnitt zurück (SHIFT+T10)",
+      "en": "Period back (SHIFT+T10)"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT+T10 einmal.",
+      "en": "Press SHIFT+T10 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "horn",
+   "title": {
+    "de": "Hupe",
+    "en": "Horn"
+   },
+   "steps": [
+    {
+     "id": "horn-short",
+     "title": {
+      "de": "Hupe kurz (T7)",
+      "en": "Horn short (T7)"
+     },
+     "instruction": {
+      "de": "Drücke T7 (Hupe) kurz, unter einer Sekunde.",
+      "en": "Press T7 (Horn) briefly, under one second."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "horn-hold",
+     "title": {
+      "de": "Hupe halten (T7)",
+      "en": "Horn hold (T7)"
+     },
+     "instruction": {
+      "de": "Halte T7 drei Sekunden gedrückt.",
+      "en": "Hold T7 for three seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "horn-shift-short",
+     "title": {
+      "de": "SHIFT+T7 kurz",
+      "en": "SHIFT+T7 short"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT+T7 kurz.",
+      "en": "Press SHIFT+T7 briefly."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "horn-shift-hold",
+     "title": {
+      "de": "SHIFT+T7 halten",
+      "en": "SHIFT+T7 hold"
+     },
+     "instruction": {
+      "de": "Halte SHIFT+T7 drei Sekunden gedrückt.",
+      "en": "Hold SHIFT+T7 for three seconds."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "timeout",
+   "title": {
+    "de": "Auszeit",
+    "en": "Timeout"
+   },
+   "steps": [
+    {
+     "id": "timeout-home",
+     "title": {
+      "de": "Auszeit Heim (T9)",
+      "en": "Timeout home (T9)"
+     },
+     "instruction": {
+      "de": "Drücke T9 (Auszeit Heim) einmal.",
+      "en": "Press T9 (Timeout home) once."
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "timeout-guest",
+     "title": {
+      "de": "Auszeit Gast (T11)",
+      "en": "Timeout guest (T11)"
+     },
+     "instruction": {
+      "de": "Drücke T11 (Auszeit Gast) einmal.",
+      "en": "Press T11 (Timeout guest) once."
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "timeout-home-shift",
+     "title": {
+      "de": "SHIFT+T9",
+      "en": "SHIFT+T9"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT+T9 einmal.",
+      "en": "Press SHIFT+T9 once."
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "timeout-guest-shift",
+     "title": {
+      "de": "SHIFT+T11",
+      "en": "SHIFT+T11"
+     },
+     "instruction": {
+      "de": "Drücke SHIFT+T11 einmal.",
+      "en": "Press SHIFT+T11 once."
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "timeout-run",
+     "title": {
+      "de": "Auszeit läuft ab",
+      "en": "Timeout runs out"
+     },
+     "instruction": {
+      "de": "Drücke T9 einmal und warte, bis die Auszeit abgelaufen ist (höchstens 90 Sekunden).",
+      "en": "Press T9 once and wait until the timeout has run out (at most 90 seconds)."
+     },
+     "observe": {
+      "de": "Wo auf der Tafel erscheint etwas, und was?",
+      "en": "Where on the board does something appear, and what?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Countdown auf der Hauptuhr",
+       "en": "Countdown on the main clock"
+      },
+      {
+       "de": "Countdown in der Strafzeile",
+       "en": "Countdown in a penalty row"
+      },
+      {
+       "de": "Anzeige bei den Punkten",
+       "en": "Lamps or dots lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "serve",
+   "title": {
+    "de": "Aufschlag",
+    "en": "Serve"
+   },
+   "steps": [
+    {
+     "id": "serve-home",
+     "title": {
+      "de": "Aufschlag Heim (T8)",
+      "en": "Serve home (T8)"
+     },
+     "instruction": {
+      "de": "Drücke T8 (Aufschlag Heim) einmal.",
+      "en": "Press T8 (Serve home) once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Aufschlag Heim leuchtet",
+       "en": "Serve home lit"
+      },
+      {
+       "de": "Aufschlag Gast leuchtet",
+       "en": "Serve guest lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "serve-guest",
+     "title": {
+      "de": "Aufschlag Gast (T12)",
+      "en": "Serve guest (T12)"
+     },
+     "instruction": {
+      "de": "Drücke T12 (Aufschlag Gast) einmal.",
+      "en": "Press T12 (Serve guest) once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Aufschlag Heim leuchtet",
+       "en": "Serve home lit"
+      },
+      {
+       "de": "Aufschlag Gast leuchtet",
+       "en": "Serve guest lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "serve-home-again",
+     "title": {
+      "de": "Aufschlag Heim nochmal",
+      "en": "Serve home again"
+     },
+     "instruction": {
+      "de": "Drücke T8 noch einmal.",
+      "en": "Press T8 once more."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Aufschlag Heim leuchtet",
+       "en": "Serve home lit"
+      },
+      {
+       "de": "Aufschlag Gast leuchtet",
+       "en": "Serve guest lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "serve-guest-again",
+     "title": {
+      "de": "Aufschlag Gast nochmal",
+      "en": "Serve guest again"
+     },
+     "instruction": {
+      "de": "Drücke T12 noch einmal.",
+      "en": "Press T12 once more."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Aufschlag Heim leuchtet",
+       "en": "Serve home lit"
+      },
+      {
+       "de": "Aufschlag Gast leuchtet",
+       "en": "Serve guest lit"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "clear",
+   "title": {
+    "de": "Löschen",
+    "en": "Clear"
+   },
+   "steps": [
+    {
+     "id": "clear-t1",
+     "title": {
+      "de": "Löschen (T1)",
+      "en": "Clear (T1)"
+     },
+     "instruction": {
+      "de": "Vorher Uhr auf 10:00 und Spielstand auf 1:2 stellen, dann T1 (Löschen) einmal drücken.",
+      "en": "First set the clock to 10:00 and the score to 1:2, then press T1 (Clear) once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr gelöscht",
+       "en": "Clock cleared"
+      },
+      {
+       "de": "Spielstand gelöscht",
+       "en": "Score cleared"
+      },
+      {
+       "de": "Alles gelöscht",
+       "en": "Everything cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "clear-shift-t1",
+     "title": {
+      "de": "SHIFT+T1",
+      "en": "SHIFT+T1"
+     },
+     "instruction": {
+      "de": "Vorher Uhr auf 10:00 und Spielstand auf 1:2 stellen, dann SHIFT+T1 einmal drücken.",
+      "en": "First set the clock to 10:00 and the score to 1:2, then press SHIFT+T1 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr gelöscht",
+       "en": "Clock cleared"
+      },
+      {
+       "de": "Spielstand gelöscht",
+       "en": "Score cleared"
+      },
+      {
+       "de": "Alles gelöscht",
+       "en": "Everything cleared"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-handball",
+   "title": {
+    "de": "Sportart Handball",
+    "en": "Sport mode Handball"
+   },
+   "steps": [
+    {
+     "id": "mode-handball-select",
+     "title": {
+      "de": "Handball wählen (T2)",
+      "en": "Select Handball (T2)"
+     },
+     "instruction": {
+      "de": "Drücke T2 (Sportart) so oft, bis Handball gewählt ist. Jede Taste einzeln drücken.",
+      "en": "Press T2 (Sport mode) until Handball is selected. Press one key at a time."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-handball-clock",
+     "title": {
+      "de": "Handball: Uhr Start und Stopp",
+      "en": "Handball: clock start and stop"
+     },
+     "instruction": {
+      "de": "Drücke T15, warte 5 Sekunden, drücke T15 erneut.",
+      "en": "Press T15, wait 5 seconds, press T15 again."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-handball-goal-home",
+     "title": {
+      "de": "Handball: Tor Heim",
+      "en": "Handball: goal home"
+     },
+     "instruction": {
+      "de": "Drücke T13 einmal.",
+      "en": "Press T13 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-handball-goal-guest",
+     "title": {
+      "de": "Handball: Tor Gast",
+      "en": "Handball: goal guest"
+     },
+     "instruction": {
+      "de": "Drücke T14 einmal.",
+      "en": "Press T14 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-handball-period",
+     "title": {
+      "de": "Handball: Spielabschnitt +1",
+      "en": "Handball: period +1"
+     },
+     "instruction": {
+      "de": "Drücke T10 einmal.",
+      "en": "Press T10 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-handball-horn",
+     "title": {
+      "de": "Handball: Hupe",
+      "en": "Handball: horn"
+     },
+     "instruction": {
+      "de": "Drücke T7 einmal.",
+      "en": "Press T7 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-basketball",
+   "title": {
+    "de": "Sportart Basketball",
+    "en": "Sport mode Basketball"
+   },
+   "steps": [
+    {
+     "id": "mode-basketball-select",
+     "title": {
+      "de": "Basketball wählen (T2)",
+      "en": "Select Basketball (T2)"
+     },
+     "instruction": {
+      "de": "Drücke T2 (Sportart) so oft, bis Basketball gewählt ist. Jede Taste einzeln drücken.",
+      "en": "Press T2 (Sport mode) until Basketball is selected. Press one key at a time."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-basketball-clock",
+     "title": {
+      "de": "Basketball: Uhr Start und Stopp",
+      "en": "Basketball: clock start and stop"
+     },
+     "instruction": {
+      "de": "Drücke T15, warte 5 Sekunden, drücke T15 erneut.",
+      "en": "Press T15, wait 5 seconds, press T15 again."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-basketball-goal-home",
+     "title": {
+      "de": "Basketball: Tor Heim",
+      "en": "Basketball: goal home"
+     },
+     "instruction": {
+      "de": "Drücke T13 einmal.",
+      "en": "Press T13 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-basketball-goal-guest",
+     "title": {
+      "de": "Basketball: Tor Gast",
+      "en": "Basketball: goal guest"
+     },
+     "instruction": {
+      "de": "Drücke T14 einmal.",
+      "en": "Press T14 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-basketball-period",
+     "title": {
+      "de": "Basketball: Spielabschnitt +1",
+      "en": "Basketball: period +1"
+     },
+     "instruction": {
+      "de": "Drücke T10 einmal.",
+      "en": "Press T10 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-basketball-horn",
+     "title": {
+      "de": "Basketball: Hupe",
+      "en": "Basketball: horn"
+     },
+     "instruction": {
+      "de": "Drücke T7 einmal.",
+      "en": "Press T7 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-volleyball",
+   "title": {
+    "de": "Sportart Volleyball",
+    "en": "Sport mode Volleyball"
+   },
+   "steps": [
+    {
+     "id": "mode-volleyball-select",
+     "title": {
+      "de": "Volleyball wählen (T2)",
+      "en": "Select Volleyball (T2)"
+     },
+     "instruction": {
+      "de": "Drücke T2 (Sportart) so oft, bis Volleyball gewählt ist. Jede Taste einzeln drücken.",
+      "en": "Press T2 (Sport mode) until Volleyball is selected. Press one key at a time."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-volleyball-clock",
+     "title": {
+      "de": "Volleyball: Uhr Start und Stopp",
+      "en": "Volleyball: clock start and stop"
+     },
+     "instruction": {
+      "de": "Drücke T15, warte 5 Sekunden, drücke T15 erneut.",
+      "en": "Press T15, wait 5 seconds, press T15 again."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-volleyball-goal-home",
+     "title": {
+      "de": "Volleyball: Tor Heim",
+      "en": "Volleyball: goal home"
+     },
+     "instruction": {
+      "de": "Drücke T13 einmal.",
+      "en": "Press T13 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-volleyball-goal-guest",
+     "title": {
+      "de": "Volleyball: Tor Gast",
+      "en": "Volleyball: goal guest"
+     },
+     "instruction": {
+      "de": "Drücke T14 einmal.",
+      "en": "Press T14 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-volleyball-period",
+     "title": {
+      "de": "Volleyball: Spielabschnitt +1",
+      "en": "Volleyball: period +1"
+     },
+     "instruction": {
+      "de": "Drücke T10 einmal.",
+      "en": "Press T10 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-volleyball-horn",
+     "title": {
+      "de": "Volleyball: Hupe",
+      "en": "Volleyball: horn"
+     },
+     "instruction": {
+      "de": "Drücke T7 einmal.",
+      "en": "Press T7 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-eishockey",
+   "title": {
+    "de": "Sportart Eishockey",
+    "en": "Sport mode Ice hockey"
+   },
+   "steps": [
+    {
+     "id": "mode-eishockey-select",
+     "title": {
+      "de": "Eishockey wählen (T2)",
+      "en": "Select Ice hockey (T2)"
+     },
+     "instruction": {
+      "de": "Drücke T2 (Sportart) so oft, bis Eishockey gewählt ist. Jede Taste einzeln drücken.",
+      "en": "Press T2 (Sport mode) until Ice hockey is selected. Press one key at a time."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-eishockey-clock",
+     "title": {
+      "de": "Eishockey: Uhr Start und Stopp",
+      "en": "Ice hockey: clock start and stop"
+     },
+     "instruction": {
+      "de": "Drücke T15, warte 5 Sekunden, drücke T15 erneut.",
+      "en": "Press T15, wait 5 seconds, press T15 again."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-eishockey-goal-home",
+     "title": {
+      "de": "Eishockey: Tor Heim",
+      "en": "Ice hockey: goal home"
+     },
+     "instruction": {
+      "de": "Drücke T13 einmal.",
+      "en": "Press T13 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-eishockey-goal-guest",
+     "title": {
+      "de": "Eishockey: Tor Gast",
+      "en": "Ice hockey: goal guest"
+     },
+     "instruction": {
+      "de": "Drücke T14 einmal.",
+      "en": "Press T14 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-eishockey-period",
+     "title": {
+      "de": "Eishockey: Spielabschnitt +1",
+      "en": "Ice hockey: period +1"
+     },
+     "instruction": {
+      "de": "Drücke T10 einmal.",
+      "en": "Press T10 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-eishockey-horn",
+     "title": {
+      "de": "Eishockey: Hupe",
+      "en": "Ice hockey: horn"
+     },
+     "instruction": {
+      "de": "Drücke T7 einmal.",
+      "en": "Press T7 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-tennis",
+   "title": {
+    "de": "Sportart Tennis",
+    "en": "Sport mode Tennis"
+   },
+   "steps": [
+    {
+     "id": "mode-tennis-select",
+     "title": {
+      "de": "Tennis wählen (T2)",
+      "en": "Select Tennis (T2)"
+     },
+     "instruction": {
+      "de": "Drücke T2 (Sportart) so oft, bis Tennis gewählt ist. Jede Taste einzeln drücken.",
+      "en": "Press T2 (Sport mode) until Tennis is selected. Press one key at a time."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-tennis-clock",
+     "title": {
+      "de": "Tennis: Uhr Start und Stopp",
+      "en": "Tennis: clock start and stop"
+     },
+     "instruction": {
+      "de": "Drücke T15, warte 5 Sekunden, drücke T15 erneut.",
+      "en": "Press T15, wait 5 seconds, press T15 again."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-tennis-goal-home",
+     "title": {
+      "de": "Tennis: Tor Heim",
+      "en": "Tennis: goal home"
+     },
+     "instruction": {
+      "de": "Drücke T13 einmal.",
+      "en": "Press T13 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-tennis-goal-guest",
+     "title": {
+      "de": "Tennis: Tor Gast",
+      "en": "Tennis: goal guest"
+     },
+     "instruction": {
+      "de": "Drücke T14 einmal.",
+      "en": "Press T14 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-tennis-period",
+     "title": {
+      "de": "Tennis: Spielabschnitt +1",
+      "en": "Tennis: period +1"
+     },
+     "instruction": {
+      "de": "Drücke T10 einmal.",
+      "en": "Press T10 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-tennis-horn",
+     "title": {
+      "de": "Tennis: Hupe",
+      "en": "Tennis: horn"
+     },
+     "instruction": {
+      "de": "Drücke T7 einmal.",
+      "en": "Press T7 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-manuell-st",
+   "title": {
+    "de": "Sportart Manuell ST",
+    "en": "Sport mode Manual ST"
+   },
+   "steps": [
+    {
+     "id": "mode-manuell-st-select",
+     "title": {
+      "de": "Manuell ST wählen (T2)",
+      "en": "Select Manual ST (T2)"
+     },
+     "instruction": {
+      "de": "Drücke T2 (Sportart) so oft, bis Manuell ST gewählt ist. Jede Taste einzeln drücken.",
+      "en": "Press T2 (Sport mode) until Manual ST is selected. Press one key at a time."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-st-clock",
+     "title": {
+      "de": "Manuell ST: Uhr Start und Stopp",
+      "en": "Manual ST: clock start and stop"
+     },
+     "instruction": {
+      "de": "Drücke T15, warte 5 Sekunden, drücke T15 erneut.",
+      "en": "Press T15, wait 5 seconds, press T15 again."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-st-goal-home",
+     "title": {
+      "de": "Manuell ST: Tor Heim",
+      "en": "Manual ST: goal home"
+     },
+     "instruction": {
+      "de": "Drücke T13 einmal.",
+      "en": "Press T13 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-st-goal-guest",
+     "title": {
+      "de": "Manuell ST: Tor Gast",
+      "en": "Manual ST: goal guest"
+     },
+     "instruction": {
+      "de": "Drücke T14 einmal.",
+      "en": "Press T14 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-st-period",
+     "title": {
+      "de": "Manuell ST: Spielabschnitt +1",
+      "en": "Manual ST: period +1"
+     },
+     "instruction": {
+      "de": "Drücke T10 einmal.",
+      "en": "Press T10 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-st-horn",
+     "title": {
+      "de": "Manuell ST: Hupe",
+      "en": "Manual ST: horn"
+     },
+     "instruction": {
+      "de": "Drücke T7 einmal.",
+      "en": "Press T7 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-manuell-sp",
+   "title": {
+    "de": "Sportart Manuell SP",
+    "en": "Sport mode Manual SP"
+   },
+   "steps": [
+    {
+     "id": "mode-manuell-sp-select",
+     "title": {
+      "de": "Manuell SP wählen (T2)",
+      "en": "Select Manual SP (T2)"
+     },
+     "instruction": {
+      "de": "Drücke T2 (Sportart) so oft, bis Manuell SP gewählt ist. Jede Taste einzeln drücken.",
+      "en": "Press T2 (Sport mode) until Manual SP is selected. Press one key at a time."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-sp-clock",
+     "title": {
+      "de": "Manuell SP: Uhr Start und Stopp",
+      "en": "Manual SP: clock start and stop"
+     },
+     "instruction": {
+      "de": "Drücke T15, warte 5 Sekunden, drücke T15 erneut.",
+      "en": "Press T15, wait 5 seconds, press T15 again."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-sp-goal-home",
+     "title": {
+      "de": "Manuell SP: Tor Heim",
+      "en": "Manual SP: goal home"
+     },
+     "instruction": {
+      "de": "Drücke T13 einmal.",
+      "en": "Press T13 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-sp-goal-guest",
+     "title": {
+      "de": "Manuell SP: Tor Gast",
+      "en": "Manual SP: goal guest"
+     },
+     "instruction": {
+      "de": "Drücke T14 einmal.",
+      "en": "Press T14 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-sp-period",
+     "title": {
+      "de": "Manuell SP: Spielabschnitt +1",
+      "en": "Manual SP: period +1"
+     },
+     "instruction": {
+      "de": "Drücke T10 einmal.",
+      "en": "Press T10 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-manuell-sp-horn",
+     "title": {
+      "de": "Manuell SP: Hupe",
+      "en": "Manual SP: horn"
+     },
+     "instruction": {
+      "de": "Drücke T7 einmal.",
+      "en": "Press T7 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mode-extern",
+   "title": {
+    "de": "Sportart Extern",
+    "en": "Sport mode External"
+   },
+   "steps": [
+    {
+     "id": "mode-extern-select",
+     "title": {
+      "de": "Extern wählen (T2)",
+      "en": "Select External (T2)"
+     },
+     "instruction": {
+      "de": "Drücke T2 (Sportart) so oft, bis Extern gewählt ist. Jede Taste einzeln drücken.",
+      "en": "Press T2 (Sport mode) until External is selected. Press one key at a time."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Sportart-Anzeige geändert",
+       "en": "Sport mode display changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-extern-clock",
+     "title": {
+      "de": "Extern: Uhr Start und Stopp",
+      "en": "External: clock start and stop"
+     },
+     "instruction": {
+      "de": "Drücke T15, warte 5 Sekunden, drücke T15 erneut.",
+      "en": "Press T15, wait 5 seconds, press T15 again."
+     },
+     "observe": {
+      "de": "Was zeigt die Uhr (mm:ss)?",
+      "en": "What does the clock show (mm:ss)?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Uhr zeigt ...",
+       "en": "Clock shows ..."
+      },
+      {
+       "de": "Uhr läuft",
+       "en": "Clock is running"
+      },
+      {
+       "de": "Uhr steht",
+       "en": "Clock is stopped"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-extern-goal-home",
+     "title": {
+      "de": "Extern: Tor Heim",
+      "en": "External: goal home"
+     },
+     "instruction": {
+      "de": "Drücke T13 einmal.",
+      "en": "Press T13 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-extern-goal-guest",
+     "title": {
+      "de": "Extern: Tor Gast",
+      "en": "External: goal guest"
+     },
+     "instruction": {
+      "de": "Drücke T14 einmal.",
+      "en": "Press T14 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielstand geändert",
+       "en": "Score changed"
+      },
+      {
+       "de": "Nur Heim geändert",
+       "en": "Home only changed"
+      },
+      {
+       "de": "Nur Gast geändert",
+       "en": "Guest only changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-extern-period",
+     "title": {
+      "de": "Extern: Spielabschnitt +1",
+      "en": "External: period +1"
+     },
+     "instruction": {
+      "de": "Drücke T10 einmal.",
+      "en": "Press T10 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Änderung",
+       "en": "No change"
+      },
+      {
+       "de": "Spielabschnitt geändert",
+       "en": "Period digit changed"
+      },
+      {
+       "de": "Uhr oder Spielstand geändert",
+       "en": "Clock or score changed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    },
+    {
+     "id": "mode-extern-horn",
+     "title": {
+      "de": "Extern: Hupe",
+      "en": "External: horn"
+     },
+     "instruction": {
+      "de": "Drücke T7 einmal.",
+      "en": "Press T7 once."
+     },
+     "observe": {
+      "de": "Was zeigt die Tafel?",
+      "en": "What does the board show?"
+     },
+     "choices": [
+      {
+       "de": "Keine Hupe",
+       "en": "No horn"
+      },
+      {
+       "de": "Kurze Hupe",
+       "en": "Short horn"
+      },
+      {
+       "de": "Lange Hupe",
+       "en": "Long horn"
+      },
+      {
+       "de": "Hupe nur solange gedrückt",
+       "en": "Horn only while pressed"
+      },
+      {
+       "de": "Andere Anzeige",
+       "en": "Other display"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

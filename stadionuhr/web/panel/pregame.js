@@ -1,0 +1,309 @@
+// Vor dem Spiel (docs/SPEC.md 4.11, docs/DESIGN-PANEL.md 3.2a): the setup hub, shown instead of the Spiel page until the
+// game begins. Three columns: LEFT the music (what plays, the playlist, transport, volume, Bluetooth), CENTRE the teams, the
+// clock (time of day or warm-up countdown), the horn, the Einlauf and "Spiel beginnen" (the only green button), RIGHT the
+// light (master switch, hall light, the Einlauf scenes). The operator does the whole setup here, lets the music run and plans
+// the Einlauf. No goals, penalties or timeouts exist before the first faceoff.
+import {api, h, onState, openDialog, setState, state, stepper, t, teamName, toast, ui} from './core.js';
+import {clockFace} from './clockface.js';
+import {eisplanCard} from './eisplan.js';
+import {hoBegin, hoCard, paintBegin} from './ho.js';
+import {icon} from './icons.js';
+import {connText, errText, hallSet, hallText, masterSwitch, press, rememberScene, sceneButton, sceneOfferButton} from './light.js';
+import {pushHall} from './hall.js';
+import {modeKeyOf, needsKeep, playAction, preselect, showsPause} from './player-math.js';
+import {recalled, rememberPlaylist} from './player.js';
+import {mmssMs, soundCall} from './sound.js';
+import {clashBar, teamEditDialog} from './teamedit.js';
+import {teamPicker} from './teamlib.js';
+import {loadPresets, presetLabel, presetSummary} from './start.js';
+
+const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
+const LIGHT_POLL_MS = 3000;   // one GET status and one GET config per open pregame panel, only while the pregame page shows
+
+// ---- LEFT: music ---------------------------------------------------------------------------------------------------------
+function musicColumn() {
+  let lists = [], sel = null;
+  let modePick = null, lastMode;     // the playlist the selected game mode remembers (GET /api/mode-memory); lastMode: the mode it was read for
+  const title = h('div.pg-now-title'), artist = h('div.pg-now-artist'), time = h('div.pg-now-time'), bar = h('i');
+  const now = h('div.pg-now', title, artist, h('div.pg-now-bar', bar), time);
+  const picker = h('select.pg-picker', {'aria-label': t('player.playlist'), onchange: () => {
+    sel = picker.value;
+    rememberPlaylist(sel);
+    if (needsKeep(sel, modePick)) {          // every pick is stored for the selected game mode, like the pregame volume
+      modePick = sel;
+      api('/api/mode-memory', {playlist: sel, mode: modeKeyOf(state) || ''}, {method: 'PUT', quiet: true}).catch(() => {});
+    }
+    if (showsPause(state)) play(true);       // music is running: the chosen list takes over at once
+  }});
+  const tb = (name, key, onclick) => h('button.btn.pg-tp', {'aria-label': t(key), title: t(key), onclick}, icon(name, 32));
+  const prev = tb('prev', 'player.prev', () => soundCall('/api/sound/player/prev', {}).catch(() => {}));
+  const next = tb('skip', 'player.next', () => soundCall('/api/sound/player/next', {}).catch(() => {}));
+  const playBtn = h('button.btn.pg-tp.pg-play', {onclick: () => play(false)});
+  function play(force) {
+    const act = force ? 'play' : playAction(state);   // pregame: never MUSIK STOPP, a plain pause (player-math.js)
+    const path = {unlock: '/api/sound/unlock', lock: '/api/sound/lock', pause: '/api/sound/player/pause'}[act];
+    return soundCall(path || '/api/sound/player/play', path ? {} : {playlist_id: sel}).catch(() => {});
+  }
+  const btText = h('span.pg-bt-text');
+  const btBtn = h('button.btn.pg-bt-btn', {onclick: () => ui.navigate('#sound')}, icon('bluetooth', 24), h('span', t('player.connect')));
+  const el = h('section.card.pg-col.pg-music', h('h2', icon('music', 26), h('span', t('pre.music'))), now,
+    h('label.pg-picker-wrap', h('span.field-label', t('player.playlist')), picker),
+    h('div.pg-transport', prev, playBtn, next),
+    h('div.pg-bt', btText, btBtn));
+
+  async function reload() {
+    try { lists = (await api('/api/sound/playlists', undefined, {quiet: true})).filter(p => !p.bound?.length); } catch { lists = []; }
+    try { modePick = (await api('/api/mode-memory', undefined, {quiet: true}))?.playlist || null; } catch { modePick = null; }
+    if (!lists.some(p => p.id === sel)) sel = preselect(lists.map(p => p.id), {modePick, recalled: recalled()});
+    picker.replaceChildren(...lists.map(p => h('option', {value: p.id, selected: p.id === sel}, p.name)));
+    picker.disabled = !lists.length;
+  }
+  return {
+    el, reload,
+    update(s) {
+      const mk = modeKeyOf(s);
+      if (lastMode !== undefined && mk !== lastMode) { sel = null; reload(); }     // another game mode: its own remembered playlist
+      lastMode = mk;
+      const sn = s.sound;
+      const m = sn?.music || {};
+      title.textContent = m.playing || m.held ? m.name || '-' : sn ? (sn.available ? t('sound.nothingPlaying') : t('sound.unavailable')) : t('pre.noSound');
+      artist.textContent = m.playing || m.held ? m.artist || '' : '';
+      time.textContent = m.playing && !m.held ? mmssMs(m.pos_ms) + (m.dur_ms ? ' / ' + mmssMs(m.dur_ms) : '') + (m.paused ? ' · ' + t('sound.paused') : '') : sn?.locked ? t('sound.lockedShort') : '';
+      bar.style.width = m.pos_ms != null && m.dur_ms && m.playing ? Math.max(0, Math.min(100, (m.pos_ms / m.dur_ms) * 100)) + '%' : '0';
+      const pause = showsPause(s);
+      playBtn.replaceChildren(icon(pause ? 'pause' : 'play', 40));
+      playBtn.setAttribute('aria-label', t(pause ? 'player.pause' : 'player.play'));
+      playBtn.classList.toggle('is-pause', pause);
+      for (const b of [playBtn, prev, next]) b.disabled = !sn?.available;
+      prev.disabled = next.disabled = prev.disabled || !!sn?.locked;
+      const bt = sn?.bluetooth;
+      btText.textContent = !bt || !bt.available ? t('pre.bt.off') : bt.connected ? t('pre.bt.connected') : bt.pairing ? t('pre.bt.pairing') : t('pre.bt.ready');
+      btText.classList.toggle('on', !!bt?.connected);
+    },
+  };
+}
+
+// ---- RIGHT: light --------------------------------------------------------------------------------------------------------
+function lightColumn() {
+  let st = null, cfg = null, timer = null, active = false;
+  const chip = h('span.chip.light-conn');
+  const master = masterSwitch({label: t('pre.light.master'), hint: t('pre.light.masterHint'), onSaved: () => refresh()});
+  const hall = h('button.btn.pg-hall', {onclick: () => {
+    if (st?.shelly?.configured) hallSet(st.shelly.state !== 'on').then(refresh);
+  }}, icon('hall', 28), h('span.pg-hall-text'));
+  const scenes = h('div.pg-scenes');
+  const off = h('button.btn.pg-light-off', {onclick: () => api('/api/light/off', {}, {quiet: true})
+    .then(r => { toast(t('light.offDone', {n: r.switched_off})); refresh(); }).catch(e => toast(errText(e), 'bad'))}, icon('stop', 26), h('span', t('light.off')));
+  const note = h('p.muted.pg-light-note');
+  const offer = sceneOfferButton();     // the game mode's last scene as one tap, never pressed by itself
+  const el = h('section.card.pg-col.pg-light', h('h2', icon('bulb', 26), h('span', t('light.title')), chip), master.el, hall, scenes, offer.el, off, note);
+
+  function paint() {
+    const online = st?.connection === 'online';
+    chip.className = 'chip light-conn ' + (online ? 'chip-ok' : '');
+    chip.textContent = connText(st);
+    master.set(st?.auto);
+    const sh = st?.shelly;   // the hall light is the Shelly's: it works with Daslight offline
+    hall.disabled = !sh || !sh.configured;
+    hall.classList.toggle('is-on', sh?.state === 'on');
+    hall.setAttribute('aria-pressed', String(sh?.state === 'on'));
+    hall.querySelector('.pg-hall-text').textContent = hallText(sh);
+    const list = (cfg?.scenes || []);
+    scenes.replaceChildren(...list.map(sc => {
+      const b = st ? sceneButton(sc, st.buttons || []) : null;
+      const x = h('button.btn.pg-scene', {disabled: !online || !b, 'aria-pressed': String(!!(b && b.on)), onclick: () => press({uuid: b.uuid, on: !b.on}).then(r => { if (r && !b.on) rememberScene(sc.label, modeKeyOf(state)); return refresh(); })},
+        icon('bulb', 26), h('span', sc.label));
+      x.classList.toggle('is-on', !!(b && b.on));
+      return x;
+    }));
+    off.disabled = !online;
+    note.textContent = !list.length ? t('light.noScenes') : !st?.configured ? t('pre.light.unconfigured') : '';
+  }
+  async function refresh() {
+    if (!active) return;
+    try {
+      st = await api('/api/light/status', undefined, {quiet: true});
+      cfg = await api('/api/light/config', undefined, {quiet: true});
+    } catch { return; }
+    paint();
+  }
+  // one timer per page: it ends when the page is left (destroy, or the element is gone) and rests while the tab is hidden
+  const loop = () => {
+    clearTimeout(timer);
+    if (!active) return;
+    timer = setTimeout(async () => {
+      if (!el.isConnected) { active = false; return; }
+      if (!document.hidden) await refresh();
+      loop();
+    }, LIGHT_POLL_MS);
+  };
+  return {
+    el, refresh,
+    setActive(on) { if (on === active) return; active = on; if (on) { refresh(); loop(); } else clearTimeout(timer); },
+    update(s) { offer.update(s); if (st) st.shelly = pushHall(hall, st.shelly, s.hall_light); if (st && s.lights && s.lights.connection !== st.connection) refresh(); },
+  };
+}
+
+// ---- the setup sheet ("Spiel einrichten") -------------------------------------------------------------------------------
+function setupSheet() {
+  let unsub = null;
+  openDialog({
+    title: t('pre.setup.title'), className: 'dialog-wide pg-sheet', onClose: () => unsub && unsub(),
+    body: (el, close) => {
+      const teamBtn = side => {
+        const img = h('img.pg-sheet-crest', {alt: '', hidden: true}), name = h('strong');
+        const b = h('button.btn.pg-sheet-team', {onclick: () => teamPicker(side)}, img, h('span.pg-sheet-team-text', name, h('small.muted', t('mode.teamFromList'))));
+        const color = h('button.btn.pg-sheet-color', {onclick: () => teamEditDialog(side)}, h('span.team-swatch'), h('span', t('tedit.edit')));
+        const paint = s => {
+          name.textContent = teamName(side);
+          const logo = s[side].logo_url || null;
+          if ((img.getAttribute('src') || null) !== logo) { if (logo) img.src = logo; else img.removeAttribute('src'); }
+          img.hidden = !logo;
+          color.querySelector('.team-swatch').style.background = s[side].color || '';
+        };
+        return {el: h('div.pg-sheet-row', b, color), paint};
+      };
+      const home = teamBtn('home'), guest = teamBtn('guest');
+      const modeName = h('strong'), modeSub = h('small.muted');
+      let presets = [];
+      const paintMode = s => { const p = presets.find(x => x.key === s.preset); modeName.textContent = p ? presetLabel(p) : s.preset; modeSub.textContent = p ? presetSummary(p) : ''; };
+      const sheetClash = clashBar();
+      const paint = s => { home.paint(s); guest.paint(s); paintMode(s); sheetClash.update(s); };
+      // "Spielmodus wählen" opens the mode list inside the sheet and changes the mode without a reset (POST /api/preset keep)
+      const main = h('div.pg-sheet-main'), list = h('div.pg-sheet-modes', {hidden: true});
+      const showList = on => { main.hidden = on; list.hidden = !on; };
+      const pick = async p => {
+        try { setState(await api('/api/preset', {key: p.key, keep: true}, {quiet: true})); showList(false); }
+        catch (e) { toast(e.status === 409 ? t('pre.setup.modeLocked') : errText(e), 'bad'); }
+      };
+      const fillList = () => list.replaceChildren(
+        h('div.pg-sheet-modes-head', h('h3', t('pre.setup.modeList')), h('button.btn', {onclick: () => showList(false)}, t('common.back'))),
+        h('div.pg-sheet-mode-grid', presets.map(p => h('button.btn.pg-sheet-mode-btn', {'aria-pressed': String(state?.preset === p.key), onclick: () => pick(p)},
+          h('strong', presetLabel(p)), h('small.muted', presetSummary(p))))));
+      main.append(
+        h('section.pg-sheet-sec', h('h3', t('mode.teams')), home.el, guest.el, sheetClash.el),
+        h('section.pg-sheet-sec', h('h3', t('pre.setup.mode')), h('div.pg-sheet-mode', h('span', modeName, modeSub),
+          h('button.btn', {onclick: () => { fillList(); showList(true); }}, t('pre.setup.modePick')),
+          h('button.btn', {onclick: () => { close(); ui.navigate('#mode'); }}, t('pre.setup.more')))),
+        h('div.dialog-actions', h('button.btn.btn-large', {onclick: () => close()}, t('common.close'))));
+      el.append(main, list);
+      if (state) paint(state);
+      unsub = onState(s => paint(s));
+      loadPresets().then(({builtIn, custom}) => { presets = [...builtIn, ...custom]; if (state) paintMode(state); }).catch(() => {});
+    },
+  });
+}
+
+// ---- the page ------------------------------------------------------------------------------------------------------------
+export function pregamePage() {
+  const music = musicColumn(), light = lightColumn(), eis = eisplanCard();
+
+  // centre: teams
+  const teamBtn = side => {
+    const crest = h('img.pg-crest', {alt: '', hidden: true}), name = h('span.pg-team-name');
+    return {el: h('button.btn.pg-team.pg-team-' + side, {'aria-label': t('mode.teamPick', {team: teamName(side)}), onclick: () => teamPicker(side)}, crest, name),
+      update(s) {
+        const d = s[side];
+        name.textContent = d.short || teamName(side);
+        const logo = d.logo_url || null;
+        if ((crest.getAttribute('src') || null) !== logo) { if (logo) crest.src = logo; else crest.removeAttribute('src'); }
+        crest.hidden = !logo;
+        this.el.setAttribute('aria-label', t('mode.teamPick', {team: teamName(side)}));
+      }};
+  };
+  const home = teamBtn('home'), guest = teamBtn('guest');
+  const score = h('output.pg-score', '0:0');
+  const clash = clashBar();
+
+  // centre: the clock card, the mode switch and the countdown section
+  const face = clockFace('tk-clock'), sub = h('span.tk-sub');
+  const clock = h('div.tk-clock-card.pg-clock', face.el, sub);
+  const seg = k => h('button.btn.seg.pg-seg', {onclick: () => post('/api/pregame', {mode: k})}, t('pre.mode.' + k));
+  const segs = {clock: seg('clock'), countdown: seg('countdown')};
+  const hint = h('p.pg-hint', {role: 'status'});
+  const step = stepper({value: 20, min: 1, max: 60, label: t('pre.minutes'), fmt: v => v + ' Min', onChange: v => post('/api/pregame', {minutes: v})});
+  const go = h('button.btn.btn-blue.pg-cd-go', {onclick: () => post(state?.pregame?.countdown?.state === 'running' ? '/api/pregame/pause' : '/api/pregame/start')});
+  const reset = h('button.btn.pg-cd-reset', {onclick: () => post('/api/pregame/reset')}, icon('repeat', 22), h('span', t('pre.reset')));
+  const cdHint = h('span.pg-cd-hint');
+  const cd = h('div.pg-cd', h('h3', t('pre.countdown'), cdHint), h('div.pg-cd-row', step.el, go, reset));
+  const clockCard = h('div.pg-clock-card', clock, h('div.seg-row.pg-modes', segs.clock, segs.countdown), hint, cd);
+
+  // centre: horn and Einlauf
+  const eIcon = h('span.pg-ent-icon'), eLabel = h('span');
+  let eIc = null;
+  let starting = false, toldHall = false;   // a double tap never sends a second start; the "relay not reachable" hint comes once per session
+  const entrance = h('button.btn.btn-large.pg-entrance', {onclick: async () => {
+    if (state?.pregame?.entrance) { post('/api/pregame/entrance/stop'); return; }
+    if (starting) return;
+    starting = true;
+    try {
+      const r = await api('/api/pregame/entrance', {}, {quiet: true});
+      setState(r);
+      const res = r.entrance_result || {};
+      // one toast (a second one would replace the first): song problem (MUSIK STOPP, not found) before lights, before the hall hint
+      // (a Shelly that is not set up is skipped silently; only a configured one that does not answer is worth a word)
+      const msgs = [];
+      if (res.song && !res.song.ok) msgs.push(res.song.message || t('pre.entrance.songFailed'));
+      if (res.lights && !res.lights.ok && res.lights.message) msgs.push(res.lights.message);
+      if (!msgs.length && res.hall && !res.hall.ok && res.hall.message && !toldHall) { toldHall = true; msgs.push(res.hall.message); }
+      if (msgs.length) toast(msgs.join(' '), 'bad');
+    } catch (e) { toast(e.status === 409 ? t('pre.entrance.notPregame') : errText(e), 'bad'); }
+    starting = false;
+    light.refresh();
+  }}, eIcon, eLabel);
+  const actions = h('div.pg-actions', entrance);
+
+  // centre: setup row and "Spiel beginnen"
+  const ho = hoCard();
+  const setup = h('div.pg-setup.pg-setup-ho', h('strong', t('pre.setup.title')),
+    h('button.btn.pg-ho', {onclick: setupSheet}, icon('edit', 24), h('span', t('pre.setup.connect'))), ho.el);
+  const begin = h('button.btn.btn-large.pg-begin', {onclick: () => hoBegin(post)}, t('pre.begin'));
+  const beginBox = h('div.pg-begin-box', begin, h('p.pg-begin-hint', t('pre.begin.hint')));
+
+  // the middle (teams to Eisplan) scrolls when the screen is short; the setup row and "Spiel beginnen" keep their place below it
+  const mid = h('div.pg-mid', h('div.pg-teams', home.el, score, guest.el), clash.el, clockCard, actions, eis.el);
+  const centre = h('section.pg-centre', mid, setup, beginBox);
+  const el = h('div.page.page-pregame', {hidden: true}, music.el, centre, light.el);
+  music.reload();
+
+  return {
+    el,
+    destroy() { light.setActive(false); },
+    update(s) {
+      const pg = s.pregame;
+      const on = !!pg?.active && !el.hidden;
+      light.setActive(on);
+      if (!pg?.active) return;
+      music.update(s); light.update(s); eis.update();
+      home.update(s); guest.update(s); clash.update(s); ho.update(s); paintBegin(begin, s);
+      score.textContent = `${s.home.score}:${s.guest.score}`;
+      for (const [k, b] of Object.entries(segs)) { b.classList.toggle('selected', pg.mode === k); b.setAttribute('aria-pressed', String(pg.mode === k)); }
+      const st = pg.countdown.state, running = st === 'running';
+      cd.hidden = pg.mode !== 'countdown';
+      if (step.get() !== pg.minutes) step.set(pg.minutes);
+      step.el.querySelectorAll('button').forEach(b => { b.disabled = running; });
+      go.textContent = running ? t('pre.pause') : st === 'paused' ? t('pre.resume') : t('pre.countdown.start');
+      go.disabled = st === 'done';
+      reset.disabled = st === 'ready';
+      const ic = s.idle_clock || {};
+      hint.textContent = ic.active ? t('pre.hint.clock') : !ic.synced ? t('pre.hint.unsynced') : t('pre.hint.noClock');
+      hint.hidden = pg.mode === 'countdown';
+      cdHint.textContent = st === 'done' ? t('pre.hint.done') : t('pre.hint.countdown');
+      // the face shows what the board shows: the time of day, the warm-up countdown or the start
+      const cdOn = pg.mode === 'countdown' && st !== 'done';
+      let text = s.clock.display, sub2 = '';
+      if (cdOn) { text = pg.countdown.display; sub2 = t('pre.warmup'); }
+      else if (ic.active) { text = ic.time; sub2 = t('pre.timeOfDay'); }
+      else sub2 = t('pre.ready');
+      face.set(text);
+      sub.textContent = sub2;
+      face.el.classList.toggle('alt', cdOn);
+      const ent = !!pg.entrance;
+      entrance.classList.toggle('running', ent);
+      entrance.setAttribute('aria-pressed', String(ent));
+      eLabel.textContent = ent ? t('pre.entrance.stop') : t('pre.entrance.start');
+      const want = ent ? 'stop' : 'music';
+      if (want !== eIc) { eIcon.replaceChildren(icon(want, 34)); eIc = want; }
+    },
+  };
+}

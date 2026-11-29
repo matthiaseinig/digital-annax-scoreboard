@@ -1,0 +1,12 @@
+[Unit]
+Description=StadionUhr: look for a newer version 90 s after boot and then every 6 hours
+
+[Timer]
+# 4 checks a day. No push channel from GitHub to a Pi in a sports hall, so the clock is the only trigger.
+OnBootSec=90s
+OnUnitActiveSec=6h
+AccuracySec=10min
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

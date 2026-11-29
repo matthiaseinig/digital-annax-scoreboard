@@ -1,0 +1,53 @@
+"""Game presets.
+
+Values follow hockey-online so both systems agree on
+period counts and lengths. overtime_minutes: DEB senior and BEV regular season 5 min (league-rules.ts);
+classes without a stated overtime (youth, running time) have 0, the operator still can set one. "running" = running time (Bruttospielzeit): the clock is never stopped for
+whistles, only at period end or an explicit pause. It changes nothing in the clock logic here, it tells the
+operator how to run the game and sets sensible horn defaults.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+
+@dataclass(frozen=True)
+class Preset:
+    key: str
+    label: str
+    periods: int
+    period_minutes: float
+    intermission_minutes: float = 15
+    running_time: bool = False
+    timeouts_per_team: int = 1
+    timeout_seconds: int = 30
+    shift_horn: bool = False          # default for youth running-time games
+    shift_interval_s: int = 60
+    count_down: bool = False
+    overtime_minutes: float = 5       # default overtime length, 0 = none stated (operator sets minutes)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+PRESETS: dict[str, Preset] = {p.key: p for p in [
+    Preset("DEB_SENIOR", "DEB Standard 3×20", 3, 20),
+    Preset("BEV_BAYERNLIGA", "Bayernliga (BEV)", 3, 20, intermission_minutes=18),
+    Preset("DEB_U20", "U20", 3, 20, overtime_minutes=0),
+    Preset("DEB_U17", "U17", 3, 20, overtime_minutes=0),
+    Preset("DEB_U15", "U15", 3, 20, overtime_minutes=0),
+    Preset("DEB_U13", "U13", 3, 20, overtime_minutes=0),
+    Preset("DEB_U11_D", "U11 Freundschaftsspiel", 3, 18, overtime_minutes=0),
+    Preset("DEB_U11_A", "U11 Kleinfeld", 1, 30, running_time=True, timeouts_per_team=0, shift_horn=True, overtime_minutes=0),
+    Preset("DEB_U9_A", "U9 (32 min)", 1, 32, running_time=True, timeouts_per_team=0, shift_horn=True, overtime_minutes=0),
+    Preset("DEB_U9_B", "U9 (27 min)", 1, 27, running_time=True, timeouts_per_team=0, shift_horn=True, overtime_minutes=0),
+    Preset("DEB_U7", "U7", 1, 24, running_time=True, timeouts_per_team=0, shift_horn=True, overtime_minutes=0),
+    Preset("FRIENDLY", "Freundschaftsspiel", 3, 20),
+    Preset("FRIENDLY_SHORT", "Freundschaftsspiel kurz", 3, 15),
+    Preset("HOBBY_2X30", "Hobby 2×30", 2, 30, intermission_minutes=5),
+    Preset("TRAINING", "Training (Wechselhupe)", 1, 60, running_time=True, timeouts_per_team=0, shift_horn=True,
+           count_down=True, overtime_minutes=0),
+]}
+
+DEFAULT_PRESET = "DEB_SENIOR"

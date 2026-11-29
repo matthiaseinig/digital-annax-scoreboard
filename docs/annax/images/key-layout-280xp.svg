@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 520" width="760" height="520" role="img" aria-labelledby="t d">
+<title id="t">ANNAX 280XP game clock control panel, key layout T1 to T15</title>
+<desc id="d">Redrawn key chart of the ANNAX 280XP (Bedientasten Eingabe XP): keys T1 to T15 plus SHIFT, with the display connector and the start/stop button on the left.</desc>
+<style>text{font-family:Helvetica,Arial,sans-serif;font-size:12px;fill:#1a1a1a}.t{font-size:15px;font-weight:bold}.s{font-size:10.5px;fill:#444}.b{fill:#fff;stroke:#222;stroke-width:1.5}.k{fill:#f4d56a;stroke:#222;stroke-width:1.2}.g{fill:#e8e8e8;stroke:#222;stroke-width:1.2}.l{stroke:#222;stroke-width:1.5;fill:none}.d{stroke:#222;stroke-width:1.2;fill:none;stroke-dasharray:5 3}.n{fill:#fff;stroke:#222;stroke-width:1}.rd{fill:#c0392b;stroke:#222}.gr{fill:#2e8b57;stroke:#222}.w{fill:#fff;stroke:#222;stroke-width:1.2}</style>
+<rect width="760" height="520" fill="#fff"/>
+<text x="20" y="26" class="t">ANNAX 280XP key layout (Bedientasten Eingabe XP)</text>
+<text x="20" y="44" class="s">Redrawn from the key chart in the case lid of the ANNAX 280XP, for documentation and repair. Key labels: English (German original).</text>
+<rect x="20" y="70" width="720" height="430" rx="12" class="b"/>
+
+<rect x="36" y="86" width="110" height="398" rx="8" class="g"/>
+<circle cx="91" cy="140" r="16" class="w"/><text x="44" y="176" class="s">display connector</text><text x="44" y="190" class="s">(ANZEIGE/BOARD)</text>
+<circle cx="91" cy="250" r="20" class="w"/><text x="44" y="290" class="s">START/STOP button</text>
+<text x="58" y="460" class="t">ANNAX</text>
+<rect x="160" y="86" width="430" height="398" rx="8" class="g"/>
+<rect x="172" y="110" width="76" height="52" rx="4" class="k"/><text x="176" y="124" style="font-size:10px;font-weight:bold">T1</text><text x="176" y="139" style="font-size:9.5px">Clear</text><text x="176" y="152" style="font-size:9px;fill:#444">(Löschen)</text>
+<rect x="258" y="110" width="76" height="52" rx="4" class="k"/><text x="262" y="124" style="font-size:10px;font-weight:bold">T2</text><text x="262" y="139" style="font-size:9.5px">Sport mode</text><text x="262" y="152" style="font-size:9px;fill:#444">(Sportart)</text>
+<rect x="344" y="110" width="76" height="52" rx="4" class="k"/><text x="348" y="124" style="font-size:10px;font-weight:bold">T3</text><text x="348" y="139" style="font-size:9.5px">Count up/down</text><text x="348" y="152" style="font-size:9px;fill:#444">(Vorw./Rückw.)</text>
+<rect x="430" y="110" width="76" height="52" rx="4" class="k"/><text x="434" y="124" style="font-size:10px;font-weight:bold">T4</text><text x="434" y="139" style="font-size:9.5px">Time of day</text><text x="434" y="152" style="font-size:9px;fill:#444">(Normalzeit)</text>
+<rect x="172" y="215" width="76" height="52" rx="4" class="k"/><text x="176" y="229" style="font-size:10px;font-weight:bold">T5</text><text x="176" y="244" style="font-size:9.5px">Minutes</text><text x="176" y="257" style="font-size:9px;fill:#444">(MIN)</text>
+<rect x="262" y="225" width="150" height="34" class="w"/><text x="270" y="246" class="s">LCD, sport icons, A B</text>
+<rect x="500" y="215" width="80" height="52" rx="4" class="k"/><text x="504" y="229" style="font-size:10px;font-weight:bold">T6</text><text x="504" y="244" style="font-size:9.5px">Seconds</text><text x="504" y="257" style="font-size:9px;fill:#444">(SEC)</text>
+<rect x="172" y="330" width="78" height="52" rx="4" class="k"/><text x="176" y="344" style="font-size:10px;font-weight:bold">T8</text><text x="176" y="359" style="font-size:9.5px">Serve home</text><text x="176" y="372" style="font-size:8.5px;fill:#444">(Aufschlag HEIM)</text>
+<rect x="256" y="330" width="78" height="52" rx="4" class="k"/><text x="260" y="344" style="font-size:10px;font-weight:bold">T9</text><text x="260" y="359" style="font-size:9.5px">Timeout home</text><text x="260" y="372" style="font-size:8.5px;fill:#444">(Auszeit HEIM)</text>
+<rect x="340" y="330" width="78" height="52" rx="4" class="k"/><text x="344" y="344" style="font-size:10px;font-weight:bold">T10</text><text x="344" y="359" style="font-size:9.5px">Period</text><text x="344" y="372" style="font-size:9px;fill:#444">(Spielabschnitt)</text>
+<rect x="424" y="330" width="78" height="52" rx="4" class="k"/><text x="428" y="344" style="font-size:10px;font-weight:bold">T11</text><text x="428" y="359" style="font-size:9.5px">Timeout guest</text><text x="428" y="372" style="font-size:8.5px;fill:#444">(Auszeit GAST)</text>
+<rect x="508" y="330" width="78" height="52" rx="4" class="k"/><text x="512" y="344" style="font-size:10px;font-weight:bold">T12</text><text x="512" y="359" style="font-size:9.5px">Serve guest</text><text x="512" y="372" style="font-size:8.5px;fill:#444">(Aufschlag GAST)</text>
+<rect x="190" y="400" width="84" height="56" rx="4" class="w"/><text x="194" y="414" style="font-size:10px;font-weight:bold">T13</text><text x="194" y="429" style="font-size:9.5px">Score home</text><text x="194" y="442" style="font-size:9px;fill:#444">(Ergebnis HEIM)</text>
+<rect x="480" y="400" width="84" height="56" rx="4" class="w"/><text x="484" y="414" style="font-size:10px;font-weight:bold">T14</text><text x="484" y="429" style="font-size:9.5px">Score guest</text><text x="484" y="442" style="font-size:9px;fill:#444">(Ergebnis GAST)</text>
+<text x="190" y="474" class="t">HEIM (home)</text><text x="480" y="474" class="t">GAST (guest)</text><rect x="604" y="86" width="122" height="398" rx="8" class="g"/>
+<rect x="618" y="110" width="94" height="52" rx="4" class="k"/><text x="622" y="124" style="font-size:10px;font-weight:bold">SHIFT</text><text x="622" y="139" style="font-size:9.5px">second</text><text x="622" y="152" style="font-size:9px;fill:#444">function</text>
+<rect x="618" y="215" width="94" height="52" rx="4" class="k"/><text x="622" y="229" style="font-size:10px;font-weight:bold">T7</text><text x="622" y="244" style="font-size:9.5px">Horn</text><text x="622" y="257" style="font-size:9px;fill:#444">(Hupe)</text>
+<circle cx="640" cy="352" r="7" class="gr"/><text x="626" y="374" class="s">START</text><circle cx="700" cy="352" r="7" class="rd"/><text x="688" y="374" class="s">STOP</text>
+<rect x="618" y="400" width="94" height="60" rx="4" class="w"/><text x="622" y="414" style="font-size:10px;font-weight:bold">T15</text><text x="622" y="429" style="font-size:9.5px">Start/Stop</text>
+</svg>

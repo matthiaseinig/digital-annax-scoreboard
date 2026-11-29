@@ -1,0 +1,388 @@
+// Start (after boot, after "Neues Spiel"): resume an autosaved game or pick a game mode (DESIGN-PANEL 3.1).
+// Also the "Eigener Modus" editor.
+import {api, confirmDialog, h, hasKey, lang, openDialog, setState, state, stepper, switchRow, t, toast, ui} from './core.js';
+import {icon} from './icons.js';
+import {modeHash} from './disco.js';
+import {soundCall} from './sound.js';
+import {masterSwitch} from './light.js';
+import {confirmEndTest, testKind} from './testgame.js';
+import {shutdownButton} from './shutdown.js';
+import {QUICK_MINUTES} from './trainingmode.js';
+
+const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
+const FRIENDLY = ['FRIENDLY', 'FRIENDLY_SHORT'];
+const GROUPED = new Set(['DEB_SENIOR', 'TRAINING', 'HOBBY_2X30', ...YOUTH, ...FRIENDLY]);
+
+export function presetLabel(p) {
+  if (!p) return '';
+  if (p.custom) return p.label;
+  const k = 'preset.' + p.key;
+  return hasKey(k) ? t(k) : p.label;
+}
+export function presetSummary(p) {
+  const parts = [t('mode.summary', {periods: p.periods, minutes: p.period_minutes})];
+  if (p.running_time) parts.push(t('mode.running'));
+  if (p.shift_horn) parts.push(t('mode.shiftHorn'));
+  return parts.join(' · ');
+}
+
+const num = v => String(Math.round(v * 10) / 10).replace('.', lang === 'de' ? ',' : '.');
+
+/** What a mode contains, line by line, from the preset data (never typed by hand, so it stays correct). */
+export function presetLines(p, {minutes} = {}) {
+  const m = minutes ?? num(p.period_minutes);
+  const lines = [t(p.periods === 1 ? 'mode.desc.single' : p.periods === 2 ? 'mode.desc.halves' : 'mode.desc.periods', {periods: p.periods, minutes: m})];
+  if (p.periods > 1 && p.intermission_minutes > 0) lines.push(t('mode.desc.intermission', {minutes: num(p.intermission_minutes)}));
+  lines.push(t(p.running_time ? 'mode.desc.run' : 'mode.desc.stop'));
+  lines.push(p.timeouts_per_team > 0 ? t('mode.desc.timeouts', {n: p.timeouts_per_team, sec: p.timeout_seconds}) : t('mode.desc.noTimeouts'));
+  if (p.shift_horn) lines.push(t('mode.desc.shift', {sec: p.shift_interval_s}));
+  if (p.count_down) lines.push(t('mode.desc.down'));
+  if (p.overtime_minutes > 0) lines.push(t('mode.desc.overtime', {minutes: num(p.overtime_minutes)}));
+  return lines;
+}
+const lineList = lines => h('ul.tile-desc', lines.map(l => h('li', l)));
+
+/** Short name inside a group line: "U11 Freundschaftsspiel" reads "U11", "U9 (32 min)" reads "U9". */
+const shortName = p => presetLabel(p).replace(/ Freundschaftsspiel$/, '').replace(/ \(.*\)$/, '');
+
+/** Presets with identical rules are one line each ("U20 bis U13: wie Senioren (3×20, Stoppzeit)"). Several periods
+ * group by exact length, a single period groups by its type (so 24 to 32 min reads as a range). */
+function groupedLines(presets, {senior, short = false} = {}) {
+  const sig = p => [p.periods, p.periods > 1 ? p.period_minutes : '', p.running_time, p.shift_horn].join('|');
+  const groups = [];
+  for (const p of presets) {
+    const g = groups.find(x => x.sig === sig(p));
+    if (g) g.items.push(p); else groups.push({sig: sig(p), items: [p]});
+  }
+  return groups.map(g => {
+    const a = g.items[0], b = g.items[g.items.length - 1];
+    const mins = g.items.map(p => p.period_minutes);
+    const lo = Math.min(...mins), hi = Math.max(...mins);
+    const len = lo === hi ? t('start.rule.len', {periods: a.periods, minutes: num(lo)})
+      : t('start.rule.lenRange', {periods: a.periods, a: num(lo), b: num(hi)});
+    const rest = [len, t(a.running_time ? 'start.rule.run' : 'start.rule.stop')];
+    if (a.shift_horn) rest.push(t('start.rule.horn'));
+    const sameAsSenior = senior && a.periods === senior.periods && a.period_minutes === senior.period_minutes &&
+      a.running_time === senior.running_time && a.shift_horn === senior.shift_horn;
+    const text = sameAsSenior ? t('start.rule.likeSenior', {rest: rest.join(', ')}) : rest.join(', ');
+    const nm = p => (short ? shortName(p) : presetLabel(p));
+    const name = g.items.length > 1 ? t('start.groupRange', {a: nm(a), b: nm(b)}) : nm(a);
+    return h('li', h('strong', name + ': '), text);
+  });
+}
+
+/** An untouched fresh game: nothing to lose by a new mode. The server's own check (``s.pristine``, state.py
+ * is_pristine) decides; a started warm-up countdown (pregame) also counts as touched. Older servers: the panel's check. */
+export function isPristine(s) {
+  const cd = s?.pregame?.active ? s.pregame.countdown?.state : null;
+  if (s && typeof s.pristine === 'boolean') return s.pristine && (!cd || cd === 'ready');
+  return s && s.period === 1 && s.phase === 'game' && s.home.score === 0 && s.guest.score === 0 &&
+    !s.clock.running && s.clock.elapsed === 0 && (!cd || cd === 'ready') &&
+    ![...s.home.penalties, ...s.guest.penalties].some(p => p.remaining > 0);
+}
+
+export async function loadPresets() {
+  const builtIn = await api('/api/presets').catch(() => []);
+  let custom = [];
+  try {
+    const c = await api('/api/presets/custom', undefined, {quiet: true, allow: [404]});
+    custom = (Array.isArray(c) ? c : Object.values(c || {})).map(p => ({...p, custom: true}));
+  } catch { /* server without custom presets */ }
+  return {builtIn, custom};
+}
+
+/** Apply a preset (built-in or saved custom). Asks first if a game is running. */
+export async function applyPreset(p) {
+  if (testKind(state)) { if (!await confirmEndTest()) return false; }
+  else if (state && !isPristine(state) && !(await confirmDialog(t('start.resetConfirm', {mode: presetLabel(p)}), {danger: true, ok: t('start.resetOk')}))) return false;
+  try {
+    let s = await api('/api/preset', {key: p.key});
+    if (p.horns) s = await api('/api/horns', p.horns);
+    setState(s);
+    ui.navigate('#game');
+    return true;
+  } catch { return false; }
+}
+
+/** Start Eisdisco, Freier Lauf, Eiskunstlauf or Training (kind "disco" | "free" | "figure" | "training"; the board shows the time of day until the operator leaves):
+ * resets a running game after asking. A running mode of the same kind is just opened again; the other kind is switched
+ * to (the fresh game stays, the music of the old page stops). */
+export async function enterMode(kind) {
+  const page = modeHash(kind);
+  const now = state?.disco;
+  if (now?.active && (now.kind || 'disco') === kind) { ui.navigate(page); return; }
+  if (!now?.active && testKind(state)) { if (!await confirmEndTest()) return; }
+  else if (!now?.active && state && !isPristine(state) && !(await confirmDialog(t(kind + '.resetConfirm'), {danger: true, ok: t('start.resetOk')}))) return;
+  try {
+    if (now?.active) await soundCall('/api/sound/stop', {layer: 'music'}).catch(() => {});
+    setState(await api('/api/disco', {active: true, kind}));
+    ui.navigate(page);
+  } catch { /* toast shown */ }
+}
+const enterDisco = () => enterMode('disco');
+const enterFree = () => enterMode('free');
+const enterFigure = () => enterMode('figure');
+const enterTraining = () => enterMode('training');
+
+/** Grid shape for n tiles: as square as possible, wide rather than tall (rows scale the dialog height). */
+const shape = n => { const cols = n <= 3 ? n : n === 4 ? 2 : n <= 9 ? 3 : 4; return {cols, rows: Math.ceil(n / cols)}; };
+
+function chooser(title, presets, labelOf = presetLabel) {
+  const {cols, rows} = shape(presets.length);
+  openDialog({
+    title,
+    className: `dialog-wide dialog-fill dialog-rows-${Math.min(rows, 3)}`,
+    body: (el, close) => {
+      const grid = h('div.tile-grid.tile-grid-dialog', presets.map(p => h('button.tile', {
+        onclick: async () => { if (await applyPreset(p)) close(); },
+      }, h('span.tile-head', h('span.tile-title', labelOf(p))), h('span.tile-text', lineList(presetLines(p))))));
+      grid.style.setProperty('--cols', cols);
+      grid.style.setProperty('--rows', rows);
+      el.append(grid);
+    },
+  });
+}
+
+const SHORT_NAME_OVER = 14;     // longer team names show their short name
+const TZ = 'Europe/Berlin';
+
+function sideName(g, side) {
+  const name = g[`${side}_name`], short = g[`${side}_short`];
+  if (!name) return t(side === 'home' ? 'team.home' : 'team.guest');
+  return name.length > SHORT_NAME_OVER && short ? short : name;
+}
+
+// "heute 18:40", "gestern 21:05" or "24.11. 21:05", then "vor 2 Std."
+function savedWhen(epoch, now = Date.now()) {
+  const d = new Date(epoch * 1000);
+  if (isNaN(d)) return '';
+  const loc = lang === 'de' ? 'de-DE' : 'en-GB';
+  const day = x => new Intl.DateTimeFormat('en-CA', {timeZone: TZ}).format(x);
+  const time = d.toLocaleTimeString(loc, {hour: '2-digit', minute: '2-digit', timeZone: TZ});
+  const dayMs = 86400000;
+  let when;
+  if (day(d) === day(new Date(now))) when = t('start.savedToday', {time});
+  else if (day(d) === day(new Date(now - dayMs))) when = t('start.savedYesterday', {time});
+  else when = t('start.savedDate', {date: d.toLocaleDateString(loc, {day: '2-digit', month: '2-digit', timeZone: TZ}), time});
+  const mins = Math.floor((now - d.getTime()) / 60000);
+  const ago = mins < 1 ? t('start.agoNow') : mins < 60 ? t('start.agoMin', {n: mins}) : t('start.agoHour', {n: Math.floor(mins / 60)});
+  return `${when} · ${ago}`;
+}
+
+function savedLines(g) {
+  const score = `${sideName(g, 'home')} ${g.home}:${g.guest} ${sideName(g, 'guest')}`;
+  const game = [t('start.savedPeriod', {n: g.period}), g.clock, g.preset_label].filter(Boolean).join(' · ');
+  const when = typeof g.saved_at === 'number' ? savedWhen(g.saved_at) : '';
+  return {score, game, when};
+}
+
+export default {
+  mount(view) {
+    const resume = h('div.resume-slot');
+    const grid = h('div.tile-grid.tile-grid-start');
+    // "Zurück zum Spiel", or "Zurück zu <Eisdisco ...>" while a music mode runs (Home leads here from a mode page)
+    let backTo = '#game';
+    const backText = h('span', t('start.backToGame'));
+    const back = h('button.btn.btn-large', {hidden: true, onclick: () => ui.navigate(backTo)}, icon('back'), backText);
+    const lightMaster = masterSwitch();
+    const lightBox = h('div.start-light', {hidden: true}, lightMaster.el);
+    view.append(h('div.page.page-start',
+      h('header.page-head', shutdownButton(), back, lightBox),   // no headline (the Home tab names the page), no now-playing card (the top bar has Play/Pause, the Musik page the details)
+      resume, grid));
+
+    (async () => {
+      try {
+        const g = await api('/api/game/saved', undefined, {quiet: true, allow: [404]});
+        if (g) {
+          const l = savedLines(g);
+          const card = h('div.resume-card',
+            h('div.resume-info', h('strong', t('start.resume')), h('span.resume-score', l.score),
+              h('span.muted', l.game), l.when ? h('span.muted', l.when) : null),
+            h('div.resume-actions',
+              h('button.btn.btn-large', {
+                onclick: async () => {
+                  const text = t(g.on_board ? 'start.discardConfirmLive' : 'start.discardConfirm');
+                  if (!(await confirmDialog(text, {danger: true, ok: t('start.discardOk')}))) return;
+                  try {
+                    await api('/api/game/saved', undefined, {method: 'DELETE', allow: [404]});
+                  } catch (e) {
+                    if (e.status !== 404) return;      // a failure (network, role) keeps the card; 404 = already discarded
+                  }
+                  card.remove();
+                },
+              }, h('span', t('start.discardBtn'))),
+              h('button.btn.btn-large.btn-primary', {
+                onclick: () => api('/api/game/restore', {}).then(s => { if (s && s.clock) setState(s); ui.navigate('#game'); }).catch(() => {}),
+              }, icon('play'), h('span', t('start.resumeBtn')))));
+          resume.append(card);
+        }
+      } catch { /* no autosave support */ }
+      const {builtIn, custom} = await loadPresets();
+      const by = Object.fromEntries(builtIn.map(p => [p.key, p]));
+      const tiles = [];
+      // every tile: title, optional kicker line (who it is for), then the rules; the icon only marks "Eigener Modus"
+      // Eisdisco: time of day on the board, music page; a running Eisdisco is just opened again
+      const discoTile = () => h('button.tile.tile-disco', {onclick: enterDisco},
+        h('span.disco-fx.disco-flow', {'aria-hidden': 'true'}), h('span.disco-fx.disco-dots', {'aria-hidden': 'true'}), h('span.disco-fx.disco-glint', {'aria-hidden': 'true'}),
+        h('span.tile-head', h('span.tile-title', t('disco.title')), h('span.tile-icon', icon('music', 40))),
+        h('span.tile-kicker', t('disco.kicker')),
+        h('span.tile-text', lineList([t('disco.line.time'), t('disco.line.music'), t('disco.line.horn')])));
+      // Freier Lauf: public skating, the same mechanism without the show: calm static colour, no glitter
+      const freeTile = () => h('button.tile.tile-free', {onclick: enterFree},
+        h('span.tile-head', h('span.tile-title', t('free.title')), h('span.tile-icon', icon('clock', 40))),
+        h('span.tile-kicker', t('free.kicker')),
+        h('span.tile-text', lineList([t('free.line.time'), t('free.line.music'), t('free.line.horn')])));
+      // Eiskunstlauf (also Eislaufschule): no game clock, only music, the board shows the time of day; own playlist
+      const figureTile = () => h('button.tile.tile-figure', {onclick: enterFigure},
+        h('span.tile-head', h('span.tile-title', t('figure.title')), h('span.tile-icon', icon('music', 40))),
+        h('span.tile-kicker', t('figure.kicker')),
+        h('span.tile-text', lineList([t('figure.line.time'), t('figure.line.music'), t('figure.line.horn')])));
+      // Training (issue #29): music only, the board shows the time of day; a paired trainer phone runs the music and the hall light
+      const trainingTile = () => h('button.tile.tile-training', {onclick: enterTraining},
+        h('span.tile-head', h('span.tile-title', t('training.title')), h('span.tile-icon', icon('music', 40))),
+        h('span.tile-kicker', t('training.kicker')),
+        h('span.tile-text', lineList([t('training.line.time'), t('training.line.music'), t('training.line.trainer')])));
+      const tile = (cls, title, sub, onclick, ic, kicker) => h('button.tile' + cls, {onclick},
+        h('span.tile-head', h('span.tile-title', title), ic ? h('span.tile-icon', icon(ic, 40)) : null),
+        kicker ? h('span.tile-kicker', kicker) : null,
+        h('span.tile-text', typeof sub === 'string' ? h('span.tile-sub', sub) : sub));
+      if (by.DEB_SENIOR) {
+        const deb = tile('.tile-main', t('start.tileDeb'), lineList(presetLines(by.DEB_SENIOR)), () => applyPreset(by.DEB_SENIOR), null, t('start.kickerSenior'));
+        const variants = [by.DEB_SENIOR, ...builtIn.filter(p => !GROUPED.has(p.key))];
+        const variantLabel = p => p.key === 'DEB_SENIOR' ? t('start.variantDeb', {minutes: num(p.intermission_minutes)}) : p.key === 'BEV_BAYERNLIGA' ? t('start.variantBev', {minutes: num(p.intermission_minutes)}) : presetLabel(p);
+        tiles.push(variants.length > 1
+          ? h('div.tile-cell.has-chip', deb, h('button.btn.tile-chip', {onclick: () => chooser(t('start.variantsTitle'), variants, variantLabel)}, t('start.tileVariants')))
+          : deb);
+      }
+      const youth = YOUTH.map(k => by[k]).filter(Boolean);
+      if (youth.length) tiles.push(tile('', t('start.tileYouth'), h('ul.tile-desc', groupedLines(youth, {senior: by.DEB_SENIOR, short: true})), () => chooser(t('start.tileYouth'), youth), null, t('start.tileYouthSub')));
+      const fr = FRIENDLY.map(k => by[k]).filter(Boolean);
+      if (fr.length) tiles.push(tile('', t('start.tileFriendly'), h('ul.tile-desc', groupedLines(fr)), () => (fr.length > 1 ? chooser(t('start.tileFriendly'), fr) : applyPreset(fr[0]))));
+      if (by.HOBBY_2X30) tiles.push(tile('', presetLabel(by.HOBBY_2X30), lineList(presetLines(by.HOBBY_2X30)), () => applyPreset(by.HOBBY_2X30)));
+      if (by.TRAINING) {
+        // #110: "1 Spielabschnitt" and the typical durations to pick; the duration also changes later on the Spiel page
+        const tp = by.TRAINING;
+        const startTraining = async minutes => {
+          if (!(await applyPreset(tp))) return;
+          if (minutes !== Math.round(tp.period_minutes)) { try { setState(await api('/api/settings', {period_minutes: minutes}, {quiet: true})); } catch { toast(t('train.notApplied', {minutes}), 'bad'); } }
+        };
+        const lines = presetLines(tp).map((l, i) => (i === 0 ? t('train.periodLine') : l));
+        tiles.push(h('div.tile-cell.training-cell',
+          tile('', t('start.tileTraining'), lineList(lines), () => startTraining(Math.round(tp.period_minutes))),
+          h('div.training-minutes', {role: 'group', 'aria-label': t('train.quickMinutes')},
+            ...QUICK_MINUTES.map(m => h('button.btn.training-min', {onclick: () => startTraining(m)}, t('train.pickMinutes', {minutes: m}))))));
+      }
+      custom.forEach(p => tiles.push(tile('.tile-custom', p.label, lineList(presetLines(p)), () => applyPreset(p))));
+      tiles.push(discoTile());
+      tiles.push(freeTile());
+      tiles.push(figureTile());
+      tiles.push(trainingTile());
+      tiles.push(tile('.tile-add', t('start.tileCustom'), t('start.tileCustomSub'), () => ui.navigate('#custom'), 'plus'));
+      grid.dataset.rows = tiles.length <= 6 ? 2 : 3;
+      grid.replaceChildren(...tiles);
+    })();
+
+    return {
+      update(s) {
+        const kind = s.disco?.active ? s.disco.kind || 'disco' : null;
+        backTo = kind ? '#' + kind : '#game';
+        backText.textContent = kind ? t('start.backToMode', {mode: t(kind + '.title')}) : t('start.backToGame');
+        back.hidden = !kind && isPristine(s);
+        // Picking a mode starts a new game, which switches the light automation off (opt-in per game), so the
+        // switch is offered here only while a game runs ("Zurück zum Spiel"), never before the mode pick.
+        lightBox.hidden = !s.lights || isPristine(s);
+        if (s.lights && document.activeElement !== lightMaster.input) lightMaster.set(s.lights.auto);
+      },
+    };
+  },
+};
+
+// ---- Eigener Modus ------------------------------------------------------------------------------------
+const DEFAULT_CUSTOM = {
+  label: '', periods: 3, period_minutes: 20, intermission_minutes: 15, timeouts_per_team: 1, timeout_seconds: 30,
+  count_down: false, shift_horn: false, shift_interval_s: 60, running_time: false,
+  horns: {period_end: true, intermission_end: true, timeout_end: true},
+};
+
+export const customPage = {
+  mount(view) {
+    let p = structuredClone(DEFAULT_CUSTOM);
+    const form = h('div.form-grid');
+    const savedRow = h('div.chip-row');
+    const name = h('input.text-input', {type: 'text', maxlength: 40, 'aria-label': t('custom.name')});
+    const page = h('div.page.page-scroll.page-custom',
+      h('header.page-head', h('button.btn', {onclick: () => ui.navigate('#start'), 'aria-label': t('common.back')}, icon('back')),
+        h('h1', t('custom.title'))),
+      savedRow, form,
+      h('div.page-actions',
+        h('label.field.field-name', h('span.field-label', t('custom.name')), name),
+        h('button.btn.btn-large', {onclick: () => save()}, t('custom.save')),
+        h('button.btn.btn-large.btn-primary', {onclick: () => start()}, icon('play'), h('span', t('custom.start')))));
+    view.append(page);
+
+    const build = () => {
+      name.value = p.label || '';
+      const st = (label, key, min, max, step = 1, fmt) => stepper({label, value: p[key], min, max, step, fmt, onChange: v => { p[key] = v; }}).el;
+      const dir = h('div.seg-row',
+        ...[false, true].map(v => {
+          const b = h('button.btn.seg' + (p.count_down === v ? '.selected' : ''), {
+            onclick: () => { p.count_down = v; dir.querySelectorAll('.seg').forEach((x, i) => x.classList.toggle('selected', i === Number(v))); },
+          }, t(v ? 'mode.countDown' : 'mode.countUp'));
+          return b;
+        }));
+      form.replaceChildren(
+        st(t('mode.periods'), 'periods', 1, 9),
+        st(t('mode.minutes'), 'period_minutes', 1, 90),
+        st(t('mode.intermission'), 'intermission_minutes', 0, 60),
+        st(t('mode.timeouts'), 'timeouts_per_team', 0, 3),
+        st(t('mode.timeoutLength'), 'timeout_seconds', 10, 120, 10, v => v + ' s'),
+        h('div.stepper', h('span.stepper-label', t('mode.direction')), dir),
+        switchRow(t('mode.shiftHorn'), p.shift_horn, v => { p.shift_horn = v; }).el,
+        st(t('mode.shiftInterval'), 'shift_interval_s', 10, 600, 10, v => v + ' s'),
+        switchRow(t('horn.periodEnd'), p.horns.period_end, v => { p.horns.period_end = v; }).el,
+        switchRow(t('horn.intermissionEnd'), p.horns.intermission_end, v => { p.horns.intermission_end = v; }).el,
+        switchRow(t('horn.timeoutEnd'), p.horns.timeout_end, v => { p.horns.timeout_end = v; }).el,
+      );
+    };
+    const loadSaved = async () => {
+      const {custom} = await loadPresets();
+      savedRow.replaceChildren(...custom.map(c => h('span.chip-pair',
+        h('button.btn.chip-btn', {onclick: () => { p = {...structuredClone(DEFAULT_CUSTOM), ...c, horns: {...DEFAULT_CUSTOM.horns, ...(c.horns || {})}}; build(); }}, c.label),
+        h('button.btn.chip-btn.chip-del', {'aria-label': t('custom.delete', {name: c.label}), onclick: async () => {
+          if (await confirmDialog(t('custom.deleteConfirm', {name: c.label}), {danger: true, ok: t('common.delete')})) {
+            await api('/api/presets/custom/' + encodeURIComponent(c.key), undefined, {method: 'DELETE'}).catch(() => {});
+            loadSaved();
+          }
+        }}, icon('trash', 20)))));
+    };
+    const body = () => {
+      const label = name.value.trim() || t('custom.defaultName', {periods: p.periods, minutes: p.period_minutes});
+      return {...p, label, custom: undefined};
+    };
+    const save = async () => {
+      try {
+        const saved = await api('/api/presets/custom', body());
+        if (saved && saved.key) p.key = saved.key;
+        toast(t('custom.saved', {name: body().label}));
+        loadSaved();
+        return saved;
+      } catch { return null; }
+    };
+    const start = async () => {
+      if (testKind(state)) { if (!await confirmEndTest()) return; }
+      else if (state && !isPristine(state) && !(await confirmDialog(t('start.resetConfirm', {mode: body().label}), {danger: true, ok: t('start.resetOk')}))) return;
+      // works with or without saving: a base mode, then this game's settings
+      try {
+        await api('/api/preset', {key: p.key || 'FRIENDLY'});
+        await api('/api/settings', {periods: p.periods, period_minutes: p.period_minutes, intermission_minutes: p.intermission_minutes,
+          timeouts_per_team: p.timeouts_per_team, timeout_seconds: p.timeout_seconds});
+        await api('/api/clock', {count_down: p.count_down});
+        setState(await api('/api/horns', {shift_enabled: p.shift_horn, shift_interval_s: p.shift_interval_s, ...p.horns}));
+        ui.navigate('#game');
+      } catch { /* toast shown */ }
+    };
+    build();
+    loadSaved();
+    return {};
+  },
+};

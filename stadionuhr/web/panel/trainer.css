@@ -1,0 +1,59 @@
+/* The trainer phone page (/trainer, trainer.js, issue #29). Phone first: one column at 360 px, two from 700 px; dark like the panel
+   (panel.css tokens). Critical controls (modes, transport, stop, volume) at least 70 px, the rest 55 px, 8 px between controls. */
+.page-trainer { display: flex; flex-direction: column; gap: 8px; max-width: 980px; margin: 0 auto; }
+.page-trainer .page-head { margin-bottom: 0; }
+.tr-status[data-mode="idle"] { border-color: var(--border-soft); }
+.tr-banner { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--radius-rink); font-weight: 800; background: var(--boards-yellow); color: var(--on-boards-yellow); }
+.tr-banner .icon { flex: none; }
+.tr-cols, .tr-col { display: contents; }
+.tr-col > * { order: 6; }
+.tr-col-main > .page-head { order: 0; }
+.tr-col-main > .tr-status { order: 1; }
+.tr-col-main > .tr-banner { order: 2; }
+.tr-col-main > .tr-modes { order: 3; }
+.tr-col-side > .tr-music { order: 4; }
+.tr-col-main > .tr-hall { order: 5; }
+.tr-col-side > .tr-mine { order: 6; }
+.page-trainer > *, .tr-col > * { flex-shrink: 0; min-width: 0; }
+.tr-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tr-card > h2 { margin: 0; }
+.tr-mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tr-mode { min-height: 76px; flex-direction: column; gap: 4px; padding: 4px 6px; font-weight: 800; min-width: 0; text-align: center; }
+.tr-mode span { min-width: 0; }
+.tr-buttons { justify-content: space-between; gap: 8px; }
+.tr-buttons .tp-btn { flex: 1 1 0; max-width: 96px; min-width: 70px; }
+.tr-buttons .tp-play { flex: 0 0 92px; max-width: none; }
+.tr-wide { width: 100%; min-height: 70px; justify-content: flex-start; gap: 12px; padding: 4px 16px; font-weight: 800; }
+.tr-why { margin: 0; padding: 8px 12px; border-radius: var(--radius-button); background: var(--surface-sunk); font-weight: 700; overflow-wrap: anywhere; }
+.tr-why[hidden] { display: none; }
+.tr-picker { width: 100%; min-height: 70px; min-width: 0; }
+.tr-music .tp-title { white-space: normal; overflow-wrap: anywhere; }
+.tr-vol { display: flex; align-items: center; gap: 12px; }
+.tr-vol .vol-btn { min-width: 70px; min-height: 70px; }
+.tr-vol .tr-off { opacity: 0.5; pointer-events: none; }
+.tr-start { min-height: 70px; margin-left: auto; font-weight: 800; }
+.tr-start[hidden] { display: none; }
+.tr-hall .hall-btn { width: 100%; }
+.tr-hall[data-configured="false"] .hall-btn { display: none; }
+.tr-hall[data-configured="true"] .tr-hall-none { display: none; }
+.tr-lists { display: flex; flex-direction: column; gap: 8px; }
+.tr-list { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: var(--radius-button); background: var(--surface-sunk); }
+.tr-list-head { display: flex; align-items: center; gap: 8px; min-height: 55px; }
+.tr-list-name { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.tr-list-name strong { overflow-wrap: anywhere; }
+.tr-edit { min-height: 55px; min-width: 110px; flex: none; font-weight: 800; }
+.tr-edit[aria-pressed="true"] { border-color: var(--blue-line); background: color-mix(in srgb, var(--blue-line) 16%, var(--surface)); }
+.tr-editor { display: flex; flex-direction: column; gap: 8px; }
+.tr-tracks { display: flex; flex-direction: column; gap: 8px; }
+.tr-track { display: flex; align-items: center; gap: 8px; min-height: 55px; padding: 0 0 0 10px; border-radius: var(--radius-button); background: var(--surface); }
+.tr-track-name { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.tr-icon { min-width: 55px; min-height: 55px; flex: none; padding: 0; justify-content: center; }
+.tr-new { display: flex; flex-direction: column; gap: 8px; }
+.tr-name { width: 100%; min-height: 55px; }
+.tr-pair p { margin: 0; font-size: 1.1rem; }
+/* Wide or landscape (800x480, 844x390): two real columns, the title, status and modes left, the music (Play and the reason) first on
+   the right, so Play is on screen without scrolling. In portrait everything stacks in the order of the `order` values above. */
+@media (min-width: 700px) {
+  .tr-cols { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; }
+  .tr-col { display: flex; flex-direction: column; gap: 8px; flex: 1 1 0; min-width: 0; }
+}

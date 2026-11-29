@@ -1,0 +1,41 @@
+{
+  "_about": "Byte vectors from the Daslight Analyser captures at the rink, 2026-10-18 (Daslight 5 build 25.0905.165.111 on the rink PC). Only hex payloads are kept; timestamps, host paths and addresses are left out, and the PC name in the captured discovery frame was replaced with DAYSLIGHT1. tcp-raw-in hex was truncated to its first 96 bytes by the analyser, 'length' is the full segment length. show-erste-neu.json is the show.json body of S4/files/1792339575242-show.json, byte for byte (7624 bytes). S1 = session-2026-10-18T15-00-50, S4 = session-2026-10-18T16-06-12, ev:N = line N of events.jsonl.",
+  "app_probe": {
+    "src": "S1/ev:29 (Daslight Remote phone app probe)",
+    "hex": "44 61 73 6c 69 67 68 74 00 00 12 00 00 00"
+  },
+  "analyser_probe": {
+    "src": "S1/ev:3 (analyser 1.0.0 probe, answered)",
+    "hex": "44 61 73 6c 69 67 68 74 c8 00 12 00 00 00"
+  },
+  "reply": {
+    "src": "S1/ev:5 and S4/ev:5 (identical)",
+    "hex": "44 61 73 6c 69 67 68 74 c9 00 44 41 59 53 4c 49 47 48 54 31 00 00 00 00 00 00 00 00 00 00 6f ac 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 7f 09"
+  },
+  "show_request": {
+    "src": "S4/ev:9",
+    "hex": "44 61 73 6c 69 67 68 74 1f 00 73 68 6f 77 2e 6a 73 6f 6e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+  },
+  "show_response_s1": {
+    "src": "S1/ev:9 (one segment, Intro was on)",
+    "length": 7671,
+    "hex_prefix": "44 61 73 6c 69 67 68 74 20 00 73 68 6f 77 2e 6a 73 6f 6e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 c7 1d 00 00 7b 0a 20 20 20 20 22 66 69 78 74 75 72 65 73 22 3a 20 5b 0a 20 20 20 20 20 20 20 20 7b 0a 20 20 20 20 20 20 20 20 20 20 20 20 22 6c 61 62 65 6c"
+  },
+  "show_response_s4": {
+    "src": "S4/ev:10-12 (three TCP segments)",
+    "segments": [
+      {
+        "length": 1448,
+        "hex_prefix": "44 61 73 6c 69 67 68 74 20 00 73 68 6f 77 2e 6a 73 6f 6e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 c8 1d 00 00 7b 0a 20 20 20 20 22 66 69 78 74 75 72 65 73 22 3a 20 5b 0a 20 20 20 20 20 20 20 20 7b 0a 20 20 20 20 20 20 20 20 20 20 20 20 22 6c 61 62 65 6c"
+      },
+      {
+        "length": 2896,
+        "hex_prefix": "20 20 20 20 20 20 20 20 20 20 22 6c 61 62 65 6c 22 3a 20 22 6f 75 74 64 6f 6f 72 20 73 74 61 67 65 20 70 61 72 20 31 32 78 33 77 20 74 72 69 22 2c 0a 20 20 20 20 20 20 20 20 20 20 20 20 22 70 61 74 63 68 22 3a 20 7b 0a 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 22 63 68 61 6e 6e 65"
+      },
+      {
+        "length": 3328,
+        "hex_prefix": "20 20 20 20 20 20 20 20 22 6c 61 62 65 6c 22 3a 20 22 7a 71 30 32 33 31 34 22 2c 0a 20 20 20 20 20 20 20 20 20 20 20 20 22 70 61 74 63 68 22 3a 20 7b 0a 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 22 63 68 61 6e 6e 65 6c 22 3a 20 31 2c 0a 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20"
+      }
+    ]
+  }
+}

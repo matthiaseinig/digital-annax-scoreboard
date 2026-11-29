@@ -1,0 +1,474 @@
+#!/usr/bin/python3 -I
+"""StadionUhr: keep the Pi's IPv4 address in the rink network (design decision-11-23 evening).
+
+Runs as root through sudo (one line in /etc/sudoers.d/stadionuhr-netpin, installed by deploy/install-units.sh).
+Installed root-owned to /usr/local/lib/stadionuhr/netpin-helper; it imports nothing from the app (the service user
+can write the app folder). Standard library only. Every argument is validated here, at the privileged boundary,
+whatever the app checked before; every command is an argument list (never a shell) with a fixed environment and a
+timeout.
+
+    netpin-helper status
+        {"interface", "type", "connection", "method", "address", "prefix", "gateway", "dns": [], "pending"}
+    netpin-helper apply IFACE ADDRESS/PREFIX GATEWAY DNS[,DNS[,DNS]] SECONDS
+    netpin-helper dhcp IFACE SECONDS
+        Change the IPv4 settings of the active connection on IFACE. Before anything changes, the old settings are
+        saved (STATE_DIR/backup.json) and a systemd timer is started that runs "rollback NONCE" after SECONDS. Prints
+        {"nonce": ...}. Refused ("pending") while an earlier change waits for its confirmation.
+    netpin-helper confirm NONCE
+        Keep the change: stop the timer, drop the backup. "not_pending" when the timer was faster.
+        Refused up front ("unsupported_current_settings", nothing changed) when the current settings could not be
+        written back by a rollback.
+    netpin-helper rollback NONCE
+        Restore the saved settings if NONCE is the pending change (the timer, or "revert now" in the panel). A backup
+        that cannot be restored (unreadable, tampered) is never left behind: the connection falls back to DHCP and the
+        pending state is cleared ({"rolled_back": false, "fallback": "dhcp"}). A good backup NetworkManager refuses
+        to write back stays ("restore_failed"): "revert now", "reset" or the next boot try again.
+    netpin-helper reset
+        The escape hatch ("Zurück zu DHCP" while a change is pending or stuck): DHCP on the pending change's
+        connection (else the default route's), at once and without a timer; the pending state is cleared.
+    netpin-helper boot
+        At boot (stadionuhr-netpin-boot.service): a change still pending (the power was cut inside the window, the
+        timer died with the boot) is rolled back.
+
+A lock file serialises all of it: confirm and rollback racing at the deadline end with exactly one winner, decided
+by whether the backup still exists. Output is one JSON object on stdout; failures print {"error": "<code>"} and exit
+2 (bad input), 3 (state: pending, not_pending, unsupported_current_settings), 4 (NetworkManager refused) or 5
+(system: timer, lock, files).
+"""
+
+from __future__ import annotations
+
+import fcntl
+import ipaddress
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+
+HELPER = "/usr/local/lib/stadionuhr/netpin-helper"
+STATE_DIR = "/var/lib/stadionuhr/netpin"
+UNIT = "stadionuhr-netpin-rollback"
+ENV = {"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
+NM_TYPES = {"ethernet", "wifi"}
+MIN_S, MAX_S = 30, 300
+PRIVATE = (ipaddress.IPv4Network("10.0.0.0/8"), ipaddress.IPv4Network("172.16.0.0/12"),
+           ipaddress.IPv4Network("192.168.0.0/16"))
+_IPV4 = re.compile(r"^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$")
+_IFACE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$")
+_NONCE = re.compile(r"^[0-9a-f]{32}$")
+_UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
+_SETTING = re.compile(r"^[0-9./, ]*$")       # what a saved IPv4 setting may hold (addresses, prefixes, lists)
+DHCP_ARGS = ["ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", "", "ipv4.ignore-auto-dns",
+             "no"]
+
+
+class Fail(Exception):
+    def __init__(self, code: str, exit_code: int):
+        super().__init__(code)
+        self.code, self.exit_code = code, exit_code
+
+
+def default_run(args: list[str], timeout: float = 20) -> tuple[int, str]:
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False, env=ENV)
+    except subprocess.TimeoutExpired:
+        return 124, ""
+    except OSError:
+        return 127, ""
+    return p.returncode, p.stdout
+
+
+# ---- validation (the same rules as stadionuhr/netpin.py; tests/test_netpin_helper.py keeps them in step) ----------
+def ipv4(text: object, code: str) -> ipaddress.IPv4Address:
+    if not isinstance(text, str) or not _IPV4.fullmatch(text):
+        raise Fail(code, 2)
+    try:
+        return ipaddress.IPv4Address(text)
+    except ValueError:
+        raise Fail(code, 2) from None
+
+
+def check_static(addr_prefix: str, gateway: str, dns: str) -> tuple[str, int, str, list[str]]:
+    if not isinstance(addr_prefix, str) or addr_prefix.count("/") != 1:
+        raise Fail("bad_address", 2)
+    a_text, p_text = addr_prefix.split("/")
+    addr = ipv4(a_text, "bad_address")
+    if not re.fullmatch(r"^[0-9]{1,2}$", p_text) or not 8 <= int(p_text) <= 30:
+        raise Fail("bad_prefix", 2)
+    prefix = int(p_text)
+    if not any(addr in n for n in PRIVATE):
+        raise Fail("not_private", 2)
+    net = ipaddress.IPv4Network(f"{addr}/{prefix}", strict=False)
+    if addr in (net.network_address, net.broadcast_address):
+        raise Fail("bad_address", 2)
+    gw = ipv4(gateway, "bad_gateway")
+    if gw not in net or gw in (net.network_address, net.broadcast_address):
+        raise Fail("gateway_outside", 2)
+    if gw == addr:
+        raise Fail("bad_gateway", 2)
+    if not isinstance(dns, str) or not dns:
+        raise Fail("bad_dns", 2)
+    servers = dns.split(",")
+    if len(servers) > 3:
+        raise Fail("bad_dns", 2)
+    out = []
+    for s in servers:
+        d = ipv4(s, "bad_dns")
+        if d.is_loopback or d.is_multicast or d.is_unspecified or d.is_link_local or d.is_reserved \
+                or d == ipaddress.IPv4Address("255.255.255.255"):
+            raise Fail("bad_dns", 2)
+        out.append(str(d))
+    return str(addr), prefix, str(gw), out
+
+
+def check_iface(name: object) -> str:
+    if not isinstance(name, str) or not _IFACE.fullmatch(name):
+        raise Fail("bad_interface", 2)
+    return name
+
+
+def check_seconds(text: object) -> int:
+    if not isinstance(text, str) or not re.fullmatch(r"^[0-9]{2,3}$", text) or not MIN_S <= int(text) <= MAX_S:
+        raise Fail("bad_seconds", 2)
+    return int(text)
+
+
+def check_nonce(text: object) -> str:
+    if not isinstance(text, str) or not _NONCE.fullmatch(text):
+        raise Fail("bad_nonce", 2)
+    return text
+
+
+# ---- NetworkManager -----------------------------------------------------------------------------------------------
+def nm_get(run, field: str, *what: str) -> str:
+    rc, out = run(["nmcli", "-g", field, *what])
+    if rc != 0:
+        raise Fail("nmcli_failed", 4)
+    return out.strip()
+
+
+def nm_list(value: str) -> list[str]:
+    """nmcli prints lists as "a, b" (connection settings) or "a | b" (device IP4 values)."""
+    return [v.strip() for v in re.split(r"[,|]", value) if v.strip() and v.strip() != "--"]
+
+
+def devices(run) -> list[dict]:
+    rc, out = run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CON-UUID", "device", "status"])
+    if rc != 0:
+        raise Fail("nmcli_failed", 4)
+    rows = []
+    for line in out.splitlines():
+        parts = line.split(":")
+        if len(parts) == 4:
+            rows.append({"device": parts[0], "type": parts[1], "state": parts[2], "uuid": parts[3]})
+    return rows
+
+
+def default_iface(run) -> str | None:
+    rc, out = run(["ip", "-4", "-o", "route", "show", "default"])
+    if rc == 0:
+        for line in out.splitlines():
+            m = re.search(r"\bdev (\S+)", line)
+            if m and _IFACE.fullmatch(m.group(1)):
+                return m.group(1)
+    return None
+
+
+def active(run, iface: str) -> dict:
+    """The connected Ethernet or Wi-Fi device ``iface`` with its connection UUID, else Fail(no_connection)."""
+    for d in devices(run):
+        if d["device"] == iface and d["type"] in NM_TYPES and d["state"] == "connected" and _UUID.fullmatch(d["uuid"]):
+            return d
+    raise Fail("no_connection", 3)
+
+
+def read_settings(run, uuid: str) -> dict:
+    out = {}
+    for key in ("ipv4.method", "ipv4.addresses", "ipv4.gateway", "ipv4.dns", "ipv4.ignore-auto-dns"):
+        v = nm_get(run, key, "connection", "show", "uuid", uuid)
+        out[key] = "" if v == "--" else ", ".join(nm_list(v)) if key in ("ipv4.addresses", "ipv4.dns") else v
+    return out
+
+
+def settings_args(s: dict) -> list[str]:
+    """nmcli modify arguments for saved settings. A backup is root's own file; its values are checked again anyway."""
+    method = s.get("ipv4.method", "auto")
+    if method not in ("auto", "manual", "disabled", "link-local", "shared"):
+        raise Fail("bad_backup", 5)
+    args = ["ipv4.method", method]
+    for key in ("ipv4.addresses", "ipv4.gateway", "ipv4.dns"):
+        v = s.get(key, "")
+        if not isinstance(v, str) or not _SETTING.fullmatch(v):
+            raise Fail("bad_backup", 5)
+        args += [key, ",".join(x.strip() for x in v.split(",") if x.strip())]
+    iad = s.get("ipv4.ignore-auto-dns", "no")
+    args += ["ipv4.ignore-auto-dns", "yes" if iad == "yes" else "no"]
+    return args
+
+
+def modify(run, uuid: str, args: list[str]) -> None:
+    rc, _ = run(["nmcli", "connection", "modify", "uuid", uuid, *args])
+    if rc != 0:
+        raise Fail("nmcli_failed", 4)
+
+
+def bring_up(run, uuid: str) -> bool:
+    rc, _ = run(["nmcli", "-w", "30", "connection", "up", "uuid", uuid], 40)
+    return rc == 0
+
+
+# ---- state --------------------------------------------------------------------------------------------------------
+class State:
+    def __init__(self, state_dir: str = STATE_DIR):
+        self.dir = state_dir
+        self.backup = os.path.join(state_dir, "backup.json")
+        self._lock_fd = None
+
+    def __enter__(self):
+        os.makedirs(self.dir, mode=0o700, exist_ok=True)
+        try:
+            self._lock_fd = os.open(os.path.join(self.dir, "lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            fcntl.flock(self._lock_fd, fcntl.LOCK_EX)
+        except OSError:
+            raise Fail("lock_failed", 5) from None
+        return self
+
+    def __exit__(self, *exc):
+        if self._lock_fd is not None:
+            os.close(self._lock_fd)
+
+    def load(self) -> dict | None:
+        try:
+            with open(self.backup, encoding="utf-8") as f:
+                data = json.load(f)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            return {"nonce": "", "broken": True}
+        return data if isinstance(data, dict) else {"nonce": "", "broken": True}
+
+    def save(self, data: dict) -> None:
+        tmp = self.backup + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.backup)
+        self._sync_dir()
+
+    def drop(self) -> None:
+        try:
+            os.unlink(self.backup)
+        except FileNotFoundError:
+            return
+        self._sync_dir()
+
+    def _sync_dir(self) -> None:
+        """The rename or unlink is durable only once the directory is (a power cut must not bring back a backup the
+        helper already dropped, or lose one it just wrote)."""
+        fd = os.open(self.dir, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def stop_timer(run) -> None:
+    run(["systemctl", "stop", f"{UNIT}.timer"])
+    run(["systemctl", "reset-failed", f"{UNIT}.timer", f"{UNIT}.service"])
+
+
+def start_timer(run, seconds: int, nonce: str) -> None:
+    rc, _ = run(["systemd-run", f"--unit={UNIT}", f"--on-active={seconds}s", "--timer-property=AccuracySec=1s",
+                 "--description=StadionUhr: undo an unconfirmed IP address change", HELPER, "rollback", nonce])
+    if rc != 0:
+        raise Fail("timer_failed", 5)
+
+
+def restore(run, backup: dict) -> dict:
+    """Write the saved settings back (that must succeed), then bring the connection up (best effort)."""
+    uuid = backup.get("uuid", "")
+    if not isinstance(uuid, str) or not _UUID.fullmatch(uuid):
+        raise Fail("bad_backup", 5)
+    modify(run, uuid, settings_args(backup.get("settings") or {}))
+    return {"rolled_back": True, "up": bring_up(run, uuid)}
+
+
+def fallback_uuid(run, backup: dict | None) -> str | None:
+    """The connection to put on DHCP: the pending change's, else the one on its interface, the default route's or
+    the first connected Ethernet or Wi-Fi device's."""
+    b = backup or {}
+    uuid = b.get("uuid")
+    if isinstance(uuid, str) and _UUID.fullmatch(uuid):
+        return uuid
+    devs = [d for d in devices(run) if d["type"] in NM_TYPES and _UUID.fullmatch(d["uuid"])]
+    iface = b.get("iface") if isinstance(b.get("iface"), str) and _IFACE.fullmatch(b.get("iface")) else None
+    for want in (iface, default_iface(run)):
+        for d in devs:
+            if want and d["device"] == want:
+                return d["uuid"]
+    return next((d["uuid"] for d in devs if d["state"] == "connected"), None)
+
+
+def to_dhcp(run, st: State, backup: dict | None) -> bool:
+    """DHCP on the fallback connection; once NetworkManager took it the pending state is cleared (never stuck).
+    Returns whether the connection came up. When the switch itself failed the backup and the timer stay (rollback,
+    reset and boot still undo the unconfirmed address) and Fail(restore_failed) is raised."""
+    try:
+        uuid = fallback_uuid(run, backup)
+        if uuid is None:
+            raise Fail("restore_failed", 4)
+        modify(run, uuid, DHCP_ARGS)
+    except Fail:
+        raise Fail("restore_failed", 4) from None
+    up = bring_up(run, uuid)
+    stop_timer(run)
+    st.drop()
+    return up
+
+
+# ---- commands -----------------------------------------------------------------------------------------------------
+def pending_view(b: dict | None) -> dict | None:
+    if not b:
+        return None
+    return {k: b.get(k) for k in ("nonce", "kind", "address", "deadline")}
+
+
+def cmd_status(run, st: State) -> dict:
+    with st:
+        pending = pending_view(st.load())
+    iface = default_iface(run)
+    devs = devices(run)
+    if iface is None or not any(d["device"] == iface for d in devs):
+        iface = next((d["device"] for d in devs if d["type"] in NM_TYPES and d["state"] == "connected"), None)
+    if iface is None:
+        return {"interface": None, "pending": pending}
+    dev = next(d for d in devs if d["device"] == iface)
+    addrs = nm_list(nm_get(run, "IP4.ADDRESS", "device", "show", iface))
+    addr, prefix = (addrs[0].split("/") + ["32"])[:2] if addrs else (None, None)
+    method = nm_get(run, "ipv4.method", "connection", "show", "uuid", dev["uuid"]) if _UUID.fullmatch(dev["uuid"]) else None
+    name = nm_get(run, "GENERAL.CONNECTION", "device", "show", iface)
+    return {"interface": iface, "type": dev["type"], "connection": name or None, "method": method or None,
+            "address": addr, "prefix": int(prefix) if prefix and prefix.isdigit() else None,
+            "gateway": nm_get(run, "IP4.GATEWAY", "device", "show", iface) or None,
+            "dns": nm_list(nm_get(run, "IP4.DNS", "device", "show", iface)), "pending": pending}
+
+
+def cmd_change(run, st: State, kind: str, iface: str, seconds: int, static: tuple | None) -> dict:
+    with st:
+        if st.load() is not None:
+            raise Fail("pending", 3)
+        dev = active(run, iface)
+        uuid = dev["uuid"]
+        settings = read_settings(run, uuid)
+        try:
+            settings_args(settings)          # a rollback must be able to write them back, else nothing changes
+        except Fail:
+            raise Fail("unsupported_current_settings", 3) from None
+        nonce = secrets.token_hex(16)
+        backup = {"nonce": nonce, "kind": kind, "uuid": uuid, "iface": iface, "created": time.time(),
+                  "deadline": time.time() + seconds, "address": static[0] if static else None,
+                  "settings": settings}
+        st.save(backup)
+        stop_timer(run)                      # a stale transient unit from an earlier run would block the name
+        try:
+            start_timer(run, seconds, nonce)
+        except Fail:
+            st.drop()
+            raise
+        if static:
+            addr, prefix, gw, dns = static
+            args = ["ipv4.method", "manual", "ipv4.addresses", f"{addr}/{prefix}", "ipv4.gateway", gw,
+                    "ipv4.dns", ",".join(dns), "ipv4.ignore-auto-dns", "yes"]
+        else:
+            args = list(DHCP_ARGS)
+        try:
+            modify(run, uuid, args)
+            if not bring_up(run, uuid):
+                raise Fail("activate_failed", 4)
+        except Fail as err:
+            try:
+                restore(run, backup)
+            except Fail:            # backup and timer stay: the timer tries again at the deadline, the boot unit too
+                raise Fail("restore_failed", 4) from None
+            stop_timer(run)
+            st.drop()
+            raise err
+        return {"nonce": nonce}
+
+
+def cmd_confirm(run, st: State, nonce: str) -> dict:
+    with st:
+        b = st.load()
+        if not b or b.get("nonce") != nonce:
+            raise Fail("not_pending", 3)
+        stop_timer(run)
+        st.drop()
+    return {"confirmed": True}
+
+
+def cmd_rollback(run, st: State, nonce: str | None) -> dict:
+    """``nonce`` None: at boot, whatever is pending."""
+    with st:
+        b = st.load()
+        if not b or (nonce is not None and not b.get("broken") and b.get("nonce") != nonce):
+            return {"rolled_back": False}
+        out = None
+        if not b.get("broken"):
+            try:
+                out = restore(run, b)
+            except Fail as e:
+                if e.code != "bad_backup":    # NetworkManager refused a good backup: it stays (revert, reset, boot)
+                    raise Fail("restore_failed", 4) from None
+        if out is None:                   # unreadable or tampered: it can never be restored, so DHCP, never stuck
+            return {"rolled_back": False, "fallback": "dhcp", "up": to_dhcp(run, st, b)}
+        if nonce is not None:
+            stop_timer(run)
+        st.drop()
+        return out
+
+
+def cmd_reset(run, st: State) -> dict:
+    with st:
+        b = st.load()
+        return {"reset": True, "up": to_dhcp(run, st, b)}
+
+
+def main(argv: list[str], run=default_run, state_dir: str = STATE_DIR) -> int:
+    st = State(state_dir)
+    try:
+        cmd, args = (argv[0], argv[1:]) if argv else ("", [])
+        if cmd == "status" and not args:
+            out = cmd_status(run, st)
+        elif cmd == "apply" and len(args) == 5:
+            iface = check_iface(args[0])
+            static = check_static(args[1], args[2], args[3])
+            out = cmd_change(run, st, "static", iface, check_seconds(args[4]), static)
+        elif cmd == "dhcp" and len(args) == 2:
+            out = cmd_change(run, st, "dhcp", check_iface(args[0]), check_seconds(args[1]), None)
+        elif cmd == "confirm" and len(args) == 1:
+            out = cmd_confirm(run, st, check_nonce(args[0]))
+        elif cmd == "rollback" and len(args) == 1:
+            out = cmd_rollback(run, st, check_nonce(args[0]))
+        elif cmd == "boot" and not args:
+            out = cmd_rollback(run, st, None)
+        elif cmd == "reset" and not args:
+            out = cmd_reset(run, st)
+        else:
+            raise Fail("usage", 2)
+    except Fail as e:
+        print(json.dumps({"error": e.code}))
+        return e.exit_code
+    print(json.dumps(out))
+    return 0
+
+
+if __name__ == "__main__":
+    if os.geteuid() != 0:
+        print(json.dumps({"error": "not_root"}))
+        sys.exit(5)
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,12 @@
+[Unit]
+Description=StadionUhr: look on GitHub for a newer version (installs nothing)
+After=network-online.target
+
+[Service]
+# One "git ls-remote". Exit 10 means "update available" and 1 means "GitHub not reachable": both are normal.
+Type=oneshot
+User=pi
+WorkingDirectory=/home/pi/StadionUhr
+ExecStart=/home/pi/StadionUhr/.venv/bin/stadionuhr update --check
+SuccessExitStatus=1 10
+TimeoutStartSec=2min

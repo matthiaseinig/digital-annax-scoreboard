@@ -1,0 +1,319 @@
+English | [Deutsch](API.de.md)
+
+# StadionUhr API for scripts and Claude (super admin)
+
+With an **API token** the operator controls the StadionUhr from their own computer on the rink network: no touch panel,
+no SSH, no PIN entry on every call. A token operates and configures the rink like the admin (upload and play songs,
+playlists and event music, lights, game modes, backup and restore without secrets). It applies to the single request
+only and needs no cookies. It never changes or reads credentials (see below).
+
+* **Create a token:** panel, Mehr (more) > Admin (PIN) > **API-Zugriff** (API access) > enter a name > Erstellen
+  (create). The token (`su_...`, 256 bits of randomness) is shown **exactly once**: copy it immediately. The StadionUhr
+  stores only a salted hash; a lost token cannot be shown again, only revoked and recreated.
+* **Revoke:** on the same page, takes effect at once. The list shows for each token when it was created and last used.
+* **Use:** send the header `Authorization: Bearer <token>` with every request. Tokens in the URL (`?token=...`) are
+  rejected (400) so they never end up in logs or the browser history, also in upper or lower case and
+  percent-encoded (`su%5F...`, `SU%5f...`, `su%255F...`); in the log these forms are masked to `su_***` as well.
+* **Security:** treat it like a password. Do not put it in chats, tickets or files in git; keep it in an environment
+  variable or a password manager on your computer. A wrong token gives 401; after 10 failed attempts in 60 s the
+  address is blocked for 60 s (429). Tokens appear in no log (they are masked to `su_***`). Every write request with a
+  token writes one log line `api write <method> <path> token=<name> status=<code>`, without content.
+* **Credentials only with the PIN:** everything that concerns security works only from the admin area unlocked with
+  the PIN (cookie), never with a token (403): unlocking the admin area, changing the PIN (which also needs the current
+  PIN), creating and revoking tokens, pairing phones (pairing link and QR code), creating or disabling the emergency
+  sheet, changing the address in the pairing link (`public_url`) and revoking pairings, downloading a backup with
+  secrets (`secrets=1`) and restoring secrets. A restore with a token never takes over the PIN, tokens, paired devices
+  or `public_url` from the file, whatever it contains; it keeps the current ones. Everything else works with the token.
+* The panel itself (touch screen, paired phones, cookies) works unchanged.
+
+## Getting started as the operator
+
+```sh
+# 1. Create a token in the panel (Admin > API-Zugriff), then on your computer:
+export STADIONUHR_URL=http://192.168.1.50:8080      # the address from Admin > System
+export STADIONUHR_TOKEN=su_...                        # the copied token
+
+# 2. Everything at a glance: game state, settings, modes, sound, lights, tokens
+curl -s -H "Authorization: Bearer $STADIONUHR_TOKEN" $STADIONUHR_URL/api/admin/state
+
+# 3. Upload a song
+curl -s -H "Authorization: Bearer $STADIONUHR_TOKEN" -F "files=@Einlauf.mp3" $STADIONUHR_URL/api/sound/library/upload
+
+# 4. Download a backup
+curl -s -H "Authorization: Bearer $STADIONUHR_TOKEN" -o backup.zip $STADIONUHR_URL/api/backup
+```
+
+### Command line `stadionuhr-api`
+
+Ships in the package (standard library only), reads `STADIONUHR_URL` and `STADIONUHR_TOKEN` from the environment and
+prints JSON. Without installing: `python -m stadionuhr.apiclient ...` in the repository.
+
+```sh
+stadionuhr-api state
+stadionuhr-api songs list
+stadionuhr-api songs upload Einlauf.mp3 Torhymne.mp3
+stadionuhr-api songs play song            # a tile ID, or a sound ID (32 hex characters)
+stadionuhr-api songs stop
+stadionuhr-api playlist list
+stadionuhr-api playlist set tor-heim --add-sounds <sound-id> --shuffle on
+stadionuhr-api playlist play einlauf
+stadionuhr-api event set goal_home tor-heim --auto on
+stadionuhr-api lights get
+stadionuhr-api lights set '{"auto": true, "times": {"celebration_s": 12}}'
+stadionuhr-api presets list
+stadionuhr-api backup                     # stadionuhr-backup.zip; --media includes all audio files
+stadionuhr-api restore stadionuhr-backup.zip
+stadionuhr-api call GET /api/sound/status # any other endpoint
+```
+
+Exit code 0 on success, 1 on an HTTP error (`HTTP <code>: <detail>` on stderr), 2 when the URL or token is missing or
+contains characters that are not allowed in a request (fixed message, the value is never printed). The client does not
+follow redirects (3xx), so the token never reaches another host; they end as an HTTP error.
+It ignores the proxy variables of the environment (`http_proxy`, `all_proxy` ...): the request goes directly to
+`STADIONUHR_URL`, the token never travels through a proxy.
+
+### With Claude
+
+Claude (Claude Code on your own computer on the rink network) needs only the two environment variables in its shell and
+this file. Example task: *"Read docs/API.md. STADIONUHR_URL and STADIONUHR_TOKEN are set. Upload the MP3s from
+~/Musik/Einlauf, create a playlist Einlauf and bind it to period_start."* Claude then uses `stadionuhr-api`
+or `curl` with `-H "Authorization: Bearer $STADIONUHR_TOKEN"`. Never copy the token itself into the chat: Claude reads it
+from the environment. For a task of limited duration, create a separate token and revoke it afterwards.
+
+The complete, machine-readable reference: `GET /openapi.json` (with a token) and the Swagger page `/docs` (in the browser
+with the admin area unlocked; the page loads Swagger UI from the internet, without internet it stays empty, `openapi.json`
+still works). For spectators on the rink network `/docs`, `/redoc` and `/openapi.json` are blocked (401).
+
+## Endpoint reference
+
+Roles: *public* (anyone on the LAN), *trainer* (a phone paired with the trainer QR, issue #29: only the routes marked
+*trainer* below, everything else, public routes included, is 403 `trainer_forbidden`), *operator* (panel, paired phone),
+*admin* (PIN-unlocked admin area or an API token),
+*admin session* (the PIN-unlocked admin area only). A token operates and configures the rink, but it never changes or
+reads security credentials: every *admin session* route answers 403 to a token. These are `POST /api/admin/unlock`
+(a request with a token never opens an admin session), `POST /api/admin/pin`, `POST /api/admin/tokens`,
+`DELETE /api/admin/tokens/{id}`, `GET /api/remote`, `GET /api/remote/qr.svg`, `POST /api/remote/revoke`,
+`POST /api/override` and `POST /api/override/disable` (the emergency sheet pairs devices),
+`GET`/`POST /api/eismeister/link` and `POST /api/eismeister/link/revoke` (the permanent Eismeister link, issue #66),
+`POST /api/eismeister/pairing` (a one-time operator pairing QR),
+`POST /api/system/net/static`, `/dhcp`, `/reset` and `/revert` (the Pi's own address),
+`POST /api/config` when it changes `public_url` (the host of the pairing link), and `GET /api/backup` /
+`POST /api/restore` with `secrets=1`. A query string carrying a token (by name, or a value shaped like a token in any
+case, percent-encoded at any depth) is 400. Errors are JSON
+`{"detail": ...}`; the sound, light and backup routes answer `{"detail": {"code": "...", "message": "<German text>"}}`.
+
+### Tokens and overview
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/admin/tokens` | admin | `[{id, name, created_at, last_used_at}]`, never a token or hash |
+| POST | `/api/admin/tokens` | admin session (PIN), not a token | `{name}` (1 to 40 chars) → `{id, name, created_at, last_used_at, token}`; the only time the token is shown. At most 20 tokens (409) |
+| DELETE | `/api/admin/tokens/{id}` | admin session (PIN), not a token | revoke, 404 if unknown |
+| POST | `/api/admin/pin` | admin session (PIN), not a token | `{current, new, repeat?}`: `new` 4 to 8 digits, `repeat` (optional) must equal `new` (422); a wrong `current` is 403 and counts towards the unlock lockout (5 in 30 s, then 429); every other admin session is closed; one audit log line with the client address, never a PIN |
+| GET | `/api/system/net` | admin | `{interface, type, connection, method, address, prefix, gateway, dns, pending, last, available, error, simulated, rollback_s}`; `pending.state`: applying, applied, stuck (the old settings did not come back), then once failed, confirmed, expired, reverted or reset; `last`: the latest finished change (matched by `id`) |
+| POST | `/api/system/net/static` | admin session (PIN), not a token | `{keep: true}` (pin the current DHCP lease) or `{address, prefix, gateway, dns: [..]}` (private IPv4, prefix 8 to 30, gateway in the subnet, 1 to 3 DNS) → 202 `{id, token, kind, address, deadline, rollback_s, confirm_urls, same_origin}`; rolled back after `rollback_s` (90) unless confirmed; 409 `pending` while a change waits or is stuck; 409 `clock_running` while the game clock runs |
+| POST | `/api/system/net/dhcp` | admin session (PIN), not a token | back to DHCP, same 202 answer and rollback; 409 `clock_running` |
+| POST | `/api/system/net/reset` | admin session (PIN), not a token | "Zurück zu DHCP" (back to DHCP) while a change is pending or stuck: DHCP at once, no timer → `{reset, up}`; 410 `not_pending` otherwise; 409 `clock_running` |
+| POST | `/api/system/net/revert` | admin session (PIN), not a token | "Rückgängig" (undo): restore the old settings now (pending or stuck) → `{rolled_back, fallback?}`; `fallback: "dhcp"` when the saved settings were unreadable; 502 `restore_failed` when NetworkManager refused (the settings were NOT restored) |
+| POST | `/api/system/net/confirm` | public, one-time token | body: the token (text/plain or `{token}`), at most 512 bytes (413 `too_large`), 60 requests per minute and client address (429 `too_many`); never from the Pi itself (403 `self_confirm`: loopback or one of its own addresses); a static change counts only when the request reaches the new address (409 `wrong_address`); the gateway must answer (409 `gateway_unreachable`); 410 after the deadline, or with the real error of a failed change; a second confirm of a kept change answers 200 again; answers with `Access-Control-Allow-Origin: *` |
+| GET | `/net-keep` | public | the page a phone opens from the touch panel's QR code (`/net-keep#<token>`): sends the token from the fragment |
+| GET | `/api/remote`, `/api/remote/qr.svg` | admin session (PIN), not a token | the one-time pairing link (`{url, expires_at, devices}`) and its QR code |
+| POST | `/api/remote/revoke` | admin session (PIN), not a token | `{id}` revokes one paired device, `{}` all |
+| GET | `/api/admin/state` | admin | `{state, config, custom_presets, presets, devices, tokens, sound, lights: {status, config}}` |
+| GET | `/api/session` | public, trainer | `{role, ...}`; with a token `role` is `admin`; a trainer gets `role: "trainer"` and `own_playlists` |
+| GET | `/openapi.json`, `/docs`, `/redoc` | admin | the generated reference; declares the `bearerAuth` scheme |
+
+### Game
+
+All game routes of the panel take the token too, for example `GET /api/state` (public), `POST /api/clock/start`,
+`/api/clock/stop`, `/api/score` `{team: "home"|"guest", delta}`, `/api/penalty/add`, `/api/preset` `{key}`,
+`/api/period/next`, `/api/reset`. See `/openapi.json` for bodies.
+
+`/api/penalty/edit` and `/api/penalty/clear` name the penalty by `slot` (0, 1: the board's rows) or by `pid` (#121): the
+stable id `[a, b]` of a penalty from the state's `home.queued_penalties[].pid` (the waiting penalties in queue order, the
+panel's third row "Reserve", which the board does not show). Give one of them, not both (400; `/api/penalty/clear` with
+neither ends the running penalty with the least time, as before). A `pid` that is not there any more (it ended) is a 409. A
+waiting penalty takes the same fields as a slot (`number`/`set_number`, `remaining`, `adjust`, `hold`, `name`); its time does
+not count until it moves into a free slot, and an edit of the time changes only the remaining time, exactly like a slot edit (the penalty's `length`, which decides whether a power-play goal releases it, stays; it starts with the edited remaining time when it moves up); time 0 or a
+clear removes it from the queue (a 2+2 with both minors). Such an edit is recorded like a slot edit, so a clock set back
+before it undoes it and a set forward does it again.
+
+### Sound (docs/SOUND.md)
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/sound/library` | operator, trainer | `{sounds: [{id, name, ext, size, duration_ms, title, artist, album, added_at, used_by: [tile ids]}], free_bytes}` |
+| POST | `/api/sound/library/upload` | operator, trainer | multipart, field `files` (repeatable). mp3, ogg, wav, m4a, flac by magic bytes; 50 MB per file, 50 files and 256 MB per request → `{added, rejected}` |
+| POST | `/api/sound/library/zip` | operator | multipart, field `file`, a ZIP of audio files (300 MB) |
+| PATCH | `/api/sound/library/{id}` | operator | `{name}` |
+| DELETE | `/api/sound/library/{id}` | admin | 409 `in_use` with `usages` while a tile uses it |
+| GET | `/api/sound/library/{id}/file` | operator | the audio file |
+| POST | `/api/sound/library/{id}/play` | operator | plays the first tile that uses the sound (music tiles first); 409 `no_tile` when none does |
+| POST | `/api/sound/play` | operator | `{tile_id}` |
+| POST | `/api/sound/stop` | operator, trainer (layer `music` only) | `{layer: music|effects|all}` |
+| POST | `/api/sound/play_event` | operator | `{event}` |
+| POST | `/api/sound/volume` | operator, trainer | `{master?, music?, mode?}` 0..1; a trainer tags only `training`, `free`, `figure` or "" |
+| GET | `/api/sound/status` | operator, trainer | snapshot: playing, locked, volume, Spotify |
+| GET/PUT | `/api/sound/board` | operator / admin | the whole board (tiles, playlists, events), PUT replaces it (2 MB); every write keeps a copy in `<data>/backups` |
+| GET | `/api/sound/playlists` | operator, trainer | list |
+| POST | `/api/sound/playlists` | operator, trainer | `{name}`; a trainer's list is its own. 409 `too_many` for a trainer at 5 own lists per phone, at 20 trainer lists in total, or when the list would leave fewer than 20 of the board's 60 playlist slots free for the operators; ids an operator deleted or a board restore dropped do not count |
+| PUT | `/api/sound/playlists/{id}` | operator, trainer (own lists only, else 403; 409 `in_use` when bound to a game event; 404 `not_found` when the list is gone, which also ends the ownership) | `{name?, tile_ids?, add_sound_ids?, shuffle?, repeat?}` |
+| DELETE | `/api/sound/playlists/{id}` | operator, trainer (own lists only; 409 `in_use` when bound to a game event; 404 `not_found` when already gone) | whoever deletes a list, no trainer owns it afterwards |
+| PUT | `/api/sound/events/{event}` | operator | `{playlist_id or null, auto?}`; events: `goal_home`, `goal_guest`, `penalty_home`, `penalty_guest`, `timeout_home`, `timeout_guest`, `period_start`, `period_end`, `game_end`, `intermission`, `stoppage` |
+| POST | `/api/sound/player/play` | operator, trainer (no USB queue) | `{playlist_id}` or a USB queue; `/player/pause`, `/player/next`, `/player/prev` |
+| GET/PUT | `/api/sound/settings` | admin | output device, duck level, stoppage delay |
+| GET | `/api/sound/backups`, POST `/api/sound/backups/restore` | admin | the automatic board copies |
+
+### Lights (docs/LIGHTS.md)
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/light/config` | operator | settings plus roles, default labels, time limits |
+| PUT | `/api/light/config` | operator (`auto`, `home_starts_left`) / admin (the rest) | partial: `pc`, `mapping`, `times`, `ot_side`, `home_celebration`, `home_goal_light`, `guest_goal_light`, `presets`, `scenes`, `entrance` |
+| GET | `/api/light/status`, `/api/light/buttons` | operator | connection, project, buttons |
+| POST | `/api/light/press` | operator | `{uuid or role, on?}` |
+| POST | `/api/light/off`, `/api/light/reconnect` | operator | |
+| POST | `/api/light/discover`, `/api/light/test` | admin | |
+| GET, POST | `/api/light/hall` | operator, trainer | the hall light (Shelly): status; POST `{on}` switches it |
+
+### Trainer phone (issue #29, stadionuhr/trainer.py)
+
+A trainer's writes (except its own playlists) answer 409 `trainer_busy` while a game, Eisdisco, Gott-Modus or a test game
+holds the board; Gott-Modus and a test game also while Training, Freier Lauf or Eiskunstlauf runs. `own_playlists` in
+`GET /api/session` lists only the trainer's lists that are still on the board. Pages for a trainer: `/` and `/panel` redirect to `/trainer`; the `/panel/` and `/i18n/` assets load.
+
+Home-screen app (issue #75): the trainer page links a manifest and icons, so it can be added to the home screen. iOS
+standalone apps keep their own cookies, so each trainer device owns an app link `/t/app/<token>` (random 256 bit, only the hash
+is on the device record, revoked with the device in Admin > Fernbedienung); the manifest's `start_url` is that link, which
+pairs the installed app as the same device. Pairing again gives a new device and a new link. No service worker: nothing is cached offline.
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| POST | `/api/trainer/pairing` | operator login (403 for a trainer and an API token), same origin | a fresh one-time QR: `{url, expires_at, qr}` (`qr`: SVG), 10 minutes, `no-store` |
+| GET | `/t/{token}` | public, one-time token | pairs the phone as trainer (cookie `su_op`), 303 to `/trainer`; 410 when expired or used |
+| GET | `/e/{token}` | public, secret token | the permanent Eismeister link (issue #66, Admin > Fernbedienung): pairs the browser as an operator device (`via: "eismeister"`, never admin, cookie `su_op`), 303 to `/panel#eismeister`; 404 for a wrong token, 429 after 5 wrong ones per address; `no-store`, no referrer, masked in the access log. Not an API token (`Authorization: Bearer` takes `su_` tokens only) |
+| POST | `/api/eismeister/link` | PIN-unlocked admin (403 for a token), same origin | creates or replaces the link: `{url, qr, active, info, devices, revoked}`, the only response with the token (256 bit, only a salted HMAC is stored); the old link's devices are revoked |
+| GET | `/api/eismeister/link` | PIN-unlocked admin | `{active, info, devices}`, never the token |
+| POST | `/api/eismeister/link/revoke` | PIN-unlocked admin, same origin | removes the link and the devices it paired |
+| POST | `/api/eismeister/pairing` | PIN-unlocked admin (403 for a token and a trainer, 401 otherwise), same origin | a one-time operator pairing QR `{url, expires_at, qr}` (the `/r/` code), 10 minutes, `no-store` ("Gerät koppeln" (pair device) > Eismeister (ice rink attendant); the dialog asks for the PIN first) |
+| GET | `/trainer` | public page | the trainer page (a viewer sees how to pair). A trainer phone paired before #75 gets its app link cookie `su_app` here, once |
+| GET | `/t/app/{token}` | the app link token of one trainer device (issue #75) | the home-screen app's start URL: sets `su_op` (and `su_app`) to that token, same device record and role trainer, 303 to `/trainer`; 410 for an unknown token or a revoked device. `no-store`, `no-referrer`; the token is masked in the access log (`/t/app/***`) and never returned by the API (the device list shows only `app_link: true`) |
+| GET | `/trainer/manifest.webmanifest` | public | the web app manifest (`application/manifest+json`, `no-store`, standalone, icons under `/panel/pwa/`). `start_url` is `/t/app/<token>` only when the request has a trainer cookie and an `su_app` cookie that is that device's token, else `/trainer` |
+| GET | `/e/app/{token}` | the app link token of one Eismeister or paired operator device (issue #75) | the Eismeister home-screen app's start URL: sets `su_op` (and `su_app`) to that token, same device record, never admin, 303 to `/panel#eismeister` (an Eismeister-link device) or `/panel` (a plain operator device); 410 for an unknown token, a revoked device or a replaced or revoked Eismeister link. A browser holding the cookie of another device gets a confirm page (`strict-origin`, `frame-ancestors 'none'`) whose button POSTs the same path. `no-store`, `no-referrer`; masked in the access log (`/e/app/***`), never returned by the API (the device list shows only `app_link: true`) |
+| POST | `/e/app/{token}` | the app link token, same origin | the confirmed switch of the confirm page: as the GET, 410 for a bad token |
+| POST | `/api/eismeister/app` | operator (a paired device cookie; 401 viewer, 403 trainer, 403 cross-origin), no API token | called once per page load by the panel (app.js, any page): makes the device's app link on first use and sets `su_app` (a fresh max-age on every call). `{app: bool}`, never the token; `{app: false}` for the board's own panel and for an emergency device |
+| GET | `/eismeister/manifest.webmanifest` | public | the web app manifest of the panel app (name `StadionUhr`, id `/panel`; linked from `panel.html` with `crossorigin="use-credentials"`; `no-store`, standalone, same icons). `start_url` is `/e/app/<token>` only when the request has an operator device cookie and an `su_app` cookie that is that device's token, else `/panel`. The modes (Freier Lauf, Eiskunstlauf, Training, Eisdisco) are started with the existing `POST /api/disco`; an operator device may already do that, so nothing new is needed there |
+| POST | `/api/trainer/training` | trainer only (401 viewer, 403 operator, admin and API token) | "Training starten": starts Training only on an idle board (no mode, no game, nothing touched, not Gott-Modus or a test game), else 409 `trainer_busy` with the reason in `message`. Returns the state |
+| POST | `/api/disco` | operator, trainer | `{active, kind}`; a trainer: `training`, `free`, `figure` only (403), starts only from an untouched board (409 `trainer_busy`) |
+| GET | `/api/state`, WebSocket `/ws` | public, trainer | the state; a trainer's `horn_hold` is answered `horn_hold_ended` (`operator`) |
+
+### Game modes (presets)
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/presets` | public | built-in and custom |
+| GET, PUT | `/api/mode-memory` | operator, trainer (PUT: a playlist for `training`, `free` or `figure` only) | what the running mode remembers (`{mode, playlist, volume}`); PUT `{playlist}` or `{scene}` (one of them, optional `mode` = the mode the panel is in, "" none) stores a pick; the volume route takes the same optional `mode`. Restored at the next mode start (docs/SPEC.md 4.9) |
+| GET | `/api/presets/custom`, `/api/presets/custom/{key}` | operator | |
+| POST | `/api/presets/custom` | operator | create (`key` omitted) or replace (`key` of a custom mode): `{label, periods, period_minutes, intermission_minutes?, ...}` |
+| DELETE | `/api/presets/custom/{key}` | operator | |
+| GET/POST | `/api/config` | operator / admin | language, default preset, screensaver (`screensaver_minutes`, 0..120, 0 = off), display rotation (`display_rotation`, exactly 0, 90, 180 or 270, default 0; turns the panel picture with `wlr-randr`; every save applies it again, the answer carries `warnings: ["display_rotation_not_applied"]` when the session was not reachable, the value is saved and retried), display off (`display_off_minutes`, integer 0..240, default 30, 0 = never), idle clock, TX. Changing `public_url` (the host of the pairing link) needs the admin session (403 for a token); sending the current value is allowed |
+| POST | `/api/display` | kiosk itself or PIN-unlocked admin area | `{on: bool}`: switch the local panel display (DPMS via `wlopm`, else the backlight). Idempotent. 200 `{supported, ok, on, method}` (`supported: false` on a machine without a display, nothing is run); 502 `display_failed` when the switch failed; 403 for a paired phone, an API token or another site. The server also switches the display on at every start |
+| POST | `/api/display/rotation` | kiosk itself or PIN-unlocked admin area | no body: apply the saved `display_rotation` now (called by the kiosk launcher before Chromium starts). 200 `{display_rotation, applied}`; 403 like `/api/display` |
+
+### hockey-online relay link (stadionuhr/horelay, slice P2a)
+
+The StadionUhr as the remote timekeeper of [hockey-online](https://hockeyonline.app) (a separate app): it connects as the timekeeper device through a relay.
+While paired it sends the P1 journal's period start and end entries (with the journal's `suj_` ids) and the clock anchor; when the relay speaks tk.v2 (the Pi offers `tk.v2, tk.v1`; the welcome's `v` says which) also goals, penalties, timeouts and goalkeeper changes (`goal.mark`, `goal.revoke`, `penalty.start`, `penalty.correct`, `penalty.end`, `timeout`, `goalie.change`; hockey-online docs/architecture/tk-relay-protocol.md 4.2a). On a tk.v1 relay these wait in the outbox. A `goal.revoke` goes out only when the board really took that goal back (it names the goal the board removed; nothing removed, as for a goal of an earlier period or a typed score, sends nothing). A `penalty.correct` carries `target`, `gs` (the game second of the edit), `number` (when changed) and `rowEnds` (when the time changed): the ends the board shows after the edit in game seconds, one value for a single row or a 2+2 in its second minor, two (end of minor 1, end of minor 2) for a 2+2 in its first minor; a resend is byte-identical (stored with the journal entry). A waiting penalty (the reserve row, edited by `pid`) sends the same: `penalty.correct` with `number` and `penalty.end`, both by the `target` of its `penalty.start`; it has no row end yet, so a time edit while it waits sends no `rowEnds` (and nothing when the time is all that changed). A correction, end or revoke of something the link never carried is not sent. Not sent to hockey-online at all (they stay local): the "undo release" banner (`penalty.unrelease`), the goalkeeper change's 10 s undo, the Verlauf's time, team and number corrections and deletes (`row.correct`, `row.delete`), the scorer and assists, the 10-minute rows (`misconduct.*`; a 2+10 goes as one `penalty.start` of kind 2+10), a typed score, a timeout cancel and `penalty.set`. A restart or a restored game forgets which `penalty.start` a running penalty belongs to: its later edits and ends are not sent (a warning is logged once). Not paired it does nothing. Test games may use it. The panel's HockeyOnline sheet pairs and disconnects (section "Remote-Punktrichter").
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| POST | `/api/ho/relay/pair` | operator login (403 for an API token), same origin | `{code}` (the scorekeeper's 8-character code, `XXXX-XXXX`); answers the status. 422 `bad_code`/`bad_body`, 404 `code_unknown`, 409 `already_paired`, 429 `rate_limited`, 503 `unreachable`/`relay_off` |
+| POST | `/api/ho/relay/unpair` | operator login (403 for an API token), same origin | "Stadionuhr trennen": the status plus `end_confirmed` / `end_pending` (offline: sent once reachable); a link the relay never answered, or one parked as `wrong_link`, is dropped locally (both false) |
+| GET | `/api/ho/relay/status` | operator | `state` (unpaired, connecting, online, offline, ending, ended, wrong_link: three welcomes named another link, no more connects until paired again or unpaired; the token stays), `pending` (entries not delivered yet), scorekeeper online, mode, clock sync, entries with their state. Never the token |
+
+### hockeydata key (stadionuhr/api_hdkey.py)
+
+The API key of the team search. Precedence: the key set in Admin > System, else the environment variable
+`STADIONUHR_HD_KEY`, else the key built into the code. Write-only: no route returns it, and no refusal quotes the body.
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/hd/key` | admin | `{source: "admin" \| "env" \| "builtin" \| null, last4, rejected}`; `last4` only for a key of 12 or more characters |
+| POST | `/api/hd/key` | admin session (403 for a token), same origin | JSON, at most 1 KB: `{"key": "<8 to 128 printable ASCII, no spaces>"}` sets or replaces, `""` or `null` removes (whitespace only is `bad_key`); 422 `bad_body` / `bad_key`; 500 `write_failed` (config.json not writable) |
+| POST | `/api/hd/key/test` | admin session, same origin | one Standings request with the current key, at most every 10 s: `{ok, code: ok \| rejected \| no_key \| busy \| unreachable \| too_soon, source}` |
+
+### Shutdown (issue #72, stadionuhr/api_system.py)
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/system/shutdown` | operator | `{allowed, state, game_on_board, clock_running}`; `allowed` is true only for the panel itself (trusted host) or a PIN-unlocked admin session; `state`: `idle`, `saving`, `powering_off`, `failed` |
+| POST | `/api/system/shutdown` | the panel itself or an admin session; never a trainer, a paired remote without the PIN, an API token (403 `not_allowed`), same origin | `{"confirm": true, "force"?: true}` (400 `not_confirmed` without `confirm`). Autosave, `sync`, log sync (`stadionuhr-logsync.service`, failure ignored), then `systemctl poweroff` 3 s later. 409 `clock_running` / `game_on_board` unless `force` is true; 409 `update_running` (never overridden); 202 `{started, state}`. A second call while it runs answers 202 again |
+
+`GET /api/state` carries `shutdown`: `null`, `"saving"` or `"powering_off"` (every panel shows the black "Wird heruntergefahren" screen,
+the screensaver gives way and the display is switched on), `"failed"` after a power-off that did not work (the panels drop the screen and say so).
+`POST /api/system/update/install` answers 409 `shutting_down` while a shutdown runs.
+
+### Saved game (Start page "Spiel fortsetzen", resume game)
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/game/saved` | operator | the autosave summary: `home`, `guest` (goals), `home_name`, `home_short`, `guest_name`, `guest_short` (stored in the save; an older save falls back to the current names), `period`, `periods`, `phase`, `clock`, `preset`, `preset_label`, `saved_at` (epoch s of the last activity), `on_board` (a game is on the board); `null` without a save. 404 and the save is moved to `game.discarded.json` when its last activity is more than 4 h ago (`SAVED_MAX_AGE_S`), only if all of these hold: `saved_synced` is true in the save (the clock was synchronised when it was written; older saves and saves written before NTP are never judged by age), the clock is synchronised now, the saved time is not in the future, and no game is on the board (a paused game is in use) |
+| DELETE | `/api/game/saved` | operator or API token, same origin (not a trainer) | "Verwerfen": moves the autosave to `game.discarded.json` (one file, an older one is overwritten; no UI to get it back) -> `{discarded: true}`, 404 without a save. A game on the board stays there and is saved again on its next change |
+| POST | `/api/game/restore` | operator | loads the autosave (404 without one, or when it is discarded as stale, see above) |
+
+### Backup and restore
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/backup` | admin; with `secrets=1` admin session (PIN) | a ZIP, streamed. `?media=1` adds `sounds/index.json` and every audio file. `?secrets=1&confirm=export-secrets` adds the secret sections (403 for a token) |
+| POST | `/api/restore` | admin; with `secrets=1` admin session (PIN) | body: the ZIP (`Content-Type: application/zip`, at most 1 GiB). `?secrets=1&confirm=export-secrets` imports secret sections from a bundle that has them (403 for a token). `?confirm_tx_on_start=1` is needed when the bundle switches `tx_on_start` on |
+
+The ZIP holds `manifest.json` (format `stadionuhr-backup`, version 1, created, flags, size and SHA-256 of every member)
+and only these members: `config.json`, `soundboard.json` (tiles, playlists, event bindings), `sound-settings.json`
+(output device, duck level, stoppage delay, volume), `lights-settings.json`, `lights-owned.json`, `teams.json` (team
+library), `crests/<id>.png|svg`, `logo.png|svg` and, with media, `sounds/index.json` and `sounds/<id>.<ext>`. Custom game
+modes are part of `config.json`.
+
+**Secrets** are never exported by default. They are exactly the listed top-level sections of `config.json`: `pin` (the
+admin PIN hash), `api_tokens` (token hashes), `devices` (paired devices with their token hashes), and the reserved
+names `override`, `override_code`, `override_pin`, plus `hd_key` (the hockeydata key set in Admin; an older
+`hockeydata_key` is restored as `hd_key`), `shelly_pass`, `eisplan` and `ho_relay` (the hockey-online relay link with its
+pi token). Nothing else is secret, whatever its
+name or content says: custom modes named "Salt Lake Cup", "Token Turnier" or "Hash" are normal configuration and are
+exported and restored like any other mode (also as `default_preset`). Spotify
+credentials, a hockeydata key from the environment variable or the code, and `game.json` (the running game) are never part of a backup.
+
+**Restore** is refused while the game clock runs (409 `clock_running`). Before anything changes, every member is
+checked: names from the list only (exact match: no paths, no `..`, no trailing newline, no symlinks, no duplicates),
+size limits, every member readable (a bad CRC, an encrypted member, an unknown compression method or a local header
+name that differs from the directory is 422), the manifest checksums, the JSON shape, PNG/SVG and audio magic bytes, safe
+SVG, `teams.json` against the team routes (every entry an object with a name of 1 to 48 characters, a short name of
+at most 5, a `#rrggbb` colour, a crest id or null, boolean flags, a number for `used_at`, no other fields, at most 200
+entries), and `config.json` against the same limits as the routes that write it (`/api/config`, custom modes, teams,
+and the secret records): an unknown section, a value out of range or a `default_preset` that names no mode is 422. A failed
+check is 422 `bad_backup` (413 `too_large`) and nothing is touched. A `config.json` from before 2026-11-23 may still carry
+`tx_on_start`: it is accepted and ignored (TX is always on, there is no switch and no confirmation). Then the game clock is held stopped until the restore is done (`POST /api/clock/start`,
+`/api/clock/toggle` and the remote start command answer 409), the current state is saved automatically to
+`<data>/backups/config-<UTC>.zip` (with secrets, it stays on the Pi; the newest 10 are kept) and the sections are
+applied through their owners: missing audio files are added (new ids, the board is rewired to them; existing sounds are
+never deleted), the board, sound settings, light settings, team library, crests (added), logo, then `config.json`.
+Secret sections of the current config are kept unless the request comes from the PIN-unlocked admin area, says
+`secrets=1&confirm=export-secrets` and the bundle carries them; a token restore always keeps them. `public_url` is
+applied only by a restore from the PIN-unlocked admin area; a token restore keeps the current value (or its absence)
+and names it in `kept`. If a step fails, the automatic backup is applied again store by store, with the rights of the
+failed restore: its secrets come back only if the failed restore imported secrets (a token revoked or a PIN changed
+while a token restore ran stays revoked or changed), its `public_url` only if it came from the admin area. What the
+automatic backup did not have is removed (a team library file that
+did not exist, crests and audio files the failed restore added). The answer is 500 `restore_failed` with
+`rolled_back` (true only if every store came back) and `not_rolled_back` (the stores that did not, e.g. `["lights"]`).
+`lights-owned.json` is not restored (runtime state of the Daslight buttons).
+
+Answer: `{ok, auto_backup, changed: {media?, soundboard, sound_settings, lights, teams, crests, logo, config}, config_keys,
+secrets: "kept"|"imported"|"none", kept, media: {added, present, rejected}|null, skipped, warnings,
+restart_recommended}`. `kept` lists the `config.json` sections of the bundle that this restore was not allowed to apply
+and that differ from the current value (secret sections without `secrets=1`, `public_url` with a token). `restart_recommended` is true when `default_preset` changed (it is read at start).
+
+```sh
+curl -s -H "Authorization: Bearer $STADIONUHR_TOKEN" -H "Content-Type: application/zip" \
+     --data-binary @backup.zip $STADIONUHR_URL/api/restore
+```

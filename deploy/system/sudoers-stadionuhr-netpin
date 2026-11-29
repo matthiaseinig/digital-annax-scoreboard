@@ -1,0 +1,4 @@
+# StadionUhr: the service user may run the network helper as root, nothing else (deploy/netpin-helper validates
+# every argument: IPv4 in a private range, prefix 8 to 30, gateway inside the subnet, DNS IPv4, fixed commands).
+# Installed by deploy/install-units.sh to /etc/sudoers.d/stadionuhr-netpin (0440, checked with visudo -cf first).
+__USER__ ALL=(root) NOPASSWD: /usr/local/lib/stadionuhr/netpin-helper

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 460" width="920" height="460" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
+  <title id="t">Everything that connects to the StadionUhr</title>
+  <desc id="d">The StadionUhr in the middle. Wires to the ANNAX scoreboard. On the rink network: the Daslight laptop, the Shelly relay, phones for trainer, operator and Bluetooth. Out to the internet: hockey-online relay, Eisplan calendar feed and update check. Audio goes out of the USB adapter to the hall mixer.</desc>
+  <rect width="920" height="460" fill="#ffffff"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2937"/></marker>
+  </defs>
+
+  <!-- centre -->
+  <rect x="350" y="170" width="220" height="120" rx="12" fill="#e8f0fe" stroke="#1f2937" stroke-width="2.5"/>
+  <text x="460" y="215" text-anchor="middle" font-size="20" font-weight="bold" fill="#111827">StadionUhr</text>
+  <text x="460" y="238" text-anchor="middle" font-size="12" fill="#374151">Raspberry Pi 4 + touch display</text>
+  <text x="460" y="256" text-anchor="middle" font-size="12" fill="#374151">http://&lt;hostname&gt;.local:8080</text>
+
+  <!-- scoreboard (wires) -->
+  <rect x="20" y="40" width="210" height="80" rx="8" fill="#dcfce7" stroke="#166534" stroke-width="2"/>
+  <text x="125" y="72" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">ANNAX scoreboard</text>
+  <text x="125" y="92" text-anchor="middle" font-size="12" fill="#374151">XP and XD sockets</text>
+  <text x="125" y="108" text-anchor="middle" font-size="11" fill="#374151">RS-485, 9600 baud</text>
+  <path d="M350,195 L230,95" stroke="#166534" stroke-width="3" fill="none" marker-end="url(#a)"/>
+  <text x="262" y="132" font-size="11" fill="#166534" transform="rotate(40 262 132)">2 cables</text>
+
+  <!-- audio -->
+  <rect x="20" y="340" width="210" height="80" rx="8" fill="#fef3c7" stroke="#92400e" stroke-width="2"/>
+  <text x="125" y="372" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Hall mixer</text>
+  <text x="125" y="392" text-anchor="middle" font-size="12" fill="#374151">USB audio adapter, 3.5 mm to RCA</text>
+  <path d="M350,270 L230,380" stroke="#92400e" stroke-width="3" fill="none" marker-end="url(#a)"/>
+  <text x="250" y="342" font-size="11" fill="#92400e" transform="rotate(-42 250 342)">cable</text>
+
+  <!-- rink network box -->
+  <rect x="640" y="20" width="262" height="270" rx="12" fill="#f3f4f6" stroke="#6b7280" stroke-width="2" stroke-dasharray="8 5"/>
+  <text x="771" y="44" text-anchor="middle" font-size="13" font-weight="bold" fill="#374151">Rink network (Wi-Fi or LAN)</text>
+  <rect x="660" y="60" width="222" height="52" rx="6" fill="#ede9fe" stroke="#5b21b6"/>
+  <text x="771" y="82" text-anchor="middle" font-size="13" font-weight="bold" fill="#111827">Daslight laptop</text>
+  <text x="771" y="100" text-anchor="middle" font-size="11" fill="#374151">show lights, same subnet</text>
+  <rect x="660" y="122" width="222" height="52" rx="6" fill="#ede9fe" stroke="#5b21b6"/>
+  <text x="771" y="144" text-anchor="middle" font-size="13" font-weight="bold" fill="#111827">Shelly relay</text>
+  <text x="771" y="162" text-anchor="middle" font-size="11" fill="#374151">hall light, fixed address, webhook</text>
+  <rect x="660" y="184" width="222" height="90" rx="6" fill="#ffedd5" stroke="#9a3412"/>
+  <text x="771" y="206" text-anchor="middle" font-size="13" font-weight="bold" fill="#111827">Phones and laptops</text>
+  <text x="771" y="224" text-anchor="middle" font-size="11" fill="#374151">trainer page, operator (QR pairing),</text>
+  <text x="771" y="240" text-anchor="middle" font-size="11" fill="#374151">emergency sheet, scripts with a token,</text>
+  <text x="771" y="256" text-anchor="middle" font-size="11" fill="#374151">live board for viewers</text>
+  <path d="M570,230 L640,230" stroke="#1f2937" stroke-width="3" fill="none" marker-end="url(#a)" marker-start="url(#a)"/>
+
+  <!-- bluetooth -->
+  <rect x="640" y="320" width="262" height="100" rx="8" fill="#e0f2fe" stroke="#075985" stroke-width="2"/>
+  <text x="771" y="348" text-anchor="middle" font-size="14" font-weight="bold" fill="#111827">Phone as music source</text>
+  <text x="771" y="368" text-anchor="middle" font-size="12" fill="#374151">Bluetooth A2DP, the Pi is the</text>
+  <text x="771" y="384" text-anchor="middle" font-size="12" fill="#374151">speaker named "Stadion"</text>
+  <text x="771" y="404" text-anchor="middle" font-size="11" fill="#374151">pair at the panel only</text>
+  <path d="M650,330 L570,270" stroke="#075985" stroke-width="3" fill="none" marker-end="url(#a)" stroke-dasharray="3 5"/>
+
+  <!-- internet -->
+  <rect x="330" y="340" width="260" height="100" rx="12" fill="#fce7f3" stroke="#9d174d" stroke-width="2" stroke-dasharray="8 5"/>
+  <text x="460" y="362" text-anchor="middle" font-size="13" font-weight="bold" fill="#374151">Internet (outgoing only)</text>
+  <text x="460" y="384" text-anchor="middle" font-size="12" fill="#111827">hockey-online relay and game routes</text>
+  <text x="460" y="402" text-anchor="middle" font-size="12" fill="#111827">Eisplan calendar feed (ICS)</text>
+  <text x="460" y="420" text-anchor="middle" font-size="12" fill="#111827">release check (GitHub), NTP time</text>
+  <path d="M460,290 L460,340" stroke="#9d174d" stroke-width="3" fill="none" marker-end="url(#a)"/>
+
+  <text x="20" y="450" font-size="11" fill="#374151">Nothing from the internet connects in. Placeholders only: use your own addresses.</text>
+</svg>

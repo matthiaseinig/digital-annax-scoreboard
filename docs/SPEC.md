@@ -1,0 +1,763 @@
+# StadionUhr Specification
+
+Status: 2026-11-20, release 0.2.0. Collects everything known about the installation, the protocol and the
+software. Protocol details and open measurements are in [PROTOCOL.md](PROTOCOL.md).
+
+## 1. Goal
+
+Replace or complement the ANNAX controllers with a Raspberry Pi that operates the existing scoreboard.
+Operation runs through a web UI on any device in the local network. Later, the Pi syncs with hockey-online
+so the scorekeeper's game data drives the board.
+
+Ground rules:
+
+1. The board must not be damaged or disrupted in game operation.
+2. Transmitting is on at every start, for everyone, the same as `--enable-tx --auto-send` (design decision:
+   the TX switch is removed entirely; a stored `tx_on_start` in an older `config.json` is ignored and dropped at the next
+   write). After an app update restart (`resume.py`, docs/UPDATING.md) the Pi transmits again like after a
+   normal start, whatever the marker saved. The runtime switch "An die Tafel senden" (Admin, System) still turns sending
+   off until the next start. Only connect the Pi to the board with the original controller unplugged.
+3. Effects stay close to the original telegram rate (at most 4 per second, auto-stop after 60 s).
+
+## 2. Installation
+
+### 2.1 Board
+
+ANNAX board in the ice rink, about 1990s.
+
+| Area | Content | Digits |
+|---|---|---|
+| Center top | Game clock mm:ss | 4 |
+| Center | "HEIM ANNAX GAST" label | |
+| Center bottom | Score home, period, score guest | 1+2, 1 small, 1+2 (hundreds digit shows only "1") |
+| Left and right, top | "10 Min" indicator with dot blocks | lamp |
+| Left and right, middle and bottom | Two penalty rows per team | 2 each |
+
+Penalty rows show "2" for 2 minutes, "5" for 5 minutes, and count the seconds down under one minute.
+The period digit is small and shows 1, 2 or 3 in practice (0 to 9 possible).
+
+### 2.2 Controllers
+
+Each controller has its own cable to the board (6-pin round connector, Lumberg SV60 family suspected,
+labeled "ANZEIGE/BOARD").
+
+**ANNAX 280XP, black, clock and score.** (The manufacturer key chart from the case lid is not published; the keys are listed below and in docs/PROTOCOL.md.)
+
+| Key | Function | Key | Function |
+|---|---|---|---|
+| T1 | Löschen (clear) | T9 | Auszeit HEIM (timeout home) |
+| T2 | Sportart (sport mode) | T10 | Spielabschnitt (period) |
+| T3 | Vorwärts/Rückwärts (direction) | T11 | Auszeit GAST (timeout guest) |
+| T4 | Normalzeit (standard length) | T12 | Aufschlag GAST (serve guest) |
+| T5 | Minuten (set minutes) | T13 | Ergebnis HEIM (score home) |
+| T6 | Sekunden (set seconds) | T14 | Ergebnis GAST (score guest) |
+| T7 | Hupe (horn) | T15 | Start/Stop |
+| T8 | Aufschlag HEIM (serve home) | SHIFT | second function, e.g. score minus 1 |
+
+**ANNAX XD 280, red, penalties.** Sport selector (Handball, Basketball, Volleyball, Eishockey, Tennis,
+Manuell ST, Manuell SP, Extern), SHIFT, a time row 30", 35", 45", 60", a minutes row 2, 3, 4, 5, 10
+("2-Min", "5-Min", "10-Min"), numeric keypad, four keys per team (T16 to T19 home, T12 to T15 guest) next to
+the LED fields.
+
+![XD 280 keys](photos/xd280-keys.jpg)
+
+Operating manual "STRAFZEITEN - ANNAX XD" (key sequences):
+
+| Step | Keys |
+|---|---|
+| Start | Diode plug (XD) into socket A, program switch B to EISHOCKEY, entry key T10 (*): red program lamp on |
+| Enter penalty | Only while the game clock is stopped |
+| Home 2 / 5 min | T18 or T19 (row), then T6 (2-Min) or T8 (5-Min) |
+| Home 10 min | T16 or T17 (row), then T9 (10-Min) |
+| Guest 2 / 5 min | T14 or T15, then T6 or T8 |
+| Guest 10 min | T12 or T13, then T9 |
+| Countdown | Penalties count down while the clock on the XP 280 runs. Under 1 minute seconds are shown, otherwise minutes only |
+| 2+2 | Each row takes two penalties. When the first ends or is deleted, the second shows automatically |
+| Delete | Row key (T12 to T19) together with SHIFT (T1) |
+| Switch off | Program switch to x, press SHIFT |
+
+Conclusions: two 2/5-min rows and two 10-min rows per team, no player numbers on the board. The penalty
+countdown follows the XP 280 clock although the XD has its own cable, so the board most likely counts penalties
+itself. To be confirmed by the signal assistant (XD plan, group "Countdown").
+
+Photos of the connectors and the plug pinout: [annax/connections.md](annax/connections.md).
+
+### 2.3 Interface hardware
+
+* RS-485, about 5 V differential, 9600 baud 8-N-1.
+* MAX485 transceiver to TTL, Pi UART `/dev/serial0`.
+* Game operation is send only: DE/RE tied to transmit, no GPIO (2026-11-21). Receiving was used only for the
+  captures. `--de-pin` remains available for wiring that switches DE via GPIO.
+* A and B were swapped in the first capture, so the received bits are inverted. Next capture with A/B
+  swapped back. The byte values in `captures/2026-11-19_daten2.md` are therefore the inverted view.
+* Still to measure: line state with no controller connected (idle level, bias, termination).
+* A second interface (for example a USB-RS485 adapter) is needed for the XD 280 cable.
+
+## 3. Protocol
+
+Summary. Full detail, confidence levels and the test plan: [PROTOCOL.md](PROTOCOL.md).
+
+* Two telegram types on the XP line: `0x4F` time (every second while running, sent twice), `0xA7` score (on change).
+* All telegrams end with `0xF9`.
+* Digit bytes: `0x81 | (~d & 0xF) << 1`, `0x81` = blank.
+* Score: `A7 HT HU GT GU 81 97 81 81 BF F9`, decoded and verified on all captured telegrams.
+* Time: running/stopped flag and tenths decoded, minutes and seconds open.
+* XD line: not captured yet.
+
+Caveat: these byte values were read with inverted polarity. They are consistent and reproducible, but the
+true bytes on the wire may differ. The encoder must be checked against a capture with correct polarity before
+the first transmit test.
+
+## 4. Game rules and modes
+
+Aligned with hockey-online's presets, league rules and penalty clock.
+
+### 4.1 Presets
+
+| Preset | Periods × min | Time | Timeouts | Shift horn default |
+|---|---|---|---|---|
+| Senioren (DEB) | 3 × 20 | stop time | 1 | off |
+| Bayernliga (BEV) | 3 × 20, 18 min intermission | stop time | 1 | off |
+| U20, U17, U15, U13 | 3 × 20 | stop time | 1 | off |
+| U11 Freundschaftsspiel | 3 × 18 | stop time | 1 | off |
+| U11 Kleinfeld | 1 × 30 | running time | 0 | on |
+| U9 | 1 × 32 or 1 × 27 | running time | 0 | on |
+| U7 | 1 × 24 | running time | 0 | on |
+| Freundschaftsspiel | 3 × 20 or 3 × 15 | stop time | 1 | off |
+| Training | 1 × 60, counting down | running time | 0 | on |
+
+Intermission 15 min unless stated. All values can be changed in the UI.
+
+### 4.2 Clock
+
+* Elapsed time counts up internally, the board can display up or down.
+* Start, stop, set to mm:ss, ±1 s, end period, next period.
+* At period end: clock stops, intermission countdown starts (or game ends after the last period).
+
+### 4.3 Penalties
+
+* Run on game time only, locked to the game clock: a penalty expires at a game-clock instant (2:00 entered at 0:33
+  ends at 2:33). Every running penalty and 10-min row has the clock's sub-second phase, so its shown second changes
+  in the same tick as the clock's (count up or down, tenths in the last minute), on the panel and in the XD
+  telegrams. Whole seconds as entered or edited (add, ±1 s, ±10 s, typed time), the fraction follows the clock; a
+  penalty that starts later (queue, second half of a 2+2, a 10 after its minor) starts at that clock instant.
+* A manual clock correction moves the penalties with the game clock, as in hockey-online (#71): penalty state is a
+  function of game time. Set back to T, the board shows exactly what it showed when the game time was T: every running
+  penalty and 10 has the time it had at T (so n seconds more for a set back by n), a penalty that ran out after T
+  comes back with end minus T, a queued penalty that moved up goes back to the queue, a 2+2 is in its first minor
+  again, a 10 waits for its minor again. Set forward, they run on (a penalty expires because of the set, the next one
+  starts at that expiry, however many expiries the jump passes). Never a horn.
+* Every penalty and every operator action keeps the game time it was made at (owner decision, as hockey-online): set
+  back to T before that time, a penalty entered later is not shown (not in a row, not counting, not queued) and starts
+  with its full time when the game time reaches its start again; what the operator did by hand later (cleared,
+  released by a goal, edited) is not done yet at T and happens again at its game time. Nothing is moved to T. An
+  action entered after a set back goes before the later ones in game time.
+* A goal is an action of its game time too: played again, it looks at the power-play rule at that game time (which
+  minor is released, if any). A goal that is taken back ("goal minus one") is gone from the game: the
+  penalty it released runs again as if the goal never happened (use "undo release" only for a release by a goal that
+  stays); a goal that waits for its game time after a clock set back and is taken back never releases anything later. Replaying a goal never changes the score and never announces a release or a horn. "Minus one"
+  removes the goal the operator entered last for that team (entry order, not game time, so after a set back a goal
+  that waits for its game time is not preferred; this is also the goal row the Spielverlauf hides) and records nothing
+  itself; its "undo release" goes with it, and an "undo release" applies only to the release of its own goal. A
+  team with no goal of this period behind its score (an earlier period) loses none. A typed score (`set_score`: the
+  remote, `/api/score` with a value) changes the shown score only, as before: it never removes a goal and never
+  touches a penalty.
+* After a "minus one" of the newest goal (one that had happened) no older goal's release is on offer; the take-back
+  stays in the list as a marker at its own place and game time (so the offer is the same at every game time). It carries
+  the id of that goal and removes only the release of an older goal, never one of a goal entered later (also at an
+  earlier game time), and never a release that a recorded "undo release" still waits for (the operator's undo wins). A
+  goal that still waits for its game time and is taken back leaves no marker.
+* A penalty typed into a free slot (also a typed time of 5 or 10 minutes) goes back into that slot when it is free at its
+  game time; if another penalty has taken the slot after a clock set, the typed one goes to a free slot, else to the head
+  of the queue (like an "undo release"), and is never written over the penalty in the slot nor dropped.
+* "Undo release" never overwrites a penalty that filled the slot meanwhile (unlike before #71): the released penalty
+  goes to a free row, else the one in its row moves to the head of the queue.
+* Implementation: the board keeps a checkpoint of the penalties at the start of the period and the list of the
+  operator's penalty actions with their game times; a set back to T restores the checkpoint and plays it forward to T
+  with the same code that plays the game (the autosave format is unchanged: a restore is a new checkpoint). Each
+  penalty has a stable id (`pid`, the 10-min rows `mid`) that survives this; it is not saved. Limit: a set back to a
+  time before the checkpoint (after a restore of the autosave) cannot undo anything; every counting time gets the n
+  seconds, never above its full length. A restore of the autosave also forgets what waits for its game time (a
+  penalty hidden by a set back is not in the save, whose format is unchanged); a game mode or period length change
+  keeps it. Not in the intermission after a
+  period end (the clock is made ready for the next period) and not for a period length change. After a manual period
+  end ("Drittel beenden" at 15:33) the penalties stand at 15:33, so a set after "undo period end" counts from there.
+* Two running penalties per team, more wait in a queue and move up when a slot frees.
+* A power-play goal ends the shortest running minor of the team that conceded.
+* 10-min misconduct runs on game time and lights the "10 Min" indicator.
+* 2+10 chaining (hockey rule: the misconduct starts after all of the player's time penalties): a 10-min row waits
+  (no lamp, no countdown) while it has not started and any running or queued minor of the same player number exists,
+  including the second half of a 2+2 and a held minor. This is derived from the numbers each time, so it holds in
+  any entry order and when a number is corrected. A row is "started" from the first tick in which it counts down;
+  from then on a new minor for that number is served by a substitute and does not pause it, and changing the
+  number keeps it started. The only way back is undoing a goal release: that restores the minor and the 10 waits
+  again with the time it had at the release.
+* 2+10 entered in one action (the "2+10" kind, `POST /api/penalty/add` with `misconduct: true`) always chains: the
+  10 also waits for exactly that minor by an internal chain id, even without a number. The panel requires a player
+  number for every kind with a 10 (2+10, 10): a misconduct without a number is not valid on the scoresheet.
+* 5+SD (match penalty or game misconduct, "Spieldauer"): the board runs the 5 minutes in a penalty row; "SD" is a
+  mark on the panel device only. There is no separate 20-minute game-misconduct kind and no 10-min lamp for it.
+* Manual control per penalty slot, for cases the automatic rule gets wrong (for example coincidental
+  penalties, or two players serving the same penalty, where a goal must not release anyone):
+  * set remaining time (m:ss) and player number directly, ±10 s
+  * "Halten" (hold): a goal never releases this penalty, and it does not count for the power play
+  * release a slot immediately
+  * undo the last automatic release, restoring the remaining time
+  * switch automatic release off entirely
+* The original controllers cannot do this. Today the timekeeper clears the penalty and counts by hand.
+
+### 4.3a Team crests
+
+* A crest is a PNG or SVG up to 1 MB, uploaded, fetched from a public URL or picked from the crest library.
+* The library keeps every crest that was set, at most **50** entries. When it is full the oldest unused crest is
+  removed first; a crest that is currently a team logo is never removed. An uploaded SVG with scripts, links or
+  other unsafe content may still be set as a team logo but is not added to the library.
+
+### 4.4 Timeout
+
+* 30 seconds (IIHF/DEB), one per team in standard presets, configurable 0 to 3 and 10 to 120 s.
+* Calling a timeout stops the clock. Starting the clock ends the timeout.
+* Where the board shows the timeout countdown is open (likely via the XD 280 30" key).
+
+### 4.5 Horns
+
+| Horn | Trigger | Signal |
+|---|---|---|
+| Shift horn | Every full interval (default 60 s) of game time, only while the clock runs | 1 blast |
+| Period end | Clock reaches the period length | 3 blasts |
+| Intermission end | Intermission countdown reaches 0 | 3 blasts |
+| Timeout end | Timeout countdown reaches 0 | 1 blast |
+| Manual | Horn button (HUPE), held | As long as it is held (at least 0.3 s, at most 10 s, then 2 s of silence) |
+| Manual (API, remote) | `POST /api/horn {pattern}` | short 0.9 s, long 1.5 s, end 3 x 0.9 s |
+
+A manual clock jump of more than 5 s never sounds a horn. On the board the automatic horns are "e" (timed by the
+board) and the manual horn is the "f" stream of the T7 key (docs/PROTOCOL.md); every horn also plays on the
+devices that have "Hupe hier abspielen" on (Web Audio). The Pi's own audio plays no horn.
+
+**Held horn (lease).** Press starts a lease with a hold id chosen by the panel (`{"type": "horn_hold", "id", "on":
+true}` on `/ws`, or `POST /api/horn/hold {id, on}` without a WebSocket; operator only), the panel renews it every
+250 ms while the button (or Space/Enter) is down and sends `on: false` on release. The server stops the horn when no
+renewal arrived within 0.7 s, on release, when the holder's WebSocket closes, and when the blast reaches 10 s; a
+quick tap still sounds 0.3 s. A blast runs from a press until the horn has been silent for at least 0.5 s (as the
+engine sees it): a release with a new press right after it, or a second operator taking over within 0.5 s, continues
+the same blast and is capped 10 s after it began; a press after 0.5 s of silence starts a new one. After the cap no
+lease sounds for 2 s (cool-down): a press in that time is refused and its id spent, so a scripted client cannot keep
+the horn on. The horn sounds while any lease is alive (two operators). An ended id never restarts (a late renewal):
+spent ids never age out, the server keeps the 4096 most recently touched, and a refused renewal touches its id, so an
+id that keeps being renewed (an object resting on HUPE) is never forgotten. A release of an unknown id spends it too
+(an HTTP release that overtook its press), and so does a press refused as `cooldown` or `busy`. `/ws` answers a refusal with `{"type": "horn_hold_ended", "id", "reason"}`, `POST
+/api/horn/hold` with `{"id", "active": false, "reason"}` (`operator`: not allowed, `/ws` only since HTTP answers 401;
+`ended`: spent; `cooldown`: after the cap; `busy`: 32 leases held); the panel then ends the hold (stops renewing, the
+button comes up), over either path. The panel also ends the hold on pointercancel, focus or visibility loss, a lost
+link, and when the button leaves the page. The `/ws` role check runs in the threadpool (it may write the device's
+last-seen time), never on the event loop. The engine publishes `{"type": "horn_hold",
+"on"}` on each change and `state.horn_hold.on`; the devices play one tone from on to off. On the XP line the engine
+sends back-to-back "f" ETX in 50 ms chunks (24 telegrams), the next chunk handed to the TX thread when the previous
+one has left the line, so a release stops the board horn within one chunk; time and score telegrams queued meanwhile
+go out between two chunks. Routes only change the lease; nothing waits for the serial line. On a line that switches
+the MAX485 DE pin (`--de-pin`; the deployed setup has none) every frame, a horn chunk too, raises DE, waits the drain
+time after the flush and drops DE, so a held horn there has short gaps between its 50 ms chunks (not tested on
+hardware).
+
+### 4.6 Overtime and shootout
+
+* After the last period (phase "final") the operator may start an overtime (`POST /api/game/overtime`, minutes
+  default from the preset: 5 for DEB senior and BEV, 0 = none stated so 5 is used unless the operator sets it)
+  or a shootout (`POST /api/game/shootout`), or end the game (`POST /api/game/end`).
+* Overtime is one more period (period digit +1, max 9) with its own length, clock stopped. With sudden death a goal
+  ends the game at once (clock stops, phase "final", end horn). Expiry ends it like a period end.
+* Shootout (phase "shootout"): attempts per team (`/api/shootout/attempt`, `/undo`), `/api/shootout/finish` gives the
+  winner one goal (DEB rule) and ends the game. Reset and preset change clear overtime and shootout.
+* The end horn (3 blasts) sounds at every period end, also on a manual "Drittel beenden", once per period end and
+  only if the period-end horn (or the shift horn) is on. The board then gets exactly one automatic horn "e" (first in
+  the period-end sequence when the clock was running, on its own when it was stopped), otherwise none.
+* A penalty has an optional player `name`: in the state and autosave only, never sent to the board.
+
+### 4.7 Teams: colour and library
+
+* Each team has a name and short name (config), a crest (crest library id) and a **colour** `"#rrggbb"` (game state,
+  `home.color` and `guest.color` in the snapshot, export and autosave). Default per side: home `#1d5bd6` (blue),
+  guest `#eef4f9` (white). An invalid or missing colour in a save falls back to the side's default; reset keeps the
+  teams, so it keeps their colours too. Set with `POST /api/team/{side}` `{"color": "#c8102e"}`.
+* Colour drives the team header on the Spiel and Strafen pages and the team panel of the board view. One helper
+  (`web/panel/teamcolor.js`) builds the surface and picks the text colour: the first of white, `#0b1d33`, black with
+  WCAG AA contrast (4.5:1) on the colour, and the gradient ends are limited so AA holds on the whole surface. The
+  colour dialog offers 12 hockey colours to tap and "Eigene Farbe" (hue, saturation, lightness sliders).
+* **Team library** (`stadionuhr/teams.py`, `<data>/teams.json`, atomic writes): a club has an entry with name, short
+  name, abbreviation (`abbr`), `aliases`, home colour, away colour (`color_away`), crest (a crest library id; a pruned
+  crest only means no crest), `ho_team_id` and `used_at`.
+  **Identity: the club is its normalised full name, or an exact abbreviation or alias.** A name is matched folded (case
+  and umlauts ignored, whitespace normalised), exactly, never fuzzy or by substring. The short name is NOT an identity:
+  two clubs may share a short name and stay two entries. `ho_team_id` (the hockeydata team id, latest seen) is an
+  attribute, not the identity (ids change per season and division).
+  **Entry id.** The API id of an entry is a random 12 hex character id stored in the entry (`teams.json`), stable across
+  restarts and never reused after a delete, so a stale `DELETE /api/teams/{id}` is a 404 and never removes another
+  club. Loading `teams.json` never merges or deletes; each entry gets an id once (the file is saved at once).
+  **Board side edits never write library fields.** `POST /api/team/{side}` changes the side only (name, short name,
+  colour, jersey; a colour on a club is the one-game colour). Its library effects are exactly: an unknown name creates a
+  new entry (colour from the sent colour, else the side's home colour, else the side default; no away colour); a known
+  name (full name, abbreviation or alias) loads that club onto the side (short name, crest, hockeydata id, jersey colour)
+  and only makes it the most recently used; the hockeydata link of a club may be set.
+  **Library edits only via `PATCH /api/teams/{club_id}`** (fields `short`, `abbr`, `aliases`, `color_home`,
+  `color_away`; only the fields sent change, the name never does). Errors: 409 `alias_taken` (an abbreviation or alias
+  that names another club), 404 `unknown_club`, 503 `library_unavailable`. `POST /api/teams` for a known club is
+  409 `exists` (it never merges). Applying an entry (`POST /api/team/{side}/library`) takes exactly the picked id.
+  **Recency (`used_at`) is best-effort.** Loading a known club (by name, from the list, or a hockeydata pick of an
+  existing club) still succeeds when `teams.json` cannot be written: the side is updated, the recency update is skipped
+  and logged once. The same holds for the fill of a missing hockeydata id or crest of a known club and for the board
+  route's `ho_team_id` (written only when it changed). Creating a club or any explicit library edit answers 503
+  `library_unavailable` and changes nothing.
+  **Crest changes of a side** (`POST /api/team/{side}/logo`, `/logo/url`, `/logo/library`, `DELETE .../logo`) always stand:
+  when the club's library entry cannot be synced, the answer is still 200 with `library_synced: false` and the panel
+  shows a short hint. A backup restore of `teams.json` writes and reloads under the library lock.
+  The aliases field of the team dialog splits on newlines and semicolons only, so a comma inside an alias stays.
+  **One-game colours** (the side's colour on a club, jersey `custom`) belong to the game, not the club: they reset on a
+  new game, a new mode and on leaving Eisdisco.
+  **Unreadable `teams.json`** (not valid JSON or wrong shape) is copied to `teams.json.corrupt-<UTC>` before it is
+  overwritten; the library starts empty.
+  Names are at most 48 characters, short names 5.
+  Ceiling `MAX_TEAMS` = 200: the least recently used goes first, never a team in the game. `crest_in_use` (crest
+  prune) counts the crests of both game teams and of every library team.
+* **Colour from the crest.** A team that gets a crest (hockeydata logo, upload, URL) and has no colour chosen by the user
+  takes the dominant saturated colour of a PNG crest (`crests.dominant_color`: transparent, near-white, near-black and
+  grey pixels ignored, 12 hue buckets by pixel count; nothing qualifies = the side default). The PNG is decoded with
+  zlib (Pillow is not a dependency of the clock). An SVG crest leaves the colour alone. The colour dialog shows the hint
+  "aus Wappen" while the colour is the automatic one. A colour set by the user (`POST /api/team/{side}` with `color`)
+  sets `color_custom` on the game team and on the library entry; no later crest change, pick or hockeydata load
+  overwrites it (`color_auto` marks the automatic one).
+* **Team picker** (Modus page, tap the team row; `web/panel/teamlib.js`): ONE search list. Local library teams first
+  (most recently used; prefix, word start, substring, exact short name before all; umlauts and case ignored), then
+  hockeydata teams from the cache (tagged "Liga" with their league). Below the list: "In Liga suchen" and "Eigenen Verein
+  anlegen" (name, short name, colour, optional crest from the crest picker; it goes into the library). A team without a
+  crest shows none (no initials) in the header, the board view and the list. Admins can delete local entries.
+* **Hockeydata teams** (`stadionuhr/hdindex.py`), per league and on demand, no timer, no background work:
+  * "In Liga suchen" lists the bundled division catalogue (`stadionuhr/data/hd-divisions.json`, 285 divisions, copied
+    2026-11-21 from hockey-online's public catalogue), offline. Opening a league fetches its teams once
+    (Standings; Schedule as fallback) and caches them in `<data>/hd-teams.json` with the long and the short name as
+    hockeydata sends them (a missing short name stays empty). A cached league is used without any age limit until
+    "Liste aktualisieren" refetches it. Cap `MAX_LEAGUES` = 100, least recently used first. Cached teams also show in the
+    local search.
+  * Picking a team downloads its logo once (1 request per team logo, cached in `<data>/hd-logos`, a body under 200 bytes
+    or a 404 is "no logo") into the crest library, derives the colour, and stores the team in the library with
+    `ho_team_id`. A pick of a club that is already in the library is matched in this order: hockeydata id, then full
+    name, abbreviation or alias, then the short-name route (only clubs without a hockeydata id). It loads that entry
+    unchanged (a missing crest or hockeydata id is filled in, best-effort like the recency: when the library cannot be
+    written the club still loads and the fill is skipped; no colour, short name or name is overwritten; a club that
+    already has another hockeydata id never gets a second one, and no two clubs share a hockeydata id).
+  * Backends: `hockeydata` (default once a key is set) calls `api.hockeydata.net/data/ebel/{Service}` with the public DEB
+    key (by precedence: set in Admin > System, a backup secret `hd_key`; env `STADIONUHR_HD_KEY`; `HOCKEYDATA_API_KEY` in
+    the module; stadionuhr/hdkey.py), `referer=deb-online.live`; `hockeyonline` uses
+    hockey-online's keyless `/api/hd/v1` routes (base URL configurable) and is the fallback when the key is empty or
+    hockeydata answers 401/403 or a key error. Hosts are allowlisted, redirects are not followed, requests time out
+    after 10 s, bodies are capped (4 MB data, 200 KB logo); a body shorter than its Content-Length is an error and never cached, and a cached logo that is not a complete PNG (no IEND at the end) is deleted and fetched again. A 429, a 5xx or a timeout stops and blocks further requests
+    until Retry-After (default 60 s; an HTTP date without a zone is UTC). A server that accepts and never answers, or
+    drips its headers, is a timeout: once the deadline has passed, whatever error the cut connection causes counts as
+    one. A caller that waits for the same league or logo in flight gets the first caller's error, and a refresh that
+    joins an open in flight still forgets that league's "no logo" answers. One log line per league load, counts only.
+  * Cost: 1 request per league the first time it is opened (2 at most with the Schedule fallback), none afterwards until
+    "Liste aktualisieren", plus 1 request per team logo the first time it is shown or picked.
+
+### 4.8 Idle clock (time of day)
+
+* **Idle** = pregame in mode "Uhrzeit" (4.11) and `Scoreboard.is_pristine()`: phase "game", period 1, clock never started (or reset), elapsed 0, no score,
+  penalty, misconduct or timeout, no intermission. That is the state at power-on, on the start page and mode selection
+  (the server does not know which page the panel shows, so idle depends on the game only), and after a reset that
+  follows a final. A final result (phase "final") is never idle: the result stays on the board until the reset.
+  Any game entry (mode chosen and clock set or started, score, penalty, period change), "Spiel beginnen" or the
+  pregame mode "Countdown" leaves idle at once.
+* While idle the main clock telegram carries HH:MM (24 h, Europe/Berlin, zero padded) in the mm:ss digits, status 1
+  (running layout, red "stopped" lamp off): `a1945?=????001` ETX = 19:45. It is sent at the minute change, aligned to
+  the wall clock (the engine step runs every 50 ms), twice 40 ms apart: **2 telegrams per minute**, nothing in
+  between (a running clock sends 2 per second). The score digits show **0:0** (design decision, replacing the
+  blank score of 2026-11-22): the normal score telegram (`b??0?0?1??`) goes out while the time of day shows and is not sent
+  again when idle ends; only Eisdisco (4.9) keeps the blank score `b????????? `. Penalties are cleared
+  (nothing to send, the XD frames stay blank); no horn.
+* "Tafel leeren" (clear board) while idle keeps the board dark: no minute update relights it until the game state
+  changes (`Scoreboard.version`) or the board is refreshed (reset, mode select, TX on); the state carries `dark`.
+* Top bar (issue #52): the horn (HUPE, the same size as the other bar buttons: 70 px, 55 px on a small screen, also in the final phase), the hall light and the volume button (speaker and percent, a
+  tap opens the slider, closed by a tap outside or after 4 s) sit left of the clock on every page for operators and admins; the Home button is far left.
+  On the start page (no game) the panel shows the music strip (now playing, Play/Pause); while a music mode runs, the start page offers "Zurück zu <Modus>";
+  the engine accepts a manual horn while the game is pristine.
+* Setting "Uhrzeit anzeigen, wenn kein Spiel läuft" (Admin, `idle_clock` in config.json, default on, `POST /api/config`).
+  Off: the board shows 0:00 stopped as before.
+* Time source: system time (NTP via systemd-timesyncd when online). The Pi has no RTC, so the time is shown only when
+  `/run/systemd/timesync/synchronized` exists and the year is 2025 or later (checked every 30 s). Otherwise the board
+  shows 0:00 as before and the panel health card says "Uhrzeit nicht synchronisiert" (`clock_synced` in
+  `/api/system/health`; null when the host has no time source, i.e. no `/run/systemd/timesync` folder, and the warning
+  shows only while the setting is on). The state carries `idle_clock: {active, time, synced, dark}`.
+* The HH:MM layout is not captured from an original controller (status 1 and the colon position are those of the
+  measured running telegram); to confirm on the real board.
+
+### 4.8a Display off after the screensaver
+
+* Setting "Display aus nach Bildschirmschoner (Minuten, 0 = nie)" (Admin, next to the screensaver, `display_off_minutes`
+  in config.json, 0..240, default 30, included in the backup with strict integer validation).
+* The panel decides the timing (`screensaver.js`): when the saver has been visible that long it calls `POST /api/display`
+  `{on: false}`; the first touch or key, and everything that wakes the saver (running clock, timeout, intermission, any
+  game change from a paired phone, Eisplan or hockey-online), calls `{on: true}` first and then hides the saver. The waking
+  touch presses nothing underneath. A failed or unsupported off call leaves the saver as it is (a failure is retried after
+  a minute, "unsupported" is not asked again until the next saver). Only the kiosk screen itself (host `localhost` or
+  `127.0.0.1`) switches the display; a phone showing the panel never does.
+* The server switches the display on at every start and the panel at every load (after a restart or reload during the
+  off time). Only the panel display is affected, never the LED scoreboard (TX).
+* Pi: `stadionuhr/display_power.py` runs `wlopm --off '*'` / `wlopm --on '*'` (DPMS under labwc, the output stays enabled so
+  touch still reaches Chromium) with `XDG_RUNTIME_DIR` and the first `wayland-N` socket found in it (the service unit sets
+  `XDG_RUNTIME_DIR`). `deploy/kiosk.sh` installs `wlopm`. Without it the fallback writes `/sys/class/backlight/*/bl_power`
+  (needs write permission for the service user). Elsewhere it is a no-op that answers `supported: false`.
+
+### 4.9 Eisdisco (mode)
+
+* **Eisdisco** is a mode like a game mode, chosen with its own tile on the start page ("Modus"). While it is active the
+  board shows the time of day exactly as the idle clock does (4.8: HH:MM in the clock digits, blank score as only Eisdisco has it, no
+  penalties, no game clock, no horn on its own) **whatever the game holds**: `Engine.disco` replaces the pristine-game
+  test and the `idle_clock` setting, so it also works with that setting off. It needs the same synchronised system
+  clock; without one the board shows 0:00 and the Eisdisco page says so.
+* `POST /api/disco {"active": true|false, "kind"?: "disco"|"free"|"figure"|"training"}` (operator; a trainer phone only the last
+  three, 5.2): either way the game is reset to a fresh one (the tile asks first when a
+  game is running, like any mode) and the board is refreshed. The state carries `disco: {active, kind}` (`kind` is `"disco"` or `"free"` while
+  active, `null` otherwise; `kind` defaults to `"disco"` and is ignored when leaving). Asking for the mode that already runs changes nothing;
+  asking for the other kind while one runs only switches the kind (the fresh game stays). Active stays on until the
+  operator leaves: the page's "Beenden" (back to idle, the time of day, and the music stops), picking a game mode
+  (`POST /api/preset`), a reset (`POST /api/reset`) or restoring a saved game. It is held in memory only: a restart of the
+  server ends it (the board then shows the idle clock).
+* While active the XD penalty frames are sent blank even if the game behind it holds penalties. The horn stays available
+  (the horn is the top bar's HUPE; the manual horn works because Eisdisco is a fresh game).
+* Panel: the page `#disco` (no tab) has the now-playing display, play or pause, next, shuffle, repeat, the playlist editor (no MUSIK STOPP button there). Music: docs/SOUND.md "Eisdisco".
+* **Freier Lauf** (public skating) is the same mechanism with `kind: "free"`, not a second copy: `Engine.disco` stays true (so the
+  time of day, the blank score and penalties, no game clock (409 "Freier Lauf is on"), no automatic horn, the plain pause and
+  every lock that keys on the flag apply exactly as in Eisdisco; the light service reads the same flag and stays off) and
+  `Engine.disco_kind` tells the two apart. Owner definition: public skating without music show and without light. Its Modus
+  tile is a calm static colour (teal, no glitter; Eisdisco keeps its glitter tile) and its page `#free` is the Eisdisco page
+  with its own title and exit ("Beenden"): Play/Pause (a plain pause, never MUSIK STOPP), the playlist pick
+  (first pick: the list "Freier Lauf"), volume, the horn. Picking a game mode, a reset or restoring a game ends it like Eisdisco.
+* **Eiskunstlauf** (figure skating, Eislaufschule; issue #20) is the third kind of the same mechanism, `kind: "figure"`: no game clock
+  (409 "Eiskunstlauf is on"), music only, the board shows the time of day, no light rules, the plain pause. Its Modus tile is a
+  flat rose, its page `#figure` is the Eisdisco page with its own title and exit ("Beenden"), first pick: the list
+  "Eiskunstlauf" (`eiskunstlauf`). Eisplan titles with "Eiskunstlauf" or "Eislaufschule" suggest it (`mode_kind: "figure"`).
+* **Training** (issue #29) is the fourth kind of the same mechanism, `kind: "training"`: no game clock (409 "Training is on"), music
+  only, the board shows the time of day, no light rules, the plain pause. Its Modus tile has its own flat colour, its page `#training`
+  is the Eisdisco page with its own title and exit ("Beenden") and the button "Trainer-Handy koppeln" (also on the Eismeister
+  page), first pick: the list "Training" (`training`). A trainer phone (role `trainer`, 5.2) starts and ends Training, Freier Lauf and
+  Eiskunstlauf from its own page `/trainer`, never Eisdisco. A restart after an update brings it back like the other kinds.
+* **Memory per mode** (issue #20, `stadionuhr/modememory.py`): every mode remembers the playlist the operator picked and the master
+  volume and restores them when the mode starts again: Eisdisco, Freier Lauf, Eiskunstlauf, Training (key `disco`, `free`, `figure`,
+  `training`) and every
+  game mode (its preset key, also Freundschaftsspiel and the custom modes). It is the config section `mode_memory`
+  (`{mode: {"playlist"?, "volume"?}}`, at most 64 modes), so a backup carries it (backup.py validates it, unknown fields refused).
+  `GET /api/mode-memory` reads the running mode's entry, `PUT /api/mode-memory {"playlist"}` stores a pick; the master volume is
+  noted by `POST /api/sound/volume` and written once the slider rests (2 s). A mode start (`POST /api/preset` without `midgame`,
+  `POST /api/disco` entering or switching the kind, the pregame mode change) sets the remembered master volume; the panel
+  preselects the remembered playlist. Restoring never plays, never unlocks and never stops anything: MUSIK STOPP stays as it is
+  and the operator presses play. The volume is restored only while no music plays (it never jumps under the listeners). The master
+  volume is saved under the mode the slider names (`mode` of `POST /api/sound/volume`, "" on the start page and on every page outside a game, Musik tab and mode, e.g. Modus, Mehr, Admin: not saved); a request
+  without one uses the running mode, and none while nothing runs; so a volume request without a tag (Stream Deck, remote commands) is not remembered in a pregame that is still untouched. The mode tag must be Eisdisco, Freier Lauf, Eiskunstlauf, Training, "" or an existing preset (built in or custom), else 422. **Tag rule of the panel** (playlist picks, volume and light scenes alike): the start page and the Eismeister page tag "" unless an Eisdisco kind (disco, free, figure, training) runs, then that kind; the pregame page and the Licht page tag the selected game mode (the preset key) whenever the board is in a game mode (pregame, Einlauf, game, also an untouched game after "Spiel beginnen"), and the Eisdisco kind when one runs. The **Musik tab** (owner 2026-11-25) tags the Eisdisco kind when one runs, the game mode only once the board has left the untouched state (a pregame whose warm-up countdown started, "Spiel beginnen", any score, penalty or clock time), and "" otherwise: outside any mode it no longer saves under the last game mode (`musikKeyOf`, panel/player-math.js). The trainer page tags the running trainer kind, else "". The pregame page preselects the mode's remembered playlist. Where the server sets the volume (restore), the sound process decides "unless music plays" against the live player, not the cached snapshot. The **light scene** (the Licht page's scene button switched on last,
+  `PUT /api/mode-memory {"scene"}`, label of at most 40 characters) is remembered per mode and only offered: the panel shows one tap
+  "Licht wie letztes Mal: <Szene>" on the mode's page (Eisdisco pages, Eismeister, Licht page); the server never presses it and the
+  light master switch stays opt-in per game.
+* Tab bar (panel): Spiel, Musik, Licht, Modus, Mehr. The Strafen page keeps its route `#penalties` and is reached from the
+  Spiel page ("Alle Strafen" under the penalty rows). The tab bar's right end shows the local time (browser clock, HH:MM);
+  connection and TX show nothing while fine, otherwise one warning chip that opens a dialog with the details and the action.
+
+### 4.10 Gott-Modus (hidden admin mode)
+
+* **What:** the admin sets every digit of the board freely (0..9 or blank, the only values the board shows), saves
+  the picture as a template, plays saved and built-in templates and built-in animations. Code: `stadionuhr/godmode.py`
+  (model, encoding, built-ins, store), `Engine.god*` (mode), `stadionuhr/api_god.py` (API), panel `god.js`.
+* **Entry:** hidden. Admin, System: tap the version 7 times within 4 s (from the 4th tap a toast counts down); the page
+  `#admin/god` is admin only (PIN) like every admin page, and every API route requires admin (operator: 401).
+* **Positions** (17 digits, telegram bytes in docs/PROTOCOL.md "Free digits"): clock `m10 m1 s10 s1`, score `h10 h1`,
+  `g10 g1`, `period`, penalties `hp1_10 hp1_1 hp2_10 hp2_1` and `gp1_10 gp1_1 gp2_10 gp2_1`. Lamps: `clock` (red lamp left
+  of the clock), `home_ten1 home_ten2 guest_ten1 guest_ten2` ("10 Min" lamps). A frame missing a position is blank there.
+  The panel draws the board as 2.1 describes it (clock center top, "10 Min" lamps left and right top, penalty rows at the
+  sides, score home / period / score guest center bottom). No photo of the board was used: the arrangement follows 2.1.
+* **Mode:** exclusive like Eisdisco and only while nothing counts: refused (409, codes `clock`, `timeout`, `intermission`,
+  `disco`) while the game clock, a timeout or the intermission countdown runs, or Eisdisco / Freier Lauf is on. Entering
+  does not touch the game (score, clock, penalties stay). While on, the engine sends only the telegrams of the current
+  frame ("a", "b" on XP, "g", "h" on XD), each only when its bytes change, only with TX on (the existing gate: `auto_send`
+  and TX on the XP line, the XD line's own TX switch for "g"/"h"); no automatic horn reaches the board (the manual horn
+  still works). The game clock cannot start (409 "Gott-Modus is on", also `toggle` and the remote `start` command), and
+  neither can a timeout or an intermission countdown. Effects (Experimentell) stop when god mode starts.
+* **Leaving** (`POST /api/god/stop`, the page's "Beenden", a new game `POST /api/reset`, a preset, Eisdisco or Freier Lauf,
+  restoring a saved game, a server restart: the mode is held in memory only) refreshes the board: the normal telegrams of the
+  game go out again on the next step.
+* **Rate:** an animation shows at most 10 frames per second (`MIN_FRAME_S` 0.1 s, design decision; a faster
+  frame is clamped to 0.1 s; built-ins 0.1 to 0.5 s: running 8, chase and slot machine 0.1 s, wave 0.15 s). The engine
+  sends a new god frame at most every 0.1 s whichever source it comes from (a play right after an animation frame waits for
+  the next slot, the latest wins; a resend of the same frame after T1 or an effect is not a new frame). A frame
+  costs at most 27 bytes on XP (28 ms at 9600 baud) and 24 on XD, so at most 270 bytes/s on XP and 240 bytes/s on XD
+  (28 % and 25 % of the 960 bytes/s of a 9600 baud line; the engine step runs every 50 ms, so frames land on 2 or 3 ticks). The original sends "a" twice per second during a timeout and an
+  "f" stream back to back for the horn, so the board is known to take frames at line rate; 10 per second stays below.
+  Frames are computed from the elapsed time (no thread, no sleep): an animation never blocks the engine step.
+* **Hupen-Rhythmen (horn rhythms):** in god mode the admin plays horn rhythms on the board horn: a rhythm is a name, a list of
+  `(on_ms, off_ms)` steps and a repeat count 1..4. Bounds (checked on save, on play and again in the engine): on 80..1500 ms,
+  off 60..2000 ms, at most 64 steps, at most 20 s in total with repeats; the tempo (60..180 BPM, 120 = as written) is applied at
+  play time (on is clamped to 80..1500 ms, off to 60..2000 ms; a play over 20 s at that tempo is refused, 422). Playback
+  (`Engine.god_rhythm_play` / `god_rhythm_stop`, `godmode.RhythmPlayer`): no sleep, no thread; the 50 ms engine step hands out
+  each on-step when its start has passed and submits one "f" stream job of exactly the remaining on length (a late step is
+  shortened so it still ends on the grid, a missed one is skipped, never played late); nothing is sent during off-steps. XP line
+  only, only with TX on and automatic sending on (TX off: the timeline still advances for the panel, nothing is sent; TX switched
+  off mid-play: the rest is silent). Refused (409) outside god mode (`not_god`), with the game clock, a timeout, the intermission
+  or Eisdisco (the god refusals), while one plays (`busy`) and for 3 s after a play ended or was stopped (`cooldown`). Leaving god
+  mode, a started game clock or `POST /api/god/rhythm/stop` stops it: the on-step still queued is taken off the line, one
+  already on the wire ends within its own step (at most 1.5 s). Check, hand-out and stop run under one hold of the board lock,
+  so a stop or a clock start never lets an on-step out after it. At most one on-step is queued: while the line is busy the next
+  ones are skipped, one whose window has passed is taken back (never a backlog, never late). One horn at a time: while a rhythm
+  plays the manual horn key is ignored and a HUPE press (held horn, 4.5) is refused with reason `rhythm`; while the horn is
+  held a rhythm is refused (`horn`). Starting a rhythm drops a manual horn chain still waiting; an on-step keeps the 0.35 s
+  horn pause after the last manual blast or held-horn chunk (it then comes shortened, still on the grid). Ten built-in samples, generated in code, rhythm only (ids `letsgo stomp riff7 hey ole charge drumroll
+  countdown sos heartbeat`, ms at 120 BPM in `godmode.SAMPLES`); own rhythms in `data/god_rhythms.json` (atomic write, validated
+  on load, at most 30, file at most 64 KB). API (admin only): `POST /api/god/rhythm/play` (`rhythm_id` or inline `rhythm`, `bpm`),
+  `POST /api/god/rhythm/stop`, `POST /api/god/rhythms`, `DELETE /api/god/rhythms/{id}`; `GET /api/god` lists them with
+  `rhythm_limits`. Cost: no timer or poll; a play of n on-steps is n jobs on XP and at most 20 s of "f" stream.
+* **Templates:** built-in (read-only): all 8 (lamps on), all 0, all dark, "1234567890" along the reading order, the current
+  time (live, follows the wall clock; blank while the clock is not synchronised), 2026 on the clock, two mirror patterns.
+  Saved: `data/god_templates.json` (atomic write, validated on load, at most 50 templates, names 1..40 printable characters
+  with at least one visible one (not only spaces, format characters or blank fillers such as U+3164, U+2800), file at most 64 KB; saving an existing name replaces it).
+* **Animations** (generated in code): running 8 along the reading order, wave (each digit counts up, phase offset by
+  position), countdown (all digits 9 to 0), slot machine (random flicker, the digits settle on 8 one after another, holds
+  all 8; seeded, so always the same), blinking all 8 (with lamps), chase (three 8s around the "HEIM ANNAX GAST" label).
+  Reading order: clock, penalty row 1 home and guest, row 2 home, score home, period, score guest, row 2 guest.
+* **API** (admin): `GET /api/god` (state, positions, templates, animations), `GET /api/god/templates/{id}`,
+  `POST /api/god/templates {name, digits, lamps}`, `DELETE /api/god/templates/{id}` (built-in: 409), `GET /api/god/animations/{id}`
+  (frames), `POST /api/god/play` with exactly one of `template_id`, `template` (inline frame, "Senden"), `animation_id`,
+  `POST /api/god/stop`. The state carries `god: {active, playing, frame, animation?}` (the frame also while TX is off: the
+  panel preview).
+
+### 4.11 Pregame and postgame
+
+* **Pregame** = the explicit flag `Scoreboard.pregame_active`: set by every fresh game (power-on, `POST /api/reset`,
+  `/api/preset`, leaving Eisdisco), cleared by the first start of the game clock, by "Spiel beginnen"
+  (`POST /api/pregame/begin`, the clock is not started) and by anything that leaves period 1 of phase "game" (period
+  change, intermission, end of period or game). It is never inferred from the board shape. The state carries
+  `pregame: {active, mode, minutes, countdown: {state, remaining, length, display}}`.
+* Mode **"Uhrzeit"** (`clock`, the default of every new game): the idle clock of 4.8, i.e. HH:MM on the clock digits and
+  the score digits **0:0**, as long
+  as the game is pristine. With the setting off or no synchronised clock the board shows the game's starting time and
+  0:0 as before; a warm-up penalty or score before the faceoff also shows the game board (the flag stays).
+* Mode **"Countdown"** (`countdown`): a warm-up countdown of 1 to 60 minutes (default 20) with Start, Pause, Reset
+  (`POST /api/pregame {mode?, minutes?}`, `/api/pregame/start`, `/pause`, `/reset`). It runs on the main clock digits
+  in the ordinary time telegrams: running twice per new second (lamp off), standing as a stop telegram (red lamp on,
+  tenth of the stop moment), like the game clock; the score digits show the normal score (0:0, period 1). At 0:00 the
+  automatic horn `e` sounds **once** (state "done", only Reset leaves it) and the board then shows the game's starting
+  time (period 1, 0:00, or the period length when the preset counts down), ready for the faceoff. The manual horn works
+  throughout. The countdown is wall-clock time of its own: it never touches game time, periods, penalties or timeouts.
+  Switching to "Uhrzeit" pauses a running countdown (it must not run and sound unseen); minutes change only while it
+  stands (409 while it runs); Eisdisco suppresses its horn and refuses a start (409). The first start of the game clock
+  ends the pregame and stops the countdown without a horn. A pause that lands exactly on 0:00 does nothing (the next
+  tick ends the countdown with its horn); a countdown paused or ended on 0:00 by any other path is "done", never
+  stuck. **Horn arbitration:** the `e` of 0:00 is skipped while a god mode rhythm plays or the horn is held (that horn
+  already sounds; checked under the engine's rhythm lock like the manual horn), and in Eisdisco and god mode as every
+  automatic horn. **No goal, penalty or timeout in pregame**: `POST /api/score`, `/api/penalty/add`,
+  `/api/penalty` and `/api/timeout` answer 409 ("Pregame: no timeout before the game begins. Press Spiel beginnen first.")
+  while `pregame.active`, so no hidden timeout, score or penalty state can build up behind the countdown; they work as
+  usual after "Spiel beginnen" or the first clock start.
+* **"Spiel beginnen"** (`POST /api/pregame/begin`) only ends the pregame: it never starts the game clock, the operator
+  starts it manually as usual.
+* **Postgame** = phase "final" (clock expiry of the last period, "Spiel beenden" `POST /api/game/end`, a sudden-death
+  goal, the shootout). The existing final sequence runs first unchanged (a running clock's period-end sequence: `e`,
+  stop, dark repeat; a manual end keeps its stopped time). The final time then stays for `postgame_clock_delay_s`
+  (config, admin, 0 to 600, default 60), after which the clock digits show the time of day (2 telegrams per minute as
+  the idle clock), the score telegram stays the final score and the XD penalty rows go blank.
+  `POST /api/postgame/clock` ("Uhrzeit auf der Tafel") switches at once. **A tie after a period end** (overtime or
+  shootout still to be decided, `postgame.pending`) is no automatic postgame: the game
+  display and the penalty rows stay however long it stands, the delay does not run and "Uhrzeit auf der Tafel" is
+  refused (409). Overtime, the shootout (its result) or "Spiel beenden" decide it; a decided game starts its delay then. Without a synchronised clock, or with the
+  idle setting off, the final time stays (the penalty rows still go blank after the delay). The state carries
+  `postgame: {active, forced, pending, board, delay_s, clock_in, time}`; `board` is true once the postgame display applies.
+  Postgame ends with a new game, a preset, a reset or Eisdisco/Freier Lauf (all reset the game into pregame), and with
+  the explicit reopenings of a final (undo period end, overtime, shootout, a sudden-death goal taken back), which start
+  their own delay when the game is final again.
+* Music: both phases are a plain player (Play/Pause, never MUSIK STOPP, docs/SOUND.md "Transport"); the countdown and
+  the postgame switch trigger no sound event and no stoppage music. Light automation is blocked in pregame and from the
+  postgame display on (`auto_block` "pregame", "postgame"); in the delay before it a last-second goal entered after the
+  end horn still gets its light.
+* Restart: a started warm-up countdown counts as worth an autosave; restoring it brings back the pregame with the
+  countdown paused at its saved time (like the game clock comes back stopped). A restored final shows the postgame
+  display at once (its final time was long visible). A save from before this feature restores without pregame.
+* Panel (Spiel page): the pregame screen is the setup hub (owner feedback 2026-11-23), three columns instead of the Spiel
+  page, no goal, penalty or timeout keys. LEFT "Musik": what plays, the playlist dropdown, Prev/Play-Pause/Next (a plain
+  pause, never MUSIK STOPP), the volume and the Bluetooth status line. CENTRE: the two teams (crest, short name, 0:0; a tap
+  opens the team selection), the clock card (Uhrzeit / Countdown; in Countdown the minutes stepper, "Countdown starten"
+  (blue, then Pause/Weiter) and Reset), HUPE (`hornButton()`), "Einlauf starten", "Spiel einrichten" with "Mit HockeyOnline
+  verbinden" and the large "Spiel beginnen". RIGHT "Licht": Lichtsteuerung (the master switch, config key `auto`), Hallenlicht,
+  the Einlauf-Tasten as configured, "Licht aus". "Spiel beginnen" is the only green button of the page, has no play icon and
+  carries the hint "Die Spieluhr startest du danach von Hand." underneath. "Mit HockeyOnline verbinden" opens a sheet with
+  today's manual setup (teams with colour, game mode: "Spielmodus wählen" opens the mode list inside the sheet and changes the mode with `POST /api/preset {key, keep: true}`, which does not reset the game: period length, number of periods, overtime and shootout rules and the youth modes change, teams, colours, the warm-up countdown and the light master switch stay; only in the pregame of a pristine game, 409 after "Spiel beginnen" or in Eisdisco/Freier Lauf) and a disabled, labelled "folgt" HockeyOnline section (the [hockey-online](https://hockeyonline.app) integration): no fake function. The clock face mirrors the board (time of day, countdown, or the
+  starting time). The space key does nothing in pregame (no blind start). Touch sizes: every control of the page at least
+  70 px, 8 px gaps (`node tests/touch_audit.mjs --only pregame` also counts green buttons).
+* **Einlauf** (`POST /api/pregame/entrance`, `/api/pregame/entrance/stop`, operator; 409 outside the pregame): hall light off
+  (the Shelly relay, docs/LIGHTS.md "Hall light (Shelly)"; skipped when `entrance.hall_off` is off or no Shelly is set up),
+  the Einlauf song (`entrance.song`, default "Valhalla Calling": a soundboard tile label first, else a library sound's title
+  or name that a tile plays; `sound/entrance.py`), the Einlauf scene (`entrance.scene`, a label of the Licht page's scenes,
+  default "Valhalla Callin"). Config in Admin, Licht, "Einlauf" (admin keys of `PUT /api/light/config`). The answer is the
+  state plus `entrance_result: {song: {ok, code?, message?}, hall: {ok, code, message?}, lights: {ok, scene}}`: a missing song or MUSIK STOPP
+  (423 locked) says so (`song.message`) and the lights still run; Daslight not connected is silent (`lights.code` "offline",
+  no message; the hall light does not depend on Daslight: `hall.code` is "off", "skipped", "unconfigured" (silent) or "unreachable" with a message). `pregame.entrance` in the snapshot is true while it runs: until "Einlauf stoppen" (song stops if it is the
+  Einlauf song that plays, scene off, the hall light stays as it is), the end of the song, or the end of the pregame. The
+  hall light is not a Daslight button (no "Licht aus" or reconnect cleanup touches it). A second start while it
+  runs (or starts) is a no-op that returns the state; it counts as running only when the song or the lights did something;
+  "Einlauf stoppen" during a start that is still in flight does not wait for it (that start undoes itself). The song is
+  silenced only while it is still the Einlauf song that plays; another song replacing it ends the running state. Empty
+  `entrance.song` or `entrance.scene` are refused (422).
+* Panel (postgame): after the game a postgame card shows the final score, when the board switches, "Uhrzeit auf der Tafel"
+  and "Neues Spiel" (to the start page), above the overtime offer that remains after a period end. Touch sizes: Spiel
+  beginnen, Neues Spiel and the pregame page controls at least 70 px, the other keys 64 px, 8 px gaps.
+
+## 5. Software
+
+### 5.1 Architecture
+
+```
+ XP 280 cable ──┐                         ┌── Web UI (any device on the LAN)
+                ├─ MAX485 ─ Pi UART ──────┤
+ XD 280 cable ──┘   (second interface)    │   HTTP API + WebSocket (FastAPI, port 8080)
+                                          │
+              stadionuhr: transport → engine → state (clock, penalties, horns)
+                                          │
+                                          └── later: hockey-online connector
+```
+
+| Module | Role |
+|---|---|
+| `protocol.py` | Telegram encoding and decoding |
+| `transport.py` | Serial lines (per controller), mock for development |
+| `state.py` | Game clock, periods, intermission, penalties, timeouts, horns |
+| `presets.py` | Game presets |
+| `engine.py` | Links state, lines and listeners, sends telegrams |
+| `effects.py` | Rate-limited display effects |
+| `godmode.py`, `api_god.py` | Gott-Modus: free digits, templates, animations (4.10) |
+| `server.py` | HTTP API, WebSocket, pairing and emergency override routes |
+| `auth.py`, `tokens.py`, `apiguard.py` | Roles, admin PIN, pairing tokens, override rate limit, API tokens, request guard (docs/API.md) |
+| `backup.py` | Backup and restore of the configuration |
+| `apiclient.py` | Command line client `stadionuhr-api` |
+| `web/index.html` | Operator UI (game and lab tabs) |
+
+### 5.2 Network and access
+
+* The server listens on all interfaces, port 8080. Any device on the LAN can open the UI. Rink network only: the Pi is
+  never exposed to the internet (no port forwarding).
+* Roles (`stadionuhr/auth.py`): **viewer** (anyone, read only), **trainer** (a paired phone: music and the main hall light
+  only, issue #29), **operator** (game, music, light, modes), **admin** (operator plus settings). The touch panel on the Pi itself (localhost) is operator. A **paired device** carries the
+  cookie `su_op` (random token, only its SHA-256 is stored in `config.json`) and is operator. **Admin** is operator plus
+  the admin PIN (salted PBKDF2): cookie `su_admin`, 10 minutes, sliding on writes only (a GET, HEAD or WebSocket poll never extends it; only the self-update status poll does, while an install runs); 5 wrong PINs per address lock it for 30 s.
+* Pairing, two ways, both give the same `su_op` cookie:
+  * **Fernbedienung** (admin): a QR code with a one-time token `/r/<token>`, valid 10 minutes.
+  * **Notfall-Zugang** (emergency override, admin creates it): a printed sheet with `/o/<code>`. The code has 192
+    random bits (URL-safe, 32 characters) and is **reusable**, so several devices can take over when the touch display
+    breaks. The device is named `Notfall: <device>` and marked `via: "override"`. It is operator only; admin settings
+    still need the PIN.
+* **Trainer-Handy** (issue #29, `stadionuhr/trainer.py`): an operator (the panel or a paired operator phone, no admin PIN,
+  never an API token: 403) taps "Trainer-Handy koppeln" on the Eismeister or the Training page; `POST /api/trainer/pairing`
+  (same origin, `no-store`) returns a one-time QR `/t/<token>` valid 10 minutes (at most 8 outstanding, the oldest goes; a
+  trainer token never works at `/r/` and an operator token never at `/t/`). Scanning it pairs the phone as a device with
+  `role: "trainer"` (stored like every paired device, only the token hash; named `Trainer: <device>`, at most 20 trainer
+  devices, the oldest is replaced) and opens `/trainer`. An expired or used code is 410. Admin lists trainer devices with
+  their role next to the other paired devices and revokes them there (`POST /api/remote/revoke {id}`).
+  * **Default deny:** a middleware (`TrainerGuard`) answers 403 `trainer_forbidden` to every request of a trainer cookie
+    whose route (method and path template) is not on `TRAINER_ALLOW`, before the route runs, also for public routes,
+    unknown paths and routes added later; `require_operator` refuses a trainer with 403 as a second line. Allowed: the
+    pages `/`, `/panel` (both send a trainer to `/trainer`), `/trainer` and the `/panel/` and `/i18n/` assets; `GET
+    /api/session` (`role: "trainer"`, `own_playlists`), `GET /api/state`, the WebSocket `/ws` (state only: the held horn
+    is refused); `/t/`, `/r/` and `/o/` (pairing again needs its own valid code); `POST /api/disco`, `GET` and `PUT
+    /api/mode-memory`; `GET /api/sound/status`, `POST /api/sound/stop` (layer `music` only), `POST /api/sound/volume`,
+    `POST /api/sound/player/play` (a playlist, never a USB queue), `/pause`, `/next`, `/prev`, `GET` and `POST
+    /api/sound/playlists`, `PUT` and `DELETE /api/sound/playlists/{id}` (only the trainer's own lists, never the lists of
+    the modes; a list an operator bound to a game event is neither changed nor deleted: 409 `in_use`; limits below), `GET /api/sound/library`, `POST
+    /api/sound/library/upload`; `GET` and `POST /api/light/hall`. Everything else is 403: game, clock, horn, goals,
+    penalties, spots, show lights and scenes, light presses, settings, pairing others, backups, HockeyOnline, Eisplan.
+  * **Modes:** a trainer starts only Training, Freier Lauf and Eiskunstlauf (another kind 403), and only from an untouched
+    board (the start page state: a fresh game in pregame, countdown not started); it switches and ends only one of these
+    three. **The panel wins:** while a game, Eisdisco, Gott-Modus or a test game holds the board every trainer write is 409
+    `trainer_busy` (its own playlists excepted); Gott-Modus and a test game (a HockeyOnline test link) count also while
+    one of the trainer's own modes runs; reading stays possible. **MUSIK STOPP wins:** a trainer can neither engage
+    nor release it, play under it stays 423, and a mode start never releases it. Its own mode memory: only a playlist, only
+    for the three kinds (a scene or another mode is 403).
+  * **Own playlists and their limits:** the board holds at most 60 playlists (`MAX_PLAYLISTS`, sound/board.py), shared
+    with the game sound. A trainer phone owns at most 5 lists (`TRAINER_MAX_PLAYLISTS`, config.py: "its own playlist"
+    and a few more), all trainer phones together at most 20 (`TRAINER_MAX_PLAYLISTS_TOTAL`), and a trainer never creates
+    a list that would leave fewer than 20 board slots free (`TRAINER_OPERATOR_RESERVE`; the four mode lists count as
+    used even before they are first edited). Each is 409 `too_many`; operators create up to the board's 60 as before.
+    **Ownership follows the board:** an id no longer on the board (an operator deleted the list, a board restore, PUT or
+    import dropped it) neither counts nor shows: a delete by anyone ends the ownership, a board replaced by the admin
+    drops stale ids at once, a trainer's create drops them before counting, `GET /api/session` lists only ids still on
+    the board, and a trainer's PUT or DELETE of a gone list is 404 `not_found` and ends the ownership. A restore of
+    `config.json` with secrets (PIN-unlocked admin area only) brings trainer devices back with `role` and their lists;
+    a device without `role` (every bundle from before issue #29) is an operator device, as it was when written.
+* Override code storage and checks: `config.json` holds only `HMAC-SHA256(salt, code)` with a fresh random salt per
+  code, compared with `hmac.compare_digest`. While no code is configured, every `/o/...` is refused. The plain code is
+  in exactly one response, the creation `POST /api/override` (`Cache-Control: no-store`), with the sheet's QR codes.
+  Wrong codes: a generic 404 page; after 5 wrong codes from one address within 60 s every attempt from it gets 429
+  (even the right code) until the window passed; one log line per burst with the address, never the code. The access
+  log (uvicorn) masks the path as `/o/***` (and the one-time trainer QR as `/t/***`, the one-time operator QR as
+  `/r/***`; any case, percent-encoded, and with extra or encoded slashes such as `/t//<token>`). The `/o/` response sends `Referrer-Policy: no-referrer` and `no-store`.
+* Admin API (all need admin): `GET /api/override` `{configured, created_at, devices, bases}` (never the code),
+  `POST /api/override {revoke_devices}` creates or regenerates (the old sheet stops working; `revoke_devices: true`
+  also revokes every device paired via an override sheet, devices from the one-time QR stay),
+  `POST /api/override/disable {revoke_devices}`. Single devices: `POST /api/remote/revoke {id}`,
+  `POST /api/remote/rename {id, name}` (1 to 40 visible characters). `GET /api/session` returns `paired: true` when the
+  request is authenticated by a paired-device cookie (one-time QR or override), false for the panel and viewers.
+* The sheet (Admin → Notfall-Zugang → Drucken, A4 or A5): QR and plain URL. Host: `public_url` if set, else
+  `http://<hostname>.local:8080` (mDNS, avahi-daemon, ensured by `deploy/install.sh`) and as a second QR and line the
+  current LAN IP (it can change; the sheet says so). An optional Wi-Fi QR (`WIFI:T:WPA;S:..;P:..;;`) is built in the
+  browser (`web/panel/qr.js`) from SSID and password typed at print time; they are never sent to or stored on the Pi.
+  The plain code is visible only on that page right after creation: printing again means a new sheet. Club
+  instructions: `docs/NOTFALL.md` (English) and `docs/NOTFALL.de.md` (German).
+* **API tokens (super admin API, [API.md](API.md)):** the admin creates named tokens in Admin > API-Zugriff (PIN
+  unlocked). A token (`su_...`, 256 bits) is shown once and stored as a salted HMAC only; it can be revoked and shows
+  created and last-used times. `Authorization: Bearer <token>` makes that one request admin, without cookies. A wrong
+  token is 401 on every path, 10 failures in 60 s lock the address for 60 s (429), tokens in query strings are refused
+  (400), tokens are masked in every log record, and every bearer write logs one line (method, path, token name,
+  status). Cookie requests work as before.
+* **What needs the PIN session:** a token operates and configures the rink but never changes or reads security
+  credentials. Changing the PIN (with the current PIN as well), creating and revoking tokens, the pairing link and QR
+  code, creating or disabling the emergency sheet (`POST /api/override`, `/api/override/disable`), revoking paired devices, and exporting or importing the secret sections of a backup (`secrets=1`) need the
+  PIN-unlocked admin area (`auth.require_admin_session`); a token gets 403. A restore with a token never imports the
+  PIN, tokens, paired devices or the emergency sheet, whatever the bundle says.
+* `/docs`, `/redoc` and `/openapi.json` are admin only (token or unlocked admin area), not open to viewers.
+* `GET /api/backup` and `POST /api/restore` (admin) save and restore the configuration as a ZIP, without secrets by
+  default; a restore is refused while the game clock runs and saves the current state first (API.md).
+
+### 5.3 [hockey-online](https://hockeyonline.app) connector (planned)
+
+Two directions, both optional:
+
+1. **Pull from hockey-online**: read the live snapshot (`GET /api/live/v1/<publicId>`), fields
+   `{running, at, wallMs, periodStart, periodEnd, countDown, phase, intermission, penalties, score}`, and drive
+   the board from it. Works whenever the Pi has internet.
+2. **Local timekeeper**: run the clock on the Pi without internet. The hockey-online timekeeper screen talks to
+   the Pi on the LAN. hockey-online syncs when it is online.
+
+The state model uses the same concepts (elapsed game time as anchor, periods, penalty rules), so a connector
+maps fields one to one. Start with local operation, add the connector after the board protocol is complete.
+
+## 6. Roadmap
+
+| Step | Content | Depends on |
+|---|---|---|
+| 1 | Capture with correct polarity, verify byte values | swap A/B |
+| 2 | Transmit test: score telegram (done 2026-11-21, both lines) | step 1 |
+| 3 | Decode minutes/seconds, period, horn | step 1, key-by-key capture |
+| 4 | Capture XD 280: penalties, 10 Min, timeout | second interface |
+| 5 | Board output for all fields, horn on the board | steps 3 and 4 |
+| 6 | hockey-online connector | step 5 |
+| 7 | Read-only system for game operation: Raspberry Pi OS overlay file system, settings, logo and autosave on a separate writable partition | after the test phase |
+
+## 7. Sources
+
+* `captures/2026-11-19_daten2.md`: first capture (XP line, inverted polarity).
+* [annax/reverse-engineering.md](annax/reverse-engineering.md): measurement method and safety plan; [annax/connections.md](annax/connections.md): connector photos and pinout.
+* [hockey-online](https://hockeyonline.app): presets and game rules.
+* Photos of board and controllers: `photos/`.
+
+## Power and SD card
+
+The Pi and the screen lose power when the game is over. The start screen has a **Herunterfahren** button (panel itself or
+PIN-unlocked admin session only, see `POST /api/system/shutdown` in [API.md](API.md)) that saves the game, writes the log
+and powers the Pi off, so the power can be cut cleanly once the screen is black; unplugging without it stays safe too.
+Measures against SD card damage:
+
+* Game state, settings and logo are written atomically (temporary file, then rename), only on change.
+* The system log stays in RAM (journald `Storage=volatile`); `stadionuhr-logsync.timer` appends StadionUhr's lines
+  to `/var/log/stadionuhr/stadionuhr.log` every 2 minutes, logrotate keeps 3 x 5 MB.
+* No telegram capture file in game operation (`--no-log`).
+* Later option (roadmap step 7): read-only root file system with a small writable data partition.

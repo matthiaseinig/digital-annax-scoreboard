@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StadionUhr</title>
+<style>
+  :root {
+    --bg: #15171a; --panel: #23262b; --line: #353a41; --text: #e8e6e1; --muted: #9aa0a8;
+    --board: #4a2a1e; --board-edge: #2e1a12; --glass: #1d1f1a; --led: #ffcf6b; --led-off: #3a3527;
+    --accent: #3b82f6; --ok: #22a06b; --warn: #d9822b; --bad: #d64545;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--panel); color: var(--muted); }
+  .pill.ok { background: #183d2c; color: #7be0b0; } .pill.bad { background: #4a1d1d; color: #ff9b9b; }
+  nav { margin-left: auto; display: flex; gap: 6px; }
+  nav button.active { background: var(--accent); border-color: var(--accent); }
+  main { padding: 16px; max-width: 1100px; margin: 0 auto; }
+  button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font: inherit; cursor: pointer; touch-action: manipulation; }
+  button:hover { border-color: #566070; } button:active { transform: translateY(1px); }
+  button.big { font-size: 20px; padding: 14px 18px; min-width: 64px; }
+  button.go { background: #17462f; border-color: #22a06b; } button.halt { background: #4a1d1d; border-color: #d64545; }
+  input, select { background: #101215; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .card h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  .note { color: var(--muted); font-size: 13px; }
+
+  /* virtual board, modeled on the real one */
+  .board { background: var(--board); border: 6px solid var(--board-edge); border-radius: 10px; padding: 14px; display: grid; grid-template-columns: 1fr 2.2fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .side, .center { display: flex; flex-direction: column; gap: 10px; }
+  .win { background: var(--glass); border-radius: 6px; padding: 6px 10px; text-align: center; font-family: "DejaVu Sans Mono", ui-monospace, monospace; color: var(--led); text-shadow: 0 0 6px rgba(255,190,80,.6); min-height: 1.6em; }
+  .win.clock { font-size: clamp(34px, 7vw, 64px); letter-spacing: .08em; }
+  .win.score { font-size: clamp(28px, 5vw, 48px); display: flex; justify-content: space-around; }
+  .win.pen { font-size: clamp(22px, 4vw, 36px); }
+  .win.ten { font-size: 18px; } .win.ten.off { color: var(--led-off); text-shadow: none; }
+  .label { background: #f2f2f2; color: #222; text-align: center; font-weight: 700; letter-spacing: .1em; padding: 4px; border-radius: 3px; display: flex; justify-content: space-around; }
+  .period { color: var(--led); font-size: .45em; align-self: center; } .dim { color: var(--led-off); text-shadow: none; }
+
+  table { width: 100%; border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 13px; }
+  td, th { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  tr.tx td { color: #9cc3ff; } tr.mark td { color: var(--warn); }
+  .scroll { max-height: 420px; overflow: auto; }
+  .hidden { display: none; }
+  .slot { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line); }
+  .slot .lbl { color: var(--muted); font-size: 13px; min-width: 52px; }
+  .slot input[data-s-time] { width: 72px; font-family: ui-monospace, monospace; }
+  .slot input[data-s-num] { width: 52px; }
+  .slot button { padding: 6px 9px; }
+  .slot.held .lbl { color: var(--warn); }
+  #release-bar { border-color: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>StadionUhr</h1>
+  <span id="link" class="pill">offline</span>
+  <span id="tx" class="pill">TX aus</span>
+  <span id="effect" class="pill hidden"></span>
+  <nav>
+    <button data-tab="game" class="active">Spiel</button>
+    <button data-tab="lab">Labor</button>
+  </nav>
+</header>
+<main>
+  <section class="board" aria-label="Virtuelle Anzeigetafel">
+    <div class="side">
+      <div class="win ten off" id="home-ten">10 Min</div>
+      <div class="win pen" id="home-p0"></div>
+      <div class="win pen" id="home-p1"></div>
+    </div>
+    <div class="center">
+      <div class="win clock" id="clock">00:00</div>
+      <div class="label"><span>HEIM</span><span>GAST</span></div>
+      <div class="win score"><span id="home-score">0</span><span class="period" id="period">1</span><span id="guest-score">0</span></div>
+    </div>
+    <div class="side">
+      <div class="win ten off" id="guest-ten">10 Min</div>
+      <div class="win pen" id="guest-p0"></div>
+      <div class="win pen" id="guest-p1"></div>
+    </div>
+  </section>
+
+  <div id="tab-game">
+    <div class="card hidden" id="release-bar">
+      <div class="row" style="justify-content:space-between">
+        <span id="release-text"></span>
+        <button id="undo-release" class="halt">Rückgängig</button>
+      </div>
+    </div>
+    <div class="card" id="status-card">
+      <div class="row" style="justify-content:space-between">
+        <span id="phase" class="pill"></span>
+        <span id="intermission" class="pill hidden"></span>
+        <span id="timeout" class="pill hidden"></span>
+        <span class="note" id="horn-last"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Spielzeit</h2>
+      <div class="row">
+        <button class="big go" id="startstop">Start</button>
+        <input id="clock-set" placeholder="mm:ss" size="6">
+        <button id="clock-set-btn">Setzen</button>
+        <button data-adjust="-1">-1 s</button><button data-adjust="1">+1 s</button>
+        <label class="row"><input type="checkbox" id="countdown"> rückwärts</label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span>Drittel</span><button data-period="-1">-</button><button data-period="1">+</button>
+        <button id="end-period">Drittel beenden</button>
+        <button id="next-period">Nächstes Drittel</button>
+        <button id="horn-btn" class="halt">Hupe</button>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card" data-team="home">
+        <h2>Heim <span class="note" data-to-left></span></h2>
+        <div class="row">
+          <button class="big" data-score="1">Tor +1</button>
+          <button data-score="-1">-1</button>
+          <button data-timeout>Auszeit</button>
+          <label class="row"><input type="checkbox" data-ten> 10 Min</label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <input data-pen-num placeholder="Nr." size="3" inputmode="numeric">
+          <button data-pen="2">2 min</button><button data-pen="5">5 min</button><button data-pen="10">10 min</button>
+          <button data-pen-clear>Strafe löschen</button>
+        </div>
+        <div class="note" data-pen-list style="margin-top:6px"></div>
+        <div data-slots style="margin-top:8px"></div>
+      </div>
+      <div class="card" data-team="guest">
+        <h2>Gast <span class="note" data-to-left></span></h2>
+        <div class="row">
+          <button class="big" data-score="1">Tor +1</button>
+          <button data-score="-1">-1</button>
+          <button data-timeout>Auszeit</button>
+          <label class="row"><input type="checkbox" data-ten> 10 Min</label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <input data-pen-num placeholder="Nr." size="3" inputmode="numeric">
+          <button data-pen="2">2 min</button><button data-pen="5">5 min</button><button data-pen="10">10 min</button>
+          <button data-pen-clear>Strafe löschen</button>
+        </div>
+        <div class="note" data-pen-list style="margin-top:6px"></div>
+        <div data-slots style="margin-top:8px"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Spielmodus</h2>
+      <div class="row">
+        <select id="preset"></select>
+        <label class="row">Drittel <input id="set-periods" type="number" min="1" max="9" style="width:60px"></label>
+        <label class="row">Minuten <input id="set-minutes" type="number" min="1" max="90" style="width:70px"></label>
+        <label class="row">Pause <input id="set-inter" type="number" min="0" max="60" style="width:60px"> min</label>
+        <label class="row">Auszeiten <input id="set-to" type="number" min="0" max="3" style="width:55px"></label>
+        <button id="apply-settings">Übernehmen</button>
+      </div>
+      <h2 style="margin-top:14px">Strafen</h2>
+      <div class="row">
+        <label class="row"><input type="checkbox" id="auto-release"> Tor im Überzahlspiel beendet die kürzeste kleine Strafe automatisch</label>
+      </div>
+      <p class="note">„Halten“ schützt eine Strafe vor der automatischen Freigabe (z. B. gleichzeitige Strafen oder Spieler, die die Strafe gemeinsam absitzen). Gehaltene Strafen zählen nicht für die Überzahl.</p>
+      <h2 style="margin-top:14px">Hupe</h2>
+      <div class="row">
+        <label class="row"><input type="checkbox" data-horn="shift_enabled"> Wechselhupe alle</label>
+        <input id="shift-interval" type="number" min="10" max="600" style="width:70px"> s
+        <label class="row"><input type="checkbox" data-horn="period_end"> Drittelende</label>
+        <label class="row"><input type="checkbox" data-horn="intermission_end"> Pausenende</label>
+        <label class="row"><input type="checkbox" data-horn="timeout_end"> Auszeitende</label>
+        <label class="row"><input type="checkbox" id="horn-audio" checked> Hupe hier abspielen</label>
+      </div>
+      <p class="note">Die Hupe spielt vorerst über dieses Gerät. Das Hupen-Telegramm der Tafel ist noch nicht entschlüsselt.</p>
+    </div>
+    <div class="card">
+      <h2>Effekte (nur Tor-Ziffern, max. 60 s)</h2>
+      <div class="row" id="effects"></div>
+      <p class="note">An die Tafel gesendet wird derzeit nur der Spielstand. Spielzeit, Strafen, Drittel und 10 Min folgen, sobald die Telegramme entschlüsselt sind. Die virtuelle Tafel oben zeigt den Soll-Zustand.</p>
+      <div class="row"><button id="reset">Spiel zurücksetzen</button><button id="send-score">Spielstand jetzt senden</button></div>
+    </div>
+  </div>
+
+  <div id="tab-lab" class="hidden">
+    <div class="card">
+      <h2>Markierung für Mitschnitt</h2>
+      <div class="row">
+        <input id="mark-text" placeholder="z. B. Heimstrafe 2 min Nr. 44" style="flex:1;min-width:200px">
+        <button id="mark-btn">Markieren</button>
+      </div>
+      <div class="row" style="margin-top:8px" id="quick-marks"></div>
+    </div>
+    <div class="card">
+      <h2>Rohdaten senden</h2>
+      <div class="row">
+        <input id="raw-hex" value="a7 81 9d 81 9f 81 97 81 81 bf f9" style="flex:1;min-width:260px;font-family:monospace">
+        <select id="raw-line"><option value="xp">XP 280 (Uhr/Tore)</option><option value="xd">XD 280 (Strafen)</option></select>
+        <button id="raw-decode">Dekodieren</button>
+        <button id="raw-send">Senden</button>
+        <button id="raw-send2">2× senden</button>
+      </div>
+      <pre id="raw-out" class="note"></pre>
+    </div>
+    <div class="card">
+      <h2>Mitschnitt abspielen</h2>
+      <div class="row"><select id="cap-file"></select><button id="cap-load">Laden</button></div>
+      <div class="scroll"><table id="cap-table"></table></div>
+    </div>
+    <div class="card">
+      <h2>Live-Telegramme</h2>
+      <div class="row"><label class="row"><input type="checkbox" id="hide-dup" checked> Wiederholungen ausblenden</label><button id="clear-log">Leeren</button></div>
+      <div class="scroll"><table id="live"></table></div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+let state = null;
+
+const getPin = () => { try { return localStorage.getItem('stadionuhr.pin') || ''; } catch { return ''; } };
+const setPin = v => { try { localStorage.setItem('stadionuhr.pin', v); } catch {} };
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Pin': getPin()}, body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    const pin = prompt('PIN für die Bedienung:');
+    if (pin) { setPin(pin); return api(path, body); }
+  }
+  if (!res.ok) { alert(data.detail ? JSON.stringify(data.detail) : res.statusText); throw new Error(res.statusText); }
+  return data;
+}
+
+// Horn sound via Web Audio. 'short' = 1 blast, 'end' = 3 blasts, 'long' = 1.5 s.
+let audioCtx = null;
+function playHorn(pattern) {
+  if (!$('#horn-audio').checked) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const blasts = pattern === 'end' ? [0, 1.25, 2.5] : [0];
+    const len = pattern === 'long' ? 1.5 : 0.9;
+    blasts.forEach(t0 => {
+      const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 220; o2.frequency.value = 277;
+      const t = audioCtx.currentTime + t0;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.25, t + 0.03);
+      g.gain.setValueAtTime(0.25, t + len - 0.05); g.gain.linearRampToValueAtTime(0, t + len);
+      o1.connect(g); o2.connect(g); g.connect(audioCtx.destination);
+      [o1, o2].forEach(o => { o.start(t); o.stop(t + len); });
+    });
+  } catch (e) { console.warn('horn audio failed', e); }
+}
+document.addEventListener('pointerdown', () => { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); });
+const hornNames = {shift: 'Wechsel', period_end: 'Drittelende', intermission_end: 'Pausenende', timeout_end: 'Auszeitende', manual: 'manuell'};
+
+function render(s) {
+  state = s;
+  $('#clock').textContent = s.clock.display;
+  const ss = $('#startstop');
+  ss.textContent = s.clock.running ? 'Stop' : 'Start';
+  ss.className = 'big ' + (s.clock.running ? 'halt' : 'go');
+  $('#countdown').checked = s.clock.count_down;
+  $('#period').textContent = s.period;
+  const phaseText = {game: `Drittel ${s.period} von ${s.periods}`, intermission: 'Drittelpause', final: 'Spielende'}[s.phase];
+  $('#phase').textContent = phaseText;
+  const im = $('#intermission');
+  im.classList.toggle('hidden', !s.intermission.active);
+  im.textContent = `Pause ${s.intermission.display}`;
+  const to = $('#timeout');
+  to.classList.toggle('hidden', !s.timeout.active);
+  to.textContent = `Auszeit ${s.timeout.team === 'home' ? 'Heim' : 'Gast'}: ${s.timeout.remaining} s`;
+  $('#auto-release').checked = s.auto_release;
+  const rb = $('#release-bar');
+  rb.classList.toggle('hidden', !s.last_release);
+  if (s.last_release) {
+    const r = s.last_release;
+    const who = r.team === 'home' ? 'Heim' : 'Gast';
+    const nr = r.number != null ? ' Nr. ' + r.number : '';
+    $('#release-text').textContent = `Tor hat Strafe ${who}${nr} beendet (Rest ${mmss(r.remaining)}).`;
+  }
+  $('#next-period').disabled = !(s.phase === 'intermission' || s.period < s.periods);
+  if (!settingsDirty) {
+    $('#preset').value = s.preset;
+    $('#set-periods').value = s.periods;
+    $('#set-minutes').value = s.clock.period_length / 60;
+    $('#set-inter').value = s.intermission.length / 60;
+    $('#set-to').value = s.timeout.per_team;
+    $('#shift-interval').value = s.horns.shift_interval_s;
+    $$('[data-horn]').forEach(c => c.checked = s.horns[c.dataset.horn]);
+  }
+  for (const t of ['home', 'guest']) {
+    $(`#${t}-score`).textContent = s[t].score;
+    $(`#${t}-ten`).classList.toggle('off', !s[t].ten_min);
+    $(`[data-team=${t}] [data-ten]`).checked = s[t].ten_min;
+    s[t].penalties.forEach((p, i) => {
+      // The board shows only the 2-digit penalty time. The player number stays in the operator panel.
+      $(`#${t}-p${i}`).textContent = p.display;
+      $(`#${t}-p${i}`).title = p.number != null ? `Nr. ${p.number}` : '';
+    });
+    const active = s[t].penalties.filter(p => p.remaining > 0)
+      .map(p => `Nr. ${p.number ?? '?'}: ${Math.floor(p.remaining / 60)}:${String(Math.ceil(p.remaining % 60) % 60).padStart(2, '0')}`);
+    if (s[t].misconduct_remaining > 0) active.push(`10 min: ${Math.floor(s[t].misconduct_remaining / 60)}:${String(Math.ceil(s[t].misconduct_remaining % 60) % 60).padStart(2, '0')}`);
+    if (s[t].queued) active.push(`${s[t].queued} wartend`);
+    $(`[data-team=${t}] [data-pen-list]`).textContent = active.length ? 'Strafen: ' + active.join(' · ') : '';
+    const left = s.timeout.per_team - s[t].timeouts_used;
+    $(`[data-team=${t}] [data-to-left]`).textContent = s.timeout.per_team ? `(Auszeit ${left > 0 ? 'offen' : 'genommen'})` : '';
+    $(`[data-team=${t}] [data-timeout]`).disabled = !s.timeout.per_team || left <= 0;
+    renderSlots(t, s[t].penalties);
+  }
+  const tx = $('#tx');
+  tx.textContent = s.link.tx_enabled ? `TX an (${s.link.transport})` : 'TX aus (nur mithören)';
+  tx.className = 'pill ' + (s.link.tx_enabled ? 'ok' : '');
+  const ef = $('#effect');
+  ef.classList.toggle('hidden', !s.effect);
+  ef.textContent = s.effect ? `Effekt: ${s.effect}` : '';
+}
+
+let lastHex = null;
+function addFrame(f) {
+  if (f.mark) {
+    lastHex = null;
+    $('#live').insertAdjacentHTML('afterbegin', `<tr class="mark"><td>${time(f.t)}</td><td colspan="3">- ${esc(f.mark)}</td></tr>`);
+    return;
+  }
+  if ($('#hide-dup').checked && f.hex === lastHex) return;
+  lastHex = f.hex;
+  $('#live').insertAdjacentHTML('afterbegin',
+    `<tr class="${f.dir}"><td>${time(f.t)}</td><td>${(f.line || 'xp').toUpperCase()} ${f.dir}</td><td>${f.hex}</td><td>${f.kind} ${esc(JSON.stringify(f.fields))}</td></tr>`);
+  const rows = $('#live').rows; while (rows.length > 400) rows[rows.length - 1].remove();
+}
+const time = t => typeof t === 'number' ? new Date(t * 1000).toLocaleTimeString('de-DE', {hour12: false}) + '.' + String(Math.floor((t % 1) * 1000)).padStart(3, '0') : t;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+function connect() {
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => { $('#link').textContent = 'verbunden'; $('#link').className = 'pill ok'; };
+  ws.onclose = () => { $('#link').textContent = 'offline'; $('#link').className = 'pill bad'; setTimeout(connect, 1500); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'state') render(m.state);
+    else if (m.type === 'frame') addFrame(m.frame);
+    else if (m.type === 'mark') addFrame(m.mark);
+    else if (m.type === 'horn') {
+      playHorn(m.pattern);
+      $('#horn-last').textContent = `Hupe: ${hornNames[m.reason] || m.reason} ${new Date().toLocaleTimeString('de-DE')}`;
+    }
+  };
+}
+
+// tabs
+$$('nav button').forEach(b => b.onclick = () => {
+  $$('nav button').forEach(x => x.classList.toggle('active', x === b));
+  $('#tab-game').classList.toggle('hidden', b.dataset.tab !== 'game');
+  $('#tab-lab').classList.toggle('hidden', b.dataset.tab !== 'lab');
+  if (b.dataset.tab === 'lab') loadCaptures();
+});
+
+// penalty slot editor: built once per team, values refreshed unless the operator is typing
+function mmss(sec) {
+  const t = Math.ceil(sec);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+function buildSlots(card) {
+  const team = card.dataset.team;
+  const box = $('[data-slots]', card);
+  box.innerHTML = [0, 1].map(i => `
+    <div class="slot" data-slot="${i}">
+      <span class="lbl">Zeile ${i + 1}</span>
+      <input data-s-num placeholder="Nr." inputmode="numeric">
+      <input data-s-time placeholder="m:ss">
+      <button data-s-set>Setzen</button>
+      <button data-s-adj="-10">-10 s</button><button data-s-adj="10">+10 s</button>
+      <label class="row"><input type="checkbox" data-s-hold> Halten</label>
+      <button data-s-release>Freigeben</button>
+    </div>`).join('');
+  $$('.slot', box).forEach(row => {
+    const slot = Number(row.dataset.slot);
+    const post = body => api('/api/penalty/edit', {team, slot, ...body}).then(render);
+    $('[data-s-set]', row).onclick = () => {
+      const num = $('[data-s-num]', row).value.trim();
+      const time = $('[data-s-time]', row).value.trim();
+      delete row.dataset.dirty;
+      post({remaining: time === '' ? null : time, number: num === '' ? null : Number(num), set_number: true});
+    };
+    $$('[data-s-adj]', row).forEach(b => b.onclick = () => post({adjust: Number(b.dataset.sAdj)}));
+    $('[data-s-hold]', row).onchange = e => post({hold: e.target.checked});
+    $('[data-s-release]', row).onclick = () => confirm('Strafe jetzt freigeben?') && post({remaining: 0});
+    $$('input[data-s-num], input[data-s-time]', row).forEach(inp => inp.oninput = () => row.dataset.dirty = '1');
+  });
+}
+function renderSlots(team, pens) {
+  const card = $(`[data-team=${team}]`);
+  pens.forEach((p, i) => {
+    const row = $(`.slot[data-slot="${i}"]`, card);
+    if (!row) return;
+    const on = p.remaining > 0;
+    row.classList.toggle('held', p.hold);
+    $('[data-s-hold]', row).checked = p.hold;
+    $('[data-s-hold]', row).disabled = !on;
+    $('[data-s-release]', row).disabled = !on;
+    if (row.dataset.dirty || row.contains(document.activeElement)) return;
+    $('[data-s-num]', row).value = p.number ?? '';
+    $('[data-s-time]', row).value = on ? mmss(p.remaining) : '';
+  });
+}
+$$('[data-team]').forEach(buildSlots);
+$('#auto-release').onchange = e => api('/api/penalty/auto-release', {on: e.target.checked}).then(render);
+$('#undo-release').onclick = () => api('/api/penalty/undo-release', {}).then(render);
+
+// game controls
+let settingsDirty = false;
+['#set-periods', '#set-minutes', '#set-inter', '#set-to'].forEach(id => $(id).oninput = () => settingsDirty = true);
+$('#startstop').onclick = () => api('/api/clock/toggle', {}).then(render);
+$('#clock-set-btn').onclick = () => api('/api/clock', {display: $('#clock-set').value}).then(render);
+$$('[data-adjust]').forEach(b => b.onclick = () =>
+  api('/api/clock', {seconds: Math.max(0, state.clock.seconds + Number(b.dataset.adjust))}).then(render));
+$('#countdown').onchange = e => api('/api/clock', {count_down: e.target.checked}).then(render);
+$$('[data-period]').forEach(b => b.onclick = () =>
+  api('/api/period', {value: Math.max(0, Math.min(9, state.period + Number(b.dataset.period)))}).then(render));
+$('#end-period').onclick = () => confirm('Drittel jetzt beenden?') && api('/api/period/end', {}).then(render);
+$('#next-period').onclick = () => api('/api/period/next', {}).then(render);
+$('#horn-btn').onclick = () => api('/api/horn', {pattern: 'long'});
+$('#preset').onchange = e => confirm('Spielmodus wechseln? Das setzt das Spiel zurück.')
+  ? api('/api/preset', {key: e.target.value}).then(s => { settingsDirty = false; render(s); })
+  : (e.target.value = state.preset);
+$('#apply-settings').onclick = () => api('/api/settings', {
+  periods: Number($('#set-periods').value), period_minutes: Number($('#set-minutes').value),
+  intermission_minutes: Number($('#set-inter').value), timeouts_per_team: Number($('#set-to').value),
+}).then(s => { settingsDirty = false; render(s); });
+$$('[data-horn]').forEach(c => c.onchange = () => api('/api/horns', {[c.dataset.horn]: c.checked}).then(render));
+$('#shift-interval').onchange = e => api('/api/horns', {shift_interval_s: Number(e.target.value)}).then(render);
+api('/api/presets').then(list => {
+  $('#preset').innerHTML = list.map(p =>
+    `<option value="${p.key}">${esc(p.label)}: ${p.periods}×${p.period_minutes} min${p.running_time ? ', durchlaufend' : ''}</option>`).join('');
+  if (state) $('#preset').value = state.preset;
+});
+$$('[data-team]').forEach(card => {
+  const team = card.dataset.team;
+  $$('[data-score]', card).forEach(b => b.onclick = () => api('/api/score', {team, delta: Number(b.dataset.score)}).then(render));
+  $('[data-ten]', card).onchange = e => api('/api/tenmin', {team, on: e.target.checked}).then(render);
+  $('[data-timeout]', card).onclick = () => api('/api/timeout', {team}).then(render);
+  $$('[data-pen]', card).forEach(b => b.onclick = () => {
+    const num = $('[data-pen-num]', card).value;
+    api('/api/penalty/add', {team, minutes: Number(b.dataset.pen), number: num === '' ? null : Number(num)})
+      .then(s => { $('[data-pen-num]', card).value = ''; render(s); });
+  });
+  $('[data-pen-clear]', card).onclick = () => api('/api/penalty/clear', {team}).then(render);
+});
+$('#reset').onclick = () => confirm('Spiel zurücksetzen?') && api('/api/reset', {}).then(render);
+$('#send-score').onclick = () => api('/api/send/score', {});
+
+api('/api/effects').then(e => {
+  const box = $('#effects');
+  e.available.forEach(name => {
+    const b = document.createElement('button'); b.textContent = name;
+    b.onclick = () => api('/api/effects/play', {name, max_duration_s: name === 'nibble_sweep' ? 40 : 30});
+    box.appendChild(b);
+  });
+  const stop = document.createElement('button'); stop.textContent = 'Stop'; stop.className = 'halt';
+  stop.onclick = () => api('/api/effects/stop', {}); box.appendChild(stop);
+});
+
+// lab
+const quick = [
+  'XP T15 Start/Stop', 'XP T13 Ergebnis Heim', 'XP T14 Ergebnis Gast', 'XP SHIFT+T13 Heim -1', 'XP SHIFT+T14 Gast -1',
+  'XP T10 Spielabschnitt', 'XP T5 Minuten', 'XP T6 Sekunden', 'XP T4 Normalzeit', 'XP T3 Vor/Rück',
+  'XP T7 Hupe', 'XP T9 Auszeit Heim', 'XP T11 Auszeit Gast',
+  'XP T2 Sportart', 'XP T1 Löschen',
+  'XD Strafe Heim 2 min', 'XD Strafe Gast 2 min', 'XD Strafe 5 min', 'XD Strafe löschen', 'XD 10 Min Heim', 'XD 10 Min Gast', 'XD 30" Auszeit Heim', 'XD 30" Auszeit Gast'];
+quick.forEach(q => { const b = document.createElement('button'); b.textContent = q; b.onclick = () => api('/api/mark', {label: q}); $('#quick-marks').appendChild(b); });
+$('#mark-btn').onclick = () => { const v = $('#mark-text').value.trim(); if (v) api('/api/mark', {label: v}).then(() => $('#mark-text').value = ''); };
+$('#raw-decode').onclick = () => api('/api/decode', {hex: $('#raw-hex').value}).then(d => $('#raw-out').textContent = JSON.stringify(d, null, 1));
+$('#raw-send').onclick = () => api('/api/send/raw', {hex: $('#raw-hex').value, line: $('#raw-line').value}).then(d => $('#raw-out').textContent = 'gesendet: ' + d.sent);
+$('#raw-send2').onclick = () => api('/api/send/raw', {hex: $('#raw-hex').value, repeat: 2, line: $('#raw-line').value}).then(d => $('#raw-out').textContent = 'gesendet 2×: ' + d.sent);
+$('#clear-log').onclick = () => { $('#live').innerHTML = ''; lastHex = null; };
+
+async function loadCaptures() {
+  const files = await api('/api/captures');
+  const sel = $('#cap-file'); const cur = sel.value;
+  sel.innerHTML = files.map(f => `<option>${esc(f)}</option>`).join('');
+  if (files.includes(cur)) sel.value = cur;
+}
+$('#cap-load').onclick = async () => {
+  const file = $('#cap-file').value;
+  const rows = await api('/api/captures/' + encodeURIComponent(file));
+  $('#cap-table').innerHTML = rows.map(r => r.mark !== undefined
+    ? `<tr class="mark"><td>${time(r.t)}</td><td colspan="3">- ${esc(r.mark)}</td></tr>`
+    : `<tr><td>${time(r.t)}</td><td>${(r.line || 'xp').toUpperCase()} ${r.hex}</td><td>${r.kind} ${esc(JSON.stringify(r.fields))}</td><td><button data-i="${r.i}">senden</button></td></tr>`).join('');
+  $$('#cap-table button').forEach(b => b.onclick = () => api('/api/replay', {file, index: Number(b.dataset.i)}));
+};
+
+connect();
+</script>
+</body>
+</html>
