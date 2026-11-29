@@ -2,7 +2,7 @@
 """v8.1 Handrechnung der Wange (Pivot-Lager) unter 10 N am oberen Glasrand, PLA und PETG. Statisch, 2D (Schnitt y-z), Zahlen siehe README v8.1.
 Kraefte: Eigengewicht der Displaygruppe, 10 N am oberen Glasrand in vier Richtungen (wie stability.py), Strebenkraft aus dem Momentengleichgewicht um die
 Drehachse; Pivot-Reaktion = -(Last + Gewicht + Strebenkraft); je Wange die Haelfte mal 1.5 (ungleiche Verteilung, wie Faktor 1.2 beim Haken, hier mehr).
-Wangenmasse (Schnitt x = 85, aus b3d/out/stl/foot_plate.stl): Ligament ueber der Bohrung z 13.2..19.0 (5.8), unter der Bohrung z 2.5..7.8 (5.3), Wurzel an der
+Wangenmasse (Schnitt x = 85, aus stl/foot_plate.stl): Ligament ueber der Bohrung z 13.2..19.0 (5.8), unter der Bohrung z 2.5..7.8 (5.3), Wurzel an der
 Vorderflaeche bei y 19.5: z 7.2..19 (11.8), Bohrung Ø5.4 bei y 0, z 10.5; Wangendicke an der Bohrung 8 (x 79.9..87.9) plus 3 Randwulst, gerechnet mit 8.
 Aufruf: python3 cheek_calc.py   (braucht numpy; liest stl/asm_pose ueber stability.py)"""
 import math

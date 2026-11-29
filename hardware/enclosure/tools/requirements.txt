@@ -1,0 +1,10 @@
+# Python packages for plates_v9.py, stability.py and the print checks in this folder (versions used for the committed outputs)
+# install: python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
+numpy==2.5.5
+trimesh==5.2.2
+lib3mf==2.5.0                   # ../plates_v9.py: 3MF writer
+manifold3d==3.5.5               # trap_check.py
+shapely==2.2.0                  # support_check.py, trap_check.py, ../hook_check.py (imported by ../stability.py)
+rtree==1.4.1                    # support_check.py
+scipy                           # support_check.py, trap_check.py
+networkx                        # support_check.py

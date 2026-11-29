@@ -10,9 +10,10 @@ layout, the parts, the GPIO pins, how to solder it and how to test it. It is par
 > their successors). Trademarks belong to their owners; the names only identify compatible hardware.
 
 > **Status: partly unverified.** The photos and the hand drawing show the parts (two TO-92 transistors, two 1 k and two 100 ohm
-> resistors, a 2 x 5 header and a 3 pin output header) but not every connection. The schematic below is a reconstruction. The
-> circuit in [HARDWARE.md](HARDWARE.md) is described as a **MAX485 line driver**, which is a different build. Verify the circuit
-> against your own board and the measured signal level before you connect it to a scoreboard.
+> resistors, a 2 x 5 header and a 3 pin output header) but not every connection. The schematic below is a reconstruction. This
+> is the transistor board built by Christian Fischbach (photos in the [build gallery](build/README.md#electronics)), the reference interface
+> board of the StadionUhr; it is not a MAX485 line driver. Verify the circuit against your own board and the measured signal level
+> before you connect it to a scoreboard.
 
 ![The finished perfboard: 2 x 5 socket, two transistors, resistors and the 3 pin output header, component side](annax/images/interface-board-perfboard-finished-component-side.jpg)
 
@@ -25,7 +26,7 @@ transmit lines.
 |---|---|---|
 | 2 or 4 | 5 V | supply of the board (HARDWARE.md uses pin 4) |
 | 6 | GND | ground |
-| 9 | GND | ground (HARDWARE.md also uses pin 14, which is outside a 2 x 5 header) |
+| 9 | GND | ground (HARDWARE.md uses pin 9) |
 | 8 | GPIO14 (TX) | XP line, `/dev/serial0` |
 | 7 | GPIO4 (UART3 TX) | XD line, `/dev/ttyAMA3` |
 

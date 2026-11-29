@@ -1,8 +1,7 @@
 // =====================================================================
 // AnnaxBridge / StadionUhr Gehaeuse v8.2 (Kapselboden im Deckel, 2 Bodenschrauben; v8.1: Platte kopfueber gedruckt, KFV-Kapsel geschraubt (2 x M3 x 12 von oben), Kabelhalter, 3 Probedruckteile): Rueckwand (Pi-Gehaeuse) + Fussplatte (Wangen, Flachstahl, Kabelbucht) + KFV-Kapsel
 // Waveshare 10.1-DSI-TOUCH-A + Raspberry Pi 4. OpenSCAD 2026.10.11 (CGAL-Backend) fuer die v8.2-Ausgaben, Masse in mm.
-// v3 liegt unveraendert in enclosure_v3.scad.
-// Export: openscad -D 'part="rueckwand_print"' -o stl/rueckwand.stl enclosure.scad
+// Aeltere Staende (v2, v3) sind entfernt; die Git-Historie hat sie. Der Standard ist layout="v9" (enclosure_v9.scad), ./export_stl.sh exportiert die Teile.
 // part: hatch_print (Klappe) | left_view / left_view_open (linke Gehaeusewand mit Stick, zu / mit RJ45-Stecker) | top (Draufsicht) | bottom (Unterseite, Kabelkanal) | assembly | exploded | cutaway | rear | side | rueckwand_print | sockel_print | sockel_deckel_print | strut_print
 //       ring_print (kein Ring noetig: leer) | rueckwand_asm | sockel_asm | deckel_asm | strut_asm (Einbaulage, fuer stability.py)
 // Tischkoordinaten T: X quer (rechts = von vorn gesehen rechts), Y nach hinten, Z nach oben, Tischebene z=0.
@@ -27,6 +26,10 @@ xs_on          = true;      // v7.7: Zusatzstahl 25 x 12 x 72 in der linken Seit
 show_uc_cable  = true;      // v7.5: USB-C-Netzteilkabel zeigen (Weg ueber die rechte Wange auf das Dach der Platte, nur uc_dir = 1)
 cab_stub       = true;      // v6: false = Kabel enden vor der Sockel-Hinterwand (Sichtpruefung: Bild mit und ohne Kabel vergleichen)
 xray           = false;     // v7.5: Gehaeuse und Platte durchscheinend (Ansichten), damit alle Kabel sichtbar sind
+v9_lid_t       = 0;         // Runde 13: Deckel so weit hinter der Einbaulage (Ansicht v9_lid_insert)
+v9_swing_a     = 3;         // Runde 13: Oeffnungswinkel des Deckels von Runde 12 um die Zungenachse (Ansicht v9_lid_r12_swing)
+v9_ug_t        = 0;         // Runde 13: UGREEN so weit vor der Einbaulage (Ansicht v9_ug_insert)
+v9_au_s        = 0;         // Runde 13: Klinke (Ansicht v9_au_section): 0 hinter der Mittelöffnung, 1 abgesenkt (v9_au_dx weiter +x), 2 eingesteckt
 bump_on        = true;      // v7.5: Mulden der Anzeige-Puffer (Ø8.4 x 0.5) in der Rueckwand (false nur fuer die Kontrolle ctrl_bump_rw)
 a_min = 40; a_max = 65;     // Verstellbereich
 
@@ -568,7 +571,8 @@ module tie_blocks() for (b=tbk) difference() {
   translate([b[0], b[2], b[4]]) cube([b[1]-b[0], b[3]-b[2], z_ceil-b[4]+0.01]);
   translate([(b[0]+b[1])/2-1.6, b[2]-1, b[5]]) cube([3.2, b[3]-b[2]+2, 1.6]);
 }
-module tie_relief() translate([-53.4, y_cov-0.1, z_fl-0.01]) cube([3.6, row_y[0]-y_cov+0.15, z_ceil-z_fl+0.02]);
+// v9 round 14 (owner photo of the printed plate): the relief slot is cut behind BOTH blocks (3.6 wide, centred on the block); before only behind the left one (x -55.6..-47.6, x -53.4..-49.8), the block x 47..55 had no passage through the rib and the tie could hardly be threaded
+module tie_relief() for (b=tbk) translate([(b[0]+b[1])/2-1.8, y_cov-0.1, z_fl-0.01]) cube([3.6, row_y[0]-y_cov+0.15, z_ceil-z_fl+0.02]);
 // v8.0 Platte als Druckteil (ohne KFV-Kapsel ueber zt und hinter y_r) und die Baugruppe Platte + Kapsel (fuer Pruefungen, Ansichten, Masse)
 module plate_part() union() { skirts(); plate_body(); tie_staples(); tie_blocks(); }
 module plate_solid() union() { plate_part(); kfv_box_solid(); }
@@ -715,6 +719,12 @@ module strut_solid(a=alpha) difference() {
 module st_fin(s, a=alpha) px(s>0?st_t/2-0.01:-(rl_x1-0.3), s>0?rl_x1-0.3:-(st_t/2-0.01)) hk_pose(a) translate([-hk_t/2, fin_s0]) square([hk_t, fin_s1-fin_s0]);
 // Halter (strut_bracket): Platte auf der Gehaeuserueckseite, 2 Ohren, Rippen; 4 x M3 in Einsaetze (Bossen innen)
 br_u = [104, 119]; br_w = 52; br_t = 3.5; br_x = 35; br_us = [108, 116];
+// v9 Runde 13 (Eigner druckt den Halter neu): die Linsenkoepfe sassen auf der Rippe x +-35 (Auflage d 42.8, Kopf bis 44.45) und ragten in die Strebe (ab d 43.2).
+// Jetzt: Rippe x +-35 weg, Senkung Ø6.5 je Loch bis auf die Halterplatte (schneidet auch die Querrippen u 104..106 / 117..119), Schraube M3 x 8 Linsenkopf ISO 7380
+// (Kopf Ø5.7 x 1.65): Auflage d 39.8, Kopf bis d 41.45 (1.75 zur Strebe), Spitze d 31.8; Einsatz M3 x 4 von aussen buendig eingepresst (d 32.3..36.3, so beim Eigner): 4 Gewinde, 2.3 zur Platine (d 29.5)
+br_cb_d = 6.5; br_scr = [5.7, 1.65, 8];   // Senkung; Linsenkopf ISO 7380 M3: Kopf Ø, Kopfhoehe, Laenge
+module br_heads(dd=0) for (x=[-br_x, br_x], u=br_us) translate([x, u, -(hd + br_t + br_scr[1] + dd)]) cylinder(d=br_scr[0], h=br_scr[1], $fn=36);   // Koepfe in der Einbaulage (D), dd: weiter nach hinten
+module br_shanks(len=br_scr[2]) for (x=[-br_x, br_x], u=br_us) translate([x, u, -(hd + br_t)]) cylinder(d=3, h=len, $fn=20);
 module br_screws() for (x=[-br_x, br_x], u=br_us) children([0]);
 module bracket_solid() difference() {
   union() {
@@ -724,14 +734,16 @@ module bracket_solid() difference() {
       translate([st_uh-5,-(hd+br_t-0.5)]) square([10,0.01]);
     }
     translate([-1, br_u[0], -(hd+br_t+3)]) cube([2, br_u[1]-br_u[0], 3.01]);
-    for (x=[-br_w+2, -br_x, br_x, br_w-2]) translate([x-1, br_u[0], -(hd+br_t+3)]) cube([2, br_u[1]-br_u[0], 3.01]);
+    for (x=layout=="v9" ? [-br_w+2, br_w-2] : [-br_w+2, -br_x, br_x, br_w-2]) translate([x-1, br_u[0], -(hd+br_t+3)]) cube([2, br_u[1]-br_u[0], 3.01]);   // v9 Runde 13: Rippen x +-35 unter den Schrauben entfallen
     for (u=[br_u[0]+1, br_u[1]-1]) translate([-br_w, u-1, -(hd+br_t+3)]) cube([2*br_w, 2, 3.01]);
   }
   for (x=[-br_x, br_x], u=br_us) translate([x, u, -(hd+br_t+4)]) cylinder(d=m3_d, h=br_t+6, $fn=20);
+  if (layout=="v9") for (x=[-br_x, br_x], u=br_us) translate([x, u, -(hd+br_t+3.5)]) cylinder(d=br_cb_d, h=3.5, $fn=36);   // Runde 13: Senkung bis auf die Halterplatte (Kopf auf d hd + br_t)
+  if (layout=="v9") for (x=[-br_x, br_x], u=[br_u[0]+1, br_u[1]-1]) translate([x - br_cb_d/2 - 0.6, u - 1.01, -(hd+br_t+3.5)]) cube([br_cb_d + 1.2, 2.02, 3.5]);   // Querrippen enden 0.6 vor der Senkung (keine Reststege <= 0.75; Loecher und Auflage wie gedruckt)
   translate([0,st_uh,-st_dh]) xcyl(-(st_t/2+0.5+ear_t+1), st_t/2+0.5+ear_t+1, 4.4, 4.4);
   translate([st_t/2+0.5+ear_t-3.6, st_uh, -st_dh]) rotate([0,90,0]) cylinder(d=7.4/cos(30), h=4, $fn=6);
 }
-// v9.2 (Eigner 2026-11-29, Platine bis d 29.5): in v9 steht der Boss nur 2.7 vor (Ende d 31.1, 1.6 Luft zur Platine), der Einsatz sitzt 4 tief ab Bossende (d 31.1..35.1, Rest der Wand 1.2); Schraube M3 x 12 (Halter, wie in der Stueckliste)
+// v9.2 (Eigner 2026-11-29, Platine bis d 29.5): in v9 steht der Boss nur 2.7 vor (Ende d 31.1, 1.6 Luft zur Platine), der Einsatz sitzt 4 tief ab Bossende (d 31.1..35.1, Rest der Wand 1.2); Schraube M3 x 8 ISO 7380 (Halter, wie in der Stueckliste)
 bo_h = layout=="v9" ? 2.7 : 4.0;
 module bracket_bosses() for (x=[-br_x, br_x], u=br_us) translate([x, u, -(hd-wall+0.01)]) cylinder(d=8, h=bo_h+0.01, $fn=24);
 module bracket_holes() for (x=[-br_x, br_x], u=br_us) { translate([x, u, -(hd-wall+(4-bo_h))]) cylinder(d=ins_d3, h=4.01, $fn=20); translate([x, u, -(hd+1)]) cylinder(d=m3_d, h=4, $fn=20); }
@@ -1071,6 +1083,17 @@ else if (part=="v9_assembly_open") assembly_v9(false);
 else if (part=="v9_exploded") v9_exploded();
 else if (part=="v9_cut") { difference() { color(col_disp) rw_solid(); bxd(-200, 200, -10, 300, 29, 60); } inside_v9(); color(col_lid) difference() { v9_lid(); bxd(-200, 200, -10, 300, 29, 60); } }   // v9: Rueckwand ab d 29 weggeschnitten (Blick von hinten ins Gehaeuse)
 else if (part=="v9_lid_print") v9_lid_print();
+else if (part=="v9_br_section") for (k=[0:5]) color([[0.55,0.56,0.6], col_orange, [0.08,0.08,0.08], [0.75,0.75,0.78], col_kb, [0.25,0.4,0.75]][k]) render() intersection() {   // Runde 13: Schnitt x 33..37 durch die Halterschrauben, Strebe bei alpha
+    translate([br_x - 2, st_hy(alpha) - 28, st_hz(alpha) - 28]) cube([4, 56, 56]);
+    if (k == 5) strut_solid(); else dpose() if (k == 0) rw_solid(); else if (k == 1) bracket_solid(); else if (k == 2) br_heads(); else if (k == 3) br_shanks(); else kb_board(); }
+else if (part=="v9_lid_insert") { color([0.55,0.56,0.6]) rw_solid(); color([0.2,0.2,0.25]) tubeD(v9_uu_pts, v9_usb_cab, [0.2,0.2,0.25]); tubeD(v9_nc_pts, nc_dia, col_nc); color([0.92,0.92,0.92]) bx6(v9_ua); color([0.2,0.4,0.2]) bx6(v9_rj); color(col_lid) translate([0, 0, -v9_lid_t]) v9_lid(); }   // Runde 13: Deckel v9_lid_t hinter der Einbaulage (Einsetzen in -d)
+else if (part=="v9_ug_insert") { color([0.55,0.56,0.6]) rw_solid(); if (v9_ug_t >= 0) translate([0, 0, v9_ug_t]) { color([0.15,0.15,0.18]) bx6(v9_ugb);
+    color([0.95,0.85,0.2]) for (x=v9_ug_bx) bxd(x - v9_ug_rail/2, x + v9_ug_rail/2, v9_ugb[2] + 1, v9_ugb[3] - 1, v9_ugb[5], v9_ugb[5] + v9_ug_tape); }
+  if (v9_ug_t == 0) { tubeD(v9_uu_pts, v9_usb_cab, [0.2,0.2,0.25]); } }   // Runde 13: UGREEN v9_ug_t vor der Einbaulage (zur Anzeige; -1 ohne), gelb das Schaumklebeband auf den Querstegen
+else if (part=="v9_au_section") for (k=[0:2]) color([[0.55,0.56,0.6], [0.15,0.15,0.18], [0.85,0.2,0.2]][k]) render() intersection() {   // Runde 13: Schnitt u 26..34 durch Klinke und UGREEN, Blick entlang u; v9_au_s 0 ueber der Mittelöffnung, 1 abgesenkt, 2 eingesteckt
+    translate([-80, 26, -60]) cube([140, 8, 70]);
+    if (k == 0) rw_solid(); else if (k == 1) bx6(v9_ugb); else translate([v9_au_s >= 2 ? 0 : v9_au_dx, 0, v9_au_s >= 1 ? 0 : -(hd + 8 - v9_ug_jack[3] + v9_ug_jack[4]/2)]) v9_jack(); }
+else if (part=="v9_lid_r12_swing") { color([0.55,0.56,0.6]) rw_solid(); color([0.30,0.45,0.75,0.6]) v9_swing(v9_swing_a) v9_lid_r12(); color([1,0,0]) intersection() { rw_solid(); v9_swing(v9_swing_a) v9_lid_r12(); } }   // Runde 12: Deckel um die Zungenachse geoeffnet, Ueberschneidung rot
 else if (part=="v9_lid_asm") v9_lid();
 else if (part=="v9_rw_lid_asm") { rw_solid(); v9_lid(); }
 else if (part=="v9_rw_full_asm") { rw_solid(); v9_lid(); v9_frame(); }   // v9: Rueckwand + Deckel + Glasrahmen im D-System (stability.py, stl/v9/asm_pose)

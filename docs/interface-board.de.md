@@ -9,7 +9,7 @@ Eishockey-Anzeigetafel. Diese Seite dokumentiert den kleinen Lochrasteraufbau au
 > Rechtsnachfolgern). Die Marken gehören ihren Inhabern; die Namen benennen nur kompatible Hardware.
 
 > **Stand: teilweise ungeprüft.** Die Fotos und die Handzeichnung zeigen die Teile (zwei TO-92-Transistoren, je zwei Widerstände 1 k und 100 Ohm, eine Stiftleiste 2 x 5 und eine 3-polige Ausgangsleiste), aber nicht jede Verbindung.
-> Der Schaltplan unten ist eine Rekonstruktion. Die Schaltung in [HARDWARE.md](HARDWARE.md) ist als **MAX485-Leitungstreiber** beschrieben, das ist ein anderer Aufbau. Prüfen Sie die Schaltung an Ihrer Platine und am gemessenen Signalpegel,
+> Der Schaltplan unten ist eine Rekonstruktion. Das ist die Transistor-Platine von Christian Fischbach (Fotos in der [Baugalerie](build/README.de.md#elektronik)), die Referenz-Interface-Platine der StadionUhr; sie ist kein MAX485-Leitungstreiber. Prüfen Sie die Schaltung an Ihrer Platine und am gemessenen Signalpegel,
 > bevor Sie sie an eine Anzeigetafel anschließen.
 
 ![Die fertige Lochrasterplatine: Buchsenleiste 2 x 5, zwei Transistoren, Widerstände und die 3-polige Ausgangsleiste, Bestückungsseite](annax/images/interface-board-perfboard-finished-component-side.jpg)
@@ -22,7 +22,7 @@ Die Headerzeichnung färbt die Pins der Stiftleiste 2 x 5 (Pins 1 bis 10 des Pi)
 |---|---|---|
 | 2 oder 4 | 5 V | Versorgung der Platine (HARDWARE.md nutzt Pin 4) |
 | 6 | GND | Masse |
-| 9 | GND | Masse (HARDWARE.md nutzt auch Pin 14, der außerhalb einer 2x5-Leiste liegt) |
+| 9 | GND | Masse (HARDWARE.md nutzt Pin 9) |
 | 8 | GPIO14 (TX) | XP-Leitung, `/dev/serial0` |
 | 7 | GPIO4 (UART3 TX) | XD-Leitung, `/dev/ttyAMA3` |
 

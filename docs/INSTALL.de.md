@@ -40,7 +40,7 @@ brauchst du mindestens Folgendes auf dem Schreibtisch:
 * Das **Waveshare 10.1-DSI-TOUCH-A** Touch-Display mit seinem DSI-Flachbandkabel. Sein Stromkabel geht an die
   Schnittstellenplatine, die die 5 V durchreicht; vom Display wird nichts auf die GPIO-Leiste des Pi gesteckt. Die Platine
   bekommt ihre 5 V und Masse von der Pi-Leiste, wie in [HARDWARE.md](HARDWARE.md#wiring) beschrieben.
-* Die **RS-485-Schnittstellenplatine** (zwei MAX485-Kanäle, XP und XD) mit den beiden Panel-Buchsen und einen
+* Die **Schnittstellenplatine** (eine Zwei-Transistor-Stufe auf Lochraster, je ein Transistor für XP und XD) mit den beiden Panel-Buchsen und einen
   **USB-Audioadapter** für die Musik. Für einen ersten Test genügen der Pi, das Display und die Schnittstellenplatine.
 * Eine **microSD-Karte**, 16 GB oder mehr, von einer Markenfirma (der Pi wird durch Stromabschalten ausgeschaltet, deshalb
   kommt es auf eine gute Karte an), und ein Kartenlesegerät.

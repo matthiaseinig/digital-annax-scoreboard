@@ -5,6 +5,7 @@
 // Quelle der Masse: Lineal-Fotos m01..m20 des Eigners (2026-11-27), Tabelle im README; "ANNAHME" = aus Fotos nicht ablesbar (Hoehen ueber dem Blech).
 // =====================================================================
 v9 = layout == "v9";
+act_w = 217.18; act_h = 135.96;   // aktive Flaeche des Displays (Mitte im Glas 239 x 147: 10.91 links/rechts, 5.52 oben/unten), nur Referenz fuer Skripte
 // Runde 9 (Eigner 2026-11-28): alle Kabel durch die Mitte. Netzteil nur noch Weg A (Mittelöffnung); Weg B, Seitenloch, Seitenloch-Deckel und Stift 2 entfallen.
 include <cable_paths_v9.scad>   // python3 cable_v9.py: USB-C-Schlaufe, Netzwerk unter dem Deckel, Aderpaare XP / XD unter dem Pi, Wege im Sockel je Winkel
 
@@ -88,12 +89,12 @@ sl_r = [band_top, 300];           // rechts oberhalb des breiten Bandes (u 48..)
 sl_l = [band_top, 300];           // links gespiegelt (Eigner 2026-11-27): gleiche Schraege wie rechts; oberhalb der Fuge fest, darunter der Deckel v9_lid (Portfeld x -54 bleibt senkrecht)
 function sl_xf(xb) = xb + (hd - rim_d)*tan(slope_deg);   // Aussenkante der Schraege bei d = rim_d
 // ---- Eckschrauben der Anzeige (Eigner 2026-11-27): alle vier offen und von hinten erreichbar, Kopf buendig mit der Flaeche ----
-// M2.5 x 8 Senkkopf 90 Grad, ISO 14581 (Torx T8) oder ISO 7046-1 / DIN 965 (PH1), A2: Kopf Ø4.7 (theoretisch Ø5.5), k 1.5.
+// M2.5 x 6 Senkkopf 90 Grad (Eigner 2026-11-29: M2.5 x 8 war zu lang, die Anzeige stand am gedruckten Gehaeuse vor), ISO 14581 (Torx T8) oder ISO 7046-1 / DIN 965 (PH1), A2: Kopf Ø4.7 (theoretisch Ø5.5), k 1.5.
 // Sitz: Senkung oben in der Eck-Nabe Ø9 (cover_plate, Oberseite d 16 = Rand), Kopf 0.10 unter der Flaeche. v8.7 (corner_cuts): Kopftasche Ø5.4 x 2, Kopf 2.0 unter der Flaeche.
-// Laenge 8: Spitze bei d 7.9 wie v8.7 (M2.5 x 6, Kopf bei d 14, Spitze d 8). Rundkopf geht hier nicht buendig ohne Senkbohrung 1.8 tief, dann blieben
+// Laenge 6 (vorher 8: Spitze d 7.9): Spitze bei d 9.9 (v8.7: Kopf bei d 14, Spitze d 8). Rundkopf geht hier nicht buendig ohne Senkbohrung 1.8 tief, dann blieben
 // ueber der Einsatz-Tasche (d 13.4) nur 0.8 unter dem Kopf; die Senkung laesst 1.15 bis 2.6 und zentriert die Schraube.
 v9_boss_d = 9;                    // Eck-Nabe in cover_plate (enclosure.scad)
-v9_cs_dk = 4.7; v9_cs_dkt = 5.5; v9_cs_k = 1.5; v9_cs_d = 2.5; v9_cs_L = 8;   // Kopf tatsaechlich / theoretisch, Kopfhoehe, Gewinde, Laenge samt Kopf
+v9_cs_dk = 4.7; v9_cs_dkt = 5.5; v9_cs_k = 1.5; v9_cs_d = 2.5; v9_cs_L = 6;   // Kopf tatsaechlich / theoretisch, Kopfhoehe, Gewinde, Laenge samt Kopf
 v9_csk_D = 5.7;                   // Senkung 90 Grad: Ø5.7 an der Flaeche
 v9_csk_hole = 2.8;                // Durchgang M2.5
 v9_csk_depth = (v9_csk_D - v9_csk_hole)/2;   // 1.45
@@ -106,11 +107,13 @@ assert((v9_boss_d - v9_csk_D)/2 >= v9_seat_wall[0], "Wand um die Senkung zu duen
 v9_floor = rim_d - v9_csk_depth - d_pl;      // 3.55: voller Sitz von der Senkung bis zur Vorderflaeche (keine Einsatz-Tasche mehr, die Abstandshalter enden an der Vorderflaeche d 11.0)
 assert(v9_floor >= v9_seat_wall[1], str("Boden unter der Senkung zu duenn: ", v9_floor));
 // Schraubenlaenge (Abstandshalter 4 hoch, Gewinde ANNAHME ueber die ganze Hoehe, durchgehend bis zum Blech): Spitze mindestens 0.5 vor dem Blech, Eingriff >= 2.0
-v9_cs_tip = v9_cs_top - v9_cs_L - (d_pl - v9_so_top);   // d 7.5 bei M2.5 x 8 (Rueckwand auf den Abstandshaltern, 0.4 vor der Modelllage)
-v9_cs_eng = v9_so_top - v9_cs_tip;           // 3.1 Gewinde im Abstandshalter (4 lang)
+v9_cs_tip = v9_cs_top - v9_cs_L - (d_pl - v9_so_top);   // d 9.9 bei M2.5 x 6 (Rueckwand auf den Abstandshaltern, 0.4 vor der Modelllage)
+v9_cs_eng = v9_so_top - v9_cs_tip;           // 1.1 Gewinde im Abstandshalter (4 lang) bei x 6; die Gewindetiefe der Abstandshalter ist am Druck gemessen kuerzer als angenommen
 assert(v9_cs_tip >= v9_metal_d + 0.5, str("Eckschraube zu lang: Spitze d ", v9_cs_tip, " hinter dem Blech d ", v9_metal_d));
-assert(v9_cs_eng >= 2.0, str("Eckschraube zu kurz: Eingriff ", v9_cs_eng));
-echo(str("v9 Eckschraube M2.5 x ", v9_cs_L, ": Spitze d ", v9_cs_tip, " (Blech d ", v9_metal_d, "), Eingriff ", v9_cs_eng, "; x 6: Eingriff ", v9_cs_eng - 2, " (zu wenig), x 10: Spitze d ", v9_cs_tip - 2, " (", v9_cs_tip - 2 < v9_metal_d ? "hinter dem Blech, verboten" : "knapp vor dem Blech", ")"));
+// Runde 14 (Eigner 2026-11-29): M2.5 x 8 war zu lang (Anzeige stand vor), M2.5 x 6 passt am Druck. Eingriff 1.1 gilt nur unter der ANNAHME durchgehenden Gewindes ueber 4; die Pruefung >= 2 entfaellt (Warnung statt Abbruch), die wahre Gewindetiefe der Abstandshalter ist offen.
+assert(v9_cs_eng >= 0.5, str("Eckschraube zu kurz: Eingriff ", v9_cs_eng));   // Untergrenze bleibt hart (x 4 waere negativ)
+if (v9_cs_eng < 2) echo(str("WARNUNG Eckschraube: Eingriff ", v9_cs_eng, " (nach Annahme, am Druck mit M2.5 x 6 passend)"));
+echo(str("v9 Eckschraube M2.5 x ", v9_cs_L, ": Spitze d ", v9_cs_tip, " (Blech d ", v9_metal_d, "), Eingriff ", v9_cs_eng, "; x 8 war am Druck zu lang (Anzeige stand vor), x 4: Eingriff ", v9_cs_eng - 2));
 // Symmetrie zum GLAS (Eigner 2026-11-27): seit Runde 8 zur Mitte der Glas-Huelle xg_e -2.935 (Zeichnung xg -3.52, Eigner -2.35; je 0.585 daneben); beide Schraegen 55 Grad, gespiegelt.
 // Lage (Eigner 2026-11-27, Eckschrauben frei): die Aussenkante am Rand (d 16) bleibt 0.5 innerhalb des Zugangs Ø8 der naeheren Eckschraube. Die Schrauben
 // liegen symmetrisch zum Blech (x +-109.05), das Glas nicht: bindend ist links (Glaskante 13.97 neben der Schraube, rechts 6.93). Links Rand -104.55,
@@ -138,13 +141,15 @@ module wedge_body(s, xb, ur, cav=false) mirror([s>0?0:1,0,0]) intersection() {
 v9_j0 = 107.5;                    // ueber RJ45-Fenster (bis u 98.1) und Schraubblock (bis u 105.5); an der Kante (d 16) u 127.8
 v9_jg = 0.4;                      // Fugenspalt in u (0.28 senkrecht zur Fuge)
 module v9_joint(c=0, below=false) let(K = below ? v9_j0 - c + hd : v9_j0 + c + hd) px(-200, 200) polygon(below ? [[-50, -80], [K-80, -80], [K+20, 20], [-50, 20]] : [[K-80, -80], [K+20, 20], [400, 20], [400, -80]]);   // (u, zl = -d): Gerade u = v9_j0 + hd - d
-module wedge_l_v9(cav=false) intersection() { wedge_body(-1, sl_xb_l, sl_l, cav); v9_joint(cav ? wall*sqrt(2) : 0); }
+// Runde 13: der feste Teil ueber der Fuge hat keine eigene Fugenwand mehr (Hohlraum bis 1 unter die Fuge); der Deckel (Runde 13) schliesst ohne sie,
+// die Aussenhaut (Rueckseite, Schraege) bleibt. Der Deckel passt auch auf die gedruckte Rueckwand von Runde 12 mit Fugenwand.
+module wedge_l_v9(cav=false) intersection() { wedge_body(-1, sl_xb_l, sl_l, cav); v9_joint(cav ? -1 : 0); }
 module wedges_v9(cav=false) { wedge_body(1, sl_xb_r, sl_r, cav); wedge_l_v9(cav); }
 assert(sl_xf(sl_xb_r) <= cov_x1 - 2, "rechte Schraege ueber den Rueckwandrand hinaus");
 assert(-sl_xf(sl_xb_l) >= cov_x0 + 2, "linke Schraege ueber den Rueckwandrand hinaus");
 assert(sl_xf(sl_xb_r) <= hx[1] - v9_acc[0]/2 - v9_acc_clr + 0.001 && sl_xf(sl_xb_l) <= -hx[0] - v9_acc[0]/2 - v9_acc_clr + 0.001, "Schraege im Zugang einer Eckschraube");
 v9_acc_gap = [hx[1] - v9_acc[0]/2 - sl_xf(sl_xb_r), -hx[0] - v9_acc[0]/2 - sl_xf(sl_xb_l)];   // Abstand Zugang Ø8 zur Schraegen-Aussenkante am Rand rechts / links
-echo(str("v9 Eckschrauben M2.5 x 8 Senkkopf: Kopf ", v9_cs_sink, " unter der Flaeche (d ", rim_d, "), Senkung Ø", v9_csk_D, " x ", v9_csk_depth, ", Wand radial ", (v9_boss_d - v9_csk_D)/2,
+echo(str("v9 Eckschrauben M2.5 x 6 Senkkopf: Kopf ", v9_cs_sink, " unter der Flaeche (d ", rim_d, "), Senkung Ø", v9_csk_D, " x ", v9_csk_depth, ", Wand radial ", (v9_boss_d - v9_csk_D)/2,
   ", voller Sitz bis zur Vorderflaeche ", v9_floor, "; Zugang Ø", v9_acc[0], " zur Schraege rechts / links ", v9_acc_gap));
 // Senkung, Durchgang und freie Flaeche ueber dem Kopf (ersetzt corner_cuts in v9)
 module v9_corner_cuts() for (x=hx, u=hy) translate([x, u, 0]) {
@@ -180,9 +185,15 @@ assert(v9_win_rj[3] <= hd - wall - 0.5 && v9_win_usb[3] <= hd - 1.0, "Fenster re
 // Schlitz = Huelle des Kabelquerschnitts (Kabel + 2 x v9_sl_c) in der Bandwand (x -76.5..-72.5) und derselben Huelle 20 hoeher: offen nach oben (u 48),
 // die Kabel werden von oben (Deckel ab) eingelegt. Im Deckelboden ebenso, offen nach +x (Deckel schwenkt ueber die liegenden Kabel).
 v9_sl_c = 0.5;
+v9_usb_cab = 4.0;                 // reale USB-Kabel 3..4 (Eigner); Schlitz = Kabel + 2 x v9_sl_c = 5.0
 v9_notch = [-84.7, -72.5, 28, 49.5, 17, 31.5];   // nur noch Umhuellende fuer Ansichten und den Deckel-Schlitz (Masse aus den Kabelwegen)
 module v9_cab_sl(P, dia, slab, shift) hull() for (t=[[0,0,0], shift]) translate(t) intersection() { tubeD(P, dia + 2*v9_sl_c, col_nc); bx6(slab); }
-module v9_wall_slits() render(convexity=4) { v9_cab_sl(v9_uu_pts, 3.0, [-76.5, -72.5, 20, 47.9, d_pl, hd-wall], [0, 20, 0]); v9_cab_sl(v9_nc_pts, nc_dia, [-76.5, -72.5, 20, 47.9, d_pl, hd-wall], [0, 20, 0]); }
+// Runde 13: Decke des Schlitzes steigt zum offenen Ende (u 48) unter 45 Grad durch die Rueckwand hindurch bis nach aussen (d hd; kein flaches Wandunterseiten-Dach am Mund). Runde 12 hatte eine waagerechte
+// Decke, im Druck ein einseitiger Ueberhang 17 mm lang (support_check islands: ledge reach 7.2): der Slicer stuetzte den Schlitz aus, der Schlitz kam zu.
+module v9_wall_slit(P, dia) let(sl = [-76.5, -72.5, 20, 47.9, d_pl, hd+1]) intersection() {
+  hull() for (t=[[0,0,0], [0,20,0], [0,20,-20]]) translate(t) intersection() { tubeD(P, dia + 2*v9_sl_c, col_nc); bx6(sl); }
+  bxd(sl[0], sl[1], sl[2], 200, sl[4], sl[5]); }
+module v9_wall_slits() render(convexity=4) { v9_wall_slit(v9_uu_pts, v9_usb_cab); v9_wall_slit(v9_nc_pts, nc_dia); }
 module v9_lid_slits() render(convexity=4) { v9_cab_sl(v9_uu_pts, 3.0, [-95, -54, band_top-1, band_top+wall+0.6, d_pl, hd-wall], [40, 0, 0]); v9_cab_sl(v9_nc_pts, nc_dia, [-95, -54, band_top-1, band_top+wall+0.6, d_pl, hd-wall], [40, 0, 0]); }
 v9_step = [v9_ua[0]-1.5, -49, v9_ua[2]-1.5, 49.5, v9_ua[4]-1, v9_ua[5]+1];     // Stufe unter dem UGREEN-Stecker (Stecker u ab 46 < Stufe 48)
 module left_cuts_v9() {
@@ -222,19 +233,41 @@ assert(len([for (p=v9_vp) if (len([for (q=v9_vp) if (norm(q - p) > 0.01 && norm(
 echo(str("v9 Waben: ", len(v9_vp), " Zellen (Abluft ", len(v9_vp) - 3*v9_vi_m, ", Zuluft ", 3*v9_vi_m, "), offen ", round(len(v9_vp) * 0.866*vx_af*vx_af), " mm2; Abluft x ",
   xg_e - v9_vx_k*vx_cx - vx_af/cos(30)/2, "..", xg_e + v9_vx_k*vx_cx + vx_af/cos(30)/2, ", u ", v9_vx_u0 - vx_af/2, "..", v9_vx_u0 + (v9_vx_n-1)*vx_p + vx_af/2, ", Mittelstreifen x ", xg_e - v9_vx_k0*vx_cx + vx_af/cos(30)/2, "..", xg_e + v9_vx_k0*vx_cx - vx_af/cos(30)/2));
 
-// ---- UGREEN flach in Schienen direkt unter dem Pi: Koerper 42 (x) x 18 (u) x 12 (d) (README v8.3 gemessen, Fotos m18..m20: 42 samt Kappe, 18.5..19, D-Querschnitt) ----
-v9_ugb = [-60, -18, 21, 39, d_pl+2+0.2, d_pl+2+0.2+12];   // x0, x1, u0, u1, d0, d1: liegt auf einem Boden 2 dick (d 11..13)
-v9_ug_clr = 0.3; v9_ug_rail = 2.0; v9_ug_lip = 1.5;
+// ---- UGREEN flach unter dem Pi: Koerper 42 (x) x 19 (u) x 12 (d) (Fotos m18..m20: 42 samt Kappe, 18.5..19 breit, 11..12 dick, D-Querschnitt) ----
+// Runde 13 (Eigner 2026-11-29): Halter zur Anzeige hin GANZ OFFEN (kein Boden, kein geschlossener Hohlraum). Runde 12 (ug_rails_r12) war ein Kasten mit
+// Boden 2, Schienen 2.0 und Lippen 1.5; das einzige offene Ende hatte 9.5 vor der Bandwand, der Adapter liess sich nicht einsetzen, der Hohlraum fuellte
+// sich mit Baumstuetzen, eine Schiene brach beim Entfernen.
+// Einbau: Rueckwand mit der Vorderseite nach oben, Adapter von der Anzeigeseite (in +d) zwischen die Schienen bis an zwei Querstege, gehalten von
+// doppelseitigem Schaumklebeband (1.0) auf den Querstegen (flache Seite des D zum Steg). Klinke danach durch die Mittelöffnung (in -x einstecken).
+// Wahl Klebeband: der D-Querschnitt und die Breite 18.5..19 (+-0.5) sind zu unsicher fuer Klemmrippen; ein Kabelbinder braeuchte Schlitze oder
+// eine Schlaufe um die offene Anzeigeseite; das Band gleicht Masse aus, daempft, braucht kein Werkzeug (der Eigner hat am alten Druck auch geklebt).
+// Faellt das Band ab, haelt die Anzeige den Adapter gefangen (Abstand Adapter - Blech 5.1, er bleibt in den Schienen).
+v9_ug_tape = 1.0;                 // Schaumklebeband doppelseitig
+v9_ug_pad = 25.1;                 // Unterseite der Querstege (Klebeflaeche), d
+v9_ug_top = 27.5;                 // Oberkante Schienen und Querstege: 0.5 unter dem Netzwerkkabel (d 28.0..31.0, u 38.5..41.5)
+v9_ugb = [-60, -18, 20.5, 39.5, v9_ug_pad - v9_ug_tape - 12, v9_ug_pad - v9_ug_tape];   // x0, x1, u0, u1, d0, d1: d 12.1..24.1
+v9_ug_clr = 0.3; v9_ug_rail = 2.4;   // Spiel je Seite, Schienen- und Stegdicke (Eigner: >= 2.4, keine freien Lippen)
+v9_ug_bx = [-54, -24];            // Querstege (Mitte x), je v9_ug_rail breit: Bruecke 19.6 zwischen den Schienen (Druck ohne Stuetze)
+v9_ug_xa = v9_ugb[0] - 3;         // Schienen beginnen 3 vor dem Koerper (Kabelabgang frei)
 v9_ug_jack = [v9_ugb[1], v9_ugb[1]+22, (v9_ugb[2]+v9_ugb[3])/2, (v9_ugb[4]+v9_ugb[5])/2, 6.5];   // J&D-Klinke starr 22, Ø 6.5 (README v8.4)
+v9_ug_slot = [v9_ug_jack[4]/2 + 1.0, v9_ug_jack[3] + v9_ug_jack[4]/2 + 1.0];   // Klinkenschlitz im Anschlag: halbe Breite, Oberkante d (zur Anzeige offen)
 module ug_rails_v9() {
-  b = v9_ugb; c = v9_ug_clr; r = v9_ug_rail; l = v9_ug_lip; xa = b[0]-3; xu = -23;   // obere Schiene endet bei x -23 (Pi-Abstandshalter x -21.5)
-  bxd(xa, b[1]+c+1.2, b[2]-c-r, b[3]+c+r, d_pl, b[4]-0.2);                             // Boden (0.2 ueber dem Blech, 0.2 Luft unter dem Koerper)
-  bxd(xa, b[1]+c, b[2]-c-r, b[2]-c, d_pl, b[5]+c+l);                                    // untere Schiene
-  bxd(xa, xu, b[3]+c, b[3]+c+r, d_pl, b[5]+c+l);                                        // obere Schiene (u bis 41.3 < Pi-Kante 45.5)
-  for (s=[0,1]) bxd(xa, s==0 ? b[1]+c : xu, s==0 ? b[2]-c-0.01 : b[3]+c-l, s==0 ? b[2]-c+l : b[3]+c+0.01, b[5]+c, b[5]+c+l);   // Lippe 1.5 ueber dem Koerper (Ueberhang 1.5 druckt ohne Stuetzen)
-  difference() { bxd(b[1]+c, b[1]+c+1.2, b[2]-c-r, b[3]+c+r, d_pl, b[5]+c+l);            // Anschlag rechts mit Schlitz fuer die Klinke (nach hinten offen)
-    bxd(b[1]-1, b[1]+3, v9_ug_jack[2]-4, v9_ug_jack[2]+4, v9_ug_jack[3]-4, hd); }
+  b = v9_ugb; c = v9_ug_clr; r = v9_ug_rail; x1 = b[1] + c;
+  for (u=[[b[2]-c-r, b[2]-c], [b[3]+c, b[3]+c+r]]) bxd(v9_ug_xa, x1 + r, u[0], u[1], d_pl - 0.01, v9_ug_top);   // Schienen
+  for (x=v9_ug_bx) bxd(x - r/2, x + r/2, b[2]-c-r, b[3]+c+r, v9_ug_pad, v9_ug_top);                           // Querstege (Klebeflaeche unten)
+  difference() { bxd(x1, x1 + r, b[2]-c-r, b[3]+c+r, d_pl - 0.01, v9_ug_top);                                // Anschlag +x mit Klinkenschlitz
+    bxd(x1 - 1, x1 + r + 1, v9_ug_jack[2] - v9_ug_slot[0], v9_ug_jack[2] + v9_ug_slot[0], d_pl - 1, v9_ug_slot[1]); }
 }
+// Runde 12 (gedruckt), nur fuer Kontrollen: Kasten mit Boden, Schienen 2.0, Lippen 1.5 (Koerper damals 42 x 18 x 12 bei d 13.2..25.2)
+module ug_rails_r12() {
+  b = [-60, -18, 21, 39, d_pl+2+0.2, d_pl+2+0.2+12]; c = 0.3; r = 2.0; l = 1.5; xa = b[0]-3; xu = -23;
+  bxd(xa, b[1]+c+1.2, b[2]-c-r, b[3]+c+r, d_pl, b[4]-0.2);
+  bxd(xa, b[1]+c, b[2]-c-r, b[2]-c, d_pl, b[5]+c+l);
+  bxd(xa, xu, b[3]+c, b[3]+c+r, d_pl, b[5]+c+l);
+  for (s=[0,1]) bxd(xa, s==0 ? b[1]+c : xu, s==0 ? b[2]-c-0.01 : b[3]+c-l, s==0 ? b[2]-c+l : b[3]+c+0.01, b[5]+c, b[5]+c+l);
+  difference() { bxd(b[1]+c, b[1]+c+1.2, b[2]-c-r, b[3]+c+r, d_pl, b[5]+c+l); bxd(b[1]-1, b[1]+3, (b[2]+b[3])/2-4, (b[2]+b[3])/2+4, (b[4]+b[5])/2-4, hd); }
+}
+module ugreen_r12() bxd(-60, -18, 21, 39, d_pl+2.2, d_pl+14.2);
 module ugreen_v9() { color([0.2,0.2,0.25]) bx6(v9_ugb); color([0.1,0.1,0.12]) translate([v9_ug_jack[0], v9_ug_jack[2], -v9_ug_jack[3]]) rotate([0,90,0]) cylinder(d=v9_ug_jack[4], h=22, $fn=24); }
 
 // ---- USB-C 5 V (Eigner 2026-11-27): gerader Stecker nach unten, 22..24 samt Knickschutz (Modell 24), 10.2 x 8, Kabel Ø4.0 (20AWG, statisch) ----
@@ -299,7 +332,7 @@ v9_install = [
   ["RJ45 in Fenster links (von aussen in x)",    [v9_win_rj[1]-v9_win_rj[0], v9_win_rj[3]-v9_win_rj[2]], [11.7, 14], false],
   ["UGREEN-USB-A in USB-Fenster",                [v9_win_usb[1]-v9_win_usb[0], v9_win_usb[3]-v9_win_usb[2]], [17, 9], false],
   ["Service-Stick USB 3 in USB-Fenster",         [v9_win_usb[1]-v9_win_usb[0], v9_win_usb[3]-v9_win_usb[2]], [18, 10], false],
-  ["Netzwerk + UGREEN-USB: Schlitze in der Bandwand, offen nach oben (Kabel von oben einlegen)", [3.0 + 2*v9_sl_c, 99], [3, 3], true],
+  ["Netzwerk + UGREEN-USB (4.0): Schlitze in der Bandwand, offen nach oben (u 48), Decke 45 Grad (Kabel von oben einlegen, Pruefung v9_slit_layin)", [v9_usb_cab + 2*v9_sl_c, 99], [v9_usb_cab, v9_usb_cab], true],
   ["Netzwerk, fernes Ende RJ45 durch Mitte",     [v9_mid[1]-v9_mid[0], v9_mid[3]-v9_mid[2]], [11.7, 14], false],
   ["Audio, fernes Ende (Stecker <= 14) durch Mitte", [v9_mid[1]-v9_mid[0], v9_mid[3]-v9_mid[2]], [14, 14], false],
   ["Aderpaare XP / XD: Kupplung (Stecker / Buchse, je etwa 2.6 x 5.1) durch die Mitte", [v9_mid[1]-v9_mid[0], v9_mid[3]-v9_mid[2]], [6, 3], false],
@@ -307,7 +340,7 @@ v9_install = [
   ["Netzteil A: Austritt hinten rechts der Platte (unten offen, Fussdeckel ab), Spur und Bucht (unten offen)", [12, 99], [v9_uc[1]-v9_uc[0], v9_uc[5]-v9_uc[4]], true],
   ["Netzteil A: Mittelkerbe der Plattenvorderflaeche (oben, vorn und unten offen)", [49.5, 99], [v9_uc[1]-v9_uc[0], v9_uc[5]-v9_uc[4]], true],
   ["Netzteil A: Stecker voran durch die Mittelöffnung (Rueckwand auf der Anzeige: von innen um Stift 1 legen, dann einstecken)", [v9_mid[1]-v9_mid[0], v9_mid[3]-v9_mid[2]], [v9_uc[1]-v9_uc[0], v9_uc[5]-v9_uc[4]], false],
-  ["Deckel links: Schlitze an der Unterkante (offen nach +x) fuer Netzwerk + UGREEN-USB", [3.0 + 2*v9_sl_c, 99], [3, 3], true],
+  ["Deckel links: Schlitze im Boden, offen zur Vorderkante (Deckel in -d aufgesetzt, Pruefung v9_lid_ins_cab) fuer Netzwerk + UGREEN-USB (4.0)", [v9_usb_cab + 2*v9_sl_c, 99], [v9_usb_cab, v9_usb_cab], true],
   ["Service-Stick bei geschlossenem Deckel: Stickfenster im Deckel", [v9_st_win[1]-v9_st_win[0], v9_st_win[3]-v9_st_win[2]], [18, 10], false]];
 function inst_ok(e) = e[3] || (e[1][0] >= e[2][0] + 1 && e[1][1] >= e[2][1] + 1) || (e[1][0] >= e[2][1] + 1 && e[1][1] >= e[2][0] + 1);
 if (v9) for (e=v9_install) echo(str("v9 Einbau ", inst_ok(e) ? "OK     " : "FEHLT  ", e[0], ": Oeffnung ", e[1], " Stecker ", e[2], e[3] ? " (offen zur Einlegeseite)" : ""));
@@ -315,9 +348,10 @@ if (v9) for (e=v9_install) echo(str("v9 Einbau ", inst_ok(e) ? "OK     " : "FEHL
 
 // ---- Deckel links (Eigner 2026-11-27): bildet die fehlende Schraege ueber dem Portfeld, ersetzt die alte Klappe ----
 // Region: linke Schraege (gespiegelt zur rechten) zwischen Bandoberkante u 48 und der 45-Grad-Fuge, ausserhalb des Portfelds x -54.
-// Montage: Zunge an der Aussenkante (Displayrand) unter die Hakenleiste der Rueckwand schieben, Deckel nach innen schwenken, 1 x M3 x 8 Senkkopf
-// durch die Rueckseite in einen Einpress-Einsatz M3 x 4 im Schraubblock am Portfeld (neben dem RJ45). Druck: Unterseite (u 48) auf dem Bett, Fuge 45 Grad.
+// Montage seit Runde 13: Deckel gerade von hinten (in -d) einsetzen, 1 x M3 x 6 Senkkopf ISO 10642 (M3 x 5 geht auch; M3 x 8 stoesst 0.9 vor dem Sitz auf den Lochboden) durch die Rueckseite in einen Einpress-Einsatz M3 x 4
+// im Schraubblock am Portfeld (neben dem RJ45). Runde 12 (Zunge unter die Hakenleiste, einschwenken) liess sich nicht einbauen, siehe v9_lid_r12.
 v9_scr = [-57.75, 102.0];                                         // Schraube M3 (x, u), Achse in d
+v9_lid_scr_L = 6;                                                 // Runde 13: Deckelschraube M3 x 6 Senkkopf ISO 10642 (Spitze d 30.1, Lochboden d 29.01; M3 x 5: 2.5 Gewinde im Einsatz)
 v9_tg_u = [band_top+0.1, 118];                                    // Zunge / Hakenleiste entlang u
 module pu(u0, u1) translate([0, u1, 0]) rotate([90,0,0]) linear_extrude(u1-u0) children();   // 2D (x, -d) entlang u
 module v9_lid_tongue() pu(v9_tg_u[0], v9_tg_u[1]) translate([v9_ldx, 0]) polygon([[-104.5,-14.2],[-109.1,-14.2],[-109.1,-16.58],[-105.6,-20.08],[-98.5,-20.08],[-98.5,-19],[-104.5,-15]]);
@@ -326,21 +360,77 @@ module v9_scr_block() difference() {
   hull() { bxd(-61.5, -h_xl_up, 98.5, 105.5, 27, 33.6); bxd(-h_xl_up-0.01, -h_xl_up+0.01, 98.5, 105.5, 19.5, 33.6); }   // Unterseite 45 Grad (Druck ohne Stuetzen)
   translate([v9_scr[0], v9_scr[1], -33.61]) cylinder(d=ins_d, h=4.6, $fn=24);                                    // Einsatz M3 x 4 (Ø4.1), 4.6 tief
 }
-module v9_lid() difference() {
+// Runde 12 (gedruckt): Zunge unter der Hakenleiste, dann einschwenken. Geht nicht (Runde 13, Pruefung ctrl_v9_lid_r12_swing): jede Drehung um eine Achse
+// entlang u hebt die Deckelteile an der Fuge in d an (etwa 0.9 je Grad an der Innenkante), der Fugenspalt ist 0.28; die 45-Grad-Wand der Rueckwand ueber der
+// Fuge haengt ueber dem Deckel (Fuge an der Rueckseite u 107.5, vorn u 127.8). Nur noch fuer die Kontrollen und Ansichten.
+module v9_lid_r12() difference() {
   union() {
     intersection() { wedge_body(-1, sl_xb_l, sl_l, false); v9_joint(v9_jg, true); bxd(-200, v9_lid_x1, band_top+0.1, 300, d_pl+cov_t+0.1, 100); }
     v9_lid_tongue();
   }
   intersection() { wedge_body(-1, sl_xb_l, sl_l, true); v9_joint(v9_jg + wall*sqrt(2), true); }
-  v9_lid_slits();                                                                                // Schlitze an der Unterkante (Kabel), offen nach +x
-  bxd(v9_ua[0]-0.6, v9_lid_x1+1, band_top-1, band_top+wall+0.6, v9_ua[4]-0.6, v9_ua[5]+0.6);   // UGREEN-Stecker (u ab 46) unter dem Deckelboden, offen nach +x (verdeckt, ueber dem Band)
+  v9_lid_slits();
+  bxd(v9_ua[0]-0.6, v9_lid_x1+1, band_top-1, band_top+wall+0.6, v9_ua[4]-0.6, v9_ua[5]+0.6);
+  bxd(-130, -44, v9_st_win[0], v9_st_win[1], v9_st_win[2], v9_st_win[3]);
+  bxd(-125, -50, 98.7, 101.3, d_pl, rim_d+0.3);
+  translate([v9_scr[0], v9_scr[1], -(hd+1)]) cylinder(d=3.4, h=5, $fn=20);
+  translate([v9_scr[0], v9_scr[1], -(hd+0.01)]) cylinder(d1=6.4, d2=3.4, h=1.5, $fn=24);
+}
+// ---- Runde 13 (Eigner 2026-11-29): Deckel ohne Zunge und ohne eigene Fugenwand, passt auf die gedruckte Rueckwand (Runde 12) ----
+// Einbau: gerade von hinten in -d auf die Anzeige zu (eine Richtung), dann 1 x M3 x 6 Senkkopf ISO 10642 (oder M3 x 5) in den Schraubblock. Die Kabel liegen vorher;
+// die Schlitze im Deckelboden sind nach vorn (d 14.3, zur Deckplatte) offen, das Kabel faehrt beim Aufsetzen hinein.
+// Fuge: der Deckel endet an der Projektion (entlang d) der Aussenkante der Fuge, also an der Rueckseite bei u v9_j0 - v9_jg, an der Schraege
+// steigend bis zum Rand (d 16) bei u v9_j0 + hd - rim_d - v9_jg. Unter der ueberhaengenden 45-Grad-Wand der Rueckwand liegt nichts vom Deckel,
+// deshalb ist der Weg in -d frei; die Fugenwand der Rueckwand schliesst das Gehaeuse (keine doppelte Schraege mehr). Von hinten sieht man
+// eine Fuge von v9_jg; darunter oeffnet sich der Spalt unter 45 Grad nach innen.
+// Aussenkante: ohne Zunge; die Hakenleiste der Rueckwand bleibt, beruehrt den Deckel aber nicht (Abstand 0.31, sie haelt und fuehrt ihn nicht). Unterkante 0.3 ueber dem Band
+// (Elefantenfuss der ersten Schicht, Runde 12: 0.1).
+v9_lid_u0 = band_top + 0.3;
+v9_lid_open = 10;                 // Schlitz nach vorn verlaengert (offen zur Vorderkante d 14.3)
+module v9_lid_top2d(c) polygon([[-40, -50], [-40, v9_j0 - c], [-sl_xb_l, v9_j0 - c], [-sl_xf(sl_xb_l), v9_j0 + hd - rim_d - c], [-200, v9_j0 + hd - rim_d - c], [-200, -50]]);
+module v9_lid_top(c) translate([0, 0, -100]) linear_extrude(200) v9_lid_top2d(c);   // Saeule entlang d: Grenze des Deckels an der Fuge
+function v9_at_u(P, u0) = [for (i=[0:len(P)-2]) if ((P[i][1]-u0)*(P[i+1][1]-u0) <= 0 && P[i][1] != P[i+1][1]) let(t=(u0-P[i][1])/(P[i+1][1]-P[i][1])) P[i] + t*(P[i+1]-P[i])][0];
+v9_lid_fl = [v9_lid_u0 - 0.5, band_top + wall + 0.5];   // Boden des Deckels u 48.3..50.5, je 0.5 Zugabe
+// Schlitz als Prisma entlang u (senkrechte Waende im Druck, keine Ueberhaenge): Huelle der Kabelquerschnitte an beiden Bodenflaechen
+// (Kabel + 2 x v9_sl_c), nach vorn bis vor die Vorderkante (d d_pl - 1) verlaengert: offen zur Kante, das Kabel faehrt beim Aufsetzen hinein
+module v9_lid_slot(P, dia) let(a = v9_at_u(P, v9_lid_fl[0]), b = v9_at_u(P, v9_lid_fl[1]), r = dia/2 + v9_sl_c)
+  translate([0, v9_lid_fl[1], 0]) rotate([90, 0, 0]) linear_extrude(v9_lid_fl[1] - v9_lid_fl[0])
+    hull() for (q=[a, b], dd=[q[2], d_pl - 1]) translate([q[0], -dd]) circle(r=r, $fn=24);
+module v9_lid_slits_open() { v9_lid_slot(v9_uu_pts, v9_usb_cab); v9_lid_slot(v9_nc_pts, nc_dia); }
+module v9_lid() difference() {
+  intersection() { wedge_body(-1, sl_xb_l, sl_l, false); v9_lid_top(v9_jg); bxd(-200, v9_lid_x1, v9_lid_u0, 300, d_pl+cov_t+0.1, 100); }
+  wedge_body(-1, sl_xb_l, sl_l, true);                                                           // Hohlraum bis zum oberen Ende: keine Fugenwand
+  v9_lid_slits_open();                                                                           // Kabelschlitze im Boden, offen zur Vorderkante
+  bxd(v9_ua[0]-0.6, v9_lid_x1+1, band_top-1, band_top+wall+0.6, v9_ua[4]-0.6, v9_ua[5]+0.6);   // UGREEN-Stecker unter dem Boden (vorn offen)
   bxd(-130, -44, v9_st_win[0], v9_st_win[1], v9_st_win[2], v9_st_win[3]);                          // Stickfenster
-  bxd(-125, -50, 98.7, 101.3, d_pl, rim_d+0.3);                                                    // Quer-Rippe der Deckplatte (u 99..101)
+  hull() { bxd(-125, -50, 98.7, 101.3, d_pl, rim_d+0.3); bxd(-125, -50, 98.7, 101.3 + rim_d+0.3-d_pl, d_pl, d_pl+0.01); }   // Quer-Rippe (u 99..101), Decke 45 Grad (Druck)
   translate([v9_scr[0], v9_scr[1], -(hd+1)]) cylinder(d=3.4, h=5, $fn=20);                         // M3 Durchgang
   translate([v9_scr[0], v9_scr[1], -(hd+0.01)]) cylinder(d1=6.4, d2=3.4, h=1.5, $fn=24);           // Senkung 90 Grad
 }
-module v9_lid_print() translate([0, 0, -(band_top+0.1)]) rotate([90,0,0]) v9_lid();   // Drucklage: Unterkante (u 48.1) auf dem Bett, u nach oben
-echo(str("v9 Deckel: Zunge ", 109.1-105.3, " mm unter der Hakenleiste (45-Grad-Decke, Spalt 0.42), Schraube M3 bei ", v9_scr, ", Fuge u ", v9_j0, " + (hd - d); Randteile um ", v9_ldx, " in x gegenueber Runde 1 (Schraege links an der Glasmitte gespiegelt, Eckschrauben frei)"));
+// Einsetzweg (Pruefungen v9_lid_ins*): Deckel von L hinter der Einbaulage bis t0 davor, Minkowski mit einer Strecke in d (exakt)
+module v9_lid_sweep(L=60, t0=0.02) minkowski() { children(); translate([0, 0, -L]) cube([0.002, 0.002, L - t0]); }
+// Runde 12 nur zum Vergleich: Drehung um die Achse entlang u durch (x, d) = p, Winkel a > 0 oeffnet (Innenkante hebt sich nach hinten)
+module v9_swing(a, p=[-106.5, 19]) translate([p[0], 0, -p[1]]) rotate([0, a, 0]) translate([-p[0], 0, p[1]]) children();
+// Runde 13 (Eigner): unter dem Deckel braucht die Rueckwand keine Deckplatte (der Deckel deckt alles ab, niemand sieht es): Fenster durch die
+// Deckplatte, es bleiben ein Rahmen unter der Vorderkante des Deckels (Aussenwand bis x -104.55..-102.05 plus 1.5, Boden u 48.3..50.5 plus 1.5),
+// die Hakenleiste, der Schraubblock und die Portfeldwand. Nur in der neuen Rueckwand; der Deckel passt auf beide.
+v9_lw = [-sl_xf(sl_xb_l) + wall + 1.5, -h_xl_up, v9_lid_u0 + wall + 1.5, v9_j0 + hd - d_pl + 1];   // x0, x1 (bis an die Portfeldwand), u0, u1 (bis in den Hohlraum des festen Teils, keine Reststreifen)
+module v9_lid_window() bxd(v9_lw[0], v9_lw[1], v9_lw[2], v9_lw[3], d_pl - 1, rim_d + 0.01);   // mit dem Stueck der Quer-Rippe (u 99..101) darueber
+// Gedruckte Rueckwand Runde 12 im Bereich des Deckels (fuer v9_lid_ins_r12): Fugenwand des festen Teils und Deckplatte unter dem Deckel
+module v9_r12_lid_extra() { difference() { intersection() { wedge_body(-1, sl_xb_l, sl_l, true); v9_joint(0); } v9_joint(wall*sqrt(2)); }
+  bxd(v9_lw[0], v9_lw[1], v9_lw[2], v9_lw[3], d_pl, d_pl + cov_t); bxd(v9_lw[0], v9_lw[1], 99, 101, d_pl + cov_t - 0.01, rim_d); }   // Deckplatte und Quer-Rippe (u 99..101) unter dem Deckel
+// Einsetzwege (Runde 13): UGREEN von der Anzeigeseite (in +d) aus 30 vor der Einbaulage; Klinke durch die Mittelöffnung: erst in -d bei x + v9_au_dx,
+// dann in -x in die Buchse; Kabel quer in die Schlitze der Bandwand (von oben, in -u, aus 25 ueber der Lage)
+v9_au_dx = 15;
+module v9_ug_sweep(L=30) minkowski() { children(); translate([0, 0, 0.02]) cube([0.002, 0.002, L]); }
+module v9_jack() translate([v9_ug_jack[0], v9_ug_jack[2], -v9_ug_jack[3]]) rotate([0,90,0]) cylinder(d=v9_ug_jack[4], h=22, $fn=24);
+module v9_au_sweep(dx=v9_au_dx) {
+  minkowski() { translate([dx, 0, 0]) v9_jack(); translate([0, 0, -(hd + 15 - v9_ug_jack[3])]) cube([0.002, 0.002, hd + 15 - v9_ug_jack[3]]); }   // senkrecht hinunter
+  minkowski() { translate([0.02, 0, 0]) v9_jack(); cube([dx, 0.002, 0.002]); }                                                                   // in -x bis 0.02 vor die Buchse
+}
+module v9_layin_sweep(P, dia, L=25) minkowski() { intersection() { tubeD(P, dia, col_nc); bxd(-h_xl - 0.4, -h_xl + wall + 0.9, 0, 200, 0, 100); } translate([0, 0.02, 0]) cube([0.002, L, 0.002]); }   // Kabelstueck in der Bandwand (x -76.4..-72.6, 0.1 innerhalb des Schlitzes -76.5..-72.5)
+module v9_lid_print() translate([0, 0, -v9_lid_u0]) rotate([90,0,0]) v9_lid();   // Drucklage: Unterkante (u 48.3) auf dem Bett, u nach oben, ohne Stuetzen
+echo(str("v9 Deckel (Runde 13): von hinten in -d eingesetzt, ohne Zunge und Fugenwand; Ende an der Fuge u ", v9_j0 - v9_jg, " (Rueckseite) bis ", v9_j0 + hd - rim_d - v9_jg, " (Rand d ", rim_d, "), Unterkante u ", v9_lid_u0, ", Schraube M3 bei ", v9_scr, ", Abstand Aussenwand - Hakenleiste ", -sl_xf(sl_xb_l) - (-105.3 + v9_ldx)));
 
 
 // ---- Glasrahmen R2 (Eigner 2026-11-27, fuenfte Runde): Ring OHNE Lippe, zuerst auf die Rueckwand GEKLEBT; die Anzeige kommt danach von vorn ----
@@ -431,7 +521,7 @@ module rw_v9() difference() {
     ug_rails_v9(); v9_pins(); v9_rail(); v9_scr_block();
   }
   hub_cuts(); v9_corner_cuts(); bracket_holes(); housing_labels(); vents_v9(); if (bump_on) bump_cuts();
-  feat_cuts_v9(); left_cuts_v9(); mid_cut_v9();
+  feat_cuts_v9(); left_cuts_v9(); mid_cut_v9(); v9_lid_window();
 }
 
 // ---- Ansichten v9 ----

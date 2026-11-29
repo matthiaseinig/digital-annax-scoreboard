@@ -32,7 +32,7 @@ flowchart LR
     end
     Panel["Pi touch display<br/>Waveshare 10.1 DSI"] --- Kiosk
     Phone["phones and laptops<br/>on the rink network"] <--> Api
-    Server -- "/dev/serial0 (mini UART)<br/>UART3 /dev/ttyAMA3" --> Board["RS-485 interface board<br/>(MAX485)"]
+    Server -- "/dev/serial0 (mini UART)<br/>UART3 /dev/ttyAMA3" --> Board["Interface board<br/>(two-transistor stage)"]
     Board -- "XP wire" --> XP["ANNAX XP 280 input<br/>clock, score, period"]
     Board -- "XD wire" --> XD["ANNAX XD 280 input<br/>penalties"]
     Sound -- "USB audio, RCA" --> Mixer["hall mixer"]
@@ -52,7 +52,7 @@ StadionUhr holds the whole game state itself and sends finished time, score and 
 | Component | What it does | Code |
 |---|---|---|
 | **Raspberry Pi 4 (4 GB)** | Runs everything below on Raspberry Pi OS (64-bit, Trixie). No internet is needed in game operation | `deploy/` |
-| **RS-485 interface board** | Line drivers (MAX485) between the Pi's 3.3 V UART pins and the ANNAX wires. Send only in game operation. Designed by [fishbach](https://github.com/fishbach) | [HARDWARE.md](HARDWARE.md) |
+| **Interface board** | A two-transistor stage on perfboard between the Pi's 3.3 V UART pins and the ANNAX wires. Send only in game operation. Designed and built by [fishbach](https://github.com/fishbach) | [HARDWARE.md](HARDWARE.md) |
 | **ANNAX XP 280 input (main board)** | The scoreboard's clock, score, period and horn input. A telegram per change, 9600 8N1 ASCII | [PROTOCOL.md](PROTOCOL.md) |
 | **ANNAX XD 280 input (penalty board)** | The scoreboard's penalty rows (two per team) and the two "10 Min" lamps per team, on its own cable | [PROTOCOL.md](PROTOCOL.md) |
 | **Touch panel** | The Waveshare 10.1 inch DSI display, rotated to landscape, 1280 x 800. It is the operator's screen | `stadionuhr/web/panel/` |

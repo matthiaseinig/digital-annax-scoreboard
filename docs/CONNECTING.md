@@ -29,7 +29,7 @@ The ANNAX scoreboard is driven by two serial lines, 9600 baud 8N1, RS-485:
 | **XD** (XD 280) | penalties | pin 7, GPIO4 (UART3 TX) | `/dev/ttyAMA3` |
 
 The pins are those of [HARDWARE.md](HARDWARE.md#wiring); the signal itself is described in [PROTOCOL.md](PROTOCOL.md). The Pi
-never drives an ANNAX wire directly: an interface board with two MAX485 RS-485 line drivers sits between the 3.3 V pins and the
+never drives an ANNAX wire directly: an interface board (a two-transistor stage on perfboard, one transistor per line) sits between the 3.3 V pins and the
 two panel sockets, which take the ANNAX plugs.
 
 ![Wiring: Pi header, interface board, ANNAX sockets](connecting-wiring.svg)
@@ -37,13 +37,13 @@ two panel sockets, which take the ANNAX plugs.
 | Header pin | Signal | Goes to |
 |---|---|---|
 | 4 | 5 V | interface board supply (the board passes 5 V on to the display) |
-| 9 and 14 | GND | interface board ground |
-| 8 | GPIO14 (TX) | MAX485 of the XP line |
-| 7 | GPIO4 (UART3 TX) | MAX485 of the XD line |
+| 9 | GND | interface board ground |
+| 8 | GPIO14 (TX) | transistor stage of the XP line |
+| 7 | GPIO4 (UART3 TX) | transistor stage of the XD line |
 
-**Send only.** In game operation the Pi never receives. DE and RE of both MAX485 chips are tied to "send", so no GPIO is needed
-for direction control. This also means the signal assistant and the telegram recording do not work with this wiring; for
-recording, DE and RE would have to be switched to receive again.
+**Send only.** In game operation the Pi never receives. The interface board is a transmit-only transistor stage, so no GPIO is needed
+for direction control. This also means the signal assistant and the telegram recording do not work with this board; for
+recording you need a separate receiver (see [SIGNAL-ASSISTANT.md](SIGNAL-ASSISTANT.md)).
 
 **Software side.** `deploy/install.sh` sets `enable_uart=1` (XP on the mini UART, `/dev/serial0`) and `dtoverlay=uart3` (XD on
 `/dev/ttyAMA3`) in `/boot/firmware/config.txt` and needs one reboot. Check with `ls -l /dev/serial0 /dev/ttyAMA3`. The service

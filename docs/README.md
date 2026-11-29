@@ -15,6 +15,9 @@ linked in the "Deutsch" column and by the language switch on line 1 of every fil
 | [UPDATING.md](UPDATING.md) | [UPDATING.de.md](UPDATING.de.md) | How updates arrive (release check every 6 hours, the admin page, `stadionuhr update`), rollback and recovery, how to read the installed version, making a release |
 | [CONNECTING.md](CONNECTING.md) | [CONNECTING.de.md](CONNECTING.de.md) | Everything the StadionUhr connects to, with wiring diagrams: ANNAX XP and XD lines, display, audio, Daslight and Shelly lights, Bluetooth, phones and the trainer page, hockey-online, Eisplan, API tokens |
 | [SCREENS.md](SCREENS.md) | [SCREENS.de.md](SCREENS.de.md) | Screen-by-screen guide to the app with every screenshot, the controls and typical workflows |
+| [build/BOM.md](build/BOM.md) | [build/BOM.de.md](build/BOM.de.md) | Build it yourself, part 1: the bill of materials with rough prices and the total, screws, inserts, filament weights |
+| [build/PRINTING.md](build/PRINTING.md) | [build/PRINTING.de.md](build/PRINTING.de.md) | Build it yourself, part 2: the print plates with a render of each on the bed, settings, supports |
+| [build/ASSEMBLY.md](build/ASSEMBLY.md) | [build/ASSEMBLY.de.md](build/ASSEMBLY.de.md) | Build it yourself, part 3: the 15 assembly steps with parts, screws, renders and photos, and the fixes for the first v9 print |
 | [HARDWARE.md](HARDWARE.md) | | Device specs, parts list, wiring (GPIO pins, UARTs), and the 3D-printed housing: parts, print settings, assembly, checks |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | [ARCHITECTURE.de.md](ARCHITECTURE.de.md) | Components and data flow with diagrams, and the connection to hockey-online (pairing, which data flows when, journal, reconnect) |
 | [PROTOCOL.md](PROTOCOL.md) | | The ANNAX XP 280 and XD 280 serial protocol: 9600 8N1 RS-485, telegram layout, example walkthrough, captured frames |
@@ -52,14 +55,15 @@ linked in the "Deutsch" column and by the language switch on line 1 of every fil
 
 | Document | Language | What it is |
 |---|---|---|
-| [../hardware/enclosure/README.md](../hardware/enclosure/README.md) | German | The complete design notes of the housing with every measurement, check and the parts list. [HARDWARE.md](HARDWARE.md) is the English summary |
-| [../hardware/enclosure/README_v3.md](../hardware/enclosure/README_v3.md), [README_v4_1.md](../hardware/enclosure/README_v4_1.md) | German | Older design versions, kept as history |
+| [../hardware/enclosure/README.md](../hardware/enclosure/README.md) | English, German: [README.de.md](../hardware/enclosure/README.de.md) | The current housing (v9, round 13): parts and plate files, how to regenerate them, the checks. [HARDWARE.md](HARDWARE.md) is the summary |
+| [../hardware/enclosure/DESIGN-LOG.md](../hardware/enclosure/DESIGN-LOG.md) | German | The design log of the housing, rounds 1 to 13 with every measurement and check, kept as history |
 
 ## Reference material
 
 | Item | What it is |
 |---|---|
 | [annax/README.md](annax/README.md) | Reference about the original ANNAX 280XP / 280XD and Telenorma CAS-S3 scoreboard hardware: photos, key charts, plug pinout, wiring, schematics, reverse engineering (English, with a German version, `.de.md`) |
+| [build/README.md](build/README.md) | Build gallery: photos of the electronics, the 3D printing, the steel ballast, the heat-set inserts, the socket box and the cable routing (English, with a German version, `.de.md`) |
 | [interface-board.md](interface-board.md) | Build guide for the Pi interface board: GPIO pins, parts, perfboard layout, test (English, German: [interface-board.de.md](interface-board.de.md)) |
 | [../captures/](../captures/) | Recorded telegrams of the real controllers (German notes), the evidence for [PROTOCOL.md](PROTOCOL.md) |
 | [wiring.svg](wiring.svg) | Wiring overview of the Pi, the interface board and the ANNAX sockets |

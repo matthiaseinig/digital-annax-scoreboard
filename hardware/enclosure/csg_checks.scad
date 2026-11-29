@@ -58,6 +58,7 @@ if (chk=="ctrl_rail_plate") intersection() { translate([0,0,-0.3]) rail_r_solid(
 if (chk=="v7_rail_rw")      intersection() { union() { rail_r_solid(); rail_l_solid(); } rw_at(alpha); }
 if (chk=="v7_strut_rw")     intersection() { strut_solid(); rw_at(alpha); }
 if (chk=="v7_strut_bracket") intersection() { strut_solid(); dpose() bracket_solid(); }
+if (chk=="ctrl_v7_strut_bracket") intersection() { strut_solid(); dpose() translate([0.6, 0, 0]) bracket_solid(); }   // Runde 13: Halter 0.6 in x (Spiel Ohr - Strebe 0.5): trifft
 if (chk=="v7_plate_rw")     intersection() { plate_all(); rw_at(alpha); }                                           // Platte mit Wangen gegen Gehaeuse beim Schwenken
 if (chk=="ctrl_plate_rw")   intersection() { translate([0,-4,0]) plate_all(); rw_at(alpha); }
 if (chk=="v7_plate_disp")   intersection() { plate_all(); gt_at(alpha) display_model(); }
@@ -221,6 +222,13 @@ if (chk=="v80_tie_open")       intersection() { tie_tunnels(); plate_solid(); } 
 if (chk=="ctrl_v80_tie_open")  intersection() { tie_tunnels(-1.0); plate_solid(); }                                      // Kontrolle: 1 tiefer ist Block
 if (chk=="v80_tie_cab")        intersection() { cabs(alpha); tie_blocks(); }                                             // Audio und Platinenkabel frei von den Bloecken
 if (chk=="v80_tie_relief")     intersection() { translate([-53.2, 43.2, 5]) cube([3.2, 1.6, 10]); plate_solid(); }       // Platz fuer den Binder hinter dem Platinenkabel (Schlitz in der Rippe)
+if (chk=="v80_tie_relief_r")   intersection() { translate([49.4, 43.2, 5]) cube([3.2, 1.6, 10]); plate_solid(); }          // v9 Runde 14: derselbe Schlitz hinter dem Block x 47..55 (Audiokabel)
+if (chk=="ctrl_v80_tie_relief_r") intersection() { translate([53.4, 43.2, 5]) cube([3.2, 1.6, 10]); plate_solid(); }      // Kontrolle: 4 daneben steht die Rippe (trifft)
+// Schlitze hinter den Binderbloecken bleiben nach aussen zu: unten Deckel (Spalte z zb..z_fl), oben die Haut (z_ceil..zt); seitlich liegen Bucht und Stahltasche (innen)
+rel_x = [[-53.4, -49.8], [49.2, 52.8]];
+if (chk=="v9_tie_relief_closed")  for (r=rel_x) { difference() { translate([r[0], y_cov-0.1, zb]) cube([r[1]-r[0], row_y[0]+0.05-y_cov+0.1, z_fl-zb-0.01]); cover_solid(); }
+                                                   difference() { translate([r[0], y_cov-0.1, z_ceil+0.01]) cube([r[1]-r[0], row_y[0]+0.05-y_cov+0.1, zt-z_ceil-0.01]); plate_part(); } }
+if (chk=="ctrl_v9_tie_relief_closed") for (r=rel_x) { difference() { translate([r[0], y_cov-0.1, zb]) cube([r[1]-r[0], row_y[0]+0.05-y_cov+0.1, z_fl-zb-0.01]); translate([0,0,0.1]) cover_solid(); } }   // Kontrolle: Deckel 0.1 hoeher laesst den Schlitz unten offen (trifft)
 if (chk=="v80_ughook_cable")   intersection() { tubeD(ug_usb_pts(), 3, [0,0,0]); ug_hooks(); }                           // UGREEN-Kabel unter den Nasen frei
 if (chk=="ctrl_v80_ughook")    intersection() { translate([0,0,-0.5]) tubeD(ug_usb_pts(), 3, [0,0,0]); ug_hooks(); }     // Kontrolle: Kabel 0.5 hoeher (d) trifft die Nasen
 if (chk=="v80_ughook_parts")   intersection() { ug_hooks(); union() { rj45_model(); stick_model(0); stick_model(1); hatch_solid(); tubeD([for (p=nc_row()) toD(p)], 3, [0,0,0]); } }
@@ -296,6 +304,17 @@ if (chk=="ctrl_v9_feat_rw")  intersection() { translate([0,0,-(feat_clr+0.3)]) d
 // UGREEN in den Schienen gegen Rueckwand, Pi (Klinke, Abstandshalter, Ports), USB-2- und USB-C-Stecker; Kontrollen: 0.6 in u trifft die Schiene, 7 in u trifft den Pi
 if (chk=="v9_ug_rw")         intersection() { ugreen_v9(); rw_solid(); }
 if (chk=="ctrl_v9_ug_rw")    intersection() { translate([0,v9_ug_clr+0.3,0]) ugreen_v9(); rw_solid(); }
+// Runde 13: UGREEN-Halter zur Anzeige offen, Einsetzwege
+if (chk=="v9_ug_ins")         intersection() { v9_ug_sweep() bx6(v9_ugb); rw_solid(); }                                         // Adapter aus 30 vor der Einbaulage bis 0.02 davor: frei
+if (chk=="ctrl_v9_ug_ins")    intersection() { v9_ug_sweep() ugreen_r12(); ug_rails_r12(); }                                    // Runde 12: Boden und Lippen sperren den Weg
+if (chk=="ctrl_v9_ug_ins_w")  intersection() { v9_ug_sweep() bxd(v9_ugb[0], v9_ugb[1], v9_ugb[2] - 0.5, v9_ugb[3] + 0.5, v9_ugb[4], v9_ugb[5]); rw_solid(); }   // 20 breit statt 19: trifft die Schienen (Spiel 0.3)
+if (chk=="v9_ug_pad")         intersection() { translate([0, 0, -(v9_ug_tape - 0.02)]) bx6(v9_ugb); rw_solid(); }               // Adapter liegt mit dem Band an den Querstegen: um die Banddicke weniger 0.02 nach hinten frei ...
+if (chk=="ctrl_v9_ug_pad")    intersection() { translate([0, 0, -(v9_ug_tape + 0.1)]) bx6(v9_ugb); rw_solid(); }                // ... 0.1 weiter trifft die Stege (Anschlag)
+if (chk=="v9_au_ins")         intersection() { v9_au_sweep(); union() { rw_solid(); bx6(v9_ugb); } }                            // Klinke danach durch die Mittelöffnung und in -x: frei
+if (chk=="ctrl_v9_au_ins")    intersection() { translate([0, 0, -2.5]) v9_au_sweep(); union() { rw_solid(); bx6(v9_ugb); } }   // 2.5 weiter hinten: trifft die Schlitzdecke im Anschlag
+if (chk=="v9_slit_layin")     intersection() { union() { v9_layin_sweep(v9_uu_pts, v9_usb_cab); v9_layin_sweep(v9_nc_pts, nc_dia); } rw_solid(); }   // Kabel quer von oben in die Bandwand-Schlitze
+if (chk=="ctrl_v9_slit_layin") intersection() { v9_layin_sweep(v9_uu_pts, v9_usb_cab + 1.2); rw_solid(); }                     // Kabel 1.2 dicker als der Schlitz erlaubt: trifft
+if (chk=="v9_lid_ins_r12")    intersection() { v9_lid_sweep() v9_lid(); union() { rw_solid(); v9_r12_lid_extra(); } }          // neuer Deckel auch auf der gedruckten Rueckwand (Fugenwand, Deckplatte)
 if (chk=="v9_ug_pi")         intersection() { ugreen_v9(); union() { pi_model(); standoffs_model(); bx6(v9_ua); bx6(v9_uc); } }
 if (chk=="ctrl_v9_ug_pi")    intersection() { translate([0,9.5,0]) ugreen_v9(); union() { pi_model(); standoffs_model(); } }   // Runde 7: Platine liegt vor dem UGREEN (d 11..12.6); 9.5 nach +u erreicht die USB-2-Buchse (u 47.9)
 // Stecker und Stick in den Fenstern links, USB-C, Pi gegen die Rueckwand; Kontrolle: RJ45 1.5 in u trifft den Fensterrand
@@ -317,6 +336,8 @@ if (chk=="v9_cab_t")         intersection() { gt_at(alpha) cables_v9(); union() 
 if (chk=="v9_ext_t")         intersection() { ext_cables_v9(); union() { plate_solid(); strut_solid(); rail_r_solid(); rail_l_solid(); translate([-200,-100,-10]) cube([400,500,10]); } }
 if (chk=="v9_ext_rw")        intersection() { ext_cables_v9(); union() { rw_at(alpha); gt_at(alpha) v9_lid(); } }
 // v9.2 (Eigner 2026-11-29): Fussdeckel bis zur Vorderkante zu; Runde 11: ganz zu, die Kabel liegen auf dem Deckel. Kabel gegen den Deckel je Winkel (LEER); Kontrolle: Deckel 0.5 hoeher trifft die Kabel
+if (chk=="v9_tie_relief_cab")  intersection() { ext_cables_v9(); union() { for (r=rel_x) translate([r[0]-1, y_cov-0.1-1, z_fl]) cube([r[1]-r[0]+2, row_y[0]-y_cov+1.15, z_ceil-z_fl]); } }   // Kabel (alle vier, je Winkel) frei vom Schlitz hinter den Bloecken, 1 mm Rand
+if (chk=="ctrl_v9_tie_relief_cab") intersection() { translate([0, 3, 0]) ext_cables_v9(); union() { for (r=rel_x) translate([r[0]-1, y_cov-0.1-1, z_fl]) cube([r[1]-r[0]+2, row_y[0]-y_cov+1.15, z_ceil-z_fl]); } }   // Kontrolle: Kabel 3 nach +y trifft
 if (chk=="v9_ext_cover")      intersection() { ext_cables_v9(); cover_solid(); }
 if (chk=="ctrl_v9_ext_cover") intersection() { ext_cables_v9(); translate([0, 0, 0.5]) cover_solid(); }   // Runde 11: die Kabel liegen 0.3 ueber dem Deckel; Deckel 0.5 hoeher trifft sie
 // Binder stramm: das Netzteilkabel liegt an den Binderrippen der Platte (Rippenende y 30.1, Kabelmitte y 33.5 - 1.4 = 32.1); alle Kabel 1.4 nach vorn gegen den Deckel (LEER)
@@ -348,8 +369,13 @@ if (chk=="v9_uca_parts")     intersection() { tubeD([for (i=[5:len(uca9_D)-1]) u
 if (chk=="ctrl_v9_uca_plug") intersection() { translate([0,0,8.9]) tubeD([for (i=[5:len(uca9_D)-1]) uca9_D[i]], 4.0, col_uc); bx6(v9_uc); }   // Kabel nach vorn verschoben trifft den Stecker (Runde 7: Stecker bei d 14.2, Luft 8.15; 8.9 trifft)
 // Deckel links: gegen Rueckwand (geschlossen leer), Haken greift (0.8 nach hinten trifft die Leiste), sitzt an (0.6 nach -x trifft), gegen Stecker/Stick/Kabel, gegen Platte je Winkel
 if (chk=="v9_lid_rw")        intersection() { v9_lid(); rw_solid(); }
-if (chk=="ctrl_v9_lid_hook") intersection() { translate([0,0,-0.8]) v9_lid(); v9_rail(); }
-if (chk=="ctrl_v9_lid_seat") intersection() { translate([-0.6,0,0]) v9_lid(); v9_rail(); }
+// Runde 13: Deckel gerade von hinten (in -d) eingesetzt; Weg von 60 hinter der Einbaulage bis 0.02 davor (Minkowski mit einer Strecke, exakt)
+if (chk=="v9_lid_ins")        intersection() { v9_lid_sweep() v9_lid(); rw_solid(); }                                          // Weg frei an der gedruckten Rueckwand (Fuge, Hakenleiste, Band, Portfeld)
+if (chk=="ctrl_v9_lid_ins")   intersection() { v9_lid_sweep() v9_lid_r12(); rw_solid(); }                                      // Deckel Runde 12 auf demselben Weg: Fugenwand und Zunge treffen
+if (chk=="v9_lid_ins_cab")    intersection() { v9_lid_sweep() v9_lid(); union() { tubeD(v9_uu_pts, v9_usb_cab, col_nc); tubeD(v9_nc_pts, nc_dia, col_nc); bx6(v9_ua); bx6(v9_rj); } }   // liegende Kabel (USB 4.0) und Stecker: Schlitze vorn offen
+if (chk=="ctrl_v9_lid_ins_cab") intersection() { v9_lid_sweep() v9_lid(); translate([0, 0, -(v9_lid_open + 1)]) tubeD(v9_uu_pts, v9_usb_cab, col_nc); }   // Kabel 11 nach hinten (ueber dem offenen Schlitz): trifft den Boden
+if (chk=="ctrl_v9_lid_seat")  intersection() { translate([0, 0, 0.15]) v9_lid(); rw_solid(); }                                 // 0.15 zur Anzeige: Vorderkante sitzt auf der Deckplatte (Spalt 0.1)
+if (chk=="ctrl_v9_lid_r12_swing") intersection() { v9_swing(1) v9_lid_r12(); rw_solid(); }                                    // Runde 12: 1 Grad um die Zungenachse geoeffnet trifft die Fugenwand
 if (chk=="v9_lid_plugs")     intersection() { v9_lid(); union() { bx6(v9_rj); bx6(v9_ua); bx6(v9_st); cables_v9(); disp_back_v9(); } }
 if (chk=="ctrl_v9_lid_plugs") intersection() { v9_lid(); translate([-30,0,0]) bx6(v9_rj); }   // -30: Stecker 30 nach aussen trifft die Deckelwand (seit Runde 2 so, mit den Eckschrauben-Schraegen unveraendert gueltig)
 if (chk=="v9_lid_plate")     intersection() { gt_at(alpha) v9_lid(); union() { plate_solid(); strut_solid(); rail_r_solid(); rail_l_solid(); } }
@@ -416,7 +442,7 @@ if (chk=="ctrl_v9_rib_rw")     intersection() { translate([1.5,0,0]) v9_ribbon_k
 if (chk=="v9_rib_parts")       intersection() { v9_ribbon_keep(); union() { tubeD(uca9_D, 4.0, col_uc); cables_v9(); ugreen_v9(); bx6(v9_uc); kb_board(); kb_conn(); } }
 if (chk=="v9_rib_in")          difference() { tubeD(v9_rb_pts, 1.0, [1,0.5,0]); v9_ribbon_keep(); }                         // Bandweg liegt ganz im Freiraum
 if (chk=="ctrl_v9_slit")       intersection() { translate([0,0,-(v9_sl_c + 0.5)]) union() { tubeD(v9_uu_pts, 3.0, col_nc); tubeD(v9_nc_pts, nc_dia, col_nc); } rw_solid(); }   // Kabel 1.0 nach hinten: Schlitz ist eng (trifft)
-if (chk=="v9_slit_lid")        intersection() { union() { tubeD(v9_uu_pts, 3.0, col_nc); tubeD(v9_nc_pts, nc_dia, col_nc); } v9_lid(); }
+if (chk=="v9_slit_lid")        intersection() { union() { tubeD(v9_uu_pts, v9_usb_cab, col_nc); tubeD(v9_nc_pts, nc_dia, col_nc); } v9_lid(); }   // Runde 13: USB 4.0
 // ---- v9 Waben (Eigner 2026-11-27): symmetrisch zur Mitte der Glas-Huelle xg_e (Runde 8); voller Steg um jede Zelle, innen und aussen frei von Teilen ----
 module v9_vent_prism(off, d0, d1, dx=0, du=0, di=0) zext(d0, d1) v9_vent_cells2d(off, dx, du, di);
 v9_vent_parts_in = 2.0;   // Pruefraum vor der Rueckwand-Innenseite (d 31.8..33.8)
@@ -437,11 +463,18 @@ if (chk=="ctrl_v9_vent_ext")   intersection() { gt_at(alpha) v9_vent_prism(vx_we
 // Pruefhuelle kb_over (Platine bis d 29.5 gemessen, JST, Aderpaar-Stecker je +1.5 rundum: Luft >= 1.5, Eigner 2026-11-29) und die Kabel mit 1.0 Luft je Seite gegen Rueckwand und Deckel
 if (chk=="v9_kb_rw")           intersection() { kb_over(); union() { rw_solid(); v9_lid(); } }
 if (chk=="ctrl_v9_kb_rw")      intersection() { translate([0, 0, -0.3]) kb_over(); rw_solid(); }      // Huelle 0.3 nach hinten: erreicht die Bosse des Strebenhalters (Ende d 31.1; Platine bis d 29.5 + Huelle 1.5 = 31.0, Luft 1.6 statt 1.5)
-// Schrauben des Strebenhalters M3 x 12 (v9, Kopfauflage auf der Rippe d hd + br_t + 3 = 42.8, Spitze d 30.8, 4 im Einsatz d 31.1..35.1): Spitze und Einsatztasche gegen die Platine samt Steckern mit 1.0 Luft rundum (LEER); Kontrolle: M3 x 14 (Spitze d 28.8) trifft
-module br_tips(len=12) for (x=[-br_x, br_x], u=br_us) { translate([x, u, -(hd - wall + 1.3)]) cylinder(d=ins_d3, h=4, $fn=20); translate([x, u, -(hd + br_t + 3 - 0.01)]) cylinder(d=3, h=len, $fn=20); }
+// Schrauben des Strebenhalters (Runde 13: M3 x 8 Linsenkopf, Auflage auf der Halterplatte d 39.8, Spitze d 31.8): Spitze und Einsatz gegen die Platine samt Steckern mit 1.0 Luft rundum (LEER); Kontrolle: M3 x 12 (Spitze d 27.8) trifft
+module br_tips(len=br_scr[2]) for (x=[-br_x, br_x], u=br_us) { translate([x, u, -(hd - wall + 1.3)]) cylinder(d=ins_d3, h=4, $fn=20); translate([x, u, -hd]) cylinder(d=ins_d3, h=4, $fn=20); translate([x, u, -(hd + br_t)]) cylinder(d=3, h=len, $fn=20); }   // Runde 13: M3 x 8 Linsenkopf auf der Halterplatte (d 39.8), Einsatz innen (Tasche d 31.1..35.1) oder von aussen buendig (d 32.3..36.3)
 module kb9_env(g) for (b=[[kb9_x[0], kb9_x[1], kb9_u[0], kb9_u[1], kb9_d[0], kb9_d[1]], kb9_jst, kb9_dup]) bx6([b[0]-g, b[1]+g, b[2]-g, b[3]+g, b[4]-g, b[5]+g]);
 if (chk=="v9_kb_screw")      intersection() { br_tips(); kb9_env(1.0); }
-if (chk=="ctrl_v9_kb_screw") intersection() { br_tips(14); kb9_env(1.0); }
+if (chk=="ctrl_v9_kb_screw") intersection() { br_tips(12); kb9_env(1.0); }
+// Runde 13: Koepfe der Halterschrauben gegen die Strebe je Winkel (fehlte: v7_strut_bracket prueft nur den Halter); Kontrolle: Kopf auf der alten Rippe (3 weiter hinten)
+if (chk=="v9_br_heads")      intersection() { strut_solid(); dpose() br_heads(); }
+if (chk=="ctrl_v9_br_heads") intersection() { strut_solid(); dpose() br_heads(3); }
+// Runde 13: Deckelschraube M3 Senkkopf ISO 10642 (Kopf real Ø6.0 in der Senkung Ø6.4: Oberseite d hd - 0.2 = 36.1), Laenge v9_lid_scr_L: Spitze frei vom Boden des Einsatzlochs (d 29.01)
+module v9_lid_screw(L=v9_lid_scr_L) translate([v9_scr[0], v9_scr[1], -(hd - (6.4 - 6.0)/2)]) cylinder(d=2.9, h=L, $fn=20);
+if (chk=="v9_lid_screw")      intersection() { v9_lid_screw(); rw_solid(); }
+if (chk=="ctrl_v9_lid_screw") intersection() { v9_lid_screw(8); rw_solid(); }                                  // M3 x 8: stoesst 0.9 vor dem Sitz auf den Lochboden (trifft)
 if (chk=="v9_kb_pi")           intersection() { union() { kb_board(); kb_conn(); } union() { pi_model(); standoffs_model(); } }   // Platine liegt 0.4 ueber der Leiste, Stecker frei vom Pi
 if (chk=="ctrl_v9_kb_pi")      intersection() { translate([0, 0, 0.5]) kb_board(); pi_model(); }       // Platine 0.5 nach vorn: sitzt auf der Leiste (trifft)
 if (chk=="v9_kbpw_rw")         intersection() { tubeD(kb9_pw_pts, kb9_pw_dia + 2.0, [1,0,0]); union() { rw_solid(); v9_lid(); } }

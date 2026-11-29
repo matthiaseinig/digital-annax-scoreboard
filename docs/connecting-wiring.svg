@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" width="920" height="560" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
   <title id="t">Wiring of the StadionUhr: Raspberry Pi header, interface board, ANNAX sockets</title>
-  <desc id="d">Header pins 7 and 8 carry the XD and XP transmit signals to two RS-485 line drivers on the interface board. Pin 4 supplies 5 volts, pins 9 and 14 are ground. The board feeds the display power and the two ANNAX sockets XP and XD. The display data goes over a DSI ribbon to the Pi.</desc>
+  <desc id="d">The interface board is a perfboard with a two-transistor stage, one transistor per line (XP and XD). Its 2 by 5 socket plugs directly onto Raspberry Pi header pins 1 to 10, without a cable. Pin 8 (GPIO14) drives the XP transistor, pin 7 (GPIO4) drives the XD transistor, pin 4 supplies 5 volts and pin 9 is ground. Each transistor output goes as its own twisted pair with a 2-pin Dupont plug to the ANNAX socket XP or XD. The display power lead plugs into the board; the display data goes over a DSI ribbon to the Pi. What the 3 pin and 2 pin headers do is unconfirmed.</desc>
   <rect width="920" height="560" fill="#ffffff"/>
   <defs>
     <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f2937"/></marker>
@@ -9,15 +9,13 @@
   <!-- Raspberry Pi -->
   <rect x="20" y="40" width="250" height="400" rx="10" fill="#e8f0fe" stroke="#1f2937" stroke-width="2"/>
   <text x="145" y="68" text-anchor="middle" font-size="18" font-weight="bold" fill="#111827">Raspberry Pi 4</text>
-  <text x="145" y="88" text-anchor="middle" font-size="12" fill="#374151">40-pin header (physical pin numbers)</text>
+  <text x="145" y="88" text-anchor="middle" font-size="12" fill="#374151">header pins 1 to 10 (physical numbers)</text>
 
   <g font-size="13" fill="#111827">
     <rect x="40" y="110" width="210" height="34" rx="4" fill="#fde68a" stroke="#92400e"/>
     <text x="52" y="132">Pin 4 : 5 V</text>
     <rect x="40" y="154" width="210" height="34" rx="4" fill="#d1d5db" stroke="#374151"/>
     <text x="52" y="176">Pin 9 : GND</text>
-    <rect x="40" y="198" width="210" height="34" rx="4" fill="#d1d5db" stroke="#374151"/>
-    <text x="52" y="220">Pin 14 : GND</text>
     <rect x="40" y="242" width="210" height="44" rx="4" fill="#bbf7d0" stroke="#166534"/>
     <text x="52" y="261">Pin 8 : GPIO14 (TX)</text>
     <text x="52" y="278" font-size="11" fill="#374151">XP line, /dev/serial0</text>
@@ -32,35 +30,40 @@
   <!-- Interface board -->
   <rect x="400" y="40" width="250" height="400" rx="10" fill="#fef3c7" stroke="#1f2937" stroke-width="2"/>
   <text x="525" y="68" text-anchor="middle" font-size="18" font-weight="bold" fill="#111827">Interface board</text>
-  <text x="525" y="88" text-anchor="middle" font-size="12" fill="#374151">RS-485 line drivers, 5 V</text>
+  <text x="525" y="88" text-anchor="middle" font-size="12" fill="#374151">perfboard, two-transistor stage</text>
   <rect x="420" y="110" width="210" height="34" rx="4" fill="#ffffff" stroke="#92400e"/>
   <text x="432" y="132" font-size="13" fill="#111827">5 V in / GND in</text>
   <rect x="420" y="242" width="210" height="44" rx="4" fill="#ffffff" stroke="#166534"/>
-  <text x="432" y="261" font-size="13" fill="#111827">MAX485 XP</text>
-  <text x="432" y="278" font-size="11" fill="#374151">DE and RE tied to "send"</text>
+  <text x="432" y="261" font-size="13" fill="#111827">Transistor XP</text>
+  <text x="432" y="278" font-size="11" fill="#374151">one TO-92 transistor, send only</text>
   <rect x="420" y="296" width="210" height="44" rx="4" fill="#ffffff" stroke="#166534"/>
-  <text x="432" y="315" font-size="13" fill="#111827">MAX485 XD</text>
-  <text x="432" y="332" font-size="11" fill="#374151">DE and RE tied to "send"</text>
+  <text x="432" y="315" font-size="13" fill="#111827">Transistor XD</text>
+  <text x="432" y="332" font-size="11" fill="#374151">one TO-92 transistor, send only</text>
   <rect x="420" y="360" width="210" height="34" rx="4" fill="#ffffff" stroke="#9d174d"/>
-  <text x="432" y="382" font-size="13" fill="#111827">5 V out to the display</text>
+  <text x="432" y="382" font-size="13" fill="#111827">Display power lead plugs in</text>
+  <text x="525" y="414" text-anchor="middle" font-size="11" fill="#374151">3 pin and 2 pin headers: purpose unconfirmed</text>
+  <text x="525" y="430" text-anchor="middle" font-size="11" fill="#374151">2 x 5 socket sits on the Pi pins</text>
 
-  <!-- Pi to board wires -->
+  <!-- Pi to board: the 2 x 5 socket plugs directly onto the header -->
   <g stroke="#1f2937" stroke-width="2.5" fill="none" marker-end="url(#arr)">
     <path d="M250,127 L420,127" stroke="#b45309"/>
-    <path d="M250,171 L330,171 L330,133 L420,133" stroke="#6b7280" marker-end="none"/>
-    <path d="M250,215 L340,215 L340,139 L420,139" stroke="#6b7280" marker-end="none"/>
+    <path d="M250,171 L335,171 L335,133 L420,133" stroke="#6b7280" marker-end="none"/>
     <path d="M250,264 L420,264" stroke="#166534"/>
     <path d="M250,318 L420,318" stroke="#166534"/>
   </g>
-  <text x="335" y="118" text-anchor="middle" font-size="11" fill="#92400e">5 V</text>
-  <text x="335" y="258" text-anchor="middle" font-size="11" fill="#166534">TX 3.3 V</text>
-  <text x="335" y="312" text-anchor="middle" font-size="11" fill="#166534">TX 3.3 V</text>
-  <text x="300" y="160" text-anchor="middle" font-size="11" fill="#4b5563">GND</text>
+  <rect x="300" y="100" width="50" height="250" rx="4" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="325" y="372" text-anchor="middle" font-size="11" fill="#92400e">2 x 5</text>
+  <text x="325" y="386" text-anchor="middle" font-size="11" fill="#92400e">socket,</text>
+  <text x="325" y="400" text-anchor="middle" font-size="11" fill="#92400e">no cable</text>
+  <text x="385" y="120" text-anchor="middle" font-size="11" fill="#92400e">5 V</text>
+  <text x="385" y="258" text-anchor="middle" font-size="11" fill="#166534">TX 3.3 V</text>
+  <text x="385" y="312" text-anchor="middle" font-size="11" fill="#166534">TX 3.3 V</text>
+  <text x="285" y="165" text-anchor="middle" font-size="11" fill="#4b5563">GND</text>
 
   <!-- Display -->
   <rect x="400" y="470" width="250" height="70" rx="8" fill="#fbcfe8" stroke="#1f2937" stroke-width="2"/>
   <text x="525" y="498" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Waveshare 10.1 inch touch display</text>
-  <text x="525" y="518" text-anchor="middle" font-size="11" fill="#374151">power cable from the interface board</text>
+  <text x="525" y="518" text-anchor="middle" font-size="11" fill="#374151">red/black power lead from the interface board</text>
   <path d="M525,394 L525,470" stroke="#9d174d" stroke-width="2.5" fill="none" marker-end="url(#arr)"/>
   <path d="M145,394 L145,505 L400,505" stroke="#9d174d" stroke-width="2.5" stroke-dasharray="7 4" fill="none" marker-end="url(#arr)"/>
   <text x="150" y="498" font-size="11" fill="#9d174d">DSI ribbon (data and touch)</text>
@@ -76,9 +79,9 @@
     <path d="M630,258 L760,258"/>
     <path d="M630,324 L760,324"/>
   </g>
-  <text x="695" y="250" text-anchor="middle" font-size="11" fill="#166534">A and B</text>
-  <text x="695" y="316" text-anchor="middle" font-size="11" fill="#166534">A and B</text>
-  <text x="830" y="380" text-anchor="middle" font-size="12" fill="#374151">ANNAX cables</text>
+  <text x="695" y="250" text-anchor="middle" font-size="11" fill="#166534">twisted pair</text>
+  <text x="695" y="316" text-anchor="middle" font-size="11" fill="#166534">twisted pair</text>
+  <text x="830" y="380" text-anchor="middle" font-size="12" fill="#374151">2-pin Dupont plug to the board</text>
   <text x="830" y="397" text-anchor="middle" font-size="12" fill="#374151">9600 baud 8N1</text>
   <text x="830" y="414" text-anchor="middle" font-size="12" fill="#374151">to the scoreboard</text>
 
@@ -89,5 +92,5 @@
   <text x="800" y="500" text-anchor="middle" font-size="12" fill="#7f1d1d">before the StadionUhr sends.</text>
   <text x="800" y="522" text-anchor="middle" font-size="12" fill="#7f1d1d">No GPIO straight to a cable.</text>
 
-  <text x="20" y="20" font-size="12" fill="#374151">Send only: in game operation the Pi never receives. Swapped A and B invert the bits.</text>
+  <text x="20" y="20" font-size="12" fill="#374151">Send only: in game operation the Pi never receives. Swapped wires invert the bits.</text>
 </svg>

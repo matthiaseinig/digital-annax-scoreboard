@@ -30,20 +30,20 @@ Die ANNAX-Anzeigetafel wird über zwei serielle Leitungen angesteuert, 9600 Baud
 
 Die Pins stammen aus [HARDWARE.md](HARDWARE.md#wiring); das Signal selbst ist in [PROTOCOL.md](PROTOCOL.md) beschrieben. Der Pi
 treibt nie direkt eine ANNAX-Leitung: Zwischen den 3,3-V-Pins und den beiden Tafelbuchsen, die die ANNAX-Stecker aufnehmen, sitzt eine
-Interface-Platine mit zwei MAX485-RS-485-Leitungstreibern.
+Interface-Platine (eine Zwei-Transistor-Stufe auf Lochraster, ein Transistor je Leitung).
 
 ![Verdrahtung: Pi-Stiftleiste, Interface-Platine, ANNAX-Buchsen](connecting-wiring.svg)
 
 | Stiftleisten-Pin | Signal | Geht zu |
 |---|---|---|
 | 4 | 5 V | Versorgung der Interface-Platine (die Platine reicht 5 V an das Display weiter) |
-| 9 und 14 | GND | Masse der Interface-Platine |
-| 8 | GPIO14 (TX) | MAX485 der XP-Leitung |
-| 7 | GPIO4 (UART3 TX) | MAX485 der XD-Leitung |
+| 9 | GND | Masse der Interface-Platine |
+| 8 | GPIO14 (TX) | Transistorstufe der XP-Leitung |
+| 7 | GPIO4 (UART3 TX) | Transistorstufe der XD-Leitung |
 
-**Nur Senden.** Im Spielbetrieb empfängt der Pi nie. DE und RE beider MAX485-Chips sind fest auf "Senden" gelegt, daher wird kein
+**Nur Senden.** Im Spielbetrieb empfängt der Pi nie. Die Interface-Platine ist eine reine Sendestufe aus Transistoren, daher wird kein
 GPIO für die Richtungssteuerung gebraucht. Das bedeutet auch: Der Signal-Assistent und die Telegramm-Aufzeichnung funktionieren mit
-dieser Verdrahtung nicht; für die Aufzeichnung müssten DE und RE wieder auf Empfang geschaltet werden.
+dieser Platine nicht; für die Aufzeichnung braucht es einen separaten Empfänger (siehe [SIGNAL-ASSISTANT.md](SIGNAL-ASSISTANT.md)).
 
 **Softwareseite.** `deploy/install.sh` setzt `enable_uart=1` (XP auf dem Mini-UART, `/dev/serial0`) und `dtoverlay=uart3` (XD auf
 `/dev/ttyAMA3`) in `/boot/firmware/config.txt` und braucht einen Neustart. Prüfen mit `ls -l /dev/serial0 /dev/ttyAMA3`. Der Dienst

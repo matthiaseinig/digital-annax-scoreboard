@@ -39,7 +39,7 @@ least this on the desk:
 * The **Waveshare 10.1-DSI-TOUCH-A** touch display with its DSI ribbon cable. Its power cable goes to the interface board,
   which passes the 5 V through; nothing from the display is plugged onto the Pi's GPIO header. The board gets its 5 V and
   ground from the Pi header as described in [HARDWARE.md](HARDWARE.md#wiring).
-* The **RS-485 interface board** (two MAX485 channels, XP and XD) with the two panel sockets, and a **USB audio adapter**
+* The **interface board** (a two-transistor stage on perfboard, one transistor each for XP and XD) with the two panel sockets, and a **USB audio adapter**
   for the music. For a first test the Pi, the display and the interface board are enough.
 * A **microSD card**, 16 GB or more, from a name brand (the Pi is switched off by cutting the power, so a good card matters),
   and a card reader.

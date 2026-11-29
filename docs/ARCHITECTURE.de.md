@@ -32,7 +32,7 @@ flowchart LR
     end
     Panel["Pi-Touch-Display<br/>Waveshare 10.1 DSI"] --- Kiosk
     Phone["Handys und Laptops<br/>im Hallennetz"] <--> Api
-    Server -- "/dev/serial0 (Mini-UART)<br/>UART3 /dev/ttyAMA3" --> Board["RS-485-Interface-Platine<br/>(MAX485)"]
+    Server -- "/dev/serial0 (Mini-UART)<br/>UART3 /dev/ttyAMA3" --> Board["Interface-Platine<br/>(Zwei-Transistor-Stufe)"]
     Board -- "XP-Leitung" --> XP["ANNAX XP 280 Eingang<br/>Uhr, Spielstand, Drittel"]
     Board -- "XD-Leitung" --> XD["ANNAX XD 280 Eingang<br/>Strafen"]
     Sound -- "USB-Audio, Cinch" --> Mixer["Hallenmischpult"]
@@ -52,7 +52,7 @@ die StadionUhr hält also den ganzen Spielzustand selbst und sendet fertige Zeit
 | Komponente | Was sie tut | Code |
 |---|---|---|
 | **Raspberry Pi 4 (4 GB)** | Führt alles Folgende unter Raspberry Pi OS (64 Bit, Trixie) aus. Im Spielbetrieb wird kein Internet benötigt | `deploy/` |
-| **RS-485-Interface-Platine** | Leitungstreiber (MAX485) zwischen den 3,3-V-UART-Pins des Pi und den ANNAX-Leitungen. Sendet nur im Spielbetrieb. Entwickelt von [fishbach](https://github.com/fishbach) | [HARDWARE.md](HARDWARE.md) |
+| **Interface-Platine** | Eine Zwei-Transistor-Stufe auf Lochraster zwischen den 3,3-V-UART-Pins des Pi und den ANNAX-Leitungen. Sendet nur im Spielbetrieb. Entwickelt und gebaut von [fishbach](https://github.com/fishbach) | [HARDWARE.md](HARDWARE.md) |
 | **ANNAX XP 280 Eingang (Hauptplatine)** | Der Eingang der Tafel für Uhr, Spielstand, Drittel und Hupe. Ein Telegramm pro Änderung, 9600 8N1 ASCII | [PROTOCOL.md](PROTOCOL.md) |
 | **ANNAX XD 280 Eingang (Strafenplatine)** | Die Strafenzeilen der Tafel (zwei pro Team) und die zwei "10 Min"-Lampen pro Team, auf einem eigenen Kabel | [PROTOCOL.md](PROTOCOL.md) |
 | **Touch-Panel** | Das Waveshare-10,1-Zoll-DSI-Display, ins Querformat gedreht, 1280 x 800. Es ist der Bildschirm des Bedieners | `stadionuhr/web/panel/` |

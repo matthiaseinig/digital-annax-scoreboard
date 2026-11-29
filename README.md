@@ -1,9 +1,37 @@
-# StadionUhr: a Raspberry Pi scoreboard controller for ANNAX XP 280 / XD 280 boards
+English | [Deutsch](README.de.md)
+
+# StadionUhr: digital control for ANNAX 280XP / 280XD ice hockey scoreboards
+
+StadionUhr is a Raspberry Pi with a 10.1 inch touch panel that replaces the old ANNAX control panels (the 280XP for clock and score, the 280XD for penalties) of an ice hockey scoreboard.
+
+<table>
+  <tr>
+    <td align="center" valign="bottom"><img src="docs/annax/images/annax-280xp-game-clock-control-panel-with-key-chart.jpg" alt="The old ANNAX 280XP game clock control panel in its carrying case" height="300"><br><sub><b>Before:</b> ANNAX 280XP (clock, score, horn)</sub></td>
+    <td align="center" valign="bottom"><img src="docs/annax/images/annax-280xd-strafzeit-penalty-time-control-panel.jpg" alt="The old ANNAX 280XD penalty time control panel in its carrying case" height="300"><br><sub><b>Before:</b> ANNAX 280XD (penalties)</sub></td>
+    <td align="center" valign="bottom"><img src="docs/images/stadionuhr-v9-front-34.png" alt="Render of the new StadionUhr: a tilted touch panel on a weighted foot plate, seen from the front left" height="300"><br><sub><b>Now:</b> the StadionUhr (render of the 3D-printed housing)</sub></td>
+  </tr>
+</table>
+
+### Danke, Hotte!
+
+Ohne Hotte gäbe es dieses Projekt nicht. 2009 hat er die alte ANNAX-Anzeigetafel aus Königsbrunn nach Türkheim geholt und für den ESV Türkheim im Sieben-Schwaben-Stadion aufgebaut. Seitdem läuft sie bei jedem Spiel der Celtics.
+
+Als es darum ging, die Anlage zu verstehen, war Hotte entscheidend: Er hat die Schaltpläne und die alten Steuergeräte zur Verfügung gestellt und geduldig erklärt, wie alles aufgebaut ist und zusammenspielt. Ein großer Teil dessen, was in dieser Dokumentation steht, geht auf ihn zurück.
+
+Danke, Hotte, du bist eine echte Keltenlegende! 🏒
+
+*Thank you, Hotte: he brought the ANNAX scoreboard to ESV Türkheim in 2009 and provided the schematics, control units and explanations this project is built on.*
+
+## In use
+
+StadionUhr runs at the Sieben-Schwaben-Stadion in Türkheim for ESV Türkheim. Visitors are welcome to see it and try it; get in touch through [GitHub Issues](https://github.com/matthiaseinig/digital-annax-scoreboard/issues) in this repository.
+
+## What it does
 
 StadionUhr replaces the two ANNAX controllers of an ice rink scoreboard, the XP 280 (clock, score, horn) and the XD 280
-(penalties), with one Raspberry Pi and a 10.1 inch touch panel in a 3D-printed housing. It drives the original board over
-the same RS-485 telegrams, runs the whole game offline (clock, periods, penalties, timeouts, horns), plays the hall music,
-switches the show lights and the hall light, and can act as the timekeeper device of the online scoresheet app
+(penalties), with one Raspberry Pi in a 3D-printed housing. It drives the original board over the same RS-485 telegrams,
+runs the whole game offline (clock, periods, penalties, timeouts, horns), plays the hall music, switches the show lights
+and the hall light, and can act as the timekeeper device of the online scoresheet app
 [hockey-online](https://hockeyonline.app). Everything you need to build and run one is in this repository: the software,
 the ANNAX protocol, the wiring, the printable enclosure and the install guide.
 
@@ -15,21 +43,19 @@ the ANNAX protocol, the wiring, the printable enclosure and the install guide.
 original controllers, not to run beside them: unplug the original controller before the StadionUhr sends, and never
 put two transmitters on one line. Read [docs/HARDWARE.md](docs/HARDWARE.md) before you connect anything to an ANNAX cable.
 
-## Kurz auf Deutsch
+> StadionUhr is an independent community project. It is not affiliated with, endorsed by, or supported by ANNAX or
+> Telenorma (or their successors). Trademarks belong to their owners; the names only identify compatible hardware.
 
-Die StadionUhr ist ein Raspberry Pi 4 mit 10,1-Zoll-Touch-Display, der die beiden ANNAX-Steuergeräte einer Eishalle
-ersetzt: XP 280 (Spielzeit, Spielstand, Hupe) und XD 280 (Strafzeiten). Sie spricht dieselben Telegramme (RS-485,
-9600 Baud 8N1) wie die Originale und läuft komplett ohne Internet. Dazu kommen Musik (Soundboard, Eisdisco, Freier Lauf,
-Eiskunstlauf, Training), Hallenlicht (Daslight und Shelly), eine Trainer-Handy-Seite, der Eisplan aus dem Kalender und die
-Anbindung an [hockey-online](https://hockeyonline.app), bei der die StadionUhr das Zeitnehmer-Gerät ist. Updates
-installiert ein Admin per Fingertipp am Panel. Die Oberfläche ist standardmäßig deutsch, Englisch ist wählbar.
+## Where to start
 
-* Aufbau: Hardware und 3D-Gehäuse in [docs/HARDWARE.md](docs/HARDWARE.md) (Stückliste, Verdrahtung, Druckdateien), die
-  ausführlichen deutschen Gehäuse-Notizen in [hardware/enclosure/README.md](hardware/enclosure/README.md).
-* Installation: [docs/INSTALL.md](docs/INSTALL.md) (englisch), die deutsche Anleitung ist
-  [docs/INSTALL.de.md](docs/INSTALL.de.md).
-* Bedienung und Notfall: [docs/NOTFALL.md](docs/NOTFALL.md), [docs/guides/zeitnehmer.html](docs/guides/zeitnehmer.html).
-* Alle Dokumente mit Sprache: [docs/README.md](docs/README.md).
+* **Build one:** the [build gallery](docs/build/README.md) (photos of the electronics, the printing, the steel ballast and
+  the cable routing), the [hardware guide](docs/HARDWARE.md) with parts list, wiring and printable parts, and the
+  [interface board guide](docs/interface-board.md).
+* **Install the software:** the [install guide](docs/INSTALL.md) (German: [docs/INSTALL.de.md](docs/INSTALL.de.md)).
+* **Understand the old scoreboard:** the [ANNAX reference](docs/annax/README.md) (photos, key charts, plug pinout, wiring,
+  schematics) and the [serial protocol](docs/PROTOCOL.md).
+* **Everything else:** the [documentation index](docs/README.md).
+* **Operation and emergency:** [docs/NOTFALL.md](docs/NOTFALL.md) (German) and the [timekeeper guide](docs/guides/zeitnehmer.html).
 
 ## Features
 
@@ -120,7 +146,7 @@ to the board. The full picture, with the hockey-online connection and a sequence
 |---|---|
 | Computer | Raspberry Pi 4 (4 GB), Raspberry Pi OS 64-bit (Trixie) |
 | Display | Waveshare 10.1-DSI-TOUCH-A, rotated to 1280 x 800 landscape |
-| Scoreboard link | RS-485 interface board (MAX485), XP 280 line on `/dev/serial0` (GPIO14), XD 280 line on `/dev/ttyAMA3` (UART3, GPIO4), 9600 8N1, send only |
+| Scoreboard link | Interface board (a two-transistor stage on perfboard, built by Christian Fischbach, see [docs/interface-board.md](docs/interface-board.md)), XP 280 line on `/dev/serial0` (GPIO14), XD 280 line on `/dev/ttyAMA3` (UART3, GPIO4), 9600 8N1, send only |
 | Sockets | Two Lumberg KFV 60 for the ANNAX plugs |
 | Audio | UGREEN USB audio adapter to the hall mixer |
 | Power | Official USB-C supply, 5 V 3 A |
@@ -130,10 +156,24 @@ to the board. The full picture, with the hockey-online connection and a sequence
 
 | | |
 |---|---|
-| ![Rear view](hardware/enclosure/renders/rear_34.png) Rear view with rails, strut, socket capsule and cables | ![Exploded view](hardware/enclosure/renders/exploded.png) Exploded view |
+| ![Rear view](hardware/enclosure/renders/v9/rear_left_lid.png) Rear view with rails, strut, socket capsule and cables | ![Exploded view](hardware/enclosure/renders/v9/exploded.png) Exploded view |
 
-The parts list, the wiring, the printable parts, the print settings and the assembly steps are in
-[docs/HARDWARE.md](docs/HARDWARE.md). The serial protocol is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+Photos of the real parts and the first prints are in the [build gallery](docs/build/README.md). The parts list, the wiring,
+the printable parts, the print settings and the assembly steps are in [docs/HARDWARE.md](docs/HARDWARE.md). The serial
+protocol is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Build it yourself
+
+The full build guide, with lots of pictures, is in English and German:
+
+| Step | Guide |
+|---|---|
+| What to buy and what it costs (about 200 EUR without the display) | [Bill of materials](docs/build/BOM.md) |
+| Which plates to print, with a render of each plate on the bed, and the settings | [Printing](docs/build/PRINTING.md) |
+| Step by step, with the screws for each step, renders and the owner's photos | [Assembly](docs/build/ASSEMBLY.md) |
+| Photos of the real parts and prints | [Build gallery](docs/build/README.md) |
+
+Deutsch: [Stückliste](docs/build/BOM.de.md), [Drucken](docs/build/PRINTING.de.md), [Zusammenbau](docs/build/ASSEMBLY.de.md).
 
 ## Quick install
 
@@ -171,6 +211,9 @@ The full index, with the language of every document, is [docs/README.md](docs/RE
 |---|---|
 | [docs/INSTALL.md](docs/INSTALL.md) | Install guide from an empty SD card to a running board |
 | [docs/HARDWARE.md](docs/HARDWARE.md) | Device specs, parts list, wiring and the 3D-printed housing |
+| [docs/build/README.md](docs/build/README.md) | Build gallery: photos of the electronics, 3D printing, steel ballast, inserts, socket box and cable routing |
+| [docs/annax/README.md](docs/annax/README.md) | Reference for the original ANNAX 280XP / 280XD and Telenorma hardware: photos, key charts, plug pinout, wiring, schematics |
+| [docs/interface-board.md](docs/interface-board.md) | Build guide for the interface board between the Pi and the ANNAX wires |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data flow and the connection to hockey-online |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | The ANNAX XP 280 / XD 280 serial protocol |
 | [docs/SPEC.md](docs/SPEC.md) | Game rules, modes and the full specification |
@@ -201,7 +244,11 @@ tests/           test suite
 
 ## Credits
 
-[fishbach](https://github.com/fishbach): measured and decoded the ANNAX XP/XD 280 protocol and designed and built the RS-485 interface circuit board.
+* **Christian Fischbach** ([fishbach](https://github.com/fishbach)): designed and built the interface board, measured and
+  analysed the ANNAX electronics and decoded the protocol, and gave electronics advice throughout.
+* **Hotte**: brought the ANNAX scoreboard to ESV Türkheim in 2009, provided the schematics and the old control units, and
+  explained how the system works (see [Danke, Hotte!](#danke-hotte) above).
+* **[matthiaseinig](https://github.com/matthiaseinig)**: author of the software, the housing and the documentation.
 
 ## Related
 

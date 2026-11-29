@@ -12,6 +12,9 @@ Beginne mit der [Projekt-README](../README.md), um zu erfahren, was die StadionU
 | [UPDATING.de.md](UPDATING.de.md) | [UPDATING.md](UPDATING.md) | Wie Updates ankommen (Release-Prüfung alle 6 Stunden, die Admin-Seite, `stadionuhr update`), Rollback und Wiederherstellung, die installierte Version ablesen, ein Release erstellen |
 | [CONNECTING.de.md](CONNECTING.de.md) | [CONNECTING.md](CONNECTING.md) | Alles, womit sich die StadionUhr verbindet, mit Verdrahtungsplänen: ANNAX-XP- und XD-Leitungen, Anzeige, Audio, Daslight- und Shelly-Lichter, Bluetooth, Handys und die Trainerseite, hockey-online, Eisplan, API-Tokens |
 | [SCREENS.de.md](SCREENS.de.md) | [SCREENS.md](SCREENS.md) | Bildschirm-für-Bildschirm-Anleitung der App mit jedem Screenshot, den Bedienelementen und typischen Abläufen |
+| [build/BOM.de.md](build/BOM.de.md) | [build/BOM.md](build/BOM.md) | Selbst bauen, Teil 1: die Stückliste mit groben Preisen und der Summe, Schrauben, Einsätze, Filamentgewichte |
+| [build/PRINTING.de.md](build/PRINTING.de.md) | [build/PRINTING.md](build/PRINTING.md) | Selbst bauen, Teil 2: die Druckplatten mit einem Rendering jeder Platte auf dem Bett, Einstellungen, Stützen |
+| [build/ASSEMBLY.de.md](build/ASSEMBLY.de.md) | [build/ASSEMBLY.md](build/ASSEMBLY.md) | Selbst bauen, Teil 3: die 15 Montageschritte mit Teilen, Schrauben, Renderings und Fotos, und die Korrekturen für den ersten v9-Druck |
 | [HARDWARE.md](HARDWARE.md) | nur Englisch | Gerätedaten, Teileliste, Verdrahtung (GPIO-Pins, UARTs) und das 3D-gedruckte Gehäuse: Teile, Druckeinstellungen, Zusammenbau, Prüfungen |
 | [ARCHITECTURE.de.md](ARCHITECTURE.de.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | Komponenten und Datenfluss mit Diagrammen, und die Verbindung zu hockey-online (Kopplung, welche Daten wann fließen, Journal, Wiederverbindung) |
 | [PROTOCOL.md](PROTOCOL.md) | nur Englisch | Das serielle Protokoll der ANNAX XP 280 und XD 280: 9600 8N1 RS-485, Telegrammaufbau, Beispieldurchlauf, aufgezeichnete Frames |
@@ -49,13 +52,16 @@ Beginne mit der [Projekt-README](../README.md), um zu erfahren, was die StadionU
 
 | Dokument | Sprache | Was es ist |
 |---|---|---|
-| [../hardware/enclosure/README.md](../hardware/enclosure/README.md) | Deutsch | Die vollständigen Entwurfsnotizen des Gehäuses mit jedem Maß, jeder Prüfung und der Teileliste. [HARDWARE.md](HARDWARE.md) ist die englische Zusammenfassung |
-| [../hardware/enclosure/README_v3.md](../hardware/enclosure/README_v3.md), [README_v4_1.md](../hardware/enclosure/README_v4_1.md) | Deutsch | Ältere Entwurfsversionen, als Verlauf aufbewahrt |
+| [../hardware/enclosure/README.de.md](../hardware/enclosure/README.de.md) | Deutsch, Englisch: [README.md](../hardware/enclosure/README.md) | Das aktuelle Gehäuse (v9, Runde 13): Teile und Plattendateien, neu erzeugen, Prüfungen. [HARDWARE.md](HARDWARE.md) ist die englische Zusammenfassung |
+| [../hardware/enclosure/DESIGN-LOG.md](../hardware/enclosure/DESIGN-LOG.md) | Deutsch | Das Entwurfsprotokoll des Gehäuses, Runden 1 bis 13 mit jedem Maß und jeder Prüfung, als Verlauf aufbewahrt |
 
 ## Referenzmaterial
 
 | Element | Was es ist |
 |---|---|
+| [annax/README.de.md](annax/README.de.md) | Referenz zur originalen ANNAX-Hardware (280XP, 280XD, Telenorma CAS-S3): Fotos, Tastenpläne, Steckerbelegung, Verdrahtung, Schaltpläne |
+| [interface-board.de.md](interface-board.de.md) | Bauanleitung der Interface-Platine für den Pi: GPIO-Pins, Teile, Lochrasterlayout, Test |
+| [build/README.de.md](build/README.de.md) | Baugalerie: Fotos von Elektronik, 3D-Druck, Stahlballast, Gewindeeinsätzen, Buchsenkasten und Kabelführung (Deutsch, mit englischer Version `README.md`) |
 | [../captures/](../captures/) | Aufgezeichnete Telegramme der echten Steuergeräte (deutsche Notizen), der Nachweis für [PROTOCOL.md](PROTOCOL.md) |
 | [wiring.svg](wiring.svg) | Verdrahtungsübersicht von Pi, Schnittstellenplatine und den ANNAX-Buchsen |
 | [connecting-wiring.svg](connecting-wiring.svg), [connecting-network.svg](connecting-network.svg) | Die Diagramme aus [CONNECTING.de.md](CONNECTING.de.md): die Pin-Verdrahtung und alles, was sich mit der StadionUhr verbindet |

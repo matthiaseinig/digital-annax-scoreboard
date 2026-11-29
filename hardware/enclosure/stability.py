@@ -36,11 +36,13 @@ def stl_vc(path):
     com = (c[:,None]*(v[:,0]+v[:,1]+v[:,2])/4).sum(0)/(6*vol)
     return abs(vol), com
 # Standard seit 2026-11-27 (#115): v9, die Rueckwand kommt aus stl/v9/asm_pose (Rueckwand + Deckel links + Glasrahmen, ./export_stl.sh; Runde 9 ohne Seitenloch-Deckel);
-# python3 stability.py v8.7 rechnet den alten Stand (stl/asm_pose/rueckwand_asm.stl). Sockelteile in beiden Faellen aus stl/asm_pose.
+# python3 stability.py v8.7 rechnet den alten Stand (braucht erst ./export_stl.sh v8.7: stl/asm_pose/rueckwand_asm.stl und bracket_asm.stl). Sockelteile in beiden Faellen aus stl/asm_pose.
 import sys
 LAYOUT = 'v8.7' if 'v8.7' in sys.argv[1:] else 'v9'
+if LAYOUT == 'v9': foot_rear_y, foot_d = 176.3, 12.0   # v9: die vier grossen Fuesse Ø12 des Bodendeckels (cov9_feet in enclosure.scad, hintere Mitte y 176.3)
 RW_ASM = os.path.join(here, 'stl/v9/asm_pose' if LAYOUT == 'v9' else 'stl/asm_pose', 'rueckwand_asm.stl')
-P = {n: stl_vc(RW_ASM if n == 'rueckwand_asm' else os.path.join(here, 'stl/asm_pose', n+'.stl')) for n in ('rueckwand_asm','plate_asm','cover_asm','strut_asm','bracket_asm','rail_r_asm','rail_l_asm')}
+BR_ASM = os.path.join(here, 'stl/v9/asm_pose' if LAYOUT == 'v9' else 'stl/asm_pose', 'bracket_asm.stl')   # v9: Strebenhalter Runde 13; v8.7: ./export_stl.sh v8.7 schreibt Rueckwand und Halter nach stl/asm_pose
+P = {n: stl_vc(RW_ASM if n == 'rueckwand_asm' else BR_ASM if n == 'bracket_asm' else os.path.join(here, 'stl/asm_pose', n+'.stl')) for n in ('rueckwand_asm','plate_asm','cover_asm','strut_asm','bracket_asm','rail_r_asm','rail_l_asm')}
 m = {n: P[n][0]*rho*fill for n in P}
 def Yd(u,d,a): a=math.radians(a); return (u-u_p)*math.cos(a)+(d-d_p)*math.sin(a)
 def Zd(u,d,a): a=math.radians(a); return zp+(u-u_p)*math.sin(a)-(d-d_p)*math.cos(a)

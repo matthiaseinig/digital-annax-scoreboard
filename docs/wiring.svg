@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 660" width="1120" height="660" font-family="Helvetica, Arial, sans-serif" font-size="14">
   <title>AnnaxBridge wiring overview</title>
-  <desc>Raspberry Pi 4 GPIO pins 4, 7, 8, 9 and 14 go through a 5-way cable to the interface board. The board drives the XP and XD sockets. The display power cable plugs into the interface board, which passes the 5 V through (not into the Pi header). USB-C powers the Pi. A UGREEN USB audio adapter feeds the mixer.</desc>
+  <desc>The interface board plugs directly onto the GPIO header pins 1 to 10 (pins 4, 7, 8 and 9 are used). The board drives the XP and XD sockets. The display power cable plugs into the interface board, which passes the 5 V through (not into the Pi header). USB-C powers the Pi. A UGREEN USB audio adapter feeds the mixer.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2937"/></marker>
   </defs>
@@ -24,7 +24,6 @@
   <g font-family="monospace" font-size="13" fill="#064e3b" xml:space="preserve">
     <rect x="44" y="382" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="400">pin 4   5V      board + display</text>
     <rect x="44" y="412" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="430">pin 9   GND     to board</text>
-    <rect x="44" y="442" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="460">pin 14  GND     to board</text>
     <rect x="44" y="472" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="490">pin 7   GPIO4 TX3  (XD)</text>
     <rect x="44" y="502" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="520">pin 8   GPIO14 TX (XP)</text>
   </g>
@@ -35,27 +34,26 @@
   <text x="510" y="280" font-size="12" fill="#3730a3">Display power 5V, GND:</text>
   <text x="510" y="296" font-size="12" fill="#3730a3">cable from the board (pass-through)</text>
 
-  <!-- cable -->
+  <!-- 2 x 5 socket of the board on the header -->
   <path d="M304 395 H470" stroke="#1f2937" stroke-width="3" fill="none"/>
   <path d="M304 425 H470" stroke="#1f2937" stroke-width="3" fill="none"/>
-  <path d="M304 455 H470" stroke="#1f2937" stroke-width="3" fill="none"/>
   <path d="M304 485 H470" stroke="#1f2937" stroke-width="3" fill="none"/>
   <path d="M304 515 H470" stroke="#1f2937" stroke-width="3" fill="none"/>
   <rect x="334" y="372" width="106" height="166" rx="6" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
-  <text x="387" y="440" text-anchor="middle" font-weight="bold" fill="#7c2d12">5-way</text>
-  <text x="387" y="458" text-anchor="middle" font-weight="bold" fill="#7c2d12">ribbon</text>
-  <text x="387" y="476" text-anchor="middle" fill="#7c2d12" font-size="12">30 cm</text>
-  <text x="387" y="494" text-anchor="middle" fill="#7c2d12" font-size="11">Dupont 90 deg</text>
+  <text x="387" y="440" text-anchor="middle" font-weight="bold" fill="#7c2d12">2 x 5</text>
+  <text x="387" y="458" text-anchor="middle" font-weight="bold" fill="#7c2d12">socket</text>
+  <text x="387" y="476" text-anchor="middle" fill="#7c2d12" font-size="12">on pins 1 to 10</text>
+  <text x="387" y="494" text-anchor="middle" fill="#7c2d12" font-size="11">no cable</text>
 
   <!-- board -->
   <rect x="470" y="360" width="250" height="190" rx="10" fill="#fefce8" stroke="#a16207" stroke-width="2"/>
   <text x="595" y="388" text-anchor="middle" font-size="16" font-weight="bold" fill="#713f12">Interface board</text>
-  <text x="595" y="408" text-anchor="middle" fill="#713f12">(RS-485 interface)</text>
-  <text x="595" y="436" text-anchor="middle" fill="#713f12">Line driver to the ANNAX wire</text>
+  <text x="595" y="408" text-anchor="middle" fill="#713f12">(two-transistor stage)</text>
+  <text x="595" y="436" text-anchor="middle" fill="#713f12">One transistor per ANNAX line</text>
   <text x="595" y="456" text-anchor="middle" fill="#713f12">send only, 9600 8N1</text>
   <text x="595" y="484" text-anchor="middle" fill="#92400e" font-size="12">Signal level: RS-485 per docs,</text>
   <text x="595" y="502" text-anchor="middle" fill="#92400e" font-size="12">current loop not excluded (open)</text>
-  <text x="595" y="530" text-anchor="middle" fill="#92400e" font-size="12">Pin header position: open</text>
+  <text x="595" y="530" text-anchor="middle" fill="#92400e" font-size="12">Display power lead plugs into the board</text>
 
   <!-- sockets -->
   <rect x="820" y="372" width="276" height="70" rx="8" fill="#f3f4f6" stroke="#111827" stroke-width="2"/>
@@ -66,8 +64,8 @@
   <text x="840" y="516" fill="#374151" font-size="12">Lumberg KFV 60, penalties</text>
   <path d="M720 407 H820" stroke="#1f2937" stroke-width="3" fill="none" marker-end="url(#a)"/>
   <path d="M720 503 H820" stroke="#1f2937" stroke-width="3" fill="none" marker-end="url(#a)"/>
-  <text x="770" y="398" text-anchor="middle" font-size="12" fill="#374151">XP wire</text>
-  <text x="770" y="494" text-anchor="middle" font-size="12" fill="#374151">XD wire</text>
+  <text x="770" y="398" text-anchor="middle" font-size="12" fill="#374151">XP pair</text>
+  <text x="770" y="494" text-anchor="middle" font-size="12" fill="#374151">XD pair</text>
   <text x="958" y="568" text-anchor="middle" font-size="12" fill="#4b5563">The ANNAX cables for XP and XD plug in here.</text>
   <text x="958" y="586" text-anchor="middle" font-size="12" fill="#4b5563">Pin numbering of the KFV is not documented here (open).</text>
 

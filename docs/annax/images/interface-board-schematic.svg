@@ -22,7 +22,7 @@
 <circle cx="560" cy="260" r="4" class="bk"/><text x="648" y="264" class="s">XD? (unclear)</text>
 <text x="30" y="370" class="w2">Unclear in source: transistor type, where the 100 ohm resistors sit, the use of the three output pins,</text>
 <text x="30" y="386" class="w2">and which part, if any, uses the 5 V rail (the drawing marks header pins 2 and 4 as 5 V).</text>
-<text x="30" y="402" class="w2">HARDWARE.md describes a MAX485 line driver; this transistor board is a different build.</text>
+<text x="30" y="402" class="w2">This is the transistor board built by Christian Fischbach, the reference interface board of the StadionUhr.</text>
 <text x="30" y="424" class="s">Do not connect this board to an ANNAX socket until the circuit is verified against the signal levels in reverse-engineering.md.</text>
 <text x="30" y="442" class="s">The ANNAX 220 DE/DS socket carries +24 V on pin 1: a wrong connection can destroy the Pi.</text>
 <text x="30" y="460" class="s">Reconstructed from the owner's hand drawing and photos for documentation and repair.</text>
