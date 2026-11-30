@@ -16,7 +16,7 @@ Contents: [Device specs](#device-specs), [Parts list](#parts-list-bom), [Wiring]
 |---|---|
 | Computer | Raspberry Pi 4 Model B, 4 GB, 64-bit Raspberry Pi OS (Trixie) |
 | Display | Waveshare 10.1-DSI-TOUCH-A: 10.1 inch capacitive touch, 800 x 1280 panel on DSI. The panel is a portrait display; the software rotates it to 1280 x 800 landscape (Admin > System, logo card, "Bildschirm drehen", 90 or 270 degrees) |
-| Scoreboard link | 9600 baud 8N1, RS-485, send only. XP 280 line on `/dev/serial0` (GPIO14, header pin 8), XD 280 line on `/dev/ttyAMA3` (UART3, GPIO4, header pin 7) |
+| Scoreboard link | 9600 baud 8N1, 5 V TTL UART, send only. XP 280 line on `/dev/serial0` (GPIO14, header pin 8), XD 280 line on `/dev/ttyAMA3` (UART3, GPIO4, header pin 7) |
 | Interface board | Two-transistor stage on perfboard (one transistor per line) between the Pi pins and the ANNAX wires, 5 V from the Pi; built by Christian Fischbach, see [interface-board.md](interface-board.md) |
 | Sockets | Two Lumberg KFV 60 panel sockets (XP and XD) in the rear capsule of the housing |
 | Audio | UGREEN USB audio adapter, 3.5 mm to RCA out to the hall mixer |
@@ -36,7 +36,7 @@ Example products are what the reference build used or what fits; any equivalent 
 |---|---|---|---|
 | Single board computer | Raspberry Pi 4 Model B, 4 GB | 1 | The housing is modelled for the Pi 4 |
 | Touch display | Waveshare 10.1-DSI-TOUCH-A (with its DSI ribbon) | 1 | DSI connector, no HDMI. Its power cable plugs into the interface board, which passes the 5 V through |
-| Interface board | Two-transistor stage on perfboard, one transistor per line (XP and XD), plugs onto the Pi header, 5 V | 1 | The reference board was designed and built by Christian Fischbach ([fishbach](https://github.com/fishbach)); see [interface-board.md](interface-board.md) and the photos in the [build gallery](build/README.md). It is not a MAX485 board. Check the polarity of the two wires (swapped wires invert the bits) |
+| Interface board | Two-transistor stage on perfboard, one transistor per line (XP and XD), plugs onto the Pi header, 5 V | 1 | The reference board was designed and built by Christian Fischbach ([fishbach](https://github.com/fishbach)); see [interface-board.md](interface-board.md) and the photos in the [build gallery](build/README.md). It is not a MAX485 board; the transistor stage on the interface board drives the 5 V TTL line from the Pi's 3.3 V TX. Check the data and ground wires of the two lines (a wrong connection gives no or garbled data) |
 | Panel sockets | Lumberg KFV 60 (for example from Reichelt), with M18 x 0.75 nut | 2 | One for XP, one for XD. The ANNAX plugs fit these |
 | Socket cables | Twisted pair, 45 cm, with a 2-pin Dupont plug at the board end | 2 | One pair per socket: red/white for XD, yellow/white for XP. Soldered to the KFV solder cups; the Dupont plug goes onto the interface board (see the [build gallery](build/README.md#electronics)) |
 | USB audio adapter | UGREEN USB audio adapter | 1 | Plugs into a Pi USB-A port; 3.5 mm jack to a cinch cable for the mixer |
@@ -89,8 +89,9 @@ The picture is [wiring.svg](wiring.svg). Pin numbers are physical header pins on
 
 | Header pin | GPIO | Use |
 |---|---|---|
-| 4 | 5 V | 5 V for the interface board (it passes 5 V on to the display) |
-| 9 | GND | interface board ground |
+| 2 and 4 | 5 V | 5 V for the display and for the communication (interface board); bridged on the board |
+| 6 | GND | ground for the display |
+| 9 | GND | ground for the communication (interface board) |
 | 8 | GPIO14 (TX) | XP line, `/dev/serial0` |
 | 7 | GPIO4 (UART3 TX) | XD line, `/dev/ttyAMA3` |
 
@@ -106,11 +107,13 @@ The display also needs its DSI ribbon cable to the Pi's DSI connector (the Pi 4 
 ### Display power and the 5 V pin
 
 The display's power cable (5 V and GND) plugs into the interface board, which passes the 5 V through. It does **not**
-connect to the Pi's 5 V pins 2 and 6 directly. The interface board takes its 5 V from header pin 4 and its ground from pin 9,
-so everything the board powers, including the display, draws from pin 4. The Pi's USB-C supply has to carry the Pi, the
+plug onto the Pi header directly. The 5 V for the display and for the communication comes from header pins 2 and 4 (bridged on
+the board), the display ground from pin 6 and the communication ground from pin 9. The communication has its own ground pin on
+purpose: current swings from the display must not disturb the interface electronics. For +5 V that was not easy to separate,
+so pins 2 and 4 are bridged. This was designed by Christian Fischbach (fishbach). The Pi's USB-C supply has to carry the Pi, the
 display and the board (5 V 3 A is enough).
 
-The 3D model of the housing follows this (since v7.5; v8.7, issue #65, removed the last unused display plug entries on header pins 2 and 6): the
+The 3D model of the housing follows this (since v7.5; v8.7, issue #65, removed the display plug entries on header pins 2 and 6 from the model; the display still takes 5 V from pins 2 and 4 and ground from pin 6 through the board): the
 display power cable (red 5 V, black GND) starts at the interface board's connector and runs over the Pi edge to the power input
 next to the DSI socket. The route is checked against the rear wall, the Pi with its heat sink, the DSI ribbon, the UGREEN adapter
 and the display; the printed parts are unchanged. The position of the input on the display is still an assumption to verify on the
@@ -132,8 +135,7 @@ A build guide for the small Pi interface board (layout, parts, GPIO pins, test) 
 
 ### Open points
 
-These are not settled in the documentation yet: the exact electrical level on the ANNAX wire (RS-485 versus a current
-loop, per the measurements on the interface board), the idle level, bias and termination with no controller connected,
+These are not settled in the documentation yet: the idle level with no controller connected,
 the KFV pin numbering and real KFV depth, and where the pin header sits on the interface board (the housing model
 assumes the front edge). Transmit was verified on both lines on a real board on 2026-11-21.
 

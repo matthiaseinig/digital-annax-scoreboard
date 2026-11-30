@@ -31,7 +31,7 @@ StadionUhr runs at the Sieben-Schwaben-Stadion in Türkheim for ESV Türkheim. V
 ## What it does
 
 StadionUhr replaces the two ANNAX controllers of an ice rink scoreboard, the XP 280 (clock, score, horn) and the XD 280
-(penalties), with one Raspberry Pi in a 3D-printed housing. It drives the original board over the same RS-485 telegrams,
+(penalties), with one Raspberry Pi in a 3D-printed housing. It drives the original board over the same telegrams (a 5 V TTL UART, 9600 8N1),
 runs the whole game offline (clock, periods, penalties, timeouts, horns), plays the hall music, switches the show lights
 and the hall light, and can act as the timekeeper device of the online scoresheet app
 [hockey-online](https://hockeyonline.app). Everything you need to build and run one is in this repository: the software,
@@ -130,7 +130,7 @@ More screens (team picker, new penalty, system page) are in [docs/screenshots](d
 ```mermaid
 flowchart LR
     Panel["Touch panel and<br/>phones on the LAN"] <--> Pi["Raspberry Pi 4<br/>StadionUhr server<br/>clock, penalties, horns"]
-    Pi -- "RS-485, 9600 8N1<br/>via interface board" --> Board["ANNAX scoreboard<br/>XP 280 and XD 280 inputs"]
+    Pi -- "5 V TTL UART, 9600 8N1<br/>via interface board" --> Board["ANNAX scoreboard<br/>XP 280 and XD 280 inputs"]
     Pi -- "USB audio" --> Mixer["hall mixer"]
     Pi -- "LAN" --> Lights["Daslight laptop<br/>and Shelly hall light"]
     Pi -- "HTTPS, WebSocket" --> HO["hockey-online"]

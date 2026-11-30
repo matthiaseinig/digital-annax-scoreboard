@@ -37,8 +37,7 @@ least this on the desk:
 
 * A **Raspberry Pi 4 Model B**, 4 GB, with the official USB-C supply (5 V 3 A).
 * The **Waveshare 10.1-DSI-TOUCH-A** touch display with its DSI ribbon cable. Its power cable goes to the interface board,
-  which passes the 5 V through; nothing from the display is plugged onto the Pi's GPIO header. The board gets its 5 V and
-  ground from the Pi header as described in [HARDWARE.md](HARDWARE.md#wiring).
+  which passes the 5 V through; the display is not plugged onto the Pi's GPIO header. The board gets 5 V from header pins 2 and 4 and ground from pins 6 (display) and 9 (communication) as described in [HARDWARE.md](HARDWARE.md#wiring).
 * The **interface board** (a two-transistor stage on perfboard, one transistor each for XP and XD) with the two panel sockets, and a **USB audio adapter**
   for the music. For a first test the Pi, the display and the interface board are enough.
 * A **microSD card**, 16 GB or more, from a name brand (the Pi is switched off by cutting the power, so a good card matters),
@@ -340,7 +339,7 @@ When everything above works on your desk:
    engraving names them.
 3. Power up. The StadionUhr sends from every start. Start a mode and a game; the board should show the clock, score and
    penalties. Test the horn.
-4. If the board shows nothing, check the A and B wires (swapped wires invert the bits) and the troubleshooting list below.
+4. If the board shows nothing, check the data and ground wires and the troubleshooting list below.
 
 To go back to the original controller, switch the Pi off, unplug the StadionUhr and plug the controller back in. The wiring
 (pins, the interface board, the diagram) and everything else you can connect is in [CONNECTING.md](CONNECTING.md); the
@@ -375,7 +374,7 @@ before you cut the power. It is refused while an update is installing.
   `stadionuhr` service are never touched. Measure before and after with `systemd-analyze`.
 * **Record unknown controllers:** the signal assistant, [SIGNAL-ASSISTANT.md](SIGNAL-ASSISTANT.md). It needs the receive
   wiring; in game operation the Pi only sends.
-* **A USB RS-485 adapter on the XD line:** [CONNECTING.md](CONNECTING.md#1-the-annax-scoreboard-lines-xp-and-xd).
+* **A USB-to-TTL serial adapter (5 V level) on the XD line:** [CONNECTING.md](CONNECTING.md#1-the-annax-scoreboard-lines-xp-and-xd).
 
 ## 14. Troubleshooting
 
@@ -388,10 +387,10 @@ before you cut the power. It is refused while an update is installing.
 | The splash shows twice | Run `sudo ./deploy/splash.sh` again (it adds the panel driver chain to the initramfs, [section 7](#7-boot-splash-with-your-club-logo), item 5) |
 | `/dev/ttyAMA3` does not exist | Reboot after `install.sh` (the `uart3` overlay needs it), then `ls /dev/ttyAMA*` |
 | The service does not start | `journalctl -u stadionuhr -n 50 --no-pager`. A serial port can be used by one program at a time: stop any other script that holds it |
-| The log says the XD port is missing | The service only warns. For a USB RS-485 adapter on the XD line see [CONNECTING.md](CONNECTING.md#1-the-annax-scoreboard-lines-xp-and-xd) |
+| The log says the XD port is missing | The service only warns. For a USB-to-TTL serial adapter on the XD line see [CONNECTING.md](CONNECTING.md#1-the-annax-scoreboard-lines-xp-and-xd) |
 | `http://<hostname>.local:8080` does not open | Some Android devices do not resolve `.local`: use the IP address (printed by the installer and on the emergency sheet), and a fixed address |
 | The board shows 0:00 instead of the time of day | The Pi has no battery clock: it needs network for NTP. Check `timedatectl` (`System clock synchronized: yes`) |
-| The board shows nothing | The original controller is still on the line, the A and B wires are swapped, or "An die Tafel senden" is off (Admin > System). Check `journalctl -u stadionuhr -f` |
+| The board shows nothing | The original controller is still on the line, a data or ground wire is wrong, or "An die Tafel senden" is off (Admin > System). Check `journalctl -u stadionuhr -f` |
 | Clone fails | `git clone` needs a connection to GitHub. The repository is public and needs no login |
 | The update is refused | The game clock is running, a game is on the board (start **Neues Spiel**), the Pi cannot reach GitHub, or there are local changes in `~/StadionUhr`. See [UPDATING.md](UPDATING.md) |
 | No sound, panel says "Kein Audio-Player (mpv) installiert" | `sudo apt install mpv` (the installer does this), and check the USB audio adapter. See [SOUND.md](SOUND.md) |

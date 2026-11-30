@@ -9,7 +9,7 @@ Eishockey-Anzeigetafel. Diese Seite dokumentiert den kleinen Lochrasteraufbau au
 > Rechtsnachfolgern). Die Marken gehören ihren Inhabern; die Namen benennen nur kompatible Hardware.
 
 > **Stand: teilweise ungeprüft.** Die Fotos und die Handzeichnung zeigen die Teile (zwei TO-92-Transistoren, je zwei Widerstände 1 k und 100 Ohm, eine Stiftleiste 2 x 5 und eine 3-polige Ausgangsleiste), aber nicht jede Verbindung.
-> Der Schaltplan unten ist eine Rekonstruktion. Das ist die Transistor-Platine von Christian Fischbach (Fotos in der [Baugalerie](build/README.de.md#elektronik)), die Referenz-Interface-Platine der StadionUhr; sie ist kein MAX485-Leitungstreiber. Prüfen Sie die Schaltung an Ihrer Platine und am gemessenen Signalpegel,
+> Der Schaltplan unten ist eine Rekonstruktion. Das ist die Transistor-Platine von Christian Fischbach (Fotos in der [Baugalerie](build/README.de.md#elektronik)), die Referenz-Interface-Platine der StadionUhr; sie ist kein MAX485-Leitungstreiber; die Leitung ist ein 5-V-TTL-UART. Prüfen Sie die Schaltung an Ihrer Platine und am gemessenen Signalpegel,
 > bevor Sie sie an eine Anzeigetafel anschließen.
 
 ![Die fertige Lochrasterplatine: Buchsenleiste 2 x 5, zwei Transistoren, Widerstände und die 3-polige Ausgangsleiste, Bestückungsseite](annax/images/interface-board-perfboard-finished-component-side.jpg)
@@ -20,13 +20,17 @@ Die Headerzeichnung färbt die Pins der Stiftleiste 2 x 5 (Pins 1 bis 10 des Pi)
 
 | Header-Pin | GPIO | Verwendung |
 |---|---|---|
-| 2 oder 4 | 5 V | Versorgung der Platine (HARDWARE.md nutzt Pin 4) |
-| 6 | GND | Masse |
-| 9 | GND | Masse (HARDWARE.md nutzt Pin 9) |
+| 2 und 4 | 5 V | 5 V für das Display und für die Kommunikation; die beiden Pins sind auf der Platine gebrückt |
+| 6 | GND | Masse für das Display |
+| 9 | GND | Masse für die Kommunikation |
 | 8 | GPIO14 (TX) | XP-Leitung, `/dev/serial0` |
 | 7 | GPIO4 (UART3 TX) | XD-Leitung, `/dev/ttyAMA3` |
 
 Im Spielbetrieb sendet der Pi nur (9600 Baud, 8N1). Die Freigaben (`enable_uart=1`, `dtoverlay=uart3`) stehen in [HARDWARE.md](HARDWARE.md).
+
+Die Leitung ist ein 5-V-TTL-UART, kein RS-485 (gemessen von Christian Fischbach (fishbach), 2026-11-30). Die Transistorstufe der Interface-Platine treibt die 5-V-TTL-Leitung aus dem 3,3-V-TX des Pi für XP und XD.
+
+Die Kommunikation hat bewusst einen eigenen Massepin (9), getrennt von der Display-Masse (6): Stromschwankungen des Displays sollen die Schnittstellenelektronik nicht stören. Beim +5 V war das nicht einfach zu trennen, deshalb sind die Pins 2 und 4 auf der Platine gebrückt. Entwurf von Christian Fischbach (fishbach).
 
 ## Schaltplan (Rekonstruktion, ungeprüft)
 
@@ -35,7 +39,7 @@ Im Spielbetrieb sendet der Pi nur (9600 Baud, 8N1). Die Freigaben (`enable_uart=
 *Rekonstruiert nach der Handzeichnung und den Fotos des Besitzers zur Dokumentation und Reparatur.*
 
 Je Leitung: GPIO-Pin, Widerstand 1 k, Basis eines NPN-Transistors (Typ unbekannt, ein TO-92-Teil), Emitter an GND, Kollektor über einen 100-Ohm-Widerstand an die Ausgangsleiste. Die drei Ausgangspins sind wahrscheinlich die zwei
-Leitungen und GND. Unklar in der Vorlage: der Transistortyp, die Lage der 100-Ohm-Widerstände, die Belegung der drei Ausgangspins und welches Bauteil, falls überhaupt, die 5-V-Schiene nutzt (die Zeichnung markiert die Header-Pins 2 und 4 als 5 V, 5 V liegt also auf der Platine). Die ANNAX-Buchse führt +24 V an Pin 1: Die Platine darf
+Leitungen und GND. Unklar in der Vorlage: der Transistortyp, die Lage der 100-Ohm-Widerstände, die Belegung der drei Ausgangspins. Die Pins 2 und 4 (5 V, auf der Platine gebrückt) speisen Display und Kommunikation. Die ANNAX-Buchse führt +24 V an Pin 1: Die Platine darf
 nicht an diesen Pin.
 
 ## Lochrasterlayout
@@ -80,4 +84,4 @@ Die Verbindungen sind blanker Draht auf der Lötseite. Die Lochpositionen in der
 2. **Ohne Anzeigetafel:** die Platine auf den Pi stecken, die Software starten und einen Test senden (siehe [TEST-AM-PI.md](TEST-AM-PI.md)). Die Ausgangspins mit dem Oszilloskop ansehen:
    erwartet werden Bündel von 9600-Baud-Telegrammen, im Ruhezustand kein Signal.
 3. **An der Anzeigetafel:** zuerst das Originalgerät abziehen. Die XP-Leitung anschließen, die Uhr prüfen, dann die XD-Leitung. Nicht an den Buchsenpin mit +24 V anschließen.
-4. **Wenn nichts erscheint:** DN und DP tauschen (siehe [annax/reverse-engineering.de.md](annax/reverse-engineering.de.md)) und den Signalpegel mit der Messung vergleichen.
+4. **Wenn nichts erscheint:** Datenader und Masse gegen die Pin-Tabelle oben prüfen (eine falsche Verbindung liefert keine oder verstümmelte Daten) und den Signalpegel mit der Messung vergleichen.

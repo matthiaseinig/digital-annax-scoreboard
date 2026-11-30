@@ -204,7 +204,7 @@ class TxQueue:
 class SerialTransport(Transport):
     def __init__(self, port: str, baud: int = 9600, gap_ms: float = 4.0, tx_enabled: bool = False,
                  de_pin: int | None = None):
-        """``de_pin``: GPIO driving the MAX485 DE/RE pins (high = transmit), only for boards that switch DE.
+        """``de_pin``: optional GPIO driving a driver-enable pin (high = transmit), only for boards that switch it.
         The reader thread runs only while the line is passive (TX off: sniffing) or ``set_listen(True)``."""
         super().__init__()
         import serial  # imported lazily so the mock works without pyserial

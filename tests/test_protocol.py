@@ -227,7 +227,7 @@ def test_tenths_layout_on_the_clock_digits():
 
 
 def test_encoder_matches_the_frames_sent_successfully():
-    # rs485 test script 2026-11-21, keys 1 and 5: shown correctly on the board
+    # early test script (MAX485 receiver era) 2026-11-21, keys 1 and 5: shown correctly on the board
     assert protocol.encode_score(12, 10, 1) == bytes.fromhex("62 3f 31 32 3f 31 30 31 3f 3f 20 03")
     assert protocol.encode_penalties("home", "", "2") == bytes.fromhex("67 3f 3f 3f 3f 3f 3f 3f 3f 3f 32 03")
     assert protocol.encode_penalties("home", "", "") == bytes.fromhex("67 3f 3f 3f 3f 3f 3f 3f 3f 3f 3f 03")

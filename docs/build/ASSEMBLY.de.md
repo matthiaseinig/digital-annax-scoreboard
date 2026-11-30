@@ -133,8 +133,8 @@ Die Messingeinsätze im Kasten des Eigners sind als "M3 x 4 x 5" beschriftet; **
 lesbar.*
 
 > **Welche Pins (unbestätigt):** laut [ANNAX-Referenz](../annax/connections.de.md) führt die Buchse +24 V auf Pin 1, 0 V auf Pin 6 (Mitte),
-> DP auf Pin 4 und DN auf Pin 5. Die Paare des Eigners liegen auf zwei benachbarten äußeren Pins, aber **welche beiden, ist unbestätigt**; diese Anleitung nennt sie nicht,
-> und welche Farbe an welchen Pin gehört, ist ebenfalls unbestätigt. Reagiert die Tafel nicht, die zwei Adern eines Paars vertauschen ([Fehlersuche](../interface-board.de.md)).
+> DP auf Pin 4 und DN auf Pin 5. Die Paare des Eigners liegen auf zwei benachbarten äußeren Pins, aber **welche beiden, ist unbestätigt**,
+> und welche Farbe an welchen Pin gehört, ist ebenfalls unbestätigt. Reagiert die Tafel nicht, prüfen, dass beide Adern des Kabels an DP (Pin 4) und DN (Pin 5) liegen wie in der Pin-Tabelle, und nichts an Pin 1 (+24 V) oder Pin 6 (0 V) ([Fehlersuche](../interface-board.de.md)).
 >
 > **Pflichtprüfung, bevor die Anzeigetafel angeschlossen wird:** mit dem Multimeter im Durchgangsmodus an beiden Buchsen prüfen, dass **keine Ader des Paars auf
 > Pin 1 (+24 V) oder auf Pin 6 (0 V) liegt**. Keinen ANNAX-Stecker einstecken und die Tafel nicht anschließen, bevor das erledigt ist.
@@ -143,7 +143,7 @@ lesbar.*
 
 *Die fertigen Kabel: Buchse am einen Ende, 2-poliger Dupont-Stecker am anderen, eine Schrumpfschlauchhülse nahe am Stecker. Rot/weiß = XD (Strafzeit), gelb/weiß = XP (Spielzeit).*
 
-5. Den Dupont-Stecker an das andere Ende jedes Paars setzen. Vor dem Stecken die Polung am Stecker gegen die Schnittstellenplatine prüfen (ein vertauschtes Paar invertiert die Bits).
+5. Den Dupont-Stecker an das andere Ende jedes Paars setzen. Vor dem Stecken prüfen, dass beide Adern des Kabels an DP (Pin 4) und DN (Pin 5) liegen wie in der Pin-Tabelle, und nichts an Pin 1 (+24 V) oder Pin 6 (0 V) (eine falsche Verbindung liefert keine oder verstümmelte Daten).
 
 ![Die KFV-Kapsel von innen mit beiden verdrahteten Buchsen](images/kfv-box-inside-sockets-wired.jpg)
 

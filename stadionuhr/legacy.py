@@ -1,4 +1,4 @@
-"""LEGACY view of the ANNAX protocol: bytes as read with RS-485 A/B swapped (first capture, 2026-11-19).
+"""LEGACY view of the ANNAX protocol: bytes as read through a MAX485 receiver with its A/B inputs swapped (first capture, 2026-11-19; the line itself is a 5 V TTL UART).
 
 Kept to decode captures/2026-11-19_daten2.md. The real wire format is ASCII, see protocol.py.
 In this inverted view each received byte r of an aligned frame maps to the true character (~r >> 1) & 0x7F.

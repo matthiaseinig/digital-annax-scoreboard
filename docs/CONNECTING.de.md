@@ -21,7 +21,7 @@ Inhalt:
 
 ## 1. Die ANNAX-Tafelleitungen (XP und XD)
 
-Die ANNAX-Anzeigetafel wird über zwei serielle Leitungen angesteuert, 9600 Baud 8N1, RS-485:
+Die ANNAX-Anzeigetafel wird über zwei serielle Leitungen angesteuert, 9600 Baud 8N1, ein 5-V-TTL-UART (gemessen von Christian Fischbach (fishbach)). Die Transistorstufe der Interface-Platine treibt die 5-V-TTL-Leitung aus dem 3,3-V-TX des Pi:
 
 | Leitung | Überträgt | Pi-Pin (physischer Pin der Stiftleiste) | Gerät in der Software |
 |---|---|---|---|
@@ -36,10 +36,13 @@ Interface-Platine (eine Zwei-Transistor-Stufe auf Lochraster, ein Transistor je 
 
 | Stiftleisten-Pin | Signal | Geht zu |
 |---|---|---|
-| 4 | 5 V | Versorgung der Interface-Platine (die Platine reicht 5 V an das Display weiter) |
-| 9 | GND | Masse der Interface-Platine |
+| 2 und 4 | 5 V | 5 V für das Display und für die Kommunikation (Interface-Platine); die beiden Pins sind auf der Platine gebrückt |
+| 6 | GND | Masse für das Display |
+| 9 | GND | Masse für die Kommunikation (Interface-Platine) |
 | 8 | GPIO14 (TX) | Transistorstufe der XP-Leitung |
 | 7 | GPIO4 (UART3 TX) | Transistorstufe der XD-Leitung |
+
+Die Kommunikation hat bewusst einen eigenen Massepin (9), getrennt von der Display-Masse (6): Stromschwankungen des Displays sollen die Schnittstellenelektronik nicht stören. Beim +5 V war das nicht einfach zu trennen, deshalb sind die Pins 2 und 4 auf der Platine gebrückt. Entwurf von Christian Fischbach (fishbach).
 
 **Nur Senden.** Im Spielbetrieb empfängt der Pi nie. Die Interface-Platine ist eine reine Sendestufe aus Transistoren, daher wird kein
 GPIO für die Richtungssteuerung gebraucht. Das bedeutet auch: Der Signal-Assistent und die Telegramm-Aufzeichnung funktionieren mit
@@ -49,7 +52,7 @@ dieser Platine nicht; für die Aufzeichnung braucht es einen separaten Empfänge
 `/dev/ttyAMA3`) in `/boot/firmware/config.txt` und braucht einen Neustart. Prüfen mit `ls -l /dev/serial0 /dev/ttyAMA3`. Der Dienst
 wird als `stadionuhr serve --port /dev/serial0 --xd-port /dev/ttyAMA3` gestartet.
 
-**Variante: ein USB-RS-485-Adapter an der XD-Leitung** (empfohlen, wenn UART3 nicht genutzt werden kann; galvanisch getrennt ist
+**Variante: ein USB-TTL-Seriell-Adapter (5-V-Pegel) an der XD-Leitung** (empfohlen, wenn UART3 nicht genutzt werden kann; galvanisch getrennt ist
 besser, und an der Pi-Stiftleiste ist keine Verdrahtung nötig). Den festen Namen des Adapters in
 `/etc/systemd/system/stadionuhr.service` verwenden:
 
@@ -66,11 +69,11 @@ danach `sudo systemctl daemon-reload && sudo systemctl restart stadionuhr`. Fehl
 2. Die ANNAX-Kabel in die Buchsen mit der Gravur XP und XD stecken.
 3. Einschalten. Der Dienst sendet ab jedem Start. Der Schalter **An die Tafel senden** (Admin > System) schaltet das Senden bis zum
    nächsten Start aus.
-4. Ein Spiel starten: Die Tafel zeigt Uhr, Spielstand und Strafen. Die Hupe testen. Kommt nichts an, die Adern A und B prüfen
-   (vertauschte Adern invertieren die Bits), ob der originale Controller abgezogen ist, und `journalctl -u stadionuhr -f`.
+4. Ein Spiel starten: Die Tafel zeigt Uhr, Spielstand und Strafen. Die Hupe testen. Kommt nichts an, die Daten- und Masseadern jeder Leitung
+   prüfen, ob der originale Controller abgezogen ist, und `journalctl -u stadionuhr -f`.
 
-Der genaue elektrische Pegel auf der Leitung, Bias und Terminierung ohne angeschlossenen Controller sowie die KFV-Pinbelegung sind
-offene Punkte, die in [HARDWARE.md](HARDWARE.md#open-points) aufgelistet sind. Senden wurde auf beiden Leitungen an einer echten
+Die KFV-Pinbelegung ist ein
+offener Punkt, der in [HARDWARE.md](HARDWARE.md#open-points) aufgelistet ist. Senden wurde auf beiden Leitungen an einer echten
 Tafel verifiziert; die Pinbelegung der Stecker wird auf dieser Seite nicht behandelt. Ein erster Test mit einer zweiten Person:
 [TEST-AM-PI.de.md](TEST-AM-PI.de.md). Zurück zum originalen Controller: den Pi ausschalten, die StadionUhr abziehen, den Controller
 wieder einstecken.
@@ -78,8 +81,7 @@ wieder einstecken.
 ## 2. Das Display
 
 Das Waveshare 10.1-DSI-TOUCH-A wird mit seinem **DSI-Flachbandkabel** an den DSI-Anschluss des Pi gesteckt (der Pi 4 hat einen,
-DSI1). Sein Stromkabel geht an die **Interface-Platine**, die die 5 V durchreicht; es wird nicht auf die Stiftleisten-Pins 2 und 6
-des Pi gesteckt. Das Panel ist ein Hochformat-Display (800 x 1280), daher dreht die Software es:
+DSI1). Sein Stromkabel geht an die **Interface-Platine**, die die 5 V durchreicht; es wird nicht auf die Stiftleiste des Pi gesteckt. Die 5 V des Displays kommen von den Pins 2 und 4, seine Masse von Pin 6, über die Platine. Das Panel ist ein Hochformat-Display (800 x 1280), daher dreht die Software es:
 
 1. `/boot/firmware/config.txt`, Abschnitt `[all]`: `dtoverlay=vc4-kms-v3d` und
    `dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a`, danach neu starten ([INSTALL.de.md](INSTALL.de.md#4-display-einstellungen-configtxt)).

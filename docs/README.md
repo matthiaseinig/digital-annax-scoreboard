@@ -20,7 +20,7 @@ linked in the "Deutsch" column and by the language switch on line 1 of every fil
 | [build/ASSEMBLY.md](build/ASSEMBLY.md) | [build/ASSEMBLY.de.md](build/ASSEMBLY.de.md) | Build it yourself, part 3: the 15 assembly steps with parts, screws, renders and photos, and the fixes for the first v9 print |
 | [HARDWARE.md](HARDWARE.md) | | Device specs, parts list, wiring (GPIO pins, UARTs), and the 3D-printed housing: parts, print settings, assembly, checks |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | [ARCHITECTURE.de.md](ARCHITECTURE.de.md) | Components and data flow with diagrams, and the connection to hockey-online (pairing, which data flows when, journal, reconnect) |
-| [PROTOCOL.md](PROTOCOL.md) | | The ANNAX XP 280 and XD 280 serial protocol: 9600 8N1 RS-485, telegram layout, example walkthrough, captured frames |
+| [PROTOCOL.md](PROTOCOL.md) | | The ANNAX XP 280 and XD 280 serial protocol: 9600 8N1 5 V TTL UART, telegram layout, example walkthrough, captured frames |
 | [SPEC.md](SPEC.md) | | The full specification: game rules and modes, teams, horns, Eisdisco, pregame, roles and access, software modules |
 | [DESIGN-PANEL.md](DESIGN-PANEL.md) | | Design of the touch panel: pages, sizes, behaviour |
 

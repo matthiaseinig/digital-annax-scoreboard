@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 660" width="1120" height="660" font-family="Helvetica, Arial, sans-serif" font-size="14">
   <title>AnnaxBridge wiring overview</title>
-  <desc>The interface board plugs directly onto the GPIO header pins 1 to 10 (pins 4, 7, 8 and 9 are used). The board drives the XP and XD sockets. The display power cable plugs into the interface board, which passes the 5 V through (not into the Pi header). USB-C powers the Pi. A UGREEN USB audio adapter feeds the mixer.</desc>
+  <desc>The interface board plugs directly onto the GPIO header pins 1 to 10 (pins 2, 4, 6, 7, 8 and 9 are used: 5 V on pins 2 and 4, bridged on the board, for the display and the communication; display ground on pin 6; communication ground on pin 9). The line is a 5 V TTL UART. The board drives the XP and XD sockets. The display power cable plugs into the interface board, which passes the 5 V through (not into the Pi header). USB-C powers the Pi. A UGREEN USB audio adapter feeds the mixer.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2937"/></marker>
   </defs>
@@ -22,8 +22,9 @@
   <text x="44" y="300" font-family="monospace" fill="#064e3b">dtoverlay=uart3</text>
 
   <g font-family="monospace" font-size="13" fill="#064e3b" xml:space="preserve">
-    <rect x="44" y="382" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="400">pin 4   5V      board + display</text>
-    <rect x="44" y="412" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="430">pin 9   GND     to board</text>
+    <rect x="44" y="352" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="370">pin 2+4 5V   display+comm.</text>
+    <rect x="44" y="382" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="400">pin 6   GND  display</text>
+    <rect x="44" y="412" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="430">pin 9   GND  communication</text>
     <rect x="44" y="472" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="490">pin 7   GPIO4 TX3  (XD)</text>
     <rect x="44" y="502" width="260" height="26" rx="4" fill="#bbf7d0"/><text x="52" y="520">pin 8   GPIO14 TX (XP)</text>
   </g>
@@ -35,11 +36,12 @@
   <text x="510" y="296" font-size="12" fill="#3730a3">cable from the board (pass-through)</text>
 
   <!-- 2 x 5 socket of the board on the header -->
+  <path d="M304 365 H470" stroke="#1f2937" stroke-width="3" fill="none"/>
   <path d="M304 395 H470" stroke="#1f2937" stroke-width="3" fill="none"/>
   <path d="M304 425 H470" stroke="#1f2937" stroke-width="3" fill="none"/>
   <path d="M304 485 H470" stroke="#1f2937" stroke-width="3" fill="none"/>
   <path d="M304 515 H470" stroke="#1f2937" stroke-width="3" fill="none"/>
-  <rect x="334" y="372" width="106" height="166" rx="6" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
+  <rect x="334" y="342" width="106" height="196" rx="6" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
   <text x="387" y="440" text-anchor="middle" font-weight="bold" fill="#7c2d12">2 x 5</text>
   <text x="387" y="458" text-anchor="middle" font-weight="bold" fill="#7c2d12">socket</text>
   <text x="387" y="476" text-anchor="middle" fill="#7c2d12" font-size="12">on pins 1 to 10</text>
@@ -51,8 +53,8 @@
   <text x="595" y="408" text-anchor="middle" fill="#713f12">(two-transistor stage)</text>
   <text x="595" y="436" text-anchor="middle" fill="#713f12">One transistor per ANNAX line</text>
   <text x="595" y="456" text-anchor="middle" fill="#713f12">send only, 9600 8N1</text>
-  <text x="595" y="484" text-anchor="middle" fill="#92400e" font-size="12">Signal level: RS-485 per docs,</text>
-  <text x="595" y="502" text-anchor="middle" fill="#92400e" font-size="12">current loop not excluded (open)</text>
+  <text x="595" y="484" text-anchor="middle" fill="#92400e" font-size="12">Signal: 5 V TTL UART, the</text>
+  <text x="595" y="502" text-anchor="middle" fill="#92400e" font-size="12">transistor stage drives it from 3.3 V TX</text>
   <text x="595" y="530" text-anchor="middle" fill="#92400e" font-size="12">Display power lead plugs into the board</text>
 
   <!-- sockets -->

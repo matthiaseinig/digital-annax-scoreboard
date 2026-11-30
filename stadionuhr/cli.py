@@ -211,9 +211,9 @@ def main(argv: list[str] | None = None) -> None:
         if xd:
             sp.add_argument("--xd-port", help="XD 280 cable (penalties), e.g. /dev/ttyUSB0")
         sp.add_argument("--baud", type=int, default=9600)
-        sp.add_argument("--de-pin", type=int, help="GPIO for MAX485 DE/RE on the XP line (typical: 17)")
+        sp.add_argument("--de-pin", type=int, help="optional GPIO for a driver-enable pin on the XP line (typical: 17)")
         if xd:
-            sp.add_argument("--xd-de-pin", type=int, help="GPIO for DE/RE on the XD line (not needed for USB adapters)")
+            sp.add_argument("--xd-de-pin", type=int, help="optional driver-enable GPIO on the XD line (not needed for USB adapters)")
 
     s = sub.add_parser("serve", help="web UI and API")
     serial_args(s)

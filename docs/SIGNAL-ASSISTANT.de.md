@@ -16,14 +16,10 @@ Sportarten und noch unbekannte Tasten (zum Beispiel die XD-Tasten 30 s und 35 s 
 
 Aufnehmen heißt empfangen. Der Pi muss also mithören können:
 
-* **MAX485:** RE und DE müssen auf **Empfang** stehen (DE/RE auf Low, bei GPIO-Steuerung ist das der
-  Ruhezustand). Das Original-Steuergerät bleibt angeschlossen und sendet.
-* **Oder USB-RS485-Adapter** an die Leitung hängen, dann gibt es kein DE/RE-Problem.
-* **Reine Sendeverdrahtung geht nicht.** Ist DE/RE fest auf Senden gelegt (so läuft der Pi im Spielbetrieb,
-  siehe [INSTALL.de.md](INSTALL.de.md) Abschnitt 4), kommt nichts an. Zum Aufnehmen DE/RE vorübergehend auf
-  Empfang legen und danach zurück.
-* **A und B richtig herum.** Vertauschte Leitungen liefern invertierte Bits (Müll statt ASCII). Wenn Telegramme
-  ankommen, aber unleserlich sind, A und B tauschen.
+* **Einen 5-V-USB-TTL-Seriell-Adapter** an die Leitung hängen (die Leitung ist ein 5-V-TTL-UART, kein RS-485). Das Original-Steuergerät bleibt angeschlossen und sendet.
+* **Reine Sendeverdrahtung geht nicht.** Ist die Interface-Platine eine reine Sendestufe (so läuft der Pi im Spielbetrieb,
+  siehe [INSTALL.de.md](INSTALL.de.md) Abschnitt 4), kommt nichts an. Zum Aufnehmen den separaten Adapter oben verwenden.
+* **Daten- und Masseader richtig angeschlossen.** Wenn Telegramme ankommen, aber unleserlich sind, die Daten- und Masseader prüfen.
 * Es geht immer nur ein Steuergerät pro Leitung. Das Kabel des Steuergeräts in den Anschluss **XP** (Uhr) oder
   **XD** (Strafen) stecken, je nachdem welche Leitung du in der Aufnahme wählst.
 * Baudrate und Format sind am Pi fest eingestellt (Standard 9600 8N1). Die Baudrate in der Aufnahme ist nur eine

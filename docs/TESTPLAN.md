@@ -20,26 +20,26 @@ cd StadionUhr
 ./deploy/install.sh
 ```
 
-Afterwards the service runs passively on `http://<pi-ip>:8080` (port `/dev/serial0`, DE/RE on GPIO17).
+Afterwards the service runs passively on `http://<pi-ip>:8080` (port `/dev/serial0`; DE/RE on GPIO17 is only needed for a transmitter board that switches a driver-enable pin, the 5 V TTL interface board needs none).
 Log: `journalctl -u stadionuhr -f`. With `--log`, captures end up in `captures/<date>.jsonl`.
 
 Test without hardware: `stadionuhr serve --mock`.
 
-## 1. Correct the polarity (most important item)
+## 1. History: polarity of the early MAX485 captures
 
-In the first capture, A and B were swapped at the MAX485, so the bits arrived inverted.
-The clock bytes are therefore probably shifted.
+The first captures went through a MAX485 receiver whose A and B inputs were swapped, so the received bits were inverted
+and the clock bytes looked shifted. The steps taken then:
 
-1. Swap A/B at the MAX485.
-2. Let the clock run and check the capture: time telegrams should have the same length in every cycle,
-   without a trailing `00`.
-3. Capture the result of a goal and compare it with the previous assumption
-   (`a7 81 9d 81 9f 81 97 81 81 bf f9` = 1:0). If the bytes differ, the new recording applies.
+1. A/B were swapped back at the MAX485 receiver.
+2. The clock was captured again: time telegrams had the same length in every cycle, without a trailing `00`.
+3. The result of a goal was captured and compared with the earlier assumption
+   (`a7 81 9d 81 9f 81 97 81 81 bf f9` = 1:0). Where the bytes differed, the new recording applies.
+
+The deployed link is a 5 V TTL UART, so there is no polarity to fix on the line itself.
 
 ## 2. Measure the line without the console
 
-- Voltage between A and B and against GND when no console is connected (idle level, bias).
-- Check whether the scoreboard has a termination resistor (measure only with power off).
+- Voltage of the data line against GND when no console is connected (idle level).
 
 ## 3. XP 280 (black, clock and score): capture keys one by one
 
@@ -62,11 +62,11 @@ press the key, wait a few seconds, set a marker. Keep the clock stopped if possi
 
 ## 4. XD 280 (red, penalties): separate cable
 
-Needs a second input (e.g. a USB-RS485 adapter). Start with both lines:
+Needs a second input (e.g. a 5 V USB-to-TTL serial adapter). Start with both lines:
 
 ```bash
 sudo systemctl stop stadionuhr
-.venv/bin/stadionuhr serve --port /dev/serial0 --de-pin 17 --xd-port /dev/ttyUSB0
+.venv/bin/stadionuhr serve --port /dev/serial0 --xd-port /dev/ttyUSB0
 ```
 
 With only one adapter: measure the cables one after the other and set the markers cleanly.
@@ -94,7 +94,7 @@ idle, start/stop, set clock, goal, penalty.
 2. Enable transmitting:
    ```bash
    sudo systemctl stop stadionuhr
-   .venv/bin/stadionuhr serve --port /dev/serial0 --de-pin 17 --enable-tx
+   .venv/bin/stadionuhr serve --port /dev/serial0 --enable-tx
    ```
    Note: since 2026-11-22, `--enable-tx` also turns on automatic transmitting. StadionUhr then sends clock and score
    itself (the time of day when there is no game); a replay from the Labor tab is overwritten at the latest by the

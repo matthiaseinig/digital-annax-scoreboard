@@ -40,8 +40,7 @@ Seen from the solder side (auf die Lötseite gesehen). Five pins sit on a ring, 
 
 * **Pin 1 carries +24 V.** The ANNAX panels run on 24 V DC ("Betriebsspannung 24 V"). A StadionUhr interface must never connect a
   Raspberry Pi pin to pin 1 or to the shield.
-* The names DP and DN fit a differential data pair. The documents give no voltage level and do not say whether DP is A or B
-  of an RS-485 line; see [reverse-engineering.md](reverse-engineering.md).
+* DP and DN are the data line and its reference as the drawings name them. The line is a 5 V TTL UART (not RS-485), measured by Christian Fischbach (fishbach); see [reverse-engineering.md](reverse-engineering.md).
 * A hand sketch on one scan (next to the 270 D1 text) is headed "Belegung Anschlußbuchse am XP (auch XD u.a.)" (pin assignment of the connection socket on the XP, also XD and others),
   so it shows a **socket**. Assumption: the sketch shows the socket's mating face, not its solder side. It shows a round connector with the key at the top. "plus" points to the upper right outer pin and "minus" to the centre pin; "24 V" is
   written beside it. The sketch has no pin numbers. A socket seen from its mating face has the same pin layout as the matching plug seen from the solder side. Turned so

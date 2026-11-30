@@ -1,4 +1,6 @@
-# Capture 2026-11-21, RS-485 polarity corrected (XP 280)
+# Capture 2026-11-21, polarity corrected (XP 280)
+
+Historical note: the early captures went through a MAX485 receiver, which inverted the bits when its inputs were swapped. The line itself is a 5 V TTL UART (Christian Fischbach (fishbach), 2026-11-30).
 
 Clock running, counting up:
 

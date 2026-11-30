@@ -113,6 +113,4 @@ Anzeigeversionen I bis III der 220 D (siehe [display-groups.de.md](display-group
 
 ## Was das für die StadionUhr bedeutet
 
-Beide lesbaren Empfangsplatinen führen das Datenpaar über Vorwiderstände auf die LED eines Optokopplers (ein 6N137 auf der MPS1-SI, ein als 4371 geführtes Bauteil auf der CAS-S4). So sieht ein Eingang nach Art einer Stromschleife aus, nicht
-ein hochohmiger RS-485-Empfänger. Die Blätter nennen den Signalpegel nicht, das ist also ein Hinweis und kein Ergebnis: Er betrifft den offenen Punkt "RS-485 oder Stromschleife" in
-[HARDWARE.md](../HARDWARE.md). Erst messen, dann bauen.
+Beide lesbaren Empfangsplatinen führen das Datenpaar über Vorwiderstände auf die LED eines Optokopplers (ein 6N137 auf der MPS1-SI, ein als 4371 geführtes Bauteil auf der CAS-S4). Die Blätter nennen den Signalpegel nicht. Christian Fischbach (fishbach) hat ihn später gemessen: Die Leitung ist ein 5-V-TTL-UART, der frühere offene Punkt "RS-485 oder Stromschleife" ist damit geklärt.

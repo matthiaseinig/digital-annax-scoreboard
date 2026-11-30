@@ -44,5 +44,5 @@ Tastennamen und Nummern passen zu [PROTOCOL.md](../PROTOCOL.md). Diese Unterschi
   Normalzeit", und die Platine CAS-A3 heißt "Normalzeitkarte". "Normalzeit" meint hier daher sehr wahrscheinlich die Uhrzeit. Die Tastentafel
   nennt nur das Wort.
 * PROTOCOL.md nennt als Minutentasten der XD 280 die Tasten 2, 3, 4, 5, 10. Auf dem Foto stehen 2', 3', 5' und 10' (keine 4').
-* Das Datenpaar DN/DP passt zu dem RS-485-artigen Paar aus PROTOCOL.md. Die Unterlagen sagen nicht, welche Ader A und welche B ist.
+* DN und DP sind die Datenleitung und ihr Bezug, wie die Zeichnungen sie nennen. Die Leitung ist ein 5-V-TTL-UART (kein RS-485), gemessen von Christian Fischbach (fishbach).
 * HARDWARE.md führt die Pinbelegung der ANNAX-Buchse als offenen Punkt. Die Steckerbelegung steht in [connections.de.md](connections.de.md).

@@ -1,5 +1,7 @@
 > **Historisch.** Dies ist das Entwurfsprotokoll des Gehäuses (Runden 1 bis 13 von v9 und die Stände davor), unverändert aus dem früheren `README.md` übernommen. Es beschreibt auch Stände, die es nicht mehr gibt: Dateien wie `b3d/`, `stl_v3/`, `renders_v2/`, `README_v3.md`, `enclosure_v2.scad` und die v8.x-STL sind aus dem Repository entfernt (Git-Historie), und Anweisungen wie `python b3d/support_check.py` gelten nur mit dem neuen Pfad `tools/support_check.py`. Den aktuellen Stand (v9, Runde 13) beschreiben [README.de.md](README.de.md) und [README.md](README.md).
 
+> **Korrektur 2026-11-30 (Issue #157):** Die Pin-Rollen im Protokoll unten sind überholt. Nach Christian Fischbach (fishbach) gilt: Pins 2 und 4 = 5 V für Display und Kommunikation (auf der Platine gebrückt), Pin 6 = Masse Display, Pin 9 = Masse Kommunikation. Die Stellen "Display-Strom auf Pin 2/6" und "Pin 4 als einziger 5-V-Pin" bleiben als Historie stehen. Die Leitung ist ein 5-V-TTL-UART, kein RS-485.
+
 # AnnaxBridge Gehäuse v9 (Stand 2026-11-29, Standard; Issue #115). v8.7 bleibt mit `-D 'layout="v8.7"'` wählbar
 
 Parametrisches OpenSCAD-Modell `enclosure.scad` + `enclosure_v9.scad` (OpenSCAD 2026.10.11, mm) für Waveshare 10.1-DSI-TOUCH-A, Raspberry Pi 4 und die Schnittstellenplatine. Bambu A1, PLA, 4 Wandlinien, 15 % Gyroid, 0.2 mm. Ältere Stände: `README_v4_1.md`, `README_v3.md` (nur Verlauf); die v5- und v6-Abschnitte unten (Kastensockel) sind überholt.

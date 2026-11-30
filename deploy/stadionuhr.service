@@ -12,10 +12,10 @@ Environment=XDG_RUNTIME_DIR=/run/user/__UID__
 # Sending is on at every start (no switch, design decision-11-23): connect the Pi to the board only after the original
 # controller is unplugged. "An die Tafel senden" (Admin, System) turns it off until the next start. --enable-tx and
 # --auto-send are kept for compatibility and are redundant now.
-# Send only: DE/RE of the MAX485 is tied to transmit, no GPIO needed. --de-pin N only if a board switches DE via GPIO.
+# Send only: the interface board is a transmit-only transistor stage, no GPIO needed. --de-pin N is an optional generic driver-enable GPIO.
 # XP 280 (clock, score) on /dev/serial0 = GPIO14, pin 8 (ttyS0 with Bluetooth on, ttyAMA0 with miniuart-bt).
 # XD 280 (penalties) on /dev/ttyAMA3 = UART3, GPIO4, pin 7 (install.sh adds dtoverlay=uart3). A missing XD port only
-# logs a warning; for a USB-RS485 adapter use --xd-port /dev/serial/by-id/usb-... See docs/CONNECTING.md#1-the-annax-scoreboard-lines-xp-and-xd.
+# logs a warning; for a USB-to-TTL serial adapter (5 V level) use --xd-port /dev/serial/by-id/usb-... See docs/CONNECTING.md#1-the-annax-scoreboard-lines-xp-and-xd.
 # Optional: --pin 1234 (initial admin PIN, only if no config exists yet), --preset DEB_U9_A, --data DIR
 # --no-log: no telegram capture file (the default now, kept for existing service files). A capture is written only
 # with --log FILE: to record, replace --no-log by --log FILE (or use the signal assistant, which records

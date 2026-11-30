@@ -172,7 +172,7 @@ def test_stop_is_bounded_and_nothing_starts_after_it_returned():
     q.stop()
 
 
-# ---- a line that switches the MAX485 DE pin -------------------------------------------------------------------
+# ---- a line that switches a driver-enable pin -------------------------------------------------------------------
 class FifoSerial:
     """pyserial stand-in with a UART FIFO: write() queues the bytes, which leave one by one at BYTE_S each; flush()
     returns only when the FIFO is empty (tcdrain). Records the wire time (first byte starts, last byte ends) of every

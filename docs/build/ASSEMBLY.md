@@ -133,8 +133,8 @@ The brass inserts in the owner's kit are listed as "M3 x 4 x 5"; **the outer dia
 legible in the photo.*
 
 > **Which pins (unconfirmed):** per the [ANNAX reference](../annax/connections.md#plug-pinout) the socket carries +24 V on pin 1, 0 V on pin 6 (centre),
-> DP on pin 4 and DN on pin 5. The owner's pairs sit on two adjacent outer pins, but **which two is unconfirmed**; this guide does not name them, and
-> which colour goes to which pin is unconfirmed too. If the board does not react, swap the two wires of one pair ([troubleshooting](../interface-board.md#test)).
+> DP on pin 4 and DN on pin 5. The owner's pairs sit on two adjacent outer pins, but **which two is unconfirmed**, and
+> which colour goes to which pin is unconfirmed too. If the board does not react, check that both wires of the cable sit on DP (pin 4) and DN (pin 5) as in the pin table, and nothing on pin 1 (+24 V) or pin 6 (0 V) ([troubleshooting](../interface-board.md#test)).
 >
 > **Mandatory check before the scoreboard is connected:** with the multimeter in continuity mode, check on both sockets that **neither wire of the pair is on
 > pin 1 (+24 V) or on pin 6 (0 V)**. Do not plug in an ANNAX plug or connect the scoreboard until this is done.
@@ -143,7 +143,7 @@ legible in the photo.*
 
 *The finished cables: socket at one end, 2 pin Dupont plug at the other, one heat-shrink sleeve near the plug. Red/white = XD (penalty time), yellow/white = XP (game clock).*
 
-5. Fit the Dupont plug onto the other end of each pair. Check polarity at the plug against the interface board before you plug in (a swapped pair inverts the bits).
+5. Fit the Dupont plug onto the other end of each pair. Before you plug in, check that both wires of the cable sit on DP (pin 4) and DN (pin 5) as in the pin table, and nothing on pin 1 (+24 V) or pin 6 (0 V) (a wrong connection gives no or garbled data).
 
 ![The KFV box from inside with both sockets wired](images/kfv-box-inside-sockets-wired.jpg)
 

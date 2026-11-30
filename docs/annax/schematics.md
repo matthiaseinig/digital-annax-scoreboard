@@ -119,5 +119,4 @@ a typed description is visible but unreadable in source.
 ## What this means for the StadionUhr
 
 Both receiving boards that could be read feed the data pair through series resistors into the LED of an optocoupler (a 6N137 on the MPS1-SI, a part
-listed as 4371 on the CAS-S4). That is how a current loop style input looks, not a high impedance RS-485 receiver. The sheets do not state the signal level, so
-this is a pointer and not a result: it matters for the open point "RS-485 versus a current loop" in [HARDWARE.md](../HARDWARE.md). Measure before you build.
+listed as 4371 on the CAS-S4). The sheets do not state the signal level. Christian Fischbach (fishbach) measured it later: the line is a 5 V TTL UART, so the former open point "RS-485 versus a current loop" is settled.

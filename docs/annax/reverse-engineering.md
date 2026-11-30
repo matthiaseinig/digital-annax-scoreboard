@@ -26,12 +26,11 @@ The trace shows bursts of pulses with idle time between them, which is what a te
 
 1. **Find the lines.** The plug has +24 V, 0 V, two data wires DN and DP and a start/stop wire (see [connections.md](connections.md)). Only the data wires carry the
    telegrams. Keep the 24 V away from everything else.
-2. **Look at the signal with the oscilloscope.** Check the idle level, the voltage swing, whether the two wires move in opposite directions
-   (differential) and the bit width. The bit width of 104 microseconds gives 9600 baud. Take the first measurement with the original controller
+2. **Look at the signal with the oscilloscope.** Check the idle level, the voltage swing and the bit width (the line is a 5 V TTL UART, measured by Christian Fischbach (fishbach)). The bit width of 104 microseconds gives 9600 baud. Take the first measurement with the original controller
    connected and sending and the probe on one data wire against 0 V.
-3. **Capture bytes.** Receive the line with a USB RS-485 adapter or the Pi UART behind a transceiver with receive enabled (see
+3. **Capture bytes.** Receive the line with a 5 V USB-to-TTL serial adapter (see
    [SIGNAL-ASSISTANT.md](../SIGNAL-ASSISTANT.md), section 1 for the wiring, in German). Log the hex bytes with timestamps. The settings that worked are 9600 baud, 8N1.
-4. **Fix the polarity.** If the bytes look like noise, swap the two data wires. The first capture ([2026-11-19](../../captures/2026-11-19_daten2.md)) was taken with the wires swapped and gave
+4. **History: polarity of the early captures.** The line is a 5 V TTL UART, so there is no polarity to fix on it. The first capture ([2026-11-19](../../captures/2026-11-19_daten2.md)) went through a MAX485 receiver with its inputs swapped and gave
    inverted bits; the corrected capture is [2026-11-21_ascii_korrekte_polaritaet.md](../../captures/2026-11-21_ascii_korrekte_polaritaet.md).
 5. **Decode the frames.** Each telegram starts with one lower case letter and ends with ETX (0x03). Digits are ASCII; `?` is an empty digit.
 6. **Press one key at a time.** Record the telegrams while you press single keys a few seconds apart, with the clock stopped where possible, and note what
@@ -44,12 +43,12 @@ The trace shows bursts of pulses with idle time between them, which is what a te
 ## Cautions
 
 * Never connect two transmitters to one line, and never connect a Pi pin to the +24 V pin.
-* Use a differential probe or an isolated oscilloscope if you can; a grounded laptop and a grounded probe on a data wire can create a ground loop.
-* The documents do not give the signal level. The two input boards that could be read use an optocoupler input (see [schematics.md](schematics.md)), so measure the real swing before you design a transmitter.
+* Use an isolated oscilloscope if you can; a grounded laptop and a grounded probe on a data wire can create a ground loop.
+* The documents do not give the signal level; it was later measured as a 5 V TTL UART by Christian Fischbach (fishbach). The two input boards that could be read use an optocoupler input (see [schematics.md](schematics.md)), so measure the real swing before you design a transmitter.
 
 ## Staged approach and safety plan
 
-The first measurement plan (October 2026, before the protocol was known) set the rules that still hold when you work on live scoreboard electronics. It treated everything as an unverified hypothesis until measured: the plug family, the pin numbering of a round plug (never guess it from an arbitrary front view), and the electrical standard and direction of the data. The label and the plug alone prove neither RS-485 nor UART.
+The first measurement plan (October 2026, before the protocol was known) set the rules that still hold when you work on live scoreboard electronics. It treated everything as an unverified hypothesis until measured: the plug family, the pin numbering of a round plug (never guess it from an arbitrary front view), and the electrical standard and direction of the data. The label and the plug alone did not prove the electrical standard (it turned out to be a 5 V TTL UART).
 
 1. **Stage A, mechanical pass-through.** A male plug and a matching female plug, confirmed against the data sheet, wired 1:1, with a labelled, touch-protected test point on every wire. No extra electronics, no terminating resistor, no connection to USB ground. The original cable run must stay directly pluggable at any time.
 2. **Stage B, passive capture.** Only after voltage range, common-mode potential, signal shape and direction are known: connect high impedance, galvanically isolated measuring equipment only. A Raspberry Pi gets data only through an isolated front end dimensioned for the measured levels (a Pi is not a measuring instrument for unknown industrial levels).

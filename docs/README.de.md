@@ -17,7 +17,7 @@ Beginne mit der [Projekt-README](../README.md), um zu erfahren, was die StadionU
 | [build/ASSEMBLY.de.md](build/ASSEMBLY.de.md) | [build/ASSEMBLY.md](build/ASSEMBLY.md) | Selbst bauen, Teil 3: die 15 Montageschritte mit Teilen, Schrauben, Renderings und Fotos, und die Korrekturen für den ersten v9-Druck |
 | [HARDWARE.md](HARDWARE.md) | nur Englisch | Gerätedaten, Teileliste, Verdrahtung (GPIO-Pins, UARTs) und das 3D-gedruckte Gehäuse: Teile, Druckeinstellungen, Zusammenbau, Prüfungen |
 | [ARCHITECTURE.de.md](ARCHITECTURE.de.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | Komponenten und Datenfluss mit Diagrammen, und die Verbindung zu hockey-online (Kopplung, welche Daten wann fließen, Journal, Wiederverbindung) |
-| [PROTOCOL.md](PROTOCOL.md) | nur Englisch | Das serielle Protokoll der ANNAX XP 280 und XD 280: 9600 8N1 RS-485, Telegrammaufbau, Beispieldurchlauf, aufgezeichnete Frames |
+| [PROTOCOL.md](PROTOCOL.md) | nur Englisch | Das serielle Protokoll der ANNAX XP 280 und XD 280: 9600 8N1 5-V-TTL-UART, Telegrammaufbau, Beispieldurchlauf, aufgezeichnete Frames |
 | [SPEC.md](SPEC.md) | nur Englisch | Die vollständige Spezifikation: Spielregeln und Modi, Teams, Hupen, Eisdisco, Vorspiel, Rollen und Zugriff, Softwaremodule |
 | [DESIGN-PANEL.md](DESIGN-PANEL.md) | nur Englisch | Entwurf des Touch-Panels: Seiten, Größen, Verhalten |
 

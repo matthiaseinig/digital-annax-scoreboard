@@ -40,8 +40,7 @@ Auf die Lötseite gesehen. Fünf Pins sitzen auf einem Kreis, Pin 6 in der Mitte
 
 * **Pin 1 führt +24 V.** Die ANNAX-Pulte laufen mit 24 V Gleichspannung ("Betriebsspannung 24 V"). Eine StadionUhr-Schnittstelle darf nie einen Raspberry-Pi-Pin
   mit Pin 1 oder mit dem Schirm verbinden.
-* Die Namen DP und DN passen zu einem differenziellen Datenpaar. Die Unterlagen nennen keinen Spannungspegel und sagen nicht, ob DP bei einer RS-485-Leitung A oder B
-  ist; siehe [reverse-engineering.de.md](reverse-engineering.de.md).
+* DP und DN sind die Datenleitung und ihr Bezug, wie die Zeichnungen sie nennen. Die Leitung ist ein 5-V-TTL-UART (kein RS-485), gemessen von Christian Fischbach (fishbach); siehe [reverse-engineering.de.md](reverse-engineering.de.md).
 * Eine Handskizze auf einem Scan (neben dem Text der 270 D1) trägt die Überschrift "Belegung Anschlußbuchse am XP (auch XD u.a.)", zeigt also eine **Buchse**. Annahme: Die Skizze zeigt die Steckseite der Buchse, nicht ihre Lötseite. Sie zeigt einen runden Steckverbinder mit der Kerbe oben.
   "plus" weist auf den äußeren Pin oben rechts und "minus" auf den Mittelpin; "24 V" steht daneben. Die Skizze hat keine Pinnummern. Eine Buchse auf die Steckseite gesehen hat dieselbe Pinanordnung wie der passende Stecker
   auf die Lötseite gesehen. Nach dem Drehen mit der Kerbe unten ist der Plus-Pin der untere linke, also Pin 1 in der Steckerzeichnung oben, und der Mittelpin ist Pin 6. Das ergibt Pin 1 = +24 V und Pin 6 = 0 V.

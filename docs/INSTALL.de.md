@@ -38,8 +38,8 @@ brauchst du mindestens Folgendes auf dem Schreibtisch:
 
 * Einen **Raspberry Pi 4 Model B**, 4 GB, mit dem offiziellen USB-C-Netzteil (5 V 3 A).
 * Das **Waveshare 10.1-DSI-TOUCH-A** Touch-Display mit seinem DSI-Flachbandkabel. Sein Stromkabel geht an die
-  Schnittstellenplatine, die die 5 V durchreicht; vom Display wird nichts auf die GPIO-Leiste des Pi gesteckt. Die Platine
-  bekommt ihre 5 V und Masse von der Pi-Leiste, wie in [HARDWARE.md](HARDWARE.md#wiring) beschrieben.
+  Schnittstellenplatine, die die 5 V durchreicht; das Display wird nicht auf die GPIO-Leiste des Pi gesteckt. Die Platine
+  bekommt 5 V von den Pins 2 und 4 und Masse von Pin 6 (Display) und 9 (Kommunikation) der Pi-Leiste, wie in [HARDWARE.md](HARDWARE.md#wiring) beschrieben.
 * Die **Schnittstellenplatine** (eine Zwei-Transistor-Stufe auf Lochraster, je ein Transistor für XP und XD) mit den beiden Panel-Buchsen und einen
   **USB-Audioadapter** für die Musik. Für einen ersten Test genügen der Pi, das Display und die Schnittstellenplatine.
 * Eine **microSD-Karte**, 16 GB oder mehr, von einer Markenfirma (der Pi wird durch Stromabschalten ausgeschaltet, deshalb
@@ -351,7 +351,7 @@ Wenn oben alles auf deinem Schreibtisch funktioniert:
    Gehäuse nennt sie.
 3. Schalte ein. Die StadionUhr sendet bei jedem Start. Starte einen Modus und ein Spiel; die Tafel sollte Uhr, Spielstand
    und Strafen zeigen. Teste die Hupe.
-4. Wenn die Tafel nichts zeigt, prüfe die Adern A und B (vertauschte Adern invertieren die Bits) und die Fehlersuche unten.
+4. Wenn die Tafel nichts zeigt, prüfe die Daten- und Masseadern und die Fehlersuche unten.
 
 Um zum Original-Steuergerät zurückzugehen, schalte den Pi aus, ziehe die StadionUhr ab und stecke das Steuergerät wieder an.
 Die Verdrahtung (Pins, die Schnittstellenplatine, das Schaltbild) und alles Weitere, was du anschließen kannst, steht in
@@ -389,7 +389,7 @@ Während ein Update installiert wird, wird es abgelehnt.
   `systemd-analyze`.
 * **Unbekannte Steuergeräte aufnehmen:** der Signal-Assistent, [SIGNAL-ASSISTANT.de.md](SIGNAL-ASSISTANT.de.md). Er braucht
   die Empfangsverdrahtung; im Spielbetrieb sendet der Pi nur.
-* **Ein USB-RS-485-Adapter an der XD-Leitung:** [CONNECTING.de.md](CONNECTING.de.md#1-die-annax-tafelleitungen-xp-und-xd).
+* **Ein USB-TTL-Seriell-Adapter (5-V-Pegel) an der XD-Leitung:** [CONNECTING.de.md](CONNECTING.de.md#1-die-annax-tafelleitungen-xp-und-xd).
 
 ## 14. Fehlersuche
 
@@ -402,10 +402,10 @@ Während ein Update installiert wird, wird es abgelehnt.
 | Das Startbild erscheint zweimal | `sudo ./deploy/splash.sh` erneut ausführen (es fügt dem Initramfs die Treiberkette des Panels hinzu, [Abschnitt 7](#7-startbild-mit-dem-vereinslogo), Punkt 5) |
 | `/dev/ttyAMA3` existiert nicht | Nach `install.sh` neu starten (das `uart3`-Overlay braucht es), dann `ls /dev/ttyAMA*` |
 | Der Dienst startet nicht | `journalctl -u stadionuhr -n 50 --no-pager`. Ein serieller Port kann nur von einem Programm gleichzeitig benutzt werden: stoppe jedes andere Skript, das ihn hält |
-| Das Log meldet, der XD-Port fehle | Der Dienst warnt nur. Für einen USB-RS-485-Adapter an der XD-Leitung siehe [CONNECTING.de.md](CONNECTING.de.md#1-die-annax-tafelleitungen-xp-und-xd) |
+| Das Log meldet, der XD-Port fehle | Der Dienst warnt nur. Für einen USB-TTL-Seriell-Adapter an der XD-Leitung siehe [CONNECTING.de.md](CONNECTING.de.md#1-die-annax-tafelleitungen-xp-und-xd) |
 | `http://<hostname>.local:8080` öffnet sich nicht | Manche Android-Geräte lösen `.local` nicht auf: nimm die IP-Adresse (vom Installer ausgegeben und auf dem Notfall-Blatt) und eine feste Adresse |
 | Die Tafel zeigt 0:00 statt der Uhrzeit | Der Pi hat keine Batterieuhr: er braucht für NTP ein Netz. Prüfe `timedatectl` (`System clock synchronized: yes`) |
-| Die Tafel zeigt nichts | Das Original-Steuergerät hängt noch an der Leitung, die Adern A und B sind vertauscht, oder "An die Tafel senden" ist aus (Admin > System). Prüfe `journalctl -u stadionuhr -f` |
+| Die Tafel zeigt nichts | Das Original-Steuergerät hängt noch an der Leitung, eine Daten- oder Masseader ist falsch angeschlossen, oder "An die Tafel senden" ist aus (Admin > System). Prüfe `journalctl -u stadionuhr -f` |
 | Klonen schlägt fehl | `git clone` braucht eine Verbindung zu GitHub. Das Repository ist öffentlich und braucht keine Anmeldung |
 | Das Update wird abgelehnt | Die Spieluhr läuft, ein Spiel steht auf der Tafel (starte **Neues Spiel**), der Pi erreicht GitHub nicht, oder es gibt lokale Änderungen in `~/StadionUhr`. Siehe [UPDATING.de.md](UPDATING.de.md) |
 | Kein Ton, das Panel sagt "Kein Audio-Player (mpv) installiert" | `sudo apt install mpv` (der Installer tut das) und den USB-Audioadapter prüfen. Siehe [SOUND.de.md](SOUND.de.md) |

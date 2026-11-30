@@ -21,7 +21,7 @@ Contents:
 
 ## 1. The ANNAX scoreboard lines (XP and XD)
 
-The ANNAX scoreboard is driven by two serial lines, 9600 baud 8N1, RS-485:
+The ANNAX scoreboard is driven by two serial lines, 9600 baud 8N1, a 5 V TTL UART (measured by Christian Fischbach (fishbach)). The transistor stage on the interface board drives the 5 V TTL line from the Pi's 3.3 V TX:
 
 | Line | Carries | Pi pin (physical header pin) | Device in the software |
 |---|---|---|---|
@@ -36,10 +36,13 @@ two panel sockets, which take the ANNAX plugs.
 
 | Header pin | Signal | Goes to |
 |---|---|---|
-| 4 | 5 V | interface board supply (the board passes 5 V on to the display) |
-| 9 | GND | interface board ground |
+| 2 and 4 | 5 V | 5 V for the display and for the communication (interface board); the two pins are bridged on the board |
+| 6 | GND | ground for the display |
+| 9 | GND | ground for the communication (interface board) |
 | 8 | GPIO14 (TX) | transistor stage of the XP line |
 | 7 | GPIO4 (UART3 TX) | transistor stage of the XD line |
+
+The communication has its own ground pin (9), separate from the display ground (6), on purpose: current swings from the display must not disturb the interface electronics. For +5 V that was not easy to separate, so pins 2 and 4 are bridged on the board. This was designed by Christian Fischbach (fishbach).
 
 **Send only.** In game operation the Pi never receives. The interface board is a transmit-only transistor stage, so no GPIO is needed
 for direction control. This also means the signal assistant and the telegram recording do not work with this board; for
@@ -49,7 +52,7 @@ recording you need a separate receiver (see [SIGNAL-ASSISTANT.md](SIGNAL-ASSISTA
 `/dev/ttyAMA3`) in `/boot/firmware/config.txt` and needs one reboot. Check with `ls -l /dev/serial0 /dev/ttyAMA3`. The service
 is started as `stadionuhr serve --port /dev/serial0 --xd-port /dev/ttyAMA3`.
 
-**Variant: a USB RS-485 adapter on the XD line** (recommended when you cannot use UART3; galvanically isolated is better, and it
+**Variant: a USB-to-TTL serial adapter (5 V level) on the XD line** (recommended when you cannot use UART3; galvanically isolated is better, and it
 needs no wiring on the Pi header). Use the fixed name of the adapter in `/etc/systemd/system/stadionuhr.service`:
 
 ```
@@ -65,18 +68,18 @@ then `sudo systemctl daemon-reload && sudo systemctl restart stadionuhr`. If the
 2. Plug the ANNAX cables into the sockets engraved XP and XD.
 3. Power up. The service sends from every start. The switch **An die Tafel senden** (Admin > System) turns sending off until the
    next start.
-4. Start a game: the board shows the clock, score and penalties. Test the horn. If nothing arrives, check the A and B wires
-   (swapped wires invert the bits), that the original controller is unplugged, and `journalctl -u stadionuhr -f`.
+4. Start a game: the board shows the clock, score and penalties. Test the horn. If nothing arrives, check the data and ground wires
+   of each line, that the original controller is unplugged, and `journalctl -u stadionuhr -f`.
 
-The exact electrical level on the wire, bias and termination with no controller connected, and the KFV pin numbering are open
-points listed in [HARDWARE.md](HARDWARE.md#open-points). Transmit was verified on both lines on a real board; the connector pin
+The KFV pin numbering is an open
+point listed in [HARDWARE.md](HARDWARE.md#open-points). Transmit was verified on both lines on a real board; the connector pin
 numbering is not covered by this page. A first test with a second person: [TEST-AM-PI.md](TEST-AM-PI.md). Going back to the
 original controller: switch the Pi off, unplug the StadionUhr, plug the controller back in.
 
 ## 2. The display
 
 The Waveshare 10.1-DSI-TOUCH-A connects with its **DSI ribbon** to the Pi's DSI connector (the Pi 4 has one, DSI1). Its power
-cable goes to the **interface board**, which passes the 5 V through; it is not plugged onto the Pi's header pins 2 and 6. The
+cable goes to the **interface board**, which passes the 5 V through; it is not plugged onto the Pi's header. The display's 5 V comes from pins 2 and 4 and its ground from pin 6, through the board. The
 panel is a portrait display (800 x 1280), so the software rotates it:
 
 1. `/boot/firmware/config.txt`, section `[all]`: `dtoverlay=vc4-kms-v3d` and

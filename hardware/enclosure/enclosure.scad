@@ -16,7 +16,7 @@ include <cable_paths.scad>   // v6: freie Kabelstrecke je Winkel (cable_check.py
 alpha          = 50;        // Displayneigung zum Tisch (40..65 Grad)
 connector_side = "rear";    // "rear" (Standard v5.4: XP rechts, XD links, von hinten gesehen) | "right": Anschlussfeld des Sockels
 audio          = "ugreen";  // "ugreen" (Standard): UGREEN-Adapter steckt direkt im Pi (USB-A), Koerper waagerecht in der Tasche im unteren Band, Klinke nach rechts | "pi": 3.5-mm-Stecker (bis Ø10 x 40) direkt in die Pi-Klinke | "none"
-gpio_link      = "idc";     // v6: "idc" (Standard): 2x4-IDC-Flachband auf Pi-Pins 7..14 (10.5 breit, Buchse 13 x 9 mit 90-Grad-Zugentlastung) plus Einzel-Dupont 5 V auf Pin 4, beide zusammen zur Platine | "dupont": 5-Ader-Band mit 90-Grad-Dupont (Pins 4, 7, 8, 9, 14), gleicher Weg
+gpio_link      = "idc";     // v6: "idc" (Standard): 2x4-IDC-Flachband auf Pi-Pins 7..14 (10.5 breit, Buchse 13 x 9 mit 90-Grad-Zugentlastung) plus Einzel-Dupont 5 V auf Pin 4, beide zusammen zur Platine | "dupont": 5-Ader-Band mit 90-Grad-Dupont (Pins 4, 7, 8, 9, 14), gleicher Weg. Elektrisch (Stand 2026-11-30, Christian Fischbach): 5 V an Pin 2 und 4 (auf der Platine gebrueckt), Masse Display Pin 6, Masse Kommunikation Pin 9.
 show_strut     = true;      // Strebe mit Rastzaehnen (haelt den Winkel, Pflicht)
 show_cables    = true;      // v6: Kabelmodell (USB-C, Audio, Band) zeigen
 uc_mode        = "base";    // v7.9 USB-C 5 V: "base" (Standard: Adapter ueber die schmale Seite wie "side", Netzteilstecker 25 x 10.2 x 8, Kabel Ø4.0 im Gehaeuse R 15 nach hinten, Eckausschnitt hinten rechts, unter die Platte, Austritt hinten rechts) | "side" (v7.5: 90-Grad-Adapter ueber die SCHMALE Seite, Basesailor links/rechts, Netzteilstecker gerade) | "plug90" (Kabel mit angewinkeltem Stecker 12 x 7 x 18) | "wide" (v7.4: Adapter ueber die breite Flaeche, Kabel ohne Weg)
@@ -840,7 +840,7 @@ module dpw_model() for (k=[0,1]) tubeD([[22,97+2*k,29.4],[34,97+2*k,29.4],[48,97
 module cab_plugs_model() dpose() { uc_plug_model(); if (net_cable) rj45_model(); color(col_kb) kb_board(); color([0.95,0.5,0.1]) kb_conn(); dpw_model(); }
 // ---- GPIO v5.2: abgewinkelte Dupont-Gehaeuse (Pins 4, 7, 8, 9, 14, die Schnittstellenplatine); v8.7: kein Display-Stromstecker mehr auf Pin 2 / 6 ----
 // Annahmen: Gehaeuse 2.5 breit, 10.5 lang (zeigen nach -u), 11.9 hoch ueber der Kunststoffleiste (Leistenoberkante d 19.9); Pi-Header Pin k: Spalte (k-1) div 2, gerade Pins aussen (u + 54.31), ungerade innen (u + 51.77)
-gp_pins = [[4,"c"],[7,"c"],[8,"c"],[9,"c"],[14,"c"]];   // "c" die Schnittstellenplatine (v8.7: Pins 2 und 6 frei, Display-Strom kommt von der Platine)
+gp_pins = [[4,"c"],[7,"c"],[8,"c"],[9,"c"],[14,"c"]];   // "c" die Schnittstellenplatine. Pin-Rollen (2026-11-30): Pin 2+4 = 5 V, Pin 6 = Masse Display, Pin 9 = Masse Kommunikation. Pins 2 und 6 werden elektrisch benutzt, das CAD-Modell zeichnet dort aber keine Steckergehaeuse (v8.7: Display-Strom kommt von der Platine)
 function gp_x(k) = pi_x1 - (8.27 + 2.54*floor((k-1)/2));
 function gp_u(k) = pi_u0 + (k%2==0 ? 54.31 : 51.77);
 gp_d0 = pi_d0 + pi_pcb + 2.5; gp_h = 11.9; gp_l = 10.5;

@@ -4,8 +4,8 @@ This page describes what the two ANNAX controllers send to the scoreboard, and w
 It is written for anyone who wants to drive an ANNAX board from their own hardware, or to check what the StadionUhr puts
 on the wire.
 
-The protocol was measured and decoded by [fishbach](https://github.com/fishbach), who also designed the RS-485 interface
-circuit board. The tables are based on captures of the real controllers (see [captures/](../captures/)) and on a transmit
+The protocol was measured and decoded by [fishbach](https://github.com/fishbach), who also designed the interface
+circuit board and measured the line: it is a 5 V TTL UART, not RS-485 (Christian Fischbach (fishbach), 2026-11-30). The tables are based on captures of the real controllers (see [captures/](../captures/)) and on a transmit
 test on a real board (2026-11-21, both lines). Items marked as not captured or open were not measured.
 
 The original hardware (control panels, plug pinout, CAS boards) is documented in [annax/README.md](annax/README.md).
@@ -19,14 +19,14 @@ Two controllers feed one board, each on its own cable:
 
 | Item | Value |
 |---|---|
-| Physical layer | RS-485, one differential pair (A and B) per controller cable, one transmitter per line |
+| Physical layer | 5 V TTL UART (not RS-485; measured by Christian Fischbach (fishbach)), one data line per controller cable, one transmitter per line |
 | Serial settings | 9600 baud, 8 data bits, no parity, 1 stop bit (8N1) |
 | Content | ASCII text telegrams |
 | Telegram start | one lower case letter that names the telegram type |
 | Telegram end | ETX (0x03) |
 | Digits | ASCII `0` to `9`; `?` (0x3F) is an empty digit |
 | Checksum | none |
-| Polarity | A and B matter: swapped wires give inverted bits (see "Legacy" at the end) |
+| Polarity | The early captures went through a MAX485 receiver, which inverted the bits when its inputs were swapped (see "Legacy" at the end). The line itself is a 5 V TTL UART |
 | Direction in game operation | the controller (or the StadionUhr) only sends; the board never answers |
 
 Never put two transmitters on one line at the same time. The StadionUhr is meant to replace a controller, not to run
@@ -131,7 +131,7 @@ All lines come from [captures/](../captures/) (German capture notes).
 the board displayed them. A time telegram with letters in the digit positions (`aAAAA...`) is ignored by the board:
 digits accept `0`..`9` and `?` (blank) only.
 
-ASCII over RS-485, 9600 baud 8-N-1. Every telegram starts with a letter and ends with **ETX (0x03)**.
+ASCII over a 5 V TTL UART, 9600 baud 8-N-1. Every telegram starts with a letter and ends with **ETX (0x03)**.
 Digits are ASCII `0`..`9`, `?` (0x3F) is an empty digit. Capture: `captures/2026-11-21_ascii_korrekte_polaritaet.md`.
 In the tables, `[n]` is the byte position as in the walkthrough above.
 
@@ -201,13 +201,13 @@ Still open: the dark repeat (`B0 B0 B0 B0`) after a period end, the meaning of `
 
 ## Legacy: the first capture (inverted polarity)
 
-Everything below this heading is history (the key charts of the two controllers further down are still handy). It describes the first capture, taken before the A and B wires were found to be swapped, and is kept only because `stadionuhr/legacy.py` still decodes that file. Do not use it as a reference for the protocol. The sections above are the protocol.
+Everything below this heading is history (the key charts of the two controllers further down are still handy). It describes the first capture, taken before the A and B inputs of the MAX485 receiver were found to be swapped, and is kept only because `stadionuhr/legacy.py` still decodes that file. Do not use it as a reference for the protocol. The sections above are the protocol.
 
-The byte values in the sections below were read with A and B swapped. They are kept for the old capture
+The byte values in the sections below were read through a MAX485 receiver with A and B swapped. They are kept for the old capture
 (`stadionuhr/legacy.py`). An aligned inverted byte r maps to the true character `(~r >> 1) & 0x7F`.
 
 
-> **Polarity caveat (2026-11-20):** in the first capture the RS-485 A/B wires on the MAX485 were swapped,
+> **Polarity caveat (2026-11-20):** in the first capture the A/B inputs of the MAX485 receiver were swapped (the line itself is a 5 V TTL UART),
 > so the Pi received inverted bits. The byte values below are consistent and reproducible, but they are the
 > inverted view and the shifting clock bytes are most likely an artifact of it. Re-capture with A/B swapped
 > back before trusting the encoder for transmitting.

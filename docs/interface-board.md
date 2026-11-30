@@ -12,7 +12,7 @@ layout, the parts, the GPIO pins, how to solder it and how to test it. It is par
 > **Status: partly unverified.** The photos and the hand drawing show the parts (two TO-92 transistors, two 1 k and two 100 ohm
 > resistors, a 2 x 5 header and a 3 pin output header) but not every connection. The schematic below is a reconstruction. This
 > is the transistor board built by Christian Fischbach (photos in the [build gallery](build/README.md#electronics)), the reference interface
-> board of the StadionUhr; it is not a MAX485 line driver. Verify the circuit against your own board and the measured signal level
+> board of the StadionUhr; it is not a MAX485 line driver; the line is a 5 V TTL UART. Verify the circuit against your own board and the measured signal level
 > before you connect it to a scoreboard.
 
 ![The finished perfboard: 2 x 5 socket, two transistors, resistors and the 3 pin output header, component side](annax/images/interface-board-perfboard-finished-component-side.jpg)
@@ -24,13 +24,17 @@ transmit lines.
 
 | Header pin | GPIO | Use |
 |---|---|---|
-| 2 or 4 | 5 V | supply of the board (HARDWARE.md uses pin 4) |
-| 6 | GND | ground |
-| 9 | GND | ground (HARDWARE.md uses pin 9) |
+| 2 and 4 | 5 V | 5 V for the display and for the communication; the two pins are bridged on the board |
+| 6 | GND | ground for the display |
+| 9 | GND | ground for the communication |
 | 8 | GPIO14 (TX) | XP line, `/dev/serial0` |
 | 7 | GPIO4 (UART3 TX) | XD line, `/dev/ttyAMA3` |
 
 The Pi only sends in game operation (9600 baud, 8N1). See [HARDWARE.md](HARDWARE.md) for the enable lines (`enable_uart=1`, `dtoverlay=uart3`).
+
+The line is a 5 V TTL UART, not RS-485 (measured by Christian Fischbach (fishbach), 2026-11-30). The transistor stage on the interface board drives the 5 V TTL line from the Pi's 3.3 V TX for XP and XD.
+
+The communication has its own ground pin (9), separate from the display ground (6), on purpose: current swings from the display must not disturb the interface electronics. For +5 V that was not easy to separate, so pins 2 and 4 are bridged on the board. This was designed by Christian Fischbach (fishbach).
 
 ## Schematic (reconstruction, unverified)
 
@@ -40,7 +44,7 @@ The Pi only sends in game operation (9600 baud, 8N1). See [HARDWARE.md](HARDWARE
 
 Per line: GPIO pin, 1 k resistor, base of an NPN transistor (type unknown, a TO-92 part), emitter to GND, collector through a 100 ohm resistor
 to the output header. The three output pins are probably the two lines and GND. Unclear in source: the transistor type, the position of the
-100 ohm resistors, how the three output pins are assigned, and which part, if any, uses the 5 V rail (the drawing marks header pins 2 and 4 as 5 V, so 5 V is on the board). The ANNAX socket carries +24 V on pin 1: the
+100 ohm resistors, how the three output pins are assigned. Pins 2 and 4 (5 V, bridged on the board) feed the display and the communication. The ANNAX socket carries +24 V on pin 1: the
 board must not connect to that pin.
 
 ## Perfboard layout
@@ -86,4 +90,4 @@ The blue ovals of the drawing mark the resistors and transistors; their exact ho
    pins with an oscilloscope: you should see bursts of 9600 baud telegrams, no signal when idle.
 3. **On the scoreboard:** unplug the original controller first. Connect the XP line, check the clock, then the XD line. Do not connect to the
    socket pin with +24 V.
-4. **If nothing shows:** swap DN and DP (see [annax/reverse-engineering.md](annax/reverse-engineering.md)) and check the signal level against the measurement.
+4. **If nothing shows:** check the data wire and the ground against the pin table above (a wrong connection gives no or garbled data) and the signal level against the measurement.

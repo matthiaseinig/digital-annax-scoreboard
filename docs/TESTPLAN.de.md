@@ -20,26 +20,26 @@ cd StadionUhr
 ./deploy/install.sh
 ```
 
-Danach läuft der Dienst passiv auf `http://<pi-ip>:8080` (Port `/dev/serial0`, DE/RE auf GPIO17).
+Danach läuft der Dienst passiv auf `http://<pi-ip>:8080` (Port `/dev/serial0`; DE/RE auf GPIO17 braucht nur eine Senderplatine, die einen Driver-Enable-Pin schaltet, die 5-V-TTL-Schnittstellenplatine braucht keinen).
 Log: `journalctl -u stadionuhr -f`. Mitschnitte landen mit `--log` in `captures/<datum>.jsonl`.
 
 Ohne Hardware testen: `stadionuhr serve --mock`.
 
-## 1. Polarität korrigieren (wichtigster Punkt)
+## 1. Historie: Polarität der frühen MAX485-Mitschnitte
 
-Im ersten Mitschnitt waren A und B am MAX485 vertauscht, die Bits kamen invertiert an.
-Daher sind die Uhr-Bytes vermutlich verschoben.
+Die ersten Mitschnitte liefen über einen MAX485-Empfänger, dessen Eingänge A und B vertauscht waren. Die Bits kamen daher
+invertiert an, und die Uhr-Bytes sahen verschoben aus. Damals wurden diese Schritte durchgeführt:
 
-1. A/B am MAX485 tauschen.
-2. Uhr laufen lassen und Mitschnitt prüfen: Zeit-Telegramme sollten in jedem Takt die gleiche Länge haben,
-   ohne `00` am Ende.
-3. Ergebnis eines Tors mitschneiden und mit der bisherigen Annahme vergleichen
-   (`a7 81 9d 81 9f 81 97 81 81 bf f9` = 1:0). Weichen die Bytes ab, gilt die neue Aufnahme.
+1. A/B am MAX485-Empfänger wurden zurückgetauscht.
+2. Die Uhr wurde erneut mitgeschnitten: Zeit-Telegramme hatten in jedem Takt die gleiche Länge, ohne `00` am Ende.
+3. Das Ergebnis eines Tors wurde mitgeschnitten und mit der früheren Annahme verglichen
+   (`a7 81 9d 81 9f 81 97 81 81 bf f9` = 1:0). Wo die Bytes abwichen, gilt die neue Aufnahme.
+
+Die eingesetzte Verbindung ist ein 5-V-TTL-UART, auf der Leitung selbst gibt es daher keine Polarität zu korrigieren.
 
 ## 2. Leitung ohne Pult messen
 
-- Spannung zwischen A und B sowie gegen GND, wenn kein Pult angeschlossen ist (Ruhepegel, Bias).
-- Prüfen, ob die Tafel einen Abschlusswiderstand hat (nur spannungsfrei messen).
+- Spannung der Datenleitung gegen GND, wenn kein Pult angeschlossen ist (Ruhepegel).
 
 ## 3. XP 280 (schwarz, Uhr und Spielstand): Tasten einzeln mitschneiden
 
@@ -62,11 +62,11 @@ Taste drücken, ein paar Sekunden warten, Markierung setzen. Uhr dabei möglichs
 
 ## 4. XD 280 (rot, Strafen): eigenes Kabel
 
-Braucht einen zweiten Eingang (z. B. USB-RS485-Adapter). Start mit beiden Leitungen:
+Braucht einen zweiten Eingang (z. B. ein 5-V-USB-TTL-Seriell-Adapter). Start mit beiden Leitungen:
 
 ```bash
 sudo systemctl stop stadionuhr
-.venv/bin/stadionuhr serve --port /dev/serial0 --de-pin 17 --xd-port /dev/ttyUSB0
+.venv/bin/stadionuhr serve --port /dev/serial0 --xd-port /dev/ttyUSB0
 ```
 
 Mit nur einem Adapter: Kabel nacheinander messen und die Markierungen sauber setzen.
@@ -94,7 +94,7 @@ Ruhe, Start/Stop, Uhr setzen, Tor, Strafe.
 2. Senden aktivieren:
    ```bash
    sudo systemctl stop stadionuhr
-   .venv/bin/stadionuhr serve --port /dev/serial0 --de-pin 17 --enable-tx
+   .venv/bin/stadionuhr serve --port /dev/serial0 --enable-tx
    ```
    Hinweis: `--enable-tx` schaltet seit 2026-11-22 auch das automatische Senden ein. Die StadionUhr sendet dann
    selbst Uhr und Spielstand (ohne Spiel die Uhrzeit), ein Replay aus dem Labor-Tab wird spätestens beim nächsten

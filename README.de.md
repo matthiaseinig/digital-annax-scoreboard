@@ -29,7 +29,7 @@ Die StadionUhr läuft im Sieben-Schwaben-Stadion in Türkheim beim ESV Türkheim
 ## Was sie kann
 
 Die StadionUhr ersetzt die beiden ANNAX-Steuergeräte einer Eishalle, das XP 280 (Spielzeit, Spielstand, Hupe) und das XD 280
-(Strafzeiten), durch einen Raspberry Pi in einem 3D-gedruckten Gehäuse. Sie spricht dieselben RS-485-Telegramme wie die
+(Strafzeiten), durch einen Raspberry Pi in einem 3D-gedruckten Gehäuse. Sie spricht dieselben Telegramme (5-V-TTL-UART, 9600 8N1) wie die
 Originale, führt das ganze Spiel ohne Internet (Spielzeit, Drittel, Strafen, Auszeiten, Hupen), spielt die Hallenmusik,
 schaltet Showlicht und Hallenlicht und kann das Zeitnehmer-Gerät der Online-Spielberichts-App
 [hockey-online](https://hockeyonline.app) sein. Alles, was man zum Bauen und Betreiben braucht, steht in diesem Repository:
@@ -132,7 +132,7 @@ Weitere Bilder (Mannschaftsauswahl, neue Strafe, Systemseite) liegen in [docs/sc
 ```mermaid
 flowchart LR
     Panel["Touch-Panel und<br/>Handys im LAN"] <--> Pi["Raspberry Pi 4<br/>StadionUhr-Server<br/>Uhr, Strafen, Hupen"]
-    Pi -- "RS-485, 9600 8N1<br/>über die Interface-Platine" --> Board["ANNAX-Anzeigetafel<br/>Eingänge XP 280 und XD 280"]
+    Pi -- "5-V-TTL-UART, 9600 8N1<br/>über die Interface-Platine" --> Board["ANNAX-Anzeigetafel<br/>Eingänge XP 280 und XD 280"]
     Pi -- "USB-Audio" --> Mixer["Hallenmischpult"]
     Pi -- "LAN" --> Lights["Daslight-Laptop<br/>und Shelly-Hallenlicht"]
     Pi -- "HTTPS, WebSocket" --> HO["hockey-online"]

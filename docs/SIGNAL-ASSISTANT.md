@@ -16,14 +16,10 @@ sports and still unknown keys (for example the XD keys 30 s and 35 s or the posi
 
 Recording means receiving. So the Pi must be able to listen:
 
-* **MAX485:** RE and DE must be set to **receive** (DE/RE low; with GPIO control this is the
-  idle state). The original control unit stays connected and sends.
-* **Or attach a USB-RS485 adapter** to the line, then there is no DE/RE issue.
-* **Send-only wiring does not work.** If DE/RE is tied permanently to send (this is how the Pi runs during games,
-  see [INSTALL.md](INSTALL.md) section 4), nothing arrives. For recording, temporarily set DE/RE to
-  receive and switch it back afterwards.
-* **A and B the right way round.** Swapped lines give inverted bits (garbage instead of ASCII). If telegrams
-  arrive but are unreadable, swap A and B.
+* **Attach a 5 V USB-to-TTL serial adapter** to the line (the line is a 5 V TTL UART, not RS-485). The original control unit stays connected and sends.
+* **Send-only wiring does not work.** If the interface board is a transmit-only stage (this is how the Pi runs during games,
+  see [INSTALL.md](INSTALL.md) section 4), nothing arrives. For recording, use the separate adapter above.
+* **Data and ground connected correctly.** If telegrams arrive but are unreadable, check the data and ground wires.
 * Only one control unit per line at a time. Plug the control unit's cable into the **XP** (clock) or
   **XD** (penalties) connector, depending on which line you choose in the recording.
 * Baud rate and format are fixed on the Pi (default 9600 8N1). The baud rate in the recording is only a

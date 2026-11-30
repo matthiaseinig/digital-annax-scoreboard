@@ -84,29 +84,25 @@ Photos of the connectors and the plug pinout: [annax/connections.md](annax/conne
 
 ### 2.3 Interface hardware
 
-* RS-485, about 5 V differential, 9600 baud 8-N-1.
-* MAX485 transceiver to TTL, Pi UART `/dev/serial0`.
-* Game operation is send only: DE/RE tied to transmit, no GPIO (2026-11-21). Receiving was used only for the
-  captures. `--de-pin` remains available for wiring that switches DE via GPIO.
-* A and B were swapped in the first capture, so the received bits are inverted. Next capture with A/B
-  swapped back. The byte values in `captures/2026-11-19_daten2.md` are therefore the inverted view.
-* Still to measure: line state with no controller connected (idle level, bias, termination).
-* A second interface (for example a USB-RS485 adapter) is needed for the XD 280 cable.
+* 5 V TTL UART (not RS-485; measured by Christian Fischbach (fishbach), 2026-11-30), 9600 baud 8-N-1. The transistor stage on the interface board drives the 5 V TTL line from the Pi's 3.3 V TX, Pi UART `/dev/serial0`.
+* Game operation is send only, no GPIO for direction (2026-11-21). Receiving was used only for the
+  captures. `--de-pin` remains available as an optional generic driver-enable GPIO.
+* The early captures went through a MAX485 receiver; its A and B inputs were swapped in the first capture, so the received bits were inverted. The capture with A/B
+  swapped back was done on 2026-11-21 (history). The byte values in `captures/2026-11-19_daten2.md` are therefore the inverted view.
+* Still to measure: line state with no controller connected (idle level).
+* A second interface (for example a USB-to-TTL serial adapter, 5 V level) is needed for the XD 280 cable.
 
 ## 3. Protocol
 
 Summary. Full detail, confidence levels and the test plan: [PROTOCOL.md](PROTOCOL.md).
 
-* Two telegram types on the XP line: `0x4F` time (every second while running, sent twice), `0xA7` score (on change).
-* All telegrams end with `0xF9`.
-* Digit bytes: `0x81 | (~d & 0xF) << 1`, `0x81` = blank.
-* Score: `A7 HT HU GT GU 81 97 81 81 BF F9`, decoded and verified on all captured telegrams.
-* Time: running/stopped flag and tenths decoded, minutes and seconds open.
-* XD line: not captured yet.
+* Physical layer: 5 V TTL UART, 9600 baud 8-N-1, send only (XP 280 and XD 280 each on their own line).
+* Telegrams are ASCII: every telegram starts with a letter and ends with ETX (`0x03`).
+* Layout, examples and captured frames: [PROTOCOL.md](PROTOCOL.md).
 
-Caveat: these byte values were read with inverted polarity. They are consistent and reproducible, but the
-true bytes on the wire may differ. The encoder must be checked against a capture with correct polarity before
-the first transmit test.
+History: the first capture (2026-11-19) went through a MAX485 receiver with its inputs swapped, so the bytes were
+read inverted (`0x4F`/`0xA7` telegrams ending in `0xF9`). The capture of 2026-11-21 corrected this and gave the ASCII
+telegrams above; the inverted view is kept only as history (`stadionuhr/legacy.py` and the Legacy section of PROTOCOL.md).
 
 ## 4. Game rules and modes
 
@@ -255,7 +251,7 @@ last-seen time), never on the event loop. The engine publishes `{"type": "horn_h
 sends back-to-back "f" ETX in 50 ms chunks (24 telegrams), the next chunk handed to the TX thread when the previous
 one has left the line, so a release stops the board horn within one chunk; time and score telegrams queued meanwhile
 go out between two chunks. Routes only change the lease; nothing waits for the serial line. On a line that switches
-the MAX485 DE pin (`--de-pin`; the deployed setup has none) every frame, a horn chunk too, raises DE, waits the drain
+a driver-enable pin (`--de-pin`; the deployed setup has none) every frame, a horn chunk too, raises DE, waits the drain
 time after the flush and drops DE, so a held horn there has short gaps between its 50 ms chunks (not tested on
 hardware).
 
@@ -609,7 +605,7 @@ hardware).
 
 ```
  XP 280 cable ──┐                         ┌── Web UI (any device on the LAN)
-                ├─ MAX485 ─ Pi UART ──────┤
+                ├─ 5 V TTL ─ Pi UART ─────┤
  XD 280 cable ──┘   (second interface)    │   HTTP API + WebSocket (FastAPI, port 8080)
                                           │
               stadionuhr: transport → engine → state (clock, penalties, horns)
@@ -734,7 +730,7 @@ maps fields one to one. Start with local operation, add the connector after the 
 
 | Step | Content | Depends on |
 |---|---|---|
-| 1 | Capture with correct polarity, verify byte values | swap A/B |
+| 1 | Capture with correct polarity, verify byte values | none (done 2026-11-21) |
 | 2 | Transmit test: score telegram (done 2026-11-21, both lines) | step 1 |
 | 3 | Decode minutes/seconds, period, horn | step 1, key-by-key capture |
 | 4 | Capture XD 280: penalties, 10 Min, timeout | second interface |

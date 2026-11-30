@@ -45,6 +45,5 @@ The key names and numbers match [PROTOCOL.md](../PROTOCOL.md), with these differ
   "Telefonbau und Normalzeit", and the CAS-A3 board is called "Normalzeitkarte", so "Normalzeit" most likely means the
   time of day (standard time) here. The key chart only gives the word.
 * PROTOCOL.md lists the minute keys of the XD 280 as 2, 3, 4, 5, 10. The photo shows 2', 3', 5' and 10' (no 4').
-* The data pair DN/DP in these documents fits the RS-485 style pair described in PROTOCOL.md. The documents do not say
-  which wire is A and which is B.
+* DN and DP in these documents are the data line and its reference as the drawings name them. The line is a 5 V TTL UART (not RS-485), measured by Christian Fischbach (fishbach).
 * HARDWARE.md lists the pin numbering of the ANNAX socket as an open point. The connector pinout is in [connections.md](connections.md).

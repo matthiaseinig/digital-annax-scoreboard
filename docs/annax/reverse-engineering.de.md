@@ -22,11 +22,11 @@ Die Kurve zeigt Pulsbündel mit Ruhezeit dazwischen, so sieht eine Telegrammfolg
 ## Methode
 
 1. **Die Leitungen finden.** Der Stecker hat +24 V, 0 V, zwei Datenadern DN und DP und eine Start/Stop-Ader (siehe [connections.de.md](connections.de.md)). Nur die Datenadern tragen die Telegramme. Die 24 V von allem anderen fernhalten.
-2. **Das Signal mit dem Oszilloskop ansehen.** Ruhepegel, Spannungshub, gegenläufige Bewegung der beiden Adern (differenziell) und Bitbreite prüfen. Eine Bitbreite von 104 Mikrosekunden entspricht 9600 Baud.
+2. **Das Signal mit dem Oszilloskop ansehen.** Ruhepegel, Spannungshub und Bitbreite prüfen (die Leitung ist ein 5-V-TTL-UART, gemessen von Christian Fischbach (fishbach)). Eine Bitbreite von 104 Mikrosekunden entspricht 9600 Baud.
    Die erste Messung mit angeschlossenem, sendendem Originalgerät und dem Tastkopf auf einer Datenader gegen 0 V machen.
-3. **Bytes mitschneiden.** Die Leitung mit einem USB-RS-485-Adapter oder dem Pi-UART hinter einem Transceiver mit freigegebenem Empfang empfangen (Verdrahtung in [SIGNAL-ASSISTANT.md](../SIGNAL-ASSISTANT.md), Abschnitt 1). Die Hexbytes mit
+3. **Bytes mitschneiden.** Die Leitung mit einem 5-V-USB-TTL-Seriell-Adapter empfangen (Verdrahtung in [SIGNAL-ASSISTANT.md](../SIGNAL-ASSISTANT.md), Abschnitt 1). Die Hexbytes mit
    Zeitstempel protokollieren. Die Einstellungen, die funktionierten: 9600 Baud, 8N1.
-4. **Die Polarität klären.** Sehen die Bytes wie Rauschen aus, die beiden Datenadern tauschen. Die erste Aufnahme ([2026-11-19](../../captures/2026-11-19_daten2.md)) entstand mit vertauschten Adern und lieferte invertierte Bits; die korrigierte Aufnahme ist
+4. **Historie: Polarität der frühen Aufnahmen.** Die Leitung ist ein 5-V-TTL-UART, auf ihr gibt es keine Polarität zu klären. Die erste Aufnahme ([2026-11-19](../../captures/2026-11-19_daten2.md)) lief über einen MAX485-Empfänger mit vertauschten Eingängen und lieferte invertierte Bits; die korrigierte Aufnahme ist
    [2026-11-21_ascii_korrekte_polaritaet.md](../../captures/2026-11-21_ascii_korrekte_polaritaet.md).
 5. **Die Telegramme entschlüsseln.** Jedes Telegramm beginnt mit einem Kleinbuchstaben und endet mit ETX (0x03). Ziffern sind ASCII, `?` ist eine leere Stelle.
 6. **Eine Taste nach der anderen drücken.** Die Telegramme aufzeichnen, während einzelne Tasten im Abstand von einigen Sekunden gedrückt werden, die Uhr möglichst angehalten, und notieren, was die Tafel zeigt. Der Reiter "Labor" und
@@ -38,12 +38,12 @@ Die Kurve zeigt Pulsbündel mit Ruhezeit dazwischen, so sieht eine Telegrammfolg
 ## Vorsichtsmaßnahmen
 
 * Nie zwei Sender an eine Leitung hängen und nie einen Pi-Pin mit dem +24-V-Pin verbinden.
-* Wenn möglich einen Differenztastkopf oder ein potenzialfreies Oszilloskop nutzen; ein geerdeter Laptop und ein geerdeter Tastkopf auf einer Datenader können eine Masseschleife bilden.
-* Die Unterlagen nennen den Signalpegel nicht. Die beiden lesbaren Eingangsplatinen haben einen Optokoppler-Eingang (siehe [schematics.de.md](schematics.de.md)); den echten Hub also messen, bevor Sie einen Sender entwerfen.
+* Wenn möglich ein potenzialfreies Oszilloskop nutzen; ein geerdeter Laptop und ein geerdeter Tastkopf auf einer Datenader können eine Masseschleife bilden.
+* Die Unterlagen nennen den Signalpegel nicht; Christian Fischbach (fishbach) hat ihn später als 5-V-TTL-UART gemessen. Die beiden lesbaren Eingangsplatinen haben einen Optokoppler-Eingang (siehe [schematics.de.md](schematics.de.md)); den echten Hub also messen, bevor Sie einen Sender entwerfen.
 
 ## Stufenplan und Sicherheitsplan
 
-Der erste Messplan (Oktober 2026, vor Kenntnis des Protokolls) legte Regeln fest, die beim Arbeiten an lebender Tafelelektronik weiter gelten. Alles galt als ungeprüfte Hypothese, bis es gemessen war: die Steckerfamilie, die Pinnummerierung eines runden Steckers (nie aus einer beliebigen Frontansicht raten) sowie Norm und Richtung der Daten. Aufschrift und Stecker allein beweisen weder RS-485 noch UART.
+Der erste Messplan (Oktober 2026, vor Kenntnis des Protokolls) legte Regeln fest, die beim Arbeiten an lebender Tafelelektronik weiter gelten. Alles galt als ungeprüfte Hypothese, bis es gemessen war: die Steckerfamilie, die Pinnummerierung eines runden Steckers (nie aus einer beliebigen Frontansicht raten) sowie Norm und Richtung der Daten. Aufschrift und Stecker allein bewiesen den elektrischen Standard nicht (es stellte sich ein 5-V-TTL-UART heraus).
 
 1. **Stufe A, mechanischer Durchschleifadapter.** Ein männlicher und ein weiblicher, nach Datenblatt bestätigter Gegenstecker, 1:1 verdrahtet, mit einem beschrifteten, berührungsgeschützten Messpunkt an jeder Ader. Keine zusätzliche Elektronik, kein Abschlusswiderstand, keine Verbindung zu USB-Masse. Die vorhandene Kabelstrecke muss jederzeit wieder direkt steckbar sein.
 2. **Stufe B, passive Erfassung.** Erst wenn Spannungsbereich, Gleichtaktpotenzial, Signalform und Richtung bekannt sind: nur hochohmige, galvanisch getrennte Messtechnik anschließen. Ein Raspberry Pi erhält Daten nur über ein isoliertes Frontend, das für die gemessenen Pegel ausgelegt ist (ein Pi ist kein Messgerät für unbekannte Industriepegel).

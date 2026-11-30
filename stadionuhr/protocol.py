@@ -1,6 +1,6 @@
 """ANNAX XP 280 / XD 280 display protocol (ASCII).
 
-Measured 2026-11-21 with the RS-485 polarity corrected, 9600 baud 8-N-1:
+Measured 2026-11-21 with the MAX485 receiver polarity corrected (the line is a 5 V TTL UART), 9600 baud 8-N-1:
 
     a ? 5 3 5 ? = ? ? ? ? 0 0 1 ETX        -> game clock " 5:35", running, counting up
 

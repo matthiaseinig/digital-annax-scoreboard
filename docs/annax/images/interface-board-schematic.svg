@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 480" width="760" height="480" role="img" aria-labelledby="t d">
 <title id="t">Interface board schematic, reconstruction from the hand drawing, unverified</title>
-<desc id="d">Two identical transistor stages: GPIO pin through 1 kilohm to the base of a TO-92 transistor, emitter to ground, collector through 100 ohm to the output header. Marked as a reconstruction that is not verified.</desc>
+<desc id="d">Two identical transistor stages: GPIO pin through 1 kilohm to the base of a TO-92 transistor, emitter to ground, collector through 100 ohm to the output header. The line is a 5 V TTL UART: the stage drives it from the 3.3 V TX of the Pi. Pins 2 and 4 are 5 V (bridged), pin 6 is display ground, pin 9 is communication ground. Marked as a reconstruction that is not verified.</desc>
 <style>text{font-family:Helvetica,Arial,sans-serif;font-size:12px;fill:#1a1a1a}.t{font-size:15px;font-weight:bold}.s{font-size:10.5px;fill:#444}.w2{font-size:11px;fill:#8a1c1c;font-weight:bold}.b{fill:#fff;stroke:#222;stroke-width:1.5}.g{fill:#e8e8e8;stroke:#222;stroke-width:1.2}.l{stroke:#222;stroke-width:1.5;fill:none}.n{fill:#fff;stroke:#222;stroke-width:1}.pk{fill:#f4b6c2;stroke:#222}.wh{fill:#fff;stroke:#222}.br{fill:#a0673a;stroke:#222}.gn{fill:#6cbf6c;stroke:#222}.ye{fill:#f2d94e;stroke:#222}.gy{fill:#999;stroke:#222}.rt{fill:#d9534f;stroke:#222}.bk{fill:#222;stroke:#222}.u{fill:#fff3cd;stroke:#b8860b;stroke-width:1.2}.tl{fill:#2aa198;stroke:#222}.hole{fill:#fff;stroke:#999;stroke-width:1}</style>
 <rect width="760" height="480" fill="#fff"/>
 <text x="20" y="26" class="t">Interface board, reconstructed schematic (UNVERIFIED)</text>
 <text x="20" y="44" class="w2">Reconstructed from the part count and the colour code in the hand drawing. Check every connection with a meter before use.</text>
 <rect x="30" y="70" width="110" height="230" class="g"/><text x="38" y="90" class="t">Pi header</text><text x="38" y="106" class="s">2x5, pins 1 to 10</text>
 <text x="36" y="150" class="s">pin 8 GPIO14 TX (XP)</text><text x="38" y="190" class="s">pin 7  GPIO4 TX (XD)</text>
-<text x="38" y="230" class="s">pin 2, 4  5 V</text><text x="38" y="250" class="s">pin 6, 9  GND</text>
+<text x="38" y="230" class="s">pin 2+4  5 V</text><text x="38" y="246" class="s">pin 6  GND display</text><text x="38" y="262" class="s">pin 9  GND comm.</text>
 <path d="M140 146 H200" class="l"/><rect x="200" y="138" width="50" height="16" class="n"/><text x="208" y="150" class="s">1 k</text><path d="M250 146 H300 V110" class="l"/>
 <path d="M140 186 H200" class="l"/><rect x="200" y="178" width="50" height="16" class="n"/><text x="208" y="190" class="s">1 k</text><path d="M250 186 H300 V250" class="l"/>
 <circle cx="330" cy="100" r="22" class="b"/><text x="318" y="104" class="s">Q1</text><text x="290" y="70" class="s">NPN TO-92 (type unknown)</text>
@@ -20,8 +20,8 @@
 <circle cx="560" cy="100" r="4" class="bk"/><text x="648" y="104" class="s">XP? (unclear)</text>
 <circle cx="560" cy="180" r="4" class="bk"/><text x="648" y="184" class="s">GND? (unclear)</text>
 <circle cx="560" cy="260" r="4" class="bk"/><text x="648" y="264" class="s">XD? (unclear)</text>
-<text x="30" y="370" class="w2">Unclear in source: transistor type, where the 100 ohm resistors sit, the use of the three output pins,</text>
-<text x="30" y="386" class="w2">and which part, if any, uses the 5 V rail (the drawing marks header pins 2 and 4 as 5 V).</text>
+<text x="30" y="370" class="w2">Unclear in source: transistor type, where the 100 ohm resistors sit, the use of the three output pins.</text>
+<text x="30" y="386" class="w2">Pins 2 and 4 (5 V, bridged on the board) feed the display and the communication.</text>
 <text x="30" y="402" class="w2">This is the transistor board built by Christian Fischbach, the reference interface board of the StadionUhr.</text>
 <text x="30" y="424" class="s">Do not connect this board to an ANNAX socket until the circuit is verified against the signal levels in reverse-engineering.md.</text>
 <text x="30" y="442" class="s">The ANNAX 220 DE/DS socket carries +24 V on pin 1: a wrong connection can destroy the Pi.</text>
