@@ -72,7 +72,7 @@
 <text x="760" y="178" class="r" text-anchor="start">J3  XP output</text>
 <text x="772" y="204" class="s" text-anchor="start">DP = socket pin 4</text>
 <text x="772" y="224" class="s" text-anchor="start">DN = socket pin 5</text>
-<text x="772" y="242" class="n" text-anchor="start">DP pin is nearer J1</text>
+<text x="772" y="242" class="n" text-anchor="start">DN pin is nearer J1</text>
 <text x="250" y="425" class="t" text-anchor="start">Channel XD</text>
 <path d="M160 480 H240" class="w"/>
 <rect x="240" y="472" width="40" height="16" class="c"/>
@@ -109,7 +109,7 @@
 <text x="760" y="388" class="r" text-anchor="start">J4  XD output</text>
 <text x="772" y="414" class="s" text-anchor="start">DP = socket pin 4</text>
 <text x="772" y="434" class="s" text-anchor="start">DN = socket pin 5</text>
-<text x="772" y="452" class="n" text-anchor="start">DP pin is nearer J1</text>
+<text x="772" y="452" class="n" text-anchor="start">DN pin is nearer J1</text>
 <text x="700" y="62" class="r" text-anchor="start">J2  display power</text>
 <rect x="700" y="70" width="180" height="80" class="g"/>
 <path d="M700 90 H680 M700 110 H680 V80" class="w"/>
@@ -128,7 +128,7 @@
 <text x="20" y="673" class="n" text-anchor="start">ground (J1 pin 6, GND_DISP). Pins 2 and 4 are bridged: both are +5V.</text>
 <text x="20" y="688" class="n" text-anchor="start">J2 is a 3-pin header (Pi pins 2, 4 and 6 are looped through to it): pins 1 and 2 are +5V, pin 3 is GND_DISP.</text>
 <text x="20" y="703" class="n" text-anchor="start">J3 (XP) is the 2-pin header closer to J1, J4 (XD) the one further away. On each, the pin</text>
-<text x="20" y="718" class="n" text-anchor="start">nearer J1 is DP (+5V via R3 or R6), the other is DN (collector).</text>
+<text x="20" y="718" class="n" text-anchor="start">nearer J1 is DN (collector), the other is DP (+5V via R3 or R6).</text>
 <text x="20" y="733" class="n" text-anchor="start">R3 and R6 (100R, +5V to DP) limit the current in case of a short circuit.</text>
 <text x="20" y="748" class="n" text-anchor="start">Any BC337 works: the stage runs saturated. When the Pi TX is high, the transistor conducts and pulls DN low.</text>
 <rect x="610" y="722" width="270" height="62" class="tb"/>

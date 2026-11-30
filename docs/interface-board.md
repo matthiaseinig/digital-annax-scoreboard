@@ -50,7 +50,7 @@ Two identical channels:
 
 The outputs of each channel go to the ANNAX socket and match its pinout: DP is socket pin 4, DN is socket pin 5 (see [connections.md](annax/connections.md)). Nothing is connected to socket pin 1 (+24 V) or pin 6.
 
-Connectors: J1 is a 2 x 5 female socket (2.54 mm) that plugs onto Pi pins 1 to 10. J2 (display power) is a 3-pin right-angle male header. J3 (XP) and J4 (XD) are 2-pin right-angle male headers; the cables end in 2-pin Dupont plugs that go there; XP is the header closer to J1, XD the one further away. On J3 and J4 the pin nearer J1 is DP (5 V via 100 Ohm) and the other pin is DN (collector). On J2 the pin nearest J1 and the middle pin are +5V and the far pin is the display ground. The board has no capacitors and no base pull-down resistors.
+Connectors: J1 is a 2 x 5 female socket (2.54 mm) that plugs onto Pi pins 1 to 10. J2 (display power) is a 3-pin right-angle male header. J3 (XP) and J4 (XD) are 2-pin right-angle male headers; the cables end in 2-pin Dupont plugs that go there; XP is the header closer to J1, XD the one further away. On J3 and J4 the pin nearer J1 is DN (collector) and the other pin is DP (5 V via 100 Ohm). On J2 the pin nearest J1 and the middle pin are +5V and the far pin is the display ground. The board has no capacitors and no base pull-down resistors.
 
 ![The finished board on the Pi header, solder side, with bare wire links](annax/images/interface-board-on-raspberry-pi-gpio-solder-side.jpg)
 
@@ -86,7 +86,7 @@ Connectors: J1 is a 2 x 5 female socket (2.54 mm) that plugs onto Pi pins 1 to 1
    pins with an oscilloscope: you should see bursts of 9600 baud telegrams, no toggling when idle (a steady level between DP and DN).
 3. **On the scoreboard:** unplug the original controller first. Connect the XP line, check the clock, then the XD line. Do not connect to the
    socket pin with +24 V.
-4. **If nothing shows:** check DP and DN on socket pins 4 and 5 against the schematic (DP on the header pin nearer J1) and the ANNAX pinout in [connections.md](annax/connections.md); a wrong connection gives no or garbled data.
+4. **If nothing shows:** check DP and DN on socket pins 4 and 5 against the schematic (DN on the header pin nearer J1) and the ANNAX pinout in [connections.md](annax/connections.md); a wrong connection gives no or garbled data.
 
 ## Optional improvements (not on the reference board)
 

@@ -58,7 +58,7 @@ two-transistor stage on perfboard. The circuit, the parts and the build are desc
 
 ![Christian's interface board from the other side, with the 2 x 5 socket header on the left and the output pins pointing down](images/christian-interface-board-component-side-b.jpg)
 
-*The same board turned around, with two 2 pin headers at the top. The 3 pin header carries the display's red/black power lead; the two 2 pin headers take the two socket cables (the one closer to the 2 x 5 socket is XP, the other XD). On the 2 pin headers the pin nearer the 2 x 5 socket is DP (5 V via 100 Ohm); on the 3 pin header the first two pins from the socket are +5V and the third is GND.*
+*The same board turned around, with two 2 pin headers at the top. The 3 pin header carries the display's red/black power lead; the two 2 pin headers take the two socket cables (the one closer to the 2 x 5 socket is XP, the other XD). On the 2 pin headers the pin nearer the 2 x 5 socket is DN (collector), the other DP (5 V via 100 Ohm); on the 3 pin header the first two pins from the socket are +5V and the third is GND.*
 
 ![Christian's interface board, solder side: point-to-point wiring with sleeved bridges](images/christian-interface-board-solder-side.jpg)
 

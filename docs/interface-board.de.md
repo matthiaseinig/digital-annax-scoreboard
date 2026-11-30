@@ -48,7 +48,7 @@ Zwei gleiche Kanäle:
 
 Die Ausgänge jedes Kanals gehen an die ANNAX-Buchse und entsprechen deren Belegung: DP ist Buchsenpin 4, DN ist Buchsenpin 5 (siehe [connections.de.md](annax/connections.de.md)). An Buchsenpin 1 (+24 V) und Pin 6 ist nichts angeschlossen.
 
-Steckverbinder: J1 ist eine 2 x 5 Buchsenleiste (2,54 mm), die auf die Pi-Pins 1 bis 10 gesteckt wird. J2 (Display-Spannung) ist eine 3-polige abgewinkelte Stiftleiste. J3 (XP) und J4 (XD) sind 2-polige abgewinkelte Stiftleisten; die Kabel enden in 2-poligen Dupont-Steckern, die dort aufgesteckt werden; XP ist die Stiftleiste näher an J1, XD die weiter entfernte. Bei J3 und J4 ist der Pin näher an J1 DP (5 V über 100 Ohm) und der andere Pin DN (Kollektor). Bei J2 sind der Pin am nächsten an J1 und der mittlere Pin +5V, der äußere ist die Display-Masse. Die Platine hat keine Kondensatoren und keine Basis-Pulldown-Widerstände.
+Steckverbinder: J1 ist eine 2 x 5 Buchsenleiste (2,54 mm), die auf die Pi-Pins 1 bis 10 gesteckt wird. J2 (Display-Spannung) ist eine 3-polige abgewinkelte Stiftleiste. J3 (XP) und J4 (XD) sind 2-polige abgewinkelte Stiftleisten; die Kabel enden in 2-poligen Dupont-Steckern, die dort aufgesteckt werden; XP ist die Stiftleiste näher an J1, XD die weiter entfernte. Bei J3 und J4 ist der Pin näher an J1 DN (Kollektor) und der andere Pin DP (5 V über 100 Ohm). Bei J2 sind der Pin am nächsten an J1 und der mittlere Pin +5V, der äußere ist die Display-Masse. Die Platine hat keine Kondensatoren und keine Basis-Pulldown-Widerstände.
 
 ![Die fertige Platine auf dem Pi-Header, Lötseite, mit blanken Drahtbrücken](annax/images/interface-board-on-raspberry-pi-gpio-solder-side.jpg)
 
@@ -83,7 +83,7 @@ Steckverbinder: J1 ist eine 2 x 5 Buchsenleiste (2,54 mm), die auf die Pi-Pins 1
 2. **Ohne Anzeigetafel:** die Platine auf den Pi stecken, die Software starten und einen Test senden (siehe [TEST-AM-PI.md](TEST-AM-PI.md)). Die Ausgangspins mit dem Oszilloskop ansehen:
    erwartet werden Bündel von 9600-Baud-Telegrammen, im Ruhezustand kein Umschalten (ein fester Pegel zwischen DP und DN).
 3. **An der Anzeigetafel:** zuerst das Originalgerät abziehen. Die XP-Leitung anschließen, die Uhr prüfen, dann die XD-Leitung. Nicht an den Buchsenpin mit +24 V anschließen.
-4. **Wenn nichts erscheint:** DP und DN an den Buchsenpins 4 und 5 gegen den Schaltplan (DP am Pin näher an J1) und die ANNAX-Belegung in [connections.de.md](annax/connections.de.md) prüfen; eine falsche Verbindung liefert keine oder verstümmelte Daten.
+4. **Wenn nichts erscheint:** DP und DN an den Buchsenpins 4 und 5 gegen den Schaltplan (DN am Pin näher an J1) und die ANNAX-Belegung in [connections.de.md](annax/connections.de.md) prüfen; eine falsche Verbindung liefert keine oder verstümmelte Daten.
 
 ## Optionale Verbesserungen (nicht auf der Referenzplatine)
 
