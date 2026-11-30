@@ -19,7 +19,7 @@ Aufnehmen heißt empfangen. Der Pi muss also mithören können:
 * **Einen 5-V-USB-TTL-Seriell-Adapter** an die Leitung hängen (die Leitung ist ein 5-V-TTL-UART, kein RS-485). Das Original-Steuergerät bleibt angeschlossen und sendet.
 * **Reine Sendeverdrahtung geht nicht.** Ist die Interface-Platine eine reine Sendestufe (so läuft der Pi im Spielbetrieb,
   siehe [INSTALL.de.md](INSTALL.de.md) Abschnitt 4), kommt nichts an. Zum Aufnehmen den separaten Adapter oben verwenden.
-* **Daten- und Masseader richtig angeschlossen.** Wenn Telegramme ankommen, aber unleserlich sind, die Daten- und Masseader prüfen.
+* **DP und DN richtig angeschlossen.** Wenn Telegramme ankommen, aber unleserlich sind, DP (Buchsenpin 4) und DN (Buchsenpin 5) prüfen.
 * Es geht immer nur ein Steuergerät pro Leitung. Das Kabel des Steuergeräts in den Anschluss **XP** (Uhr) oder
   **XD** (Strafen) stecken, je nachdem welche Leitung du in der Aufnahme wählst.
 * Baudrate und Format sind am Pi fest eingestellt (Standard 9600 8N1). Die Baudrate in der Aufnahme ist nur eine

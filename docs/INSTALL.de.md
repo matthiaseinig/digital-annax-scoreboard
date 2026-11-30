@@ -351,7 +351,7 @@ Wenn oben alles auf deinem Schreibtisch funktioniert:
    Gehäuse nennt sie.
 3. Schalte ein. Die StadionUhr sendet bei jedem Start. Starte einen Modus und ein Spiel; die Tafel sollte Uhr, Spielstand
    und Strafen zeigen. Teste die Hupe.
-4. Wenn die Tafel nichts zeigt, prüfe die Daten- und Masseadern und die Fehlersuche unten.
+4. Wenn die Tafel nichts zeigt, prüfe DP (Buchsenpin 4) und DN (Buchsenpin 5) jeder Leitung und die Fehlersuche unten.
 
 Um zum Original-Steuergerät zurückzugehen, schalte den Pi aus, ziehe die StadionUhr ab und stecke das Steuergerät wieder an.
 Die Verdrahtung (Pins, die Schnittstellenplatine, das Schaltbild) und alles Weitere, was du anschließen kannst, steht in
@@ -405,7 +405,7 @@ Während ein Update installiert wird, wird es abgelehnt.
 | Das Log meldet, der XD-Port fehle | Der Dienst warnt nur. Für einen USB-TTL-Seriell-Adapter an der XD-Leitung siehe [CONNECTING.de.md](CONNECTING.de.md#1-die-annax-tafelleitungen-xp-und-xd) |
 | `http://<hostname>.local:8080` öffnet sich nicht | Manche Android-Geräte lösen `.local` nicht auf: nimm die IP-Adresse (vom Installer ausgegeben und auf dem Notfall-Blatt) und eine feste Adresse |
 | Die Tafel zeigt 0:00 statt der Uhrzeit | Der Pi hat keine Batterieuhr: er braucht für NTP ein Netz. Prüfe `timedatectl` (`System clock synchronized: yes`) |
-| Die Tafel zeigt nichts | Das Original-Steuergerät hängt noch an der Leitung, eine Daten- oder Masseader ist falsch angeschlossen, oder "An die Tafel senden" ist aus (Admin > System). Prüfe `journalctl -u stadionuhr -f` |
+| Die Tafel zeigt nichts | Das Original-Steuergerät hängt noch an der Leitung, DP oder DN ist falsch angeschlossen, oder "An die Tafel senden" ist aus (Admin > System). Prüfe `journalctl -u stadionuhr -f` |
 | Klonen schlägt fehl | `git clone` braucht eine Verbindung zu GitHub. Das Repository ist öffentlich und braucht keine Anmeldung |
 | Das Update wird abgelehnt | Die Spieluhr läuft, ein Spiel steht auf der Tafel (starte **Neues Spiel**), der Pi erreicht GitHub nicht, oder es gibt lokale Änderungen in `~/StadionUhr`. Siehe [UPDATING.de.md](UPDATING.de.md) |
 | Kein Ton, das Panel sagt "Kein Audio-Player (mpv) installiert" | `sudo apt install mpv` (der Installer tut das) und den USB-Audioadapter prüfen. Siehe [SOUND.de.md](SOUND.de.md) |

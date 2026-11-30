@@ -68,7 +68,7 @@ then `sudo systemctl daemon-reload && sudo systemctl restart stadionuhr`. If the
 2. Plug the ANNAX cables into the sockets engraved XP and XD.
 3. Power up. The service sends from every start. The switch **An die Tafel senden** (Admin > System) turns sending off until the
    next start.
-4. Start a game: the board shows the clock, score and penalties. Test the horn. If nothing arrives, check the data and ground wires
+4. Start a game: the board shows the clock, score and penalties. Test the horn. If nothing arrives, check DP (socket pin 4) and DN (socket pin 5) of each line
    of each line, that the original controller is unplugged, and `journalctl -u stadionuhr -f`.
 
 The KFV pin numbering is an open

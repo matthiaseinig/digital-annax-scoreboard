@@ -69,7 +69,7 @@ danach `sudo systemctl daemon-reload && sudo systemctl restart stadionuhr`. Fehl
 2. Die ANNAX-Kabel in die Buchsen mit der Gravur XP und XD stecken.
 3. Einschalten. Der Dienst sendet ab jedem Start. Der Schalter **An die Tafel senden** (Admin > System) schaltet das Senden bis zum
    nächsten Start aus.
-4. Ein Spiel starten: Die Tafel zeigt Uhr, Spielstand und Strafen. Die Hupe testen. Kommt nichts an, die Daten- und Masseadern jeder Leitung
+4. Ein Spiel starten: Die Tafel zeigt Uhr, Spielstand und Strafen. Die Hupe testen. Kommt nichts an, DP (Buchsenpin 4) und DN (Buchsenpin 5) jeder Leitung
    prüfen, ob der originale Controller abgezogen ist, und `journalctl -u stadionuhr -f`.
 
 Die KFV-Pinbelegung ist ein

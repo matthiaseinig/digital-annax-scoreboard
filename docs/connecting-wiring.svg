@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" width="920" height="560" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
   <title id="t">Wiring of the StadionUhr: Raspberry Pi header, interface board, ANNAX sockets</title>
-  <desc id="d">The interface board is a perfboard with a two-transistor stage, one transistor per line (XP and XD). Its 2 by 5 socket plugs directly onto Raspberry Pi header pins 1 to 10, without a cable. Pin 8 (GPIO14) drives the XP transistor, pin 7 (GPIO4) drives the XD transistor, pins 2 and 4 (bridged on the board) supply 5 volts for the display and the communication, pin 6 is the display ground and pin 9 the communication ground. The line is a 5 V TTL UART; the transistor stage on the interface board drives it from the 3.3 V TX of the Pi. Each transistor output goes as its own twisted pair with a 2-pin Dupont plug to the ANNAX socket XP or XD. The display power lead plugs into the board; the display data goes over a DSI ribbon to the Pi. What the 3 pin and 2 pin headers do is unconfirmed.</desc>
+  <desc id="d">The interface board is a perfboard with a two-transistor stage, one transistor per line (XP and XD). Its 2 by 5 socket plugs directly onto Raspberry Pi header pins 1 to 10, without a cable. Pin 8 (GPIO14) drives the XP transistor, pin 7 (GPIO4) drives the XD transistor, pins 2 and 4 (bridged on the board) supply 5 volts for the display and the communication, pin 6 is the display ground and pin 9 the communication ground. The line is a 5 V TTL UART; the transistor stage on the interface board drives it from the 3.3 V TX of the Pi. Each transistor output goes as its own twisted pair with a 2-pin Dupont plug to the ANNAX socket XP or XD. The display power lead plugs into the board; the display data goes over a DSI ribbon to the Pi. The 3 pin header takes the display power lead and each 2 pin header takes one socket cable; on each 2 pin header the pin nearer the 2 by 5 socket is DP, on the 3 pin header the first two pins are 5 volts and the third is ground.</desc>
   <rect width="920" height="560" fill="#ffffff"/>
   <defs>
     <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f2937"/></marker>
@@ -41,13 +41,13 @@
   <text x="432" y="212" font-size="13" fill="#111827">GND communication (pin 9)</text>
   <rect x="420" y="242" width="210" height="44" rx="4" fill="#ffffff" stroke="#166534"/>
   <text x="432" y="261" font-size="13" fill="#111827">Transistor XP</text>
-  <text x="432" y="278" font-size="11" fill="#374151">one TO-92 transistor, send only</text>
+  <text x="432" y="278" font-size="11" fill="#374151">BC337-16 (TO-92), send only</text>
   <rect x="420" y="296" width="210" height="44" rx="4" fill="#ffffff" stroke="#166534"/>
   <text x="432" y="315" font-size="13" fill="#111827">Transistor XD</text>
-  <text x="432" y="332" font-size="11" fill="#374151">one TO-92 transistor, send only</text>
+  <text x="432" y="332" font-size="11" fill="#374151">BC337-16 (TO-92), send only</text>
   <rect x="420" y="360" width="210" height="34" rx="4" fill="#ffffff" stroke="#9d174d"/>
   <text x="432" y="382" font-size="13" fill="#111827">Display power lead plugs in</text>
-  <text x="525" y="414" text-anchor="middle" font-size="11" fill="#374151">3 pin and 2 pin headers: purpose unconfirmed</text>
+  <text x="525" y="414" text-anchor="middle" font-size="11" fill="#374151">3 pin: display power, 2 pin: XP and XD</text>
   <text x="525" y="430" text-anchor="middle" font-size="11" fill="#374151">2 x 5 socket sits on the Pi pins</text>
 
   <!-- Pi to board: the 2 x 5 socket plugs directly onto the header -->

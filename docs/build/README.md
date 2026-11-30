@@ -49,16 +49,16 @@ cable to the scoreboard. All details, key charts, pinouts and schematics are in 
 ## Electronics
 
 The interface board was designed and built by Christian Fischbach ([fishbach](https://github.com/fishbach)). It is a
-two-transistor stage on perfboard. The circuit, the parts and the layout are described in the
+two-transistor stage on perfboard. The circuit, the parts and the build are described in the
 [interface board guide](../interface-board.md).
 
-![Christian's interface board, component side: two TO-92 transistors, resistors, a 2 x 5 socket header and a 3 pin header on perfboard](images/christian-interface-board-component-side-a.jpg)
+![Christian's interface board, component side: two BC337-16 transistors, resistors, a 2 x 5 socket header and a 3 pin header on perfboard](images/christian-interface-board-component-side-a.jpg)
 
 *Christian's interface board, component side: two transistors, several resistors, the 2 x 5 header that plugs onto the Pi GPIO pins 1 to 10 and the 3 pin header.*
 
 ![Christian's interface board from the other side, with the 2 x 5 socket header on the left and the output pins pointing down](images/christian-interface-board-component-side-b.jpg)
 
-*The same board turned around, with two 2 pin headers at the top. What the two 2 pin headers and the 3 pin header are for is unconfirmed (asked of the builder); the display's red/black power lead and the two socket cables plug into the board.*
+*The same board turned around, with two 2 pin headers at the top. The 3 pin header carries the display's red/black power lead; the two 2 pin headers take the two socket cables (the one closer to the 2 x 5 socket is XP, the other XD). On the 2 pin headers the pin nearer the 2 x 5 socket is DP (5 V via 100 Ohm); on the 3 pin header the first two pins from the socket are +5V and the third is GND.*
 
 ![Christian's interface board, solder side: point-to-point wiring with sleeved bridges](images/christian-interface-board-solder-side.jpg)
 

@@ -339,7 +339,7 @@ When everything above works on your desk:
    engraving names them.
 3. Power up. The StadionUhr sends from every start. Start a mode and a game; the board should show the clock, score and
    penalties. Test the horn.
-4. If the board shows nothing, check the data and ground wires and the troubleshooting list below.
+4. If the board shows nothing, check DP (socket pin 4) and DN (socket pin 5) of each line and the troubleshooting list below.
 
 To go back to the original controller, switch the Pi off, unplug the StadionUhr and plug the controller back in. The wiring
 (pins, the interface board, the diagram) and everything else you can connect is in [CONNECTING.md](CONNECTING.md); the
@@ -390,7 +390,7 @@ before you cut the power. It is refused while an update is installing.
 | The log says the XD port is missing | The service only warns. For a USB-to-TTL serial adapter on the XD line see [CONNECTING.md](CONNECTING.md#1-the-annax-scoreboard-lines-xp-and-xd) |
 | `http://<hostname>.local:8080` does not open | Some Android devices do not resolve `.local`: use the IP address (printed by the installer and on the emergency sheet), and a fixed address |
 | The board shows 0:00 instead of the time of day | The Pi has no battery clock: it needs network for NTP. Check `timedatectl` (`System clock synchronized: yes`) |
-| The board shows nothing | The original controller is still on the line, a data or ground wire is wrong, or "An die Tafel senden" is off (Admin > System). Check `journalctl -u stadionuhr -f` |
+| The board shows nothing | The original controller is still on the line, DP or DN is connected wrong, or "An die Tafel senden" is off (Admin > System). Check `journalctl -u stadionuhr -f` |
 | Clone fails | `git clone` needs a connection to GitHub. The repository is public and needs no login |
 | The update is refused | The game clock is running, a game is on the board (start **Neues Spiel**), the Pi cannot reach GitHub, or there are local changes in `~/StadionUhr`. See [UPDATING.md](UPDATING.md) |
 | No sound, panel says "Kein Audio-Player (mpv) installiert" | `sudo apt install mpv` (the installer does this), and check the USB audio adapter. See [SOUND.md](SOUND.md) |

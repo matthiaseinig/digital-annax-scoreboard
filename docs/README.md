@@ -64,7 +64,7 @@ linked in the "Deutsch" column and by the language switch on line 1 of every fil
 |---|---|
 | [annax/README.md](annax/README.md) | Reference about the original ANNAX 280XP / 280XD and Telenorma CAS-S3 scoreboard hardware: photos, key charts, plug pinout, wiring, schematics, reverse engineering (English, with a German version, `.de.md`) |
 | [build/README.md](build/README.md) | Build gallery: photos of the electronics, the 3D printing, the steel ballast, the heat-set inserts, the socket box and the cable routing (English, with a German version, `.de.md`) |
-| [interface-board.md](interface-board.md) | Build guide for the Pi interface board: GPIO pins, parts, perfboard layout, test (English, German: [interface-board.de.md](interface-board.de.md)) |
+| [interface-board.md](interface-board.md) | Build guide for the Pi interface board: GPIO pins, parts, schematic, test (English, German: [interface-board.de.md](interface-board.de.md)) |
 | [../captures/](../captures/) | Recorded telegrams of the real controllers (German notes), the evidence for [PROTOCOL.md](PROTOCOL.md) |
 | [wiring.svg](wiring.svg) | Wiring overview of the Pi, the interface board and the ANNAX sockets |
 | [connecting-wiring.svg](connecting-wiring.svg), [connecting-network.svg](connecting-network.svg) | The diagrams of [CONNECTING.md](CONNECTING.md): the pin wiring, and everything that connects to the StadionUhr |

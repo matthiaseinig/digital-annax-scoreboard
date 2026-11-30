@@ -60,7 +60,7 @@ Beginne mit der [Projekt-README](../README.md), um zu erfahren, was die StadionU
 | Element | Was es ist |
 |---|---|
 | [annax/README.de.md](annax/README.de.md) | Referenz zur originalen ANNAX-Hardware (280XP, 280XD, Telenorma CAS-S3): Fotos, Tastenpläne, Steckerbelegung, Verdrahtung, Schaltpläne |
-| [interface-board.de.md](interface-board.de.md) | Bauanleitung der Interface-Platine für den Pi: GPIO-Pins, Teile, Lochrasterlayout, Test |
+| [interface-board.de.md](interface-board.de.md) | Bauanleitung der Interface-Platine für den Pi: GPIO-Pins, Teile, Schaltplan, Test |
 | [build/README.de.md](build/README.de.md) | Baugalerie: Fotos von Elektronik, 3D-Druck, Stahlballast, Gewindeeinsätzen, Buchsenkasten und Kabelführung (Deutsch, mit englischer Version `README.md`) |
 | [../captures/](../captures/) | Aufgezeichnete Telegramme der echten Steuergeräte (deutsche Notizen), der Nachweis für [PROTOCOL.md](PROTOCOL.md) |
 | [wiring.svg](wiring.svg) | Verdrahtungsübersicht von Pi, Schnittstellenplatine und den ANNAX-Buchsen |

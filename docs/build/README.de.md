@@ -50,16 +50,16 @@ des Kabels zur Anzeigetafel. Alle Einzelheiten, Tastenpläne, Steckerbelegungen 
 ## Elektronik
 
 Die Interface-Platine hat Christian Fischbach ([fishbach](https://github.com/fishbach)) entworfen und gebaut. Es ist eine
-Zwei-Transistor-Stufe auf Lochraster. Schaltung, Teile und Layout stehen in der
+Zwei-Transistor-Stufe auf Lochraster. Schaltung, Teile und Aufbau stehen in der
 [Anleitung zur Interface-Platine](../interface-board.de.md).
 
-![Christians Interface-Platine, Bestückungsseite: zwei TO-92-Transistoren, Widerstände, eine Buchsenleiste 2 x 5 und eine 3-polige Leiste auf Lochraster](images/christian-interface-board-component-side-a.jpg)
+![Christians Interface-Platine, Bestückungsseite: zwei BC337-16-Transistoren, Widerstände, eine Buchsenleiste 2 x 5 und eine 3-polige Leiste auf Lochraster](images/christian-interface-board-component-side-a.jpg)
 
 *Christians Interface-Platine, Bestückungsseite: zwei Transistoren, mehrere Widerstände, die Buchsenleiste 2 x 5, die auf die Pi-GPIO-Pins 1 bis 10 gesteckt wird, und die 3-polige Leiste.*
 
 ![Christians Interface-Platine von der anderen Seite, links die Buchsenleiste 2 x 5, die Ausgangspins zeigen nach unten](images/christian-interface-board-component-side-b.jpg)
 
-*Dieselbe Platine gedreht, oben zwei 2-polige Stiftleisten. Wofür die beiden 2-poligen Leisten und die 3-polige Leiste dienen, ist unbestätigt (beim Erbauer angefragt); das rot/schwarze Display-Stromkabel und die zwei Buchsenkabel werden in die Platine gesteckt.*
+*Dieselbe Platine gedreht, oben zwei 2-polige Stiftleisten. Die 3-polige Leiste nimmt das rot/schwarze Display-Stromkabel auf; die beiden 2-poligen Leisten nehmen die zwei Buchsenkabel (die näher an der Buchsenleiste 2 x 5 ist XP, die andere XD). Bei den 2-poligen Leisten ist der Pin näher an der Buchsenleiste 2 x 5 DP (5 V über 100 Ohm); bei der 3-poligen Leiste sind die ersten zwei Pins von der Buchsenleiste aus +5V und der dritte GND.*
 
 ![Christians Interface-Platine, Lötseite: Punkt-zu-Punkt-Verdrahtung mit isolierten Brücken](images/christian-interface-board-solder-side.jpg)
 
