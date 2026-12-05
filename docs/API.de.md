@@ -298,6 +298,20 @@ Solange sie gekoppelt ist, sendet sie die Einträge für Drittelbeginn und -ende
 | POST | `/api/ho/relay/unpair` | Operator-Login (403 für einen API-Token), gleiche Origin | "Stadionuhr trennen": der Status plus `end_confirmed` / `end_pending` (offline: gesendet, sobald erreichbar); eine Verbindung, die das Relay nie beantwortet hat, oder eine als `wrong_link` geparkte, wird lokal verworfen (beide false) |
 | GET | `/api/ho/relay/status` | operator | `state` (unpaired, connecting, online, offline, ending, ended, wrong_link: drei Begrüßungen nannten eine andere Verbindung, keine Verbindungsversuche mehr, bis erneut gekoppelt oder entkoppelt wird; der Token bleibt), `pending` (noch nicht zugestellte Einträge), Zeitnehmer online, Modus, Uhr-Sync, Einträge mit ihrem Status. Nie der Token |
 
+### hockey-online-Geräteanmeldung (stadionuhr/horelay/device.py, Issue #194)
+
+Die StadionUhr wird einmal als hockey-online-Gerät angemeldet (hockey-online tk-relay-protocol Abschnitt 9.3, D151): Der
+einmalige Anmeldecode aus dem Skript des Betreibers wird mit `POST /api/tk/v1/devices/enroll` eingelöst; der Geräte-Token liegt
+in `config.json` im Abschnitt `ho_device` (Modus 0600, ein Sicherungs-Geheimnis), wird nie geloggt und nie zurückgegeben.
+"Gerät abmelden" ruft `DELETE /api/tk/v1/devices/self` auf. Fehler antworten `{"detail": {"code", "message"}}` mit festen
+Texten, die nie den Code oder den Token enthalten.
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/ho/device` | admin (ein Token darf lesen) | `{enrolled, label, venue: [..], enrolled_at}`: der Name des Betreibers und die Spielorte aus der Antwort von hockey-online. Nie der Token oder die Geräte-ID |
+| POST | `/api/ho/device/enroll` | Admin-Sitzung (PIN; 403 für einen API-Token), gleiche Origin | `{code}` (16 Zeichen, `XXXX-XXXX-XXXX-XXXX`, höchstens 1 KB JSON; der Pi sendet keinen Namen, hockey-online behält den des Betreibers); antwortet mit dem Status. 422 `bad_code`/`bad_body`, 404 `code_unknown` (die eine Antwort von hockey-online für einen falschen, benutzten, abgelaufenen oder gesperrten Code), 409 `already_enrolled`, 429 `rate_limited` (die Budgets von hockey-online, oder 5 Versuche pro Minute und 20 pro Stunde auf diesem Pi; `Retry-After`), 502 `bad_answer` (ein 201, der nicht passt), 503 `maybe_used` (gesendet, keine Antwort: ein verlorenes 201 lässt sich nicht wiederholen, neuen Code anfordern), `unreachable` (nie gesendet), `offers_off`, `unavailable` |
+| POST | `/api/ho/device/revoke` | Admin-Sitzung (PIN; 403 für einen API-Token), gleiche Origin | "Gerät abmelden": ohne Body, oder `{"local_only": true}`, um den Token hier zu löschen, ohne hockey-online zu fragen. Der Status plus `revoked`: `server` (204), `already` (401 `unauthorized`: dort unbekannt oder schon gesperrt, endgültig), `local`, oder null (nichts angemeldet). Jeder andere Fehler behält den Token: 503 `unreachable`/`offers_off`/`unavailable`/`base_not_allowed`, 429 `rate_limited` |
+
 ### hockeydata-Schlüssel (stadionuhr/api_hdkey.py)
 
 Der API-Schlüssel der Teamsuche. Vorrang: der unter Admin > System gesetzte Schlüssel, sonst die Umgebungsvariable
@@ -346,8 +360,8 @@ Modi sind Teil von `config.json`.
 **Geheimnisse** werden standardmäßig nie exportiert. Es sind genau die aufgelisteten Top-Level-Abschnitte von `config.json`: `pin` (der
 Hash der Admin-PIN), `api_tokens` (Token-Hashes), `devices` (gekoppelte Geräte mit ihren Token-Hashes) und die reservierten
 Namen `override`, `override_code`, `override_pin`, dazu `hd_key` (der in Admin gesetzte hockeydata-Schlüssel; ein älterer
-`hockeydata_key` wird als `hd_key` wiederhergestellt), `shelly_pass`, `eisplan` und `ho_relay` (die hockey-online-Relay-Verbindung mit ihrem
-Pi-Token). Sonst ist nichts geheim, was auch immer sein
+`hockeydata_key` wird als `hd_key` wiederhergestellt), `shelly_pass`, `eisplan`, `ho_relay` (die hockey-online-Relay-Verbindung mit ihrem
+Pi-Token) und `ho_device` (die hockey-online-Geräteanmeldung mit ihrem Geräte-Token). Sonst ist nichts geheim, was auch immer sein
 Name oder Inhalt sagt: eigene Modi mit Namen wie "Salt Lake Cup", "Token Turnier" oder "Hash" sind normale Konfiguration und werden
 wie jeder andere Modus exportiert und wiederhergestellt (auch als `default_preset`). Spotify-
 Zugangsdaten, ein hockeydata-Schlüssel aus der Umgebungsvariablen oder dem Code und `game.json` (das laufende Spiel) sind nie Teil einer Sicherung.

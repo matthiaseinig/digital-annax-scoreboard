@@ -61,3 +61,37 @@ assert.deepEqual([p.ok, p.endsTest], [true, true]);
 assert.deepEqual(p.changes, [{kind: 'preset', key: 'DEB_U11_A'}, {kind: 'team', side: 'home', name: 'ESV Türkheim'}, {kind: 'team', side: 'guest', name: 'EV Buchloe'}]);
 assert.equal(offerPlan({type: 'training', mode_kind: null, mode: null, home: null, away: null}, testing, false).reason, 'nothing');
 assert.equal(offerPlan(game, pre, true).endsTest, undefined);
+
+// ---- the Start page's Eisplan column (issue #193) ----
+import {slotStart, startSlots} from '../stadionuhr/web/panel/eisplan-math.js';
+{
+  const e = (start, end, extra = {}) => ({start: `2026-11-28T${start}:00+01:00`, end: `2026-11-28T${end}:00+01:00`, title: start, mode_kind: null, mode: null, ...extra});
+  const today = {entries: [e('08:00', '09:00'), e('09:00', '11:00'), e('12:00', '13:00'), e('14:00', '15:00')]};
+  const tomorrow = {entries: [{start: '2026-11-29T09:00:00+01:00', end: '2026-11-29T10:00:00+01:00', title: 'tomorrow', mode_kind: null, mode: null}]};
+  let s = startSlots(today, tomorrow, at(10), 8, '2026-11-28');
+  assert.deepEqual(s.map(x => [x.day, x.current]), [['today', true], ['today', false], ['today', false], ['tomorrow', false]]);   // 08:00 is over
+  assert.deepEqual(startSlots(today, tomorrow, at(16), 8, '2026-11-28').map(x => x.entry.title), ['tomorrow']);
+  assert.equal(startSlots(today, tomorrow, at(7), 2).length, 2);                    // the limit
+  assert.deepEqual(startSlots(null, null, at(7)), []);
+  // an entry over midnight is in both answers: listed once, as today (it starts today); one that began before today counts as today
+  const night = {start: '2026-11-28T23:00:00+01:00', end: '2026-11-29T01:00:00+01:00', title: 'night', mode_kind: null, mode: null};
+  const over = startSlots({entries: [night]}, {entries: [night, ...tomorrow.entries]}, at(10), 8, '2026-11-28');
+  assert.deepEqual(over.map(x => [x.entry.title, x.day]), [['night', 'today'], ['tomorrow', 'tomorrow']]);
+  assert.equal(startSlots({entries: []}, {entries: [{...night, start: '2026-11-27T23:00:00+01:00'}]}, at(10), 8, '2026-11-28')[0].day, 'today');
+  assert.deepEqual(startSlots(today, null, at(14, 30)).map(x => x.current), [true]);
+  const by = {DEB_U13: {key: 'DEB_U13'}};
+  assert.deepEqual(slotStart({mode_kind: 'game', mode: 'DEB_U13'}, by), {kind: 'preset', preset: by.DEB_U13});
+  assert.equal(slotStart({mode_kind: 'game', mode: 'DEB_U15'}, by), null);          // a mode this clock does not have: no start button
+  assert.equal(slotStart({mode_kind: 'game', mode: null}, by), null);               // a tournament without an age group
+  for (const k of ['free', 'disco', 'figure']) assert.deepEqual(slotStart({mode_kind: k, mode: null}, by), {kind: k});
+  assert.equal(slotStart({mode_kind: null, mode: null}, by), null);                 // training and rentals
+  // out-of-order and overlapping feed entries, a slot after midnight: sorted by absolute start, the midnight entry once, tomorrow never before today
+  const m = (start, end, title) => ({start, end, title, mode_kind: null, mode: null});
+  const late = m('2026-11-28T23:30:00+01:00', '2026-11-29T00:30:00+01:00', 'late');
+  const after = m('2026-11-29T00:15:00+01:00', '2026-11-29T01:00:00+01:00', 'after midnight');
+  const run = m('2026-11-28T09:30:00+01:00', '2026-11-28T10:30:00+01:00', 'running');
+  const early = m('2026-11-28T09:00:00+01:00', '2026-11-28T09:45:00+01:00', 'overlapping');
+  const mixed = startSlots({entries: [late, run, early]}, {entries: [after, late, m('2026-11-29T08:00:00+01:00', '2026-11-29T09:00:00+01:00', 'morning')]}, at(9, 40), 8, '2026-11-28');
+  assert.deepEqual(mixed.map(x => [x.entry.title, x.day]), [['overlapping', 'today'], ['running', 'today'], ['late', 'today'], ['after midnight', 'tomorrow'], ['morning', 'tomorrow']]);
+  assert.deepEqual(mixed.map(x => x.current), [true, true, false, false, false]);
+}

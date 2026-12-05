@@ -35,7 +35,7 @@ Die obere Leiste ist auf jedem Bildschirm außer dem Bildschirmschoner zu sehen:
 
 * **Start** (ganz links oder rechts, mit einem Türsymbol): zurück zur Startseite. Es beendet oder setzt das Spiel nie zurück und ist
   gesperrt, solange die Spieluhr läuft.
-* Die Tabs **Spiel**, **Musik**, **Licht**, **Modus** und **Mehr**. Läuft ein Spiel (auch in der Pause), ist der Tab **Spiel** auf jeder Seite hervorgehoben, mit einem kleinen
+* Die Tabs **Spiel**, **Musik**, **Licht**, **Eisplan** (die volle Tagesansicht, ein Tag nach dem anderen, mit den Tag-Buttons), **Modus** und, nur als Symbol (drei Punkte), **Mehr** (der Name ist Tooltip und zugänglicher Name). Läuft ein Spiel (auch in der Pause), ist der Tab **Spiel** auf jeder Seite hervorgehoben, mit einem kleinen
   laufenden Punkt, damit der Weg zurück zum Spiel immer klar ist.
 * Bei breiteren Layouts (wie in den Admin-Screenshots): ein Play- oder Pause-Button für die Musik, der Lautstärke-Button, der
   Lichtzustand, der **HUPE**-Button, die Uhrzeit und der Ein/Aus-Button (Neu starten oder Herunterfahren).
@@ -48,11 +48,17 @@ Ein Gerät, das nicht gekoppelt ist, ist ein Zuschauer: Es sieht nur die Live-Ta
 
 ![Startseite](screenshots/start.png)
 
-Hier beginnt jeder Abend: wählen, **was die Tafel tut**. Die Kacheln sind die Spielmodi **BEV Standard** (Senioren, Bayernliga: 3 x 20 Minuten,
-Stoppzeit, 18 Minuten Pause, ein Timeout von 30 s pro Mannschaft; **Varianten** öffnet die Varianten, darunter DEB Senioren mit 15 Minuten Pause), **Nachwuchs**,
-**Freundschaftsspiel**, **Hobby 2x30** und **Training mit Wechselhupe**, sowie die Musikmodi **Eisdisco**, **Freier Lauf**,
-**Eiskunstlauf** und **Training**. Ein Spielmodus öffnet die [Spielvorbereitung](#spielvorbereitung); ein Musikmodus öffnet seine
-[Musikseite](#eisdisco-und-die-eismeister-seite). Oben: der Button für das Shelly-Hallenlicht (hier "Shelly nicht eingerichtet"),
+Hier beginnt jeder Abend: wählen, **was die Tafel tut**. Links zwei Spalten mit Modus-Kacheln, rechts der Eisplan als dritte Spalte.
+Die Kacheln lesen sich zeilenweise: **BEV Standard** (Senioren, Bayernliga: 3 x 20 Minuten, Stoppzeit, 18 Minuten Pause, ein Timeout von 30 s pro Mannschaft;
+**Varianten** öffnet die Varianten: DEB Senioren mit 15 Minuten Pause und die beiden Freundschaftsspiele, **Freundschaftsspiel** 3 x 20 und **Freundschaftsspiel kurz** 3 x 15)
+und **Nachwuchs**; **Freier Lauf** und **Eisdisco**; **Eiskunstlauf** und **Hobby 2x30**; **Training** (nur Musik) und **Training mit Wechselhupe**;
+danach die gespeicherten eigenen Modi und **Eigener Modus**. Ein Spielmodus öffnet die [Spielvorbereitung](#spielvorbereitung); ein Musikmodus öffnet seine
+[Musikseite](#eisdisco-und-die-eismeister-seite).
+
+Die Spalte **Eisplan** listet, was heute noch kommt, und die Termine von morgen, jeweils mit Uhrzeit, Titel und Altersklasse, der laufende Termin markiert.
+Ein Termin, der einen Modus vorschlägt, hat einen Button **Start**: ein Tipp startet diesen Modus (zum Beispiel U13 bei einem U13-Spiel), genau wie seine Kachel.
+Ist ein Spiel auf der Tafel, kommt dieselbe Rückfrage zuerst, nichts wird stillschweigend ersetzt. Termine ohne Modusvorschlag (Training, Vermietung) erscheinen ohne Button.
+Ohne Eisplan sagt die Spalte, wo er eingerichtet wird (**Admin** > **System** > **Eisplan**). Die Startseite sehen nur gekoppelte Bediengeräte. Oben: der Button für das Shelly-Hallenlicht (hier "Shelly nicht eingerichtet"),
 **HUPE**, der Musikstatus mit **ABSPIELEN** und die Lautstärke. Solange ein Spiel auf der Tafel ist, bietet die Startseite **Zurück
 zum Spiel** und **Neues Spiel** an.
 

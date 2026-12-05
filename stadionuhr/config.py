@@ -135,16 +135,24 @@ class Config:
         with self._lock:
             return copy.deepcopy(self._data.get(key, default))
 
+    def _commit(self, new: dict) -> None:
+        """Make ``new`` the config and write it; a failed write leaves the old config in force (memory equals the file),
+        like ``replace_all``."""
+        old, self._data = self._data, new
+        try:
+            self._save()
+        except BaseException:
+            self._data = old
+            raise
+
     def set(self, key: str, value: Any) -> None:
         with self._lock:
-            self._data[key] = copy.deepcopy(value)
-            self._save()
+            self._commit({**self._data, key: copy.deepcopy(value)})
 
     def delete(self, key: str) -> None:
         with self._lock:
             if key in self._data:
-                del self._data[key]
-                self._save()
+                self._commit({k: v for k, v in self._data.items() if k != key})
 
     def update(self, key: str, fn: Callable[[Any], Any], default: Any = None) -> Any:
         """Read-modify-write under the lock. ``fn`` gets a copy and returns the new value."""

@@ -243,6 +243,18 @@ data flow, reliability and test games: [ARCHITECTURE.md](ARCHITECTURE.md#connect
 are in [API.md](API.md). Not verified on hardware: the relay link was developed against the documented protocol; test it with a
 test game before a real one.
 
+**Enrolling the StadionUhr as a hockey-online device (once).** For league games with a seat, hockey-online can link the
+StadionUhr without a code per game (hockey-online's device offers, D151; the offer itself comes in a later release). For
+that the StadionUhr is registered once: the hockey-online operator runs a script that binds the device to this rink's venue
+and prints a one-time **enrollment code** (16 characters, valid 24 hours, single use). In **Admin > System >
+HockeyOnline-Gerät** (PIN required) type the code and tap **Anmelden**. The card then shows the name the operator gave the
+device and the venues hockey-online bound it to. The device token is stored like the link token (configuration
+file, mode 0600, never logged or shown, in a backup only with secrets). **Gerät abmelden** signs the device out at hockey-online
+and deletes the token here; if hockey-online already blocked the device, the token is deleted here too. If the answer to
+**Anmelden** is lost (no answer after the code was sent), the code may be used up: ask the operator for a new one. If
+hockey-online cannot be reached when signing out, the card offers **Nur hier entfernen**: the token goes from the Pi, but the device stays enrolled at hockey-online
+until the operator blocks it. Without enrollment nothing changes: the code per game always works.
+
 ## 8. Eisplan (ice schedule)
 
 The Eisplan shows today's ice schedule (training, games, public skating) from an **ICS calendar feed** and offers entries to
@@ -253,7 +265,7 @@ few times a day and keeps the last good copy for offline use.
    private key.
 2. Admin > **System** > card **Eisplan**: paste the address, for example `https://example.invalid/calendar/<secret>.ics`, and save.
    The address is never shown again after saving; **Entfernen** deletes it.
-3. The panel shows **Eisplan heute** (today's schedule). Entries can be taken over into the game with **Aus dem Eisplan übernehmen**.
+3. The panel shows **Eisplan heute** (today's schedule) on the pregame page, the full day view on the **Eisplan** tab, and the rest of today and tomorrow in the Eisplan column of the start page. Entries can be taken over into the game with **Aus dem Eisplan übernehmen**; on the start page one tap on a slot starts the mode of its age group, like the mode tile.
 
 Rules: host names only (no IP addresses), public addresses only (names that resolve to private or loopback addresses are
 refused). A broken entry in the feed is skipped without failing the refresh. A configuration backup without secrets keeps the

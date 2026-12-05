@@ -45,12 +45,12 @@ never a dead end: it has a "Zur Startseite" link to `/panel`. Dialogs keep their
 in-page master volume slider. `tests/layout_audit.mjs` walks every route of `app.js` at 1280x800, 800x480 and 390x844 (and the viewer's board
 and Eismeister page) and fails when the bar or one of its controls is missing, hidden, outside the window or covered.
 
-**Top bar design (issue #105).** The page entries (Home, Spiel, Musik, Licht, Modus, Mehr) are flat **tabs**: no corners, no box, all six equally
-wide, the active one marked by a 4 px line along its bottom edge (`.tab.active`). Only real actions are **buttons** (boxed, so they never look
+**Top bar design (issue #105).** The page entries (Home, Spiel, Musik, Licht, Eisplan, Modus, Mehr) are flat **tabs**: no corners, no box, the six labelled ones equally
+wide (issue #193: Eisplan after Licht; **Mehr** is an icon-only "..." button of its own width, its label is the aria-label and the tooltip; on a phone it leads the second row), the active one marked by a 4 px line along its bottom edge (`.tab.active`). Only real actions are **buttons** (boxed, so they never look
 like a tab): play/pause (icon only, left of the volume; the Musik tab's main button's one decision, `playerToggle` and `playerButton` in player.js, in this order: MUSIK STOPP (locked: green, a tap lifts it; music audible while the game is in play: red, a tap is MUSIK STOPP); then a Bluetooth phone, only while the live snapshot says one is connected and no own music is audible (AVRCP play/pause, its play state from the snapshot); then the player: red pauses, green plays, disabled without sound. On the Musik tab, the Eismeister page and the Eisdisco pages (disco, free, figure, training), while their player is shown, that page's own selection counts (the selected playlist, USB queue or phone), so the bar and the page's Play send the same request; anywhere else only the snapshot does, and Play resumes the server's current source (`player/play {}`). While a game is on, the player step plays the list bound to the stoppage event (in play) or the intermission event (in a break) instead of the selected one (issue #179, docs/SOUND.md "Play during the game"), and the key's label names the list it starts. A page releases its player when it is left), volume (the speaker shows an X at 0 %, then one arc up to 33 %, two up to 66 %, three above, live), hall light, HUPE, and the
 shutdown button right of the clock (icon only; its dialog offers "Neu starten" beside "Herunterfahren" (issue #163), each with its own hold button, the same permission, save and refusals, and every panel's full-screen message says which of the two runs, `shutdown.js`; up to 900 px wide, the 800x480 fallback and the phones, the bar has no room for it and the Start page header carries it instead). The bar is 78 px high and
-its buttons are 60 px (`--tb-btn`), so they have 8 px of air above and below (issue #163; with 70 px it was 3 px, and the pages keep their height). The six tabs are equally wide in every state, also with
-the warning and the relay chip: the minimum of all six columns is what the widest tab needs for its icon and label (`--tab-min`, measured by `app.js` fitBar). The hall light button shows an LED strip at the top with light shining down
+its buttons are 60 px (`--tb-btn`), so they have 8 px of air above and below (issue #163; with 70 px it was 3 px, and the pages keep their height). The six labelled tabs are equally wide in every state, also with
+the relay chip: the minimum of all six columns is what the widest tab needs for its icon and label (`--tab-min`, measured by `app.js` fitBar). The fit order (issue #193, `app.js` fitBar): the chips compress first (the warning to its icon and a short word, "Offline" / "TX aus", the relay chip to its dot and "HO", the warning to its icon alone), only then the tab labels go to icons, then the hall light button leaves the bar (`bar-minimal`) and last play/pause and the shutdown button (`bar-tight`). So with any single chip every tab keeps its label at 1280 px and play/pause stays at 1280x800 and 800x480 (`tests/topbar_ui_check.mjs` iterates every chip kind, hall light on and off, de and en). A phone's bar has two rows from 390 px wide, three at 360 px. The hall light button shows an LED strip at the top with light shining down
 (`icons.js` `hall`, readable at 28 to 34 px), centred in the button: the strip is dark and dim when off, lit with a glow on a yellow face when on; switching it OFF asks first (`confirmDialog`, danger
 style, top bar only), switching it on never asks. HUPE inverts its colours (blue face, white icon) for as long as it is held (`.pressed`, set
 by `hornButton` for pointer, touch and key, and cleared when the press ends outside the button). When the bar is tight the tab labels go
@@ -75,8 +75,16 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
 ### 3.1 Start (after boot, after "Neues Spiel")
 
 * "Spiel fortsetzen" if an autosaved game exists.
-* Large tiles: **BEV Standard 3×20** (Bayernliga, highlighted), Nachwuchs (U13 to U7), Freundschaftsspiel,
-  Training mit Wechselhupe, Eigener Modus.
+* Issue #193: two columns of mode tiles, read row by row: BEV Standard (Bayernliga, highlighted; its Varianten hold DEB seniors and the two
+  friendlies, Freundschaftsspiel 3×20 and kurz 3×15) | Nachwuchs; Freier Lauf | Eisdisco; Eiskunstlauf | Hobby 2×30; Training | Training mit
+  Wechselhupe; saved own modes; Eigener Modus last. A third column on the right is the **Eisplan** (`start-eisplan.js`): the slots of today that
+  have not ended and tomorrow's (time, title, age group, the running one marked). A slot with a suggested mode (the one "Übernehmen" would set,
+  `slotStart` in eisplan-math.js: a game mode this clock has, or Freier Lauf, Eisdisco, Eiskunstlauf) has a 70 px **Start** button that
+  calls the tiles' own start (`applyPreset` / `enterMode`: the same confirmation, nothing replaced silently while a game is on the board; no
+  teams are prefilled, that stays "Übernehmen" on the Eisplan tab and the pregame card). A slot without a mode has no button; without a feed the column
+  says "Admin > System > Eisplan"; a failed load says so and is tried again. One column on a phone, the Eisplan below the tiles. Operators and
+  admins only (a viewer gets the board). The **Eisplan tab** (after Licht) is the full day view of the pregame card's "Tagesplan" as a page.
+  Checked by `tests/start_eisplan_193_check.mjs`.
 * Training mit Wechselhupe has the typical durations (20, 27, 30, 45 min) as buttons under the tile and a fifth button with a stopwatch
   for any other time (issue #163): a dialog with the duration (1 to 90 min in steps of 1 and 5) and the horn interval (10 to 600 s), then
   "Training starten". Nothing is sent before that. It shares its controls with "Dauer und Hupe" on the Spiel page (`trainingmode.js`).

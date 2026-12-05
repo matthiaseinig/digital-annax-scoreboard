@@ -7,6 +7,7 @@ import {eisplanCard} from './admin-eisplan.js';
 import {eismeisterLinkCard} from './admin-eismeister.js';
 import {venueCard} from './admin-venue.js';
 import {hdKeyCard} from './admin-hdkey.js';
+import {hoDeviceCard} from './admin-hodevice.js';
 import {lineTestCard} from './admin-linetest.js';
 import {setDisplayOffMinutes, setScreensaverMinutes} from './screensaver.js';
 
@@ -476,7 +477,7 @@ export const systemPage = adminOnly({
           h('h2.mt', t('system.more')),
           h('div.button-col',
             h('button.btn.btn-large', {disabled: true}, icon('download'), h('span', t('system.exportAll')), h('small.badge', t('system.notYet'))))),
-        upd.el, health.el, lineTest.el, logoCard(), eisplanCard().el, venueCard().el, credentialsCard(changePin), hdKeyCard().el)));
+        upd.el, health.el, lineTest.el, logoCard(), eisplanCard().el, venueCard().el, hoDeviceCard().el, credentialsCard(changePin), hdKeyCard().el)));
     (async () => {
       let cfg = {};
       try { cfg = await api('/api/config', undefined, {quiet: true}) || {}; } catch { /* older server */ }

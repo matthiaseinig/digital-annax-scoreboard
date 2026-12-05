@@ -1,7 +1,7 @@
 // Pregame card "Eisplan heute" (issue #19, docs/EISPLAN-ANALYSE.md): the rink's plan of the day from the feed, with "Übernehmen"
 // for a game or tournament entry (suggested mode and both teams, after a confirmation, never during a game). The operator
 // panel only: the board and the fan display never see the plan (titles hold booking and teacher names).
-import {api, h, hasKey, onState, openDialog, setState, state, t, toast} from './core.js';
+import {api, h, hasKey, onState, openDialog, setState, state, t, toast, ui} from './core.js';
 import {badgeKey, dayMarks, offerPlan, shiftDay, timeLabel} from './eisplan-math.js';
 import {enterMode, isPristine, loadPresets, presetLabel} from './start.js';
 import {soundCall} from './sound.js';
@@ -84,7 +84,9 @@ function entryRow(e, marks, i, close, date) {
   return {row, btn};
 }
 
-function dayDialog() {
+/** The day view: the day's entries with the day buttons and "Übernehmen" per entry, in the dialog of the pregame card and on the
+ * Eisplan tab. ``closeAll`` runs after an entry was adopted (closes the dialog, leaves the tab). ``destroy`` stops the state listener. */
+function dayView(closeAll) {
   let date = berlinToday(), data = null, unsub = null;
   const today = date;
   const label = h('strong.epl-day'), list = h('ul.epl-list'), note = h('p.muted.epl-note');
@@ -92,8 +94,7 @@ function dayDialog() {
   const nav = h('div.epl-nav', h('button.btn', {'aria-label': t('eplan.prev'), onclick: () => move(-1)}, '‹'), label,
     h('button.btn', {'aria-label': t('eplan.next'), onclick: () => move(1)}, '›'),
     h('button.btn', {onclick: () => { date = today; load(); }}, t('eplan.today')));
-  let closeAll = () => {};
-  let buttons = [];
+  let buttons = [], token = 0;      // an answer of an earlier day button press is dropped (the label and the entries belong to one day)
   const paintButtons = () => {
     const ends = !!state?.journal?.test;          // a test or practice game runs: "Testspiel beenden und übernehmen"
     const ok = ends || (!!state?.pregame?.active && isPristine(state));
@@ -104,24 +105,42 @@ function dayDialog() {
   };
   async function load() {
     label.textContent = dayText(date);
-    try { data = await fetchDay(date); } catch (e) { data = null; note.textContent = t('eplan.loadFailed'); list.replaceChildren(); return; }
+    const mine = ++token, asked = date;
+    let got;
+    try { got = await fetchDay(asked); } catch (e) { if (mine === token) { data = null; note.textContent = t('eplan.loadFailed'); list.replaceChildren(); } return; }
+    if (mine !== token) return;
+    data = got;
     const marks = dayMarks(data.entries, date === today ? Date.now() : null);
     const rows = data.entries.map((e, i) => entryRow(e, marks, i, closeAll, date));
     list.replaceChildren(...rows.map(r => r.row));
     buttons = rows.map(r => r.btn).filter(Boolean);
-    note.textContent = !data.entries.length ? t(data.covered ? 'eplan.empty' : 'eplan.notCovered') : data.stale ? t('eplan.stale') : '';
+    note.textContent = data.configured === false ? t('start.eisNone') : !data.entries.length ? t(data.covered ? (date === today ? 'eplan.empty' : 'eplan.emptyDay') : 'eplan.notCovered') : data.stale ? t('eplan.stale') : '';
     paintButtons();
   }
+  unsub = onState(paintButtons);
+  load();
+  return {nav, note, list, destroy: () => unsub && unsub()};
+}
+
+function dayDialog() {
+  let view = null;
   openDialog({
-    title: t('eplan.title'), className: 'dialog-wide epl-dialog', onClose: () => unsub && unsub(),
+    title: t('eplan.title'), className: 'dialog-wide epl-dialog', onClose: () => view && view.destroy(),
     body: (el, close) => {
-      closeAll = close;
-      el.append(nav, note, list, h('div.dialog-actions', h('button.btn.btn-large', {onclick: () => close()}, t('common.close'))));
-      unsub = onState(paintButtons);
-      load();
+      view = dayView(close);
+      el.append(view.nav, view.note, view.list, h('div.dialog-actions', h('button.btn.btn-large', {onclick: () => close()}, t('common.close'))));
     },
   });
 }
+
+/** The Eisplan tab (issue #193): the full day view as a page, a day at a time. An adopted entry leads on to the game page. */
+export default {
+  mount(view) {
+    const day = dayView(() => ui.navigate('#game'));
+    view.append(h('div.page.page-scroll.page-eisplan', day.nav, day.note, day.list));
+    return {destroy: day.destroy};
+  },
+};
 
 /** The pregame card: the running or next entry of today in one line, "Tagesplan" opens the day view. Without a feed the
  * card is hidden; a failed load is tried again after 30 s (doubling up to the normal refresh time). */

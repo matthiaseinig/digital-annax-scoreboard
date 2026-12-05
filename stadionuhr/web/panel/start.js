@@ -8,10 +8,11 @@ import {masterSwitch} from './light.js';
 import {confirmEndTest, testKind} from './testgame.js';
 import {shutdownButton} from './shutdown.js';
 import {ownTimeDialog, QUICK_MINUTES} from './trainingmode.js';
+import {eisplanColumn} from './start-eisplan.js';
 
 const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
 const FRIENDLY = ['FRIENDLY', 'FRIENDLY_SHORT'];
-const GROUPED = new Set(['DEB_SENIOR', 'BEV_BAYERNLIGA', 'TRAINING', 'HOBBY_2X30', ...YOUTH, ...FRIENDLY]);
+const GROUPED = new Set(['DEB_SENIOR', 'BEV_BAYERNLIGA', 'TRAINING', 'HOBBY_2X30', ...YOUTH]);   // the friendlies are variants of BEV Standard (#193)
 
 export function presetLabel(p) {
   if (!p) return '';
@@ -180,6 +181,7 @@ export default {
   mount(view) {
     const resume = h('div.resume-slot');
     const grid = h('div.tile-grid.tile-grid-start');
+    let eis = null, gone = false;
     // "Zurück zum Spiel", or "Zurück zu <Eisdisco ...>" while a music mode runs (Home leads here from a mode page)
     let backTo = '#game';
     const backText = h('span', t('start.backToGame'));
@@ -188,7 +190,7 @@ export default {
     const lightBox = h('div.start-light', {hidden: true}, lightMaster.el);
     view.append(h('div.page.page-start',
       h('header.page-head', shutdownButton(), back, lightBox),   // no headline (the Home tab names the page), no now-playing card (the top bar has Play/Pause, the Musik page the details)
-      resume, grid));
+      resume, h('div.start-body', grid)));
 
     (async () => {
       try {
@@ -219,7 +221,7 @@ export default {
       } catch { /* no autosave support */ }
       const {builtIn, custom} = await loadPresets();
       const by = Object.fromEntries(builtIn.map(p => [p.key, p]));
-      const tiles = [];
+      let bevTile = null, youthTile = null, hobbyTile = null, trainingCell = null;
       // every tile: title, optional kicker line (who it is for), then the rules; the icon only marks "Eigener Modus"
       // Eisdisco: time of day on the board, music page; a running Eisdisco is just opened again
       const discoTile = () => h('button.tile.tile-disco', {onclick: enterDisco},
@@ -250,16 +252,15 @@ export default {
       if (seniorMain) {
         const main = tile('.tile-main', t('start.tileBev'), lineList(presetLines(seniorMain)), () => applyPreset(seniorMain), null, t('start.kickerSenior'));
         const variants = [...new Set([seniorMain, by.DEB_SENIOR, ...builtIn.filter(p => !GROUPED.has(p.key))].filter(Boolean))];
-        const variantLabel = p => p.key === 'DEB_SENIOR' ? t('start.variantDeb', {minutes: num(p.intermission_minutes)}) : p.key === 'BEV_BAYERNLIGA' ? t('start.variantBev', {minutes: num(p.intermission_minutes)}) : presetLabel(p);
-        tiles.push(variants.length > 1
+        const variantLabel = p => p.key === 'DEB_SENIOR' ? t('start.variantDeb', {minutes: num(p.intermission_minutes)}) : p.key === 'BEV_BAYERNLIGA' ? t('start.variantBev', {minutes: num(p.intermission_minutes)})
+          : FRIENDLY.includes(p.key) ? t('start.variantFriendly', {mode: presetLabel(p), periods: p.periods, minutes: num(p.period_minutes)}) : presetLabel(p);
+        bevTile = (variants.length > 1
           ? h('div.tile-cell.has-chip', main, h('button.btn.tile-chip', {onclick: () => chooser(t('start.variantsTitle'), variants, variantLabel)}, t('start.tileVariants')))
           : main);
       }
       const youth = YOUTH.map(k => by[k]).filter(Boolean);
-      if (youth.length) tiles.push(tile('', t('start.tileYouth'), h('ul.tile-desc', groupedLines(youth, {senior: by.DEB_SENIOR, short: true})), () => chooser(t('start.tileYouth'), youth), null, t('start.tileYouthSub')));
-      const fr = FRIENDLY.map(k => by[k]).filter(Boolean);
-      if (fr.length) tiles.push(tile('', t('start.tileFriendly'), h('ul.tile-desc', groupedLines(fr)), () => (fr.length > 1 ? chooser(t('start.tileFriendly'), fr) : applyPreset(fr[0]))));
-      if (by.HOBBY_2X30) tiles.push(tile('', presetLabel(by.HOBBY_2X30), lineList(presetLines(by.HOBBY_2X30)), () => applyPreset(by.HOBBY_2X30)));
+      if (youth.length) youthTile = (tile('', t('start.tileYouth'), h('ul.tile-desc', groupedLines(youth, {senior: by.DEB_SENIOR, short: true})), () => chooser(t('start.tileYouth'), youth), null, t('start.tileYouthSub')));
+      if (by.HOBBY_2X30) hobbyTile = tile('', presetLabel(by.HOBBY_2X30), lineList(presetLines(by.HOBBY_2X30)), () => applyPreset(by.HOBBY_2X30));
       if (by.TRAINING) {
         // #110: "1 Spielabschnitt" and the typical durations to pick, #163: any other time; the duration also changes later on the Spiel page
         const tp = by.TRAINING;
@@ -276,22 +277,25 @@ export default {
         const own = h('button.btn.training-own', {'aria-label': t('train.own'), title: t('train.own'),
           onclick: () => ownTimeDialog({minutes: Math.round(tp.period_minutes), interval: tp.shift_interval_s, onStart: startTraining})}, icon('stopwatch', 30));
         const lines = presetLines(tp).map((l, i) => (i === 0 ? t('train.periodLine') : l));
-        tiles.push(h('div.tile-cell.training-cell',
+        trainingCell = (h('div.tile-cell.training-cell',
           tile('', t('start.tileTraining'), lineList(lines), () => startTraining(Math.round(tp.period_minutes))),
           h('div.training-minutes', {role: 'group', 'aria-label': t('train.quickMinutes')},
             ...QUICK_MINUTES.map(m => h('button.btn.training-min', {onclick: () => startTraining(m)}, t('train.pickMinutes', {minutes: m}))), own)));
       }
-      custom.forEach(p => tiles.push(tile('.tile-custom', p.label, lineList(presetLines(p)), () => applyPreset(p))));
-      tiles.push(discoTile());
-      tiles.push(freeTile());
-      tiles.push(figureTile());
-      tiles.push(trainingTile());
-      tiles.push(tile('.tile-add', t('start.tileCustom'), t('start.tileCustomSub'), () => ui.navigate('#custom'), 'plus'));
-      grid.dataset.rows = tiles.length <= 6 ? 2 : 3;
+      // issue #193, two columns read row by row: BEV Standard | Nachwuchs, Freier Lauf | Eisdisco, Eiskunstlauf | Hobby, Training | Training
+      // mit Wechselhupe, then the saved own modes and "Eigener Modus" last
+      const tiles = [bevTile, youthTile, freeTile(), discoTile(), figureTile(), hobbyTile, trainingTile(), trainingCell,
+        ...custom.map(p => tile('.tile-custom', p.label, lineList(presetLines(p)), () => applyPreset(p))),
+        tile('.tile-add', t('start.tileCustom'), t('start.tileCustomSub'), () => ui.navigate('#custom'), 'plus')].filter(Boolean);
       grid.replaceChildren(...tiles);
+      // the Eisplan column: one tap starts the slot's mode the way its tile does (the same confirmation)
+      if (gone) return;
+      eis = eisplanColumn({byKey: by, presetLabel, startPreset: applyPreset, startKind: enterMode});
+      view.querySelector('.start-body').append(eis.el);
     })();
 
     return {
+      destroy() { gone = true; if (eis) eis.destroy(); },
       update(s) {
         const kind = s.disco?.active ? s.disco.kind || 'disco' : null;
         backTo = kind ? '#' + kind : '#game';

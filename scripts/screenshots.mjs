@@ -96,10 +96,29 @@ const fakeUpdate = page => page.route(/\/api\/system\/update(\/check)?$/, route 
       notes: 'Fictional release notes for the documentation.'}}),
 }));
 
+// The start page's Eisplan column (issue #193): a fictional plan of today and tomorrow (fictional teams only), built around the time of the shot.
+const fakeEisplan = page => page.route(/\/api\/eisplan\?date=/, route => {
+  const date = new URL(route.request().url()).searchParams.get('date');
+  const iso = min => {
+    const d = new Date(Date.now() + min * 60000);
+    const off = new Intl.DateTimeFormat('en-US', {timeZone: 'Europe/Berlin', timeZoneName: 'longOffset'}).formatToParts(d).find(p => p.type === 'timeZoneName').value.replace('GMT', '') || '+00:00';
+    return d.toLocaleString('sv-SE', {timeZone: 'Europe/Berlin'}).replace(' ', 'T') + off;
+  };
+  const e = (title, from, to, x = {}) => ({title, start: iso(from), end: iso(to), all_day: false, type: 'training', mode_kind: null, mode: null, highlight: false, age_class: null,
+    home: null, away: null, home_text: null, away_text: null, teams: [], faceoff: null, ...x});
+  const g = (title, from, to, cls, mode, home, away) => e(title, from, to, {type: 'game', mode_kind: 'game', mode, highlight: true, age_class: cls, home, away});
+  const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Berlin'}).format(new Date());
+  const entries = date === today
+    ? [g('Spieltermin: U13 EV Nordstadt - EC Südhafen', -20, 70, 'U13', 'DEB_U13', 'EV Nordstadt', 'EC Südhafen'), e('Training U9', 100, 160, {age_class: 'U9'}),
+      e('Publikumslauf', 190, 250, {type: 'public', mode_kind: 'free', highlight: true})]
+    : [g('Spieltermin: U15 EV Nordstadt - EC Südhafen', 1500, 1600, 'U15', 'DEB_U15', 'EV Nordstadt', 'EC Südhafen')];
+  return route.fulfill({contentType: 'application/json', body: JSON.stringify({date, configured: true, covered: true, stale: false, entries})});
+});
+
 // name: file name (without .png); setup: server state before the page opens; hash, query, admin, trainer and saver say how
 // the page is reached; routes: fake some API answers before the page loads; after: a click or two on the opened page (a dialog).
 const SCENES = [
-  {name: 'start', setup: fresh, hash: 'start'},
+  {name: 'start', setup: fresh, hash: 'start', routes: fakeEisplan},
   {name: 'modus', setup: fresh, hash: 'mode'},
   {name: 'pregame', setup: async b => { await fresh(b); await post(b, '/api/pregame', {mode: 'countdown', minutes: 20}); }, hash: 'game'},
   {name: 'spiel', setup: inGame, hash: 'game'},

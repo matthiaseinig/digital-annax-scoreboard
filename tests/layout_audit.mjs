@@ -391,7 +391,7 @@ const TABS = () => {
   }
   // all tabs are equally wide, whatever chips the bar shows (#163); on a narrow phone Home is in the second row and has its own width
   const rows = new Map();
-  for (const tab of document.querySelectorAll('#tabbar .tab')) if (shown(tab)) { const r = R(tab), k = Math.round(r.top); rows.set(k, [...(rows.get(k) || []), r.width]); }
+  for (const tab of document.querySelectorAll('#tabbar .tab:not([data-tab=more])')) if (shown(tab)) { const r = R(tab), k = Math.round(r.top); rows.set(k, [...(rows.get(k) || []), r.width]); }   // Mehr is an icon of its own width (#193)
   for (const w of rows.values()) if (Math.max(...w) - Math.min(...w) > 1) bad.push(`the tabs are not equally wide (${w.map(x => Math.round(x * 10) / 10).join(', ')})`);
   const bar = document.querySelector('#tabbar');
   if (bar.scrollWidth > bar.clientWidth + 1) bad.push(`tab bar scrolls sideways (${bar.scrollWidth} in ${bar.clientWidth})`);
@@ -483,7 +483,7 @@ const BAR_CHECK = ({viewer}) => {
   const bad = [];
   const bar = document.querySelector('#tabbar');
   if (!bar || !shown(bar)) return ['the top bar is missing or hidden'];
-  const need = viewer ? ['#st-clock'] : ['#tab-home', '.tab[data-tab=game]', '.tab[data-tab=sound]', '.tab[data-tab=light]', '.tab[data-tab=mode]', '.tab[data-tab=more]', '.tb-play', '.vol-btn', '.hall-btn', '.g-horn', '#st-clock'];
+  const need = viewer ? ['#st-clock'] : ['#tab-home', '.tab[data-tab=game]', '.tab[data-tab=sound]', '.tab[data-tab=light]', '.tab[data-tab=eisplan]', '.tab[data-tab=mode]', '.tab[data-tab=more]', '.tb-play', '.vol-btn', '.hall-btn', '.g-horn', '#st-clock'];
   for (const sel of need) {
     const e = bar.querySelector(sel);
     if (!e || !shown(e)) { bad.push(`${sel} is missing or hidden in the top bar`); continue; }
@@ -629,7 +629,7 @@ const PHONE_PREGAME = [
 const BAR_SIZES = {'.g-horn': MIN_OTHER, '.hall-btn': MIN_OTHER, '.vol-btn': MIN_OTHER, '.tab': MIN_OTHER};
 const chipScene = (name, {relay = null, tx = true, link = true}) => ({
   id: `top bar chips: ${name}`, hash: '#game', root: '#tabbar', sizes: BAR_SIZES, tabs: true, pill: !!relay, ...(relay ? {relay} : {}), wsDown: !link,
-  barMax: !tx || !link ? 180 : relay ? 172 : 136,   // a phone's bar: 135 px plain (tabs 55 + HUPE 70 + gap and border), a third line for what does not fit
+  barMax: w => (!tx || !link ? (w < 390 ? 183 : 172) : relay ? 172 : (w < 390 ? 160 : 140)),   // a phone's bar: seven tabs (#193) no longer leave room for the clock in the second row: tabs 55 + HUPE and the rest 55 + the clock's line + gaps and border, a third line for what does not fit
   fresh: true, warn: link ? (tx ? null : /TX/) : /Keine Verbindung|No connection/,   // a fresh page load, and the warning chip must really be there (or really not)
   prep: async p => { await reset(p); await post(p, '/api/config', {tx_enabled: tx}); },
 });
@@ -990,8 +990,8 @@ async function main() {
       await page.goto(`${base}/panel#game`);
       await page.waitForSelector('#app[data-role]');
       await post(page, '/api/admin/unlock', {pin: '0000'});                      // the tx_enabled switch is an admin call
-      if (phone) await run(page, `${size.w}x${size.h}`, {id: 'top bar phone', prep: reset, hash: '#game', root: '#tabbar', sizes: BAR_SIZES, tabs: true, maxBar: 136, fresh: true, warn: null});
-      for (const sc of CHIP_SCENES) if (!size.scenes || size.scenes.some(n => sc.id.endsWith(': ' + n))) await run(page, `${size.w}x${size.h}`, {...sc, maxBar: phone ? sc.barMax : undefined});
+      if (phone) await run(page, `${size.w}x${size.h}`, {id: 'top bar phone', prep: reset, hash: '#game', root: '#tabbar', sizes: BAR_SIZES, tabs: true, maxBar: size.w < 390 ? 160 : 140, fresh: true, warn: null});
+      for (const sc of CHIP_SCENES) if (!size.scenes || size.scenes.some(n => sc.id.endsWith(': ' + n))) await run(page, `${size.w}x${size.h}`, {...sc, maxBar: phone ? sc.barMax(size.w) : undefined});
       await post(page, '/api/config', {tx_enabled: true});
       await ctx.close();
     }
@@ -1005,7 +1005,7 @@ async function main() {
         await post(page, '/api/admin/unlock', {pin: '0000'});
         const full = () => page.evaluate(() => {
           const vis = e => e && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0;
-          const labels = [...document.querySelectorAll('#tabbar .tab[data-tab] > span:not(.icon)')];
+          const labels = [...document.querySelectorAll('#tabbar .tab[data-tab]:not([data-tab=more]) > span:not(.icon)')];   // Mehr has no label (#193)
           const warn = document.querySelector('#st-warn > span:not(.icon)');
           return {labels: labels.length, shown: labels.filter(vis).length, warnShown: vis(warn)};
         });

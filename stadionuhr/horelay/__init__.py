@@ -2,7 +2,8 @@
 
 Modules: ``protocol`` (shapes), ``ulid`` (entry ids), ``timesync`` (server offset), ``outbox`` (durable entries),
 ``clockfeed`` (period start and end, clock anchor from the scoreboard), ``session`` (one WebSocket session),
-``service`` (HoRelay: pair, unpair, status, enqueue), ``api`` (HTTP routes).
+``service`` (HoRelay: pair, unpair, status, enqueue), ``api`` (HTTP routes), ``device`` and ``device_api`` (the one-time
+enrollment as a hockey-online device and "Gerät abmelden", issue #194).
 """
 
 from .service import HoRelay, RelayError

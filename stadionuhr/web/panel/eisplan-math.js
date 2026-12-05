@@ -47,3 +47,33 @@ export function offerPlan(entry, s, pristine) {
   const changes = wanted.filter(c => c.kind === 'preset' ? s.preset !== c.key : c.kind === 'team' ? (s[c.side]?.name || '') !== c.name : true);
   return changes.length ? {ok: true, reason: null, changes} : {ok: false, reason: 'same', changes: []};
 }
+
+/** The slots of the Start page's Eisplan column (issue #193): what of today has not ended yet (the running one first, as the feed
+ * orders it) merged with tomorrow's entries, sorted by start, at most ``limit``. ``today`` / ``tomorrow`` are the day answers of /api/eisplan
+ * (``entries``) or null; ``todayIso`` is Berlin's date ("YYYY-MM-DD"). An entry that overlaps midnight is in both answers and listed
+ * once (same start and title). Each slot is ``{entry, day: 'today' | 'tomorrow', current}``, the day being the one the entry
+ * STARTS on (an entry that began before today counts as today). */
+export function startSlots(today, tomorrow, nowMs, limit = 8, todayIso = null) {
+  const seen = new Set(), out = [];
+  const add = (entry, keep) => {
+    const key = entry.start + '|' + entry.title;
+    if (seen.has(key) || !keep) return;
+    seen.add(key);
+    const startDay = String(entry.start).slice(0, 10);
+    const day = todayIso && startDay > todayIso ? 'tomorrow' : 'today';
+    out.push({entry, day, current: Date.parse(entry.start) <= nowMs});
+  };
+  for (const e of today?.entries || []) add(e, Date.parse(e.end) > nowMs);
+  for (const e of tomorrow?.entries || []) add(e, true);
+  // by absolute start (the feed's order is not trusted, today's and tomorrow's answers are merged): a running slot starts earliest, a tomorrow slot never precedes a today slot
+  return out.map((x, i) => [x, i]).sort((a, b) => Date.parse(a[0].entry.start) - Date.parse(b[0].entry.start) || a[1] - b[1]).map(x => x[0]).slice(0, limit);
+}
+
+/** What a tap on a slot starts, from the entry's suggested mode (the one "Übernehmen" would set, server side classify.py):
+ * ``{kind: 'preset', preset}`` for a game mode this clock has (``byKey``: preset key to preset), ``{kind: 'disco' | 'free' | 'figure'}``
+ * for a music mode, or null (the slot suggests no mode, or one this clock does not have: no start button). */
+export function slotStart(entry, byKey) {
+  if (entry.mode_kind === 'game' && entry.mode) return byKey[entry.mode] ? {kind: 'preset', preset: byKey[entry.mode]} : null;
+  if (entry.mode_kind === 'disco' || entry.mode_kind === 'free' || entry.mode_kind === 'figure') return {kind: entry.mode_kind};
+  return null;
+}

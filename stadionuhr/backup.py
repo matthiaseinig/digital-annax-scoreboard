@@ -12,7 +12,8 @@ level, stoppage delay, volume), ``music-sync.json`` (the ids the music sync made
 Secret sections of config.json are exactly the top-level sections listed in ``SECRET_TOP`` (the admin PIN hash, the
 API token hashes, paired devices with their token hashes, the password of the hall light's Shelly relay, the hash of its
 webhook secret, the private Eisplan feed address, the hockeydata API key ``hd_key`` (an older bundle's ``hockeydata_key``
-is restored as ``hd_key``), the hockey-online relay link with its pi token (``ho_relay``, stadionuhr/horelay), and names
+is restored as ``hd_key``), the hockey-online relay link with its pi token (``ho_relay``, stadionuhr/horelay), the
+hockey-online device enrollment with its device token (``ho_device``, stadionuhr/horelay/device.py), and names
 reserved for override codes; nothing else is
 secret, whatever its name or its values say (a preset named "Salt Lake Cup" is configuration). A section that holds a secret field must be listed
 here by name. They are exported only with ``secrets=1`` plus the confirmation, and
@@ -78,7 +79,8 @@ MAX_AUTO_BACKUPS = 10
 AUDIO_EXT = ("mp3", "ogg", "wav", "m4a", "flac")
 # the only secret sections of config.json (an allowlist: never guessed from field names or values)
 SECRET_TOP = frozenset({"pin", "api_tokens", "devices", "override", "eismeister_link", "override_code", "override_pin", "hd_key",
-                        "hockeydata_key", "shelly_pass", "shelly_hook", "eisplan", "ho_relay"})
+                        "hockeydata_key", "shelly_pass", "shelly_hook", "eisplan", "ho_relay",
+                        "ho_device"})
 SHELLY_SECRET = "shelly_pass"     # the hall light relay's password (lights/shelly.py SECRET_KEY)
 # not secret, but security relevant (the host of the pairing link): applied only by a restore from the admin area
 SESSION_TOP = frozenset({"public_url"})
@@ -471,6 +473,15 @@ def _config_model():
         paired_at: str = Field(max_length=40)
         gen: str = Field(pattern=r"^[0-9a-f]{1,32}$")
         ending: StrictBool = None                                                  # type: ignore[assignment]
+
+    class HoDeviceRec(Strict):              # the hockey-online device enrollment (stadionuhr/horelay/device.py)
+        device_id: str = Field(pattern=r"^[A-Za-z0-9_-]{22}$")
+        token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+        venue: Annotated[list[Annotated[str, Field(min_length=1, max_length=100)]], Field(min_length=1, max_length=4)]
+        label: str = Field(min_length=1, max_length=60)
+        base: str = Field(max_length=200, pattern=r"^https?://\S+$")
+        enrolled_at: str = Field(max_length=40)
+
     class HoLeague(Strict):
         id: StrictInt = Field(ge=1, le=999_999_999)
         label: str = Field("", max_length=80)
@@ -506,6 +517,7 @@ def _config_model():
         shelly_hook: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] = None   # type: ignore[assignment]  # its webhook (hash)
         eisplan: EisplanRec = None                                                 # type: ignore[assignment]
         ho_relay: HoRelayRec = None                                                # type: ignore[assignment]
+        ho_device: HoDeviceRec = None                                              # type: ignore[assignment]
         mode_memory: Annotated[dict[Annotated[str, Field(pattern=modememory.KEY_PATTERN)], ModeMemoryRec],
                                Field(max_length=modememory.MAX_MODES)] = None          # type: ignore[assignment]
         ho_venue: HoVenueRec = None                                                # type: ignore[assignment]

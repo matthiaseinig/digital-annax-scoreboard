@@ -139,7 +139,7 @@ p { margin: 0 0 8px; }
 
 /* ---- tab bar ---- */
 .tabbar {
-  display: grid; grid-template-columns: repeat(6, minmax(var(--tab-min, min-content), 1fr)) minmax(0, auto); gap: 4px; align-items: stretch;   /* six equal tabs (#163): none is narrower than the widest icon and label, measured by app.js fitBar (--tab-min); the status area gives way (the chips shrink) */
+  display: grid; grid-template-columns: repeat(6, minmax(var(--tab-min, min-content), 1fr)) minmax(var(--tap-min, 55px), max-content) minmax(0, auto); gap: 4px; align-items: stretch;   /* six equal tabs (#163, #193: Start, Spiel, Musik, Licht, Eisplan, Modus): none is narrower than the widest icon and label, measured by app.js fitBar (--tab-min); Mehr is an icon-only button of its own width; the status area gives way (the chips shrink) */
   padding: 0 var(--pad); background: var(--surface); border-bottom: 2px solid var(--boards); box-shadow: var(--shadow-2);
 }
 .tab {
@@ -174,6 +174,9 @@ p { margin: 0 0 8px; }
 .chip-bad { background: var(--boards-yellow); color: var(--on-boards-yellow); }
 /* the warning chip keeps its text wherever it fits (all warnings share one icon, the text says which): app.js fitBar measures the bar and
    sets "warn-short" when the text does not fit, after the tab labels (tests/layout_audit.mjs, scenes "top bar chips") */
+.chip-warn .warn-brief { display: none; }
+.app.warn-brief .chip-warn .warn-long { display: none; }
+.app.warn-brief .chip-warn .warn-brief { display: inline; }
 .app.warn-short .chip-warn span:not(.icon) { display: none; }
 /* the tab labels give way when the bar overflows (app.js fitBar sets "tabs-short"); up to 900 px they are always off (the label is the aria-label) */
 .app.tabs-short .tab span:not(.icon) { display: none; }
@@ -2441,6 +2444,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 @media (max-width: 900px) { .page-head .shutdown-btn:not([hidden]) { display: inline-flex; min-width: var(--tap-crit); min-height: var(--tap-crit); } #tabbar .shutdown-btn { display: none; } }
 /* a bar that is still too full after the labels went (app.js fitBar sets "bar-tight": relay and warning chips at once) drops play/pause and the shutdown button, which the Start header then carries; a phone under 390 px drops play/pause (no room in its second row) */
 .app.bar-tight #tabbar .tb-play, .app.bar-tight #tabbar .shutdown-btn { display: none; }
+.app.bar-minimal #tabbar .hall-btn { display: none; }   /* the last resort of the fit (app.js fitBar, #193) */
 .app.bar-tight .page-head .shutdown-btn:not([hidden]) { display: inline-flex; min-width: var(--tap-crit); min-height: var(--tap-crit); }
 @media (max-width: 389px) and (orientation: portrait) { #tabbar .tb-play { display: none; } }
 .hold-btn { position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; }
@@ -2826,3 +2830,37 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .lib-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .lib-title .lib-name { flex: 1 1 auto; }
 .lib-row.lib-head > span:first-child { padding-left: calc(var(--cv-sm) + 10px); }
+
+/* ---- Start page (issue #193): two columns of mode tiles, the Eisplan as a third column; Mehr is an icon-only button ---- */
+.tab[data-tab="more"] > span:not(.icon) { display: none; }
+.start-body { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--gap); min-height: 0; }
+.start-body > .tile-grid-start { flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(150px, auto); align-content: start; }   /* tile rows keep their own height (no stretch from the Eisplan column) */
+.start-body { align-items: start; }
+.start-eisplan { position: sticky; top: 0; max-height: calc(100dvh - var(--tabbar) - 2 * var(--gap)); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--tap-gap); min-width: 0; padding: clamp(10px, 2vh, 18px); border: 2px solid var(--border-soft); border-radius: var(--radius-rink);
+  background: var(--surface); box-shadow: var(--shadow-2); }
+.start-eis-title { margin: 0; font: 900 clamp(1.3rem, 3.6vh, 1.8rem) / 1.05 var(--font-display); }
+.eis-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--tap-gap); }
+.eis-slot { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px; align-items: center; padding: 8px 10px; border: 2px solid var(--border-soft); border-radius: var(--radius-rink); background: var(--surface-sunk); }
+.eis-slot.is-current { border-color: var(--boards-yellow); background: var(--frost); }
+.eis-time { grid-column: 1 / -1; font-weight: 800; font-variant-numeric: tabular-nums; }
+.eis-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.eis-head { display: flex; flex-wrap: wrap; gap: 6px; }
+.eis-title { overflow-wrap: anywhere; }
+.eis-teams { font-weight: 700; }
+.eis-start { gap: 6px; min-width: var(--tap-crit); min-height: var(--tap-crit); padding: 0 12px; font-weight: 800; }
+.eis-mode { font: 700 0.9rem / 1.2 var(--font-body); letter-spacing: 0; text-transform: none; }
+.eis-hint { margin: 0; }
+@media (max-height: 560px) { .start-eisplan { padding: 8px; } .eis-slot { padding: 6px 8px; } .eis-title, .eis-mode { font-size: 0.85rem; } }
+@media (max-width: 600px) and (orientation: portrait) {
+  .tabbar { padding-inline: 2px; } .tab-clock { min-width: 2.2em; font-size: 1.45rem; }   /* the second row holds Mehr, play, volume, hall light, HUPE and the clock at 390 px */
+  .tab[data-tab="more"] { order: 1; flex: none; }   /* seven tabs do not fit one row at 55 px: Mehr leads the second row, with the status controls */
+  .start-body { grid-template-columns: minmax(0, 1fr); }
+  .start-eisplan { position: static; max-height: none; overflow: visible; }
+  .start-body > .tile-grid-start { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
+}
+.page-eisplan .epl-list { max-height: none; overflow: visible; }
+/* seven tabs (#193): the labels keep fitting at 1280 px with one chip in the status area: a little less air inside a tab */
+@media (min-width: 901px) { .tab { padding: 0 6px; gap: 4px; } }
+/* seven tabs (#193) at 800 px: with one warning chip play/pause stays in the bar; a little less air at the bar's edges and around the clock */
+@media (max-width: 900px) and (min-width: 601px) { .tabbar { padding-inline: 2px; } .tab-status { padding-left: 0; } .tab-clock { min-width: 2.2em; font-size: 1.35rem; } }
+@media (max-width: 900px) { .app.warn-brief .chip-warn .warn-brief { display: none; } }   /* up to 900 px the warning is its icon (the label is the aria-label) */

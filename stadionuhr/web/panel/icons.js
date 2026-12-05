@@ -25,6 +25,7 @@ const P = {
   volume3: '<path d="M3 10v4h3l5 4V6L6 10z"/><path class="arc" d="M15.5 9a4 4 0 0 1 0 6"/><path class="arc" d="M18.2 6.6a7.4 7.4 0 0 1 0 10.8"/><path class="arc" d="M20.9 4.2a11 11 0 0 1 0 15.6"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   mode: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   more: '<circle cx="5.5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor"/>',
   back: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
   lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',

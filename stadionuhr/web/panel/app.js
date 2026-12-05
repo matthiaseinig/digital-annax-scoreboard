@@ -20,6 +20,7 @@ import {lightAdminPage} from './admin-light.js';
 import disco, {figure, free, modeHash, training} from './disco.js';
 import {commandsPage} from './commands.js';
 import eismeister from './eismeister.js';
+import eisplan from './eisplan.js';
 import {experimentalPage} from './experimental.js';
 import {godPage} from './god.js';
 import {icon} from './icons.js';
@@ -91,6 +92,7 @@ const ROUTES = {
   penalties: {page: penalties, tab: null},   // no tab: reached from the Spiel page
   sound: {page: sound, tab: 'sound'},
   light: {page: light, tab: 'light'},
+  eisplan: {page: eisplan, tab: 'eisplan'},   // the Eisplan tab after Licht (#193)
   disco: {page: disco, tab: null},
   free: {page: free, tab: null},
   figure: {page: figure, tab: null},
@@ -306,7 +308,8 @@ function renderStatus() {
   warn.hidden = !p.length;
   if (p.length) {
     const text = t({link: 'status.warnOffline', tx: 'status.warnTx', nosend: 'status.warnNoSend'}[p[0]]);
-    warn.replaceChildren(icon('signal', 18), h('span', text));
+    const brief = t({link: 'status.warnOfflineShort', tx: 'status.warnTxShort', nosend: 'status.warnNoSendShort'}[p[0]]);
+    warn.replaceChildren(icon('signal', 18), h('span.warn-long', text), h('span.warn-brief', brief));   // the short form shows when the bar is tight (fitBar "warn-brief")
     warn.setAttribute('aria-label', text);   // the text is hidden on a narrow bar: the icon alone has no name
     warn.onclick = () => { statusDialog = openDialog({title: t('status.dialogTitle'), className: 'dialog-small', body: statusBody, onClose: () => { statusDialog = null; }}); };
   } else {
@@ -345,7 +348,7 @@ function fitBar() {
     const key = [innerWidth, innerHeight, bar.clientWidth, warn && $('#st-warn').textContent, relay && relay.textContent, $('#st-clock').textContent, session.language, status.querySelectorAll(':scope > :not([hidden])').length].join('|');
     if (key === fitKey) return;
     fitKey = key;
-    app.classList.remove('tabs-short', 'warn-short', 'bar-tight', 'relay-short');
+    app.classList.remove('tabs-short', 'warn-short', 'warn-brief', 'bar-tight', 'bar-minimal', 'relay-short');
     const equalTabs = () => bar.style.setProperty('--tab-min', Math.ceil(Math.max(55, ...[...bar.querySelectorAll('.tab')].map(tabNeeds))) + 'px');
     equalTabs();
     const overflows = () => {
@@ -353,11 +356,16 @@ function fitBar() {
       return bar.scrollWidth > bar.clientWidth + 1 || status.scrollWidth > status.clientWidth + 1 || c.right > innerWidth + 0.5
         || [...bar.querySelectorAll('.tab')].some(b => b.offsetWidth && b.offsetWidth < 55);   // Home is a tab like the others (#105)
     };
+    // the order of the fit (issue #193): the chips compress first (the warning to icon and a short word, the relay chip to its dot and "HO", the
+    // warning to its icon alone), only then the tab labels go to icons, and only after that controls leave the bar
     const cut = warn && relay && relay.scrollWidth > relay.clientWidth + 1;
-    if (cut) app.classList.add('warn-short');
-    if (overflows()) { app.classList.add('tabs-short'); equalTabs(); }
+    if (cut) app.classList.add('warn-brief');
+    if (overflows()) { app.classList.add('warn-brief', 'relay-short'); }
     if (warn && overflows()) app.classList.add('warn-short');
-    if (overflows()) app.classList.add('bar-tight');   // last: play/pause and the shutdown button leave the bar (panel.css)
+    if (overflows()) { app.classList.add('tabs-short'); equalTabs(); }
+    if (overflows()) app.classList.add('bar-minimal');   // then controls (seven tabs, #193): first the hall light button (the Licht page has it) ...
+    if (overflows()) app.classList.add('bar-tight');   // ... last play/pause and the shutdown button (panel.css)
+
     const line = relay && relay.querySelector('.horelay-text');
     if (line && line.clientWidth && line.clientWidth < 60 && line.scrollWidth > line.clientWidth) app.classList.add('relay-short');   // "H…" says nothing: the dot and "HO", as on a narrow bar
   });
@@ -403,11 +411,13 @@ document.addEventListener('contextmenu', e => { if (!e.target.closest('input, te
 document.addEventListener('dblclick', e => e.preventDefault(), {passive: false});
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeTopDialog(); });
 $$('#tabbar .tab').forEach(b => b.addEventListener('click', () => ui.navigate('#' + b.dataset.tab)));
-$$('#tabbar .tab').forEach(b => b.prepend(icon({start: 'home', game: 'clock', sound: 'speaker', light: 'bulb', mode: 'mode', more: 'more'}[b.dataset.tab], 22)));
+$$('#tabbar .tab').forEach(b => b.prepend(icon({start: 'home', game: 'clock', sound: 'speaker', light: 'bulb', eisplan: 'calendar', mode: 'mode', more: 'more'}[b.dataset.tab], 22)));
 $$('#tabbar .tab-icon').forEach(x => x.remove());
 // at 900 px and narrower the tabs show their icon only (panel.css): the label is then the accessible name
 function labelTabs() {
   $$('#tabbar .tab[data-tab]:not(.tab-home)').forEach(b => b.setAttribute('aria-label', t('tab.' + b.dataset.tab)));
+  const more = $('#tabbar .tab[data-tab=more]');   // icon only (#193): the label is the accessible name and the tooltip
+  if (more) more.title = t('tab.more');
   homeBtn.setAttribute('aria-label', t('tab.home'));
 }
 

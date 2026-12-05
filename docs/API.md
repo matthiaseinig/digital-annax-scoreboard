@@ -299,6 +299,20 @@ While paired it sends the P1 journal's period start and end entries (with the jo
 | POST | `/api/ho/relay/unpair` | operator login (403 for an API token), same origin | "Stadionuhr trennen": the status plus `end_confirmed` / `end_pending` (offline: sent once reachable); a link the relay never answered, or one parked as `wrong_link`, is dropped locally (both false) |
 | GET | `/api/ho/relay/status` | operator | `state` (unpaired, connecting, online, offline, ending, ended, wrong_link: three welcomes named another link, no more connects until paired again or unpaired; the token stays), `pending` (entries not delivered yet), scorekeeper online, mode, clock sync, entries with their state. Never the token |
 
+### hockey-online device enrollment (stadionuhr/horelay/device.py, issue #194)
+
+The StadionUhr enrolled once as a hockey-online device (hockey-online tk-relay-protocol section 9.3, D151): the one-time
+enrollment code of the operator's script is redeemed with `POST /api/tk/v1/devices/enroll`; the device token is stored in
+`config.json` section `ho_device` (mode 0600, a backup secret), never logged and never returned. "Gerät abmelden" calls
+`DELETE /api/tk/v1/devices/self`. Failures answer `{"detail": {"code", "message"}}` with fixed texts that never quote the
+code or the token.
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/ho/device` | admin (a token may read it) | `{enrolled, label, venue: [..], enrolled_at}`: the owner's label and the venue names from hockey-online's answer. Never the token or the device id |
+| POST | `/api/ho/device/enroll` | admin session (PIN; 403 for an API token), same origin | `{code}` (16 characters, `XXXX-XXXX-XXXX-XXXX`, at most 1 KB of JSON; the Pi sends no label, hockey-online keeps the owner's); answers the status. 422 `bad_code`/`bad_body`, 404 `code_unknown` (hockey-online's one answer for a wrong, used, expired or revoked code), 409 `already_enrolled`, 429 `rate_limited` (hockey-online's budgets, or 5 attempts a minute and 20 an hour on this Pi; `Retry-After`), 502 `bad_answer` (a 201 that does not fit), 503 `maybe_used` (sent, no answer: a lost 201 cannot be repeated, ask for a new code), `unreachable` (never sent), `offers_off`, `unavailable` |
+| POST | `/api/ho/device/revoke` | admin session (PIN; 403 for an API token), same origin | "Gerät abmelden": no body, or `{"local_only": true}` to drop the token here without asking hockey-online. The status plus `revoked`: `server` (204), `already` (401 `unauthorized`: unknown or revoked there already, final), `local`, or null (nothing enrolled). Any other failure keeps the token: 503 `unreachable`/`offers_off`/`unavailable`/`base_not_allowed`, 429 `rate_limited` |
+
 ### hockeydata key (stadionuhr/api_hdkey.py)
 
 The API key of the team search. Precedence: the key set in Admin > System, else the environment variable
@@ -350,8 +364,8 @@ modes are part of `config.json`.
 **Secrets** are never exported by default. They are exactly the listed top-level sections of `config.json`: `pin` (the
 admin PIN hash), `api_tokens` (token hashes), `devices` (paired devices with their token hashes), and the reserved
 names `override`, `override_code`, `override_pin`, plus `hd_key` (the hockeydata key set in Admin; an older
-`hockeydata_key` is restored as `hd_key`), `shelly_pass`, `eisplan` and `ho_relay` (the hockey-online relay link with its
-pi token). Nothing else is secret, whatever its
+`hockeydata_key` is restored as `hd_key`), `shelly_pass`, `eisplan`, `ho_relay` (the hockey-online relay link with its
+pi token) and `ho_device` (the hockey-online device enrollment with its device token). Nothing else is secret, whatever its
 name or content says: custom modes named "Salt Lake Cup", "Token Turnier" or "Hash" are normal configuration and are
 exported and restored like any other mode (also as `default_preset`). Spotify
 credentials, a hockeydata key from the environment variable or the code, and `game.json` (the running game) are never part of a backup.

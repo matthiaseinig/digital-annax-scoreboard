@@ -428,6 +428,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                trusted_hosts: set[str] | frozenset[str] | None = None, sound=None,
                crest_fetch: Callable[[str], bytes] | None = None, hd_http: Callable | None = None,
                hd_key: str | None = None, lights=None, ho_relay_kw: dict | None = None,
+               ho_device_kw: dict | None = None,
                ho_http: Callable | None = None, network=None, display: DisplayPower | None = None,
                rotation: DisplayRotation | None = None) -> FastAPI:
     """``pin``: initial admin PIN, used only if the config has none yet (default 0000).
@@ -444,6 +445,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     ``ho_relay_kw``: keyword arguments of the hockey-online relay link (stadionuhr/horelay, HoRelay: base, timings; tests
     point it at a fake relay). It shares this config and board, touches the network and runs its thread only while
     paired.
+    ``ho_device_kw``: keyword arguments of the hockey-online device enrollment (stadionuhr/horelay/device.py, HoDevice:
+    base, send, limits; tests point it at a fake). It touches the network only on an enroll or a revoke.
     ``ho_http``: transport of the hockey-online reads (stadionuhr/ho/client.py; tests pass tests/ho_fakes.FakeHo).
     ``network``: a NetPin for the static IP address (stadionuhr/netpin.py); default: the root helper on Linux, a
     simulation elsewhere (``serve --mock`` passes the simulation).
@@ -3110,6 +3113,11 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     from .horelay.api import install as install_ho_relay
     install_ho_relay(app, ho_relay, auth)
     app.state.ho_relay = ho_relay
+    from .horelay.device import HoDevice
+    from .horelay.device_api import install as install_ho_device
+    ho_device = HoDevice(config, **(ho_device_kw or {}))
+    install_ho_device(app, ho_device, auth)        # Admin > System, "HockeyOnline-Gerät" (issue #194)
+    app.state.ho_device = ho_device
     from .api_netpin import install as install_netpin
     from .netpin import NetPin
     install_netpin(app, network or NetPin.for_platform(), auth, clock_running=lambda: board.clock.running)

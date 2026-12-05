@@ -75,7 +75,7 @@ async function hallInk(page) {
   }, {png, w: r.w, h: r.h, ox: r.l - at.x, oy: r.t - at.y});
 }
 
-/** The bar in every state of its chips (#163): the six tabs are equally wide, no label is cut, the buttons keep their air, the icon is
+/** The bar in every state of its chips (#163): the six labelled tabs are equally wide (Mehr is an icon of its own width, #193), no label is cut, the buttons keep their air, the icon is
  * centred, and the shutdown button stays right of the clock at 1280x800, also with the hall light, a warning and the relay chip. */
 async function states(browser, base) {
   const RELAY = {paired: true, state: 'online', link: 'AbCd', since: null, peer: true, peer_offline: false, mode: 'live', error: null, retry_in_s: null, ended: null, clock_sync: 'ok', rtt_ms: 40, anchor_rev: 3, pending: 0, entries: []};
@@ -98,20 +98,63 @@ async function states(browser, base) {
         const R = e => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width}; };
         const vis = s => { const e = document.querySelector(s); return !!e && !e.hidden && e.getClientRects().length > 0; };
         return {warn: vis('#st-warn'), relay: vis('.horelay-status'), on: document.querySelector('#tabbar .hall-btn').classList.contains('is-on'),
-          tabs: [...document.querySelectorAll('#tabbar .tab')].map(e => ({w: R(e).w, cut: e.scrollWidth > e.clientWidth + 1, label: !!e.querySelector('span:not(.icon)').getClientRects().length})),
+          tabs: [...document.querySelectorAll('#tabbar .tab:not([data-tab=more])')].map(e => ({w: R(e).w, cut: e.scrollWidth > e.clientWidth + 1, label: !!e.querySelector('span:not(.icon)').getClientRects().length})),
           bar: R(document.querySelector('#tabbar')), clock: R(document.querySelector('#st-clock')), off: vis('#tabbar .shutdown-btn') && R(document.querySelector('#tabbar .shutdown-btn')),
           buttons: [...document.querySelectorAll('#tabbar .tab-status button')].filter(e => e.id !== 'st-warn' && e.getClientRects().length).map(R)};
       });
       check(m.warn === name.includes('warn') && m.relay === name.includes('relay') && m.on === name.includes('hall'), tag + 'the state is the one to measure');
       const w = m.tabs.map(x => Math.round(x.w * 10) / 10);
       check(Math.max(...w) - Math.min(...w) <= 1, tag + `the tabs are equally wide (${w.join(', ')})`);
-      check(m.tabs.every(x => x.label && !x.cut), tag + 'every tab shows its whole label');
+      // seven tabs (#193): with one chip (a warning, or the relay chip) every tab keeps its whole label, as before; with two chips (warning and relay)
+      // the labels may give way to the icons (the bar's own fallback, app.js fitBar "tabs-short"), every tab then keeping 55 px and its aria-label
+      const two = name.includes('warn') && name.includes('relay');
+      const named = await page.evaluate(() => [...document.querySelectorAll('#tabbar .tab[data-tab]:not(.tab-home)')].every(e => !!e.getAttribute('aria-label')));
+      check(m.tabs.every(x => !x.cut && (x.label || (two && x.w >= 54.5))) && (named || !two), tag + (two ? 'every tab shows its label, or only its icon and keeps its name' : 'every tab shows its whole label'));
+      if (!two) check(await page.evaluate(() => !document.querySelector('#app').classList.contains('relay-short')), tag + 'the relay chip keeps its full text');
       check(!!m.off && m.off.l >= m.clock.r && m.off.r <= 1280, tag + 'the shutdown button is in the bar, right of the clock');
       const air = Math.min(...m.buttons.flatMap(b => [b.t - m.bar.t, m.bar.b - 2 - b.b]));
       check(m.buttons.length >= 4 && air >= AIR, tag + `at least ${AIR} px of air above and below the buttons (${Math.round(air * 10) / 10})`);
       const ink = await hallInk(page);
       check(Math.abs(ink.dx) <= 0.75 && Math.abs(ink.dy) <= 0.75, tag + `the hall light icon is centred in the button (${ink.dx} / ${ink.dy} px off; air ${ink.left} ${ink.top} ${ink.right} ${ink.bottom})`);
       if (SHOTS) await page.screenshot({path: path.join(SHOTS, `state-${language}-${name}.png`), clip: {x: 0, y: 0, width: 1280, height: 90}});
+      await ctx.close();
+    }
+  }
+  await fetch(base + '/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({language: lang0})});
+}
+
+/** Every single chip kind (Keine Verbindung, TX aus, the relay chip) with the hall light on and off, de and en, at 1280x800 and 800x480 (issue #193, the order of the
+ * fit: the chips compress first, then the tab labels go to icons, then controls leave): at 1280 every tab keeps its label, at both sizes play/pause stays
+ * in the bar, the bar does not overflow and the clock lies in the window. */
+async function singleChips(browser, base) {
+  const RELAY = {paired: true, state: 'online', link: 'AbCd', since: null, peer: true, peer_offline: false, mode: 'live', error: null, retry_in_s: null, ended: null, clock_sync: 'weak', rtt_ms: 900, anchor_rev: 3, pending: 2, entries: []};
+  const lang0 = (await (await fetch(base + '/api/session')).json()).language || 'de';
+  for (const language of ['de', 'en']) {
+    await fetch(base + '/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({language})});
+    for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) for (const kind of ['offline', 'tx', 'relay']) for (const hall of [true, false]) {
+      const tag = `${size.w}x${size.h} ${language} chip ${kind}, hall light ${hall ? 'on' : 'off'}: `;
+      const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, deviceScaleFactor: 1, colorScheme: 'dark'});
+      const page = await ctx.newPage();
+      await page.routeWebSocket(/\/ws$/, ws => { const server = ws.connectToServer(); let first = true; server.onMessage(m => { if (first) { first = false; ws.send(m); if (kind === 'offline') setTimeout(() => ws.close(), 400); } }); });
+      await page.route('**/api/light/hall', r => r.abort());
+      await page.route('**/api/ho/relay/status', r => r.fulfill({json: kind === 'relay' ? RELAY : {state: 'unpaired'}}));
+      await page.goto(`${base}/panel#start`);
+      await page.waitForSelector('#tabbar .vol-btn');
+      const st = await (await page.request.get(`${base}/api/state`)).json();
+      await setState(page, {hall_light: {configured: true, state: hall ? 'on' : 'off', live: true}, ...(kind === 'tx' ? {link: {...st.link, tx_enabled: false}} : {})});
+      await page.waitForTimeout(1200);
+      const m = await page.evaluate(() => {
+        const vis = e => !!e && !e.hidden && e.getClientRects().length > 0;
+        const b = document.querySelector('#tabbar');
+        return {warn: vis(document.querySelector('#st-warn')), relay: vis(document.querySelector('.horelay-status')), play: vis(document.querySelector('#tabbar .tb-play')),
+          labels: [...document.querySelectorAll('#tabbar .tab[data-tab]:not([data-tab=more])')].map(e => !!e.querySelector('span:not(.icon)').getClientRects().length),
+          overflow: b.scrollWidth > b.clientWidth + 1, clockR: document.querySelector('#st-clock').getBoundingClientRect().right, cls: document.querySelector('#app').className};
+      });
+      check(kind === 'relay' ? m.relay : m.warn, tag + 'the chip is shown');
+      if (size.w === 1280) check(m.labels.every(Boolean), tag + `every tab keeps its label (${m.cls})`);
+      check(m.play, tag + `play/pause stays in the bar (${m.cls})`);
+      check(!m.overflow && m.clockR <= size.w + 0.5, tag + 'the bar fits, the clock is in the window');
+      if (SHOTS && size.w === 1280 && language === 'de' && hall && kind === 'offline') await page.screenshot({path: path.join(SHOTS, 'bar-offline-hall-1280x800.png')});
       await ctx.close();
     }
   }
@@ -162,7 +205,7 @@ async function run(browser, base, size) {
     const c = getComputedStyle(e);
     return {tab: e.dataset.tab, active: e.classList.contains('active'), radius: c.borderRadius, border: c.borderTopWidth + '/' + c.borderBottomWidth, bg: c.backgroundColor, shadow: c.boxShadow, w: e.getBoundingClientRect().width};
   }));
-  check(tabs.length === 6, tag + 'six tabs (Home and five)');
+  check(tabs.length === 7, tag + 'seven tabs (Home, five and the icon-only Mehr)');
   check(tabs.every(x => x.radius === '0px' && x.border === '0px/0px' && x.bg === 'rgba(0, 0, 0, 0)'), tag + 'tabs have no corners, no border, no box');
   const act = tabs.filter(x => x.active);
   check(act.length === 1 && /inset/.test(act[0].shadow) && !/rgba\(0, 0, 0, 0\)/.test(act[0].shadow), tag + 'the active tab has a bottom line');
@@ -516,6 +559,7 @@ async function main() {
     if (SHOTS) fs.mkdirSync(SHOTS, {recursive: true});
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) await run(browser, base, size);
     await states(browser, base);
+    await singleChips(browser, base);
     if (SHOTS) await phoneShots(browser, base);
   } catch (e) {
     failures.push(String(e && e.stack || e));

@@ -35,7 +35,7 @@ The top bar is on every screen except the screensaver:
 
 * **Start** (far left or right, with a door symbol): back to the start page. It never ends or resets the game, and it is locked
   while the game clock runs.
-* The tabs **Spiel** (game), **Musik** (music), **Licht** (light), **Modus** (mode) and **Mehr** (more). While a game is on (also in an intermission) the
+* The tabs **Spiel** (game), **Musik** (music), **Licht** (light), **Eisplan** (ice schedule: the full day view, one day at a time, with the day buttons), **Modus** (mode) and, as an icon only (three dots), **Mehr** (more; its name is the tooltip and the accessible label). While a game is on (also in an intermission) the
   **Spiel** tab is highlighted on every page, with a small running dot, so the way back to the game is obvious.
 * On wider layouts (as in the Admin screenshots): a play or pause button for the music, the volume button, the light state, the
   **HUPE** (horn) button, the time of day, and the power button (restart or shut down).
@@ -48,11 +48,17 @@ A device that is not paired is a viewer: it sees only the live board and the clo
 
 ![Start page](screenshots/start.png)
 
-Where every evening begins: pick **what the board does**. The tiles are the game modes **BEV Standard** (seniors, Bayernliga: 3 x 20 minutes,
-stoppage time, 18 minutes break, one timeout of 30 s per team; **Varianten** opens the variants, including DEB seniors with a 15 minute break), **Nachwuchs** (youth),
-**Freundschaftsspiel** (friendly), **Hobby 2x30** and **Training mit Wechselhupe** (training with a shift horn), and the music
-modes **Eisdisco**, **Freier Lauf** (public skating), **Eiskunstlauf** (figure skating) and **Training**. A game mode opens the
-[pregame](#pregame); a music mode opens its [music page](#ice-disco-and-the-ice-master-page). At the top: the Shelly hall light
+Where every evening begins: pick **what the board does**. Two columns of mode tiles on the left, the Eisplan as a third column on the right.
+The tiles read row by row: **BEV Standard** (seniors, Bayernliga: 3 x 20 minutes, stoppage time, 18 minutes break, one timeout of 30 s per team;
+**Varianten** opens the variants: DEB seniors with a 15 minute break and the two friendlies, **Freundschaftsspiel** 3 x 20 and **Freundschaftsspiel kurz** 3 x 15)
+and **Nachwuchs** (youth); **Freier Lauf** (public skating) and **Eisdisco**; **Eiskunstlauf** (figure skating) and **Hobby 2x30**; **Training**
+(music only) and **Training mit Wechselhupe** (training with a shift horn); then your saved own modes and **Eigener Modus** (own mode). A game mode opens the
+[pregame](#pregame); a music mode opens its [music page](#ice-disco-and-the-ice-master-page).
+
+The **Eisplan** column lists what is still to come today and tomorrow's slots, each with time, title and age group, the running slot marked.
+A slot that suggests a mode has a **Start** button: one tap starts that mode (for example U13 for a U13 game), exactly like its tile, so while a game is on
+the board the same question appears first and nothing is replaced silently. Slots that suggest no mode (training, rentals) show without a button.
+Without an Eisplan the column says where to set it up (**Admin** > **System** > **Eisplan**). Only paired operator devices see the start page. At the top: the Shelly hall light
 button (here "Shelly nicht eingerichtet", not set up), **HUPE**, the music status with **ABSPIELEN** (play), and the volume.
 While a game is on the board the start page offers **Zurück zum Spiel** (back to the game) and **Neues Spiel** (new game).
 

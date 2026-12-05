@@ -250,6 +250,19 @@ erreichbar, bleiben die Ergebnisse erhalten und werden erneut gesendet. Vollstä
 [ARCHITECTURE.de.md](ARCHITECTURE.de.md#verbindung-zu-hockey-online). Die Routen für Skripte stehen in [API.de.md](API.de.md). Nicht an Hardware verifiziert: Die
 Relay-Verbindung wurde gegen das dokumentierte Protokoll entwickelt; vor einem echten Spiel mit einem Testspiel ausprobieren.
 
+**Die StadionUhr als hockey-online-Gerät anmelden (einmalig).** Bei Ligaspielen mit Sitz kann hockey-online die StadionUhr
+ohne Code pro Spiel verbinden (die Geräte-Angebote von hockey-online, D151; das Angebot selbst kommt in einer späteren Version).
+Dafür wird die StadionUhr einmal registriert: Der Betreiber von hockey-online führt ein Skript aus, das das Gerät an den Spielort
+dieser Halle bindet und einen einmaligen **Anmeldecode** ausgibt (16 Zeichen, 24 Stunden gültig, nur einmal verwendbar). In
+**Admin > System > HockeyOnline-Gerät** (PIN nötig) den Code eintippen und **Anmelden** antippen. Die Karte zeigt dann den
+Namen, den der Betreiber dem Gerät gegeben hat, und die Spielorte, an die hockey-online es gebunden hat. Der
+Geräte-Token wird wie der Verbindungs-Token gespeichert (Konfigurationsdatei, Modus 0600, nie im Log, nie angezeigt, in einer
+Sicherung nur mit Geheimnissen). **Gerät abmelden** meldet das Gerät bei hockey-online ab und löscht den Token hier; hat
+hockey-online das Gerät schon gesperrt, wird der Token hier ebenfalls gelöscht. Geht die Antwort auf **Anmelden** verloren
+(keine Antwort, nachdem der Code gesendet wurde), ist der Code womöglich verbraucht: beim Betreiber einen neuen anfordern. Ist
+hockey-online beim Abmelden nicht erreichbar, bietet die Karte **Nur hier entfernen** an: Der Token verschwindet vom Pi, das Gerät bleibt bei hockey-online angemeldet, bis der Betreiber
+es sperrt. Ohne Anmeldung ändert sich nichts: Der Code pro Spiel funktioniert immer.
+
 ## 8. Eisplan (Eiszeiten)
 
 Der Eisplan zeigt den heutigen Eisplan (Training, Spiele, öffentlicher Lauf) aus einem **ICS-Kalender-Feed** und bietet Einträge zur
@@ -260,7 +273,7 @@ der Pi aktualisiert sie ein paar Mal am Tag und behält die letzte gute Kopie f�
    privaten Schlüssel.
 2. Admin > **System** > Karte **Eisplan**: die Adresse einfügen, zum Beispiel `https://example.invalid/calendar/<secret>.ics`, und
    speichern. Nach dem Speichern wird die Adresse nie wieder angezeigt; **Entfernen** löscht sie.
-3. Das Panel zeigt **Eisplan heute**. Einträge können mit **Aus dem Eisplan übernehmen** ins Spiel übernommen werden.
+3. Das Panel zeigt **Eisplan heute** in der Spielvorbereitung, die volle Tagesansicht im Tab **Eisplan** und den Rest von heute und morgen in der Eisplan-Spalte der Startseite. Einträge können mit **Aus dem Eisplan übernehmen** ins Spiel übernommen werden; auf der Startseite startet ein Tipp auf einen Termin den Modus seiner Altersklasse, wie die Modus-Kachel.
 
 Regeln: nur Hostnamen (keine IP-Adressen), nur öffentliche Adressen (Namen, die auf private oder Loopback-Adressen auflösen, werden
 abgelehnt). Ein defekter Eintrag im Feed wird übersprungen, ohne die Aktualisierung scheitern zu lassen. Eine Konfigurationssicherung
