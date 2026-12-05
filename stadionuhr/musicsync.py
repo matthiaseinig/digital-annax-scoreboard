@@ -28,8 +28,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Callable
 
-from .sound.board import (COLORS, DISCO_ID, DISCO_NAME, FREE_ID, FREE_NAME, ICONS, ID_RE, MAX_BOARD_BYTES, MAX_LABEL,
-                          MAX_PLAYLIST_TILES, MAX_PLAYLISTS, MAX_TILES, OWN_LISTS, normalize_board, origin_of)
+from .sound.board import (COLORS, DISCO_ID, DISCO_NAME, FIGURE_ID, FIGURE_NAME, FREE_ID, FREE_NAME, GROUPS, ICONS, ID_RE, MAX_BOARD_BYTES, MAX_LABEL,
+                          MAX_PLAYLIST_TILES, MAX_PLAYLISTS, MAX_TILES, OWN_LISTS, TRAINING_ID, TRAINING_NAME, normalize_board, origin_of)
 from .sound.errors import SoundError
 
 PREFIX = "ms-"                      # the first part of the ids and names the sync gives; ownership is the record, not this
@@ -145,13 +145,21 @@ def _check_lists(raw: Any, problems: list[str]) -> dict[str, dict]:
         for key in ("spielstart", "stopp_beim_bully"):
             if not isinstance(item.get(key, False), bool):
                 problems.append(f"listen {name!r}: {key} must be true or false")
+        group = item.get("gruppe")
+        if group is not None and (not isinstance(group, str) or group.strip().casefold() not in GROUPS):
+            problems.append(f"listen {name!r}: gruppe must be one of Spiel, Eisdisco, Weitere, Eigene, not {group!r}")
+            group = None
         out[name] = {"name": name, "spielstart": item.get("spielstart") is True,
-                     "shuffle": order == "zufall", "stop_at_faceoff": item.get("stopp_beim_bully") is True}
+                     "shuffle": order == "zufall", "stop_at_faceoff": item.get("stopp_beim_bully") is True,
+                     "group": group.strip().casefold() if isinstance(group, str) else None}
     ids: dict[str, str] = {}
+    rank = 0
     for name in out:
         if name == EFFECTS_LIST:
             continue
-        pid = {DISCO_NAME: DISCO_ID, FREE_NAME: FREE_ID}.get(name) or PREFIX + slug(name)
+        out[name]["rank"] = rank                                # the place in the file: the pickers list the playlists in this order
+        rank += 1
+        pid = {DISCO_NAME: DISCO_ID, FREE_NAME: FREE_ID, FIGURE_NAME: FIGURE_ID, TRAINING_NAME: TRAINING_ID}.get(name) or PREFIX + slug(name)
         base, n = pid, 2
         while pid in ids.values():
             pid, n = f"{base}-{n}", n + 1
@@ -273,7 +281,7 @@ def _check_events(raw: Any, lists: dict[str, dict], problems: list[str]) -> tupl
         if liste is not None and liste not in lists:
             problems.append(f"ereignisse {name!r}: unknown playlist {liste!r}")
             continue
-        if liste in (DISCO_NAME, FREE_NAME, EFFECTS_LIST):
+        if liste in (DISCO_NAME, FREE_NAME, FIGURE_NAME, TRAINING_NAME, EFFECTS_LIST):
             problems.append(f"ereignisse {name!r}: the list {liste!r} cannot play at a game event")
             continue
         auto = e.get("automatisch", False)
@@ -340,7 +348,7 @@ def desired(settings: dict, sound_of: Callable[[dict], str], device: dict, rec: 
         if name == EFFECTS_LIST:
             continue
         lists[name] = {"name": name, "shuffle": l["shuffle"], "stop_at_faceoff": l["stop_at_faceoff"], "spielstart": l["spielstart"],
-                       "base": l["id"], "own": l["id"] in OWN_LISTS}
+                       "rank": l["rank"], "group": l["group"], "base": l["id"], "own": l["id"] in OWN_LISTS}
     used_ids: set[str] = set()
     for l in lists.values():
         l["id"] = l["base"]                                     # an own list's id is fixed, the others are picked below
@@ -388,6 +396,11 @@ def desired(settings: dict, sound_of: Callable[[dict], str], device: dict, rec: 
             "owned_lists": {l["id"] for l in lists.values() if not l["own"]}}
 
 
+def order_of(l: dict) -> dict:
+    """The picker order a list gets from the file (board.py ``rank``, ``group``); no group in the file: none on the device."""
+    return {"rank": l["rank"], **({"group": l["group"]} if l["group"] else {})}
+
+
 def build_board(device: dict, settings: dict, sound_of: Callable[[dict], str], rec: dict) -> tuple[dict, dict]:
     """(the device's board with the sync's part replaced by the settings, what the sync owns after this run). Only what the
     record names (and what matches the settings exactly) is changed or removed; everything else is carried over untouched,
@@ -413,7 +426,8 @@ def build_board(device: dict, settings: dict, sound_of: Callable[[dict], str], r
             first = mine_at[0] if mine_at else len(p["tile_ids"])
             front = [i for i in p["tile_ids"][:first] if i in live and i not in want]
             back = [i for i in p["tile_ids"][first:] if i in live and i not in want and i not in stale_tiles]
-            new = {**p, "tile_ids": front + d["members"][p["id"]] + back}
+            new = {**{k: v for k, v in p.items() if k not in ("rank", "group")}, "tile_ids": front + d["members"][p["id"]] + back,
+                   **order_of(l)}
             if not l["own"]:                                                           # the app's own lists keep name, mode, repeat
                 new.update(name=l["name"], mode="shuffle" if l["shuffle"] else "cycle")
             out_lists.append(new)
@@ -425,7 +439,7 @@ def build_board(device: dict, settings: dict, sound_of: Callable[[dict], str], r
     for l in d["lists"].values():
         if l["id"] not in seen:
             out_lists.append({"id": l["id"], "name": l["name"], "tile_ids": d["members"][l["id"]],
-                              "mode": "shuffle" if l["shuffle"] else "cycle", "repeat": True})
+                              "mode": "shuffle" if l["shuffle"] else "cycle", "repeat": True, **order_of(l)})
     events = {}
     for ev, b in device["events"].items():
         if b.get("lead_id") is not None and b["lead_id"] not in live:

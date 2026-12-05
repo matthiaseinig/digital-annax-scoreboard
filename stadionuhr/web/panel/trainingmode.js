@@ -4,7 +4,7 @@ import {api, confirmDialog, h, openDialog, setState, state, stepper, t} from './
 import {icon} from './icons.js';
 
 export const TRAINING_KEY = 'TRAINING';
-export const QUICK_MINUTES = [20, 30, 45, 60];
+export const QUICK_MINUTES = [20, 27, 30, 45];   // owner 2026-12-05: 27 instead of 60; any other time via the stopwatch button
 // what the two routes accept (server.py GameSettings, HornSettings); tests/test_training_110.py holds them together
 export const MINUTES = {min: 1, max: 90, step: 1, big: 5};
 export const INTERVAL_S = {min: 10, max: 600, step: 10};

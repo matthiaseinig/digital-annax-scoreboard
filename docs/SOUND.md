@@ -58,8 +58,10 @@ All writes are atomic (temp file, fsync, rename).
 
 The board lives in memory and is checked in linear time (about 2 ms for 1000 tiles). The rotation state holds at most one id list
 per playlist (below 200 KB for 15 full lists). Every board write keeps the previous file in `<data>/backups` (the last 20, so at
-most about 40 MB at the worst case, in practice 5 MB). The admin pages Kacheln and Playlisten render 557 tiles in about 0.3 s on a desktop
-browser (12,000 elements on the playlist page, because each playlist offers every tile to add). The sound process
+most about 40 MB at the worst case, in practice 5 MB). The admin page Sounds keeps every tab below 3000 elements with 730 tiles, 320 songs and
+16 playlists (before issue #183 it was 16,000 elements on the playlist page, because each playlist offered every tile to add): long lists
+(playlist entries, library, tiles, the USB files, the add sheet) render only the rows on the screen, and a playlist or event change
+is one small call (`PUT /api/sound/playlists/{id}`, `PUT /api/sound/events/{event}`) instead of the whole board. The sound process
 exchanges the board as one frame of at most 4 MB (requests) and 32 MB (answers); nothing else carries the tile list.
 
 ## Playlist and events
@@ -236,6 +238,7 @@ Numbers that are out of range are rejected by the input with 422 (volume 0 to 1)
 | `GET /api/sound/board` | the board (schema above) |
 | `GET /api/sound/library` | `{"sounds": [{"id", "name", "ext", "size", "duration_ms", "added_at", "used_by": [tile_id]}], "free_bytes"}` |
 | `GET /api/sound/library/{id}/file` | the file (preview in the browser) |
+| `GET /api/sound/library/{id}/cover` | the stored cover (JPEG or PNG, cached for a day); 404 `not_found` without one, see [Song covers](#song-covers) |
 | `GET/PUT /api/sound/disco`, `POST /api/sound/disco/play`, `/pause`, `/next` | Eisdisco playlist and playback (older route), see "Eisdisco" |
 | `GET /api/sound/playlists`, `POST /api/sound/playlists` `{"name"}`, `PUT/DELETE /api/sound/playlists/{id}` | playlists, see "Music and playlists" |
 | `PUT /api/sound/events/{event}` `{"playlist_id", "auto"?}` | bind an event to a playlist (for the game settings, next step); 409 `bad_binding` for `eisdisco` |
@@ -326,7 +329,7 @@ import) and the system settings (output, restoring backups). Binding the game ev
 but only from the game settings page (next step; the API `PUT /api/sound/events/{event}` exists).
 
 * **Playlists:** `GET /api/sound/playlists` returns every playlist as `{"id", "name", "tracks": [{"tile_id", "sound_id", "name", "title", "artist",
-  "duration_ms", "missing"}], "shuffle", "repeat", "bound": [event]}`; the Eisdisco playlist and the Freier Lauf playlist are always in it, at the very front in this order (empty until they are changed for the first time).
+  "duration_ms", "cover", "missing"}], "shuffle", "repeat", "bound": [event]}`; the Eisdisco playlist and the Freier Lauf playlist are always in it, at the very front in this order (empty until they are changed for the first time).
   `POST` `{"name"}` creates one (ID `pl` + 8 hex), `PUT /{id}` `{"name"?, "tile_ids"?, "add_sound_ids"?, "shuffle"?, "repeat"?}` renames,
   reorders or removes (`tile_ids`: a selection of the own entries in new order, otherwise 409 `bad_tiles`), appends library tracks (one new
   tile each, unless the playlist already plays that sound) and sets shuffle and repeat. `DELETE /{id}` deletes; an event that pointed to it is without music afterwards.
@@ -341,13 +344,49 @@ but only from the game settings page (next step; the API `PUT /api/sound/events/
   gelöst", i.e. "event Tor Heim (goal home) was bound to Eisdisco and has been cleared"), which the admin page Sound shows at the top until it is dismissed with "Verstanden" (understood) (`GET /api/sound/notices`, `POST /api/sound/notices/dismiss`,
   admin; stored in `<data>/sound-notices.json`; the cleaned board is saved once on loading, so the notice arises only once).
 * **The Musik (music) page** is the central player, usable at any time (for example for free skating during a game): choose the source (playlists, USB stick if
-  inserted, "Bluetooth / Handy" (phone)), the playback bar, a scrollable playlist with drag to sort, "Aus der Bibliothek" (from the library) with search
-  (title, artist, file name; umlauts folded: "Arzte", "Aerzte" and "Ärzte" find the same) and "Playlists verwalten" (manage playlists: create, rename, delete).
-  The playlists of the game events (goal, penalty, faceoff ...) are not there, they belong in the game settings. The earlier tile wall of the
+  inserted, "Bluetooth / Handy" (phone)), the playback bar, a scrollable playlist, "Aus der Bibliothek" (from the library) with search
+  (title, artist, file name; umlauts folded: "Arzte", "Aerzte" and "Ärzte" find the same) and the playlist management (create, rename, delete; reached from the
+  playlist picker, see below). In normal mode a tap on a song plays it (`POST /player/play` with `tile_id`); there are no sort or delete keys. "Bearbeiten"
+  (edit) opens the edit mode: a drag handle (touch and mouse, pointer events) and a delete key per song, the numbers follow the order at once;
+  "Verwerfen" (discard) restores the list, "Speichern" (save) sends the new order once (`PUT /playlists/{id}` with `tile_ids`). Nothing changes on the device before "Speichern".
+  "Speichern" first reads the list again and merges: the order and deletions of the edit mode for the songs still on the device, songs another panel added meanwhile appended at the
+  end, songs another panel removed dropped; then one `PUT`. If that fails, the edit mode stays open with the draft and the reason is shown. A list that comes from the settings file
+  (it has a stored `rank`) shows a hint in the edit mode: a new order is put back by the next music sync, because the settings file is the source.
+  The playlists of the game events (goal, penalty, faceoff ...) are listed too, in the group Spiel (issue #179); binding them stays in the game settings. The earlier tile wall of the
   events has been removed from the Musik page.
 * **Volume:** Exactly one control, the master volume, in the header bar (speaker button with percent; a tap opens the crescendo wedge, which closes after 4 s or on a tap beside it). The Eismeister (ice master) page uses the same header button (issue #50); the trainer phone has the same button in its Musik card (issue #75). On the music pages (Musik, Eisdisco, Freier Lauf, Eiskunstlauf, Training) there is no control of its own. The music level
   (songs against effects) is a setting under Mehr, Sound, Ausgabe (More, Sound, Output). A state from the server never overwrites a value that the finger is currently setting:
   while dragging, during the debounce time and until the server confirms the value sent (at most 1.5 s) the own value applies, the last one is always what is sent.
+
+### Playlist picker (issue #179)
+
+Every place that picks a playlist (Musik, the music modes Eisdisco, Freier Lauf, Eiskunstlauf and Training, the Eismeister page, the pregame hub and the trainer
+phone) uses one touch picker instead of the native dropdown (`playlist-picker.js`): a button with the current list; a tap opens a sheet with rows of at least
+70 px, the current list marked with a tick, the number of songs on every row, group headings and "Playlists verwalten" (manage) at the bottom
+(on the trainer phone it leads to "Meine Playlists"). Playlists are listed in a **stored order**, not alphabetically:
+
+* The board keeps two optional fields per playlist: `rank` (0 to 9999, the place of the list in the settings file) and `group` (`spiel`, `eisdisco`,
+  `weitere`, `eigene`), checked by `normalize_board`, kept by every playlist edit, by backups and by `PUT /board`; `GET /playlists` returns both (`null` when absent).
+* The music sync (`stadionuhr-api music sync`) writes them from the settings file: `rank` is the position of the list in `listen`, `group` the optional
+  `gruppe` of the list (`Spiel`, `Eisdisco`, `Weitere` or `Eigene`, any case; anything else is a settings error). A list without `gruppe` gets no group on the
+  device, so it counts as `spiel` when it is bound to a game event and as `eigene` otherwise. The names `Eisdisco`, `Freier Lauf`, `Eiskunstlauf` and `Training` are the app's own lists (ids
+  `eisdisco`, `freierlauf`, `eiskunstlauf`, `training`), so a sync never makes a second list of the same name; they cannot be bound to a game event.
+* Order in the picker: group `spiel` (the headings are "Spiel", "Eisdisco", "Weitere", "Eigene"), then `eisdisco`, `weitere`, `eigene`. A list bound to a game event
+  without a `group` counts as `spiel` (so the grouping is right before the settings file carries `gruppe`), every other list without one as `eigene`. Inside a group the lists
+  with a `rank` by rank, then the lists bound to game events in game order (goal home, goal guest, penalty home, penalty guest, timeouts, period start and end, stoppage, intermission), then the rest alphabetically (German collation, numbers natural, `byName`). The owner's own lists and the app's own lists that the
+  file does not name therefore come last, alphabetically. With one group only the headings are left out. The pickers of the Musik page, the music modes, the Eismeister page and the pregame hub list every playlist, also the ones bound to game events
+  (group `spiel`, in their stored order), so the owner can pick and play Unterbrechung, Pause, Tor Gast and the others by hand; a list played from the player uses its tiles'
+  start points as in the game. The app's own lists (Eisdisco, Freier Lauf, Eiskunstlauf, Training) still cannot be bound to an event.
+
+### Play during the game (issue #179)
+
+While a game is on the board, Play (the top bar's key and the Musik page's own key; the Spiel page's MUSIK STOPP key is unchanged) does not start the selected list:
+in phase `game` (not before or after the game, not Eisdisco) it plays the list **bound to the `stoppage` event** (Unterbrechung, with its start points) while the period runs
+or the clock is stopped in play, and the list bound to the **`intermission` event** (Pause, full songs) in an intermission. The lists are found by the event bindings
+(`bound` of `GET /playlists`), never by name; without a binding the selected list plays. A USB queue or phone the operator chose stays. Elsewhere (before the game, after it, Eisdisco,
+no game) Play plays the selected list, or resumes the current source where no player is shown. The tooltip and aria label of the key name the list it starts ("Abspielen: Unterbrechung").
+The shootout counts as the game (stoppage list). If the bound list has no playable song (every tile without a file), the selected list plays and the key's label says so
+("Abspielen: Musik (Unterbrechung hat keinen spielbaren Titel)"). The bindings are read at the tap, so a changed binding applies at once. The tiles keep their start points (`start_ms`, `end_ms`); nothing about them changes.
 
 ### Playback bar (the same everywhere)
 
@@ -377,7 +416,8 @@ the Musik and Eisdisco pages; on the game page MUSIK STOPP stays compact in the 
 ### The player
 
 `POST /api/sound/player/play` `{"playlist_id"?}` resumes a paused track of the same source, does nothing while one is running, and otherwise starts
-the next track of the playlist (409 `nothing_to_play`); a different `playlist_id` switches the playlist. `/next` replaces the running track, `/prev`
+the next track of the playlist (409 `nothing_to_play`); a different `playlist_id` switches the playlist. With `tile_id` (and `playlist_id`) that song of the list starts
+now, whatever plays or is paused, and the list goes on after it; the song counts as played for the repeat-off pass and the shuffle round (a tap on a row; 409 `bad_tile` when the song is not in the list). `/next` replaces the running track, `/prev`
 plays the previous track of the playback (in order it then continues behind it), without a previous one the running one from the start. The snapshot carries
 `sound.player`: `{"source": "playlist"|"usb"|null, "playlist_id", "volume", "tile_id", "title", "playing", "paused"}`.
 
@@ -419,6 +459,28 @@ Contract: `GET /api/sound/external` returns `{"source": "bluetooth"|null, "avail
 `POST /api/sound/external/{prev|playpause|next}` controls as long as `controls` is true, otherwise 501 `not_supported`; under MUSIK STOPP only pause
 is allowed (otherwise 423 `locked`). A connected Bluetooth phone is the source (AVRCP delivers title, artist and control); without a phone
 `source` is `null` and the buttons are off. (Spotify Connect directly on the Pi no longer exists: music from the phone comes via Bluetooth.)
+
+### Song covers
+
+A song's embedded picture is shown everywhere a song is shown (the player, the track list, the strip on the Spiel page, the Eismeister page, the
+pregame). Without a picture a neutral music note shows; the square keeps its size, so nothing moves when the picture arrives.
+
+- **Sources** (`sound/tags.py`, `sound/meta.py`, no library and no external tool): MP3 (ID3 `APIC`, v2.2 `PIC`), FLAC (`PICTURE` block), M4A (`covr` atom). The
+  same bounded reading as the tags: at most 200 frame, block or atom headers, everything else is seeked past; one picture of at most **8 MB**
+  (a larger one is skipped unread); compressed or encrypted frames are skipped; the type comes from the **magic bytes** (JPEG or PNG only), never from the
+  declared mime type; every declared length is checked against the tag. OGG and WAV have no cover.
+- **Storing** (`sound/library.py`, `make_cover`): scaled down once to at most **512 px** on the long side with Pillow (decoded within a pixel limit,
+  JPEG at one eighth of its size at most; a bomb or broken picture is "no cover"; an opaque PNG becomes a JPEG, metadata is dropped). Pillow is a project dependency (`pyproject.toml`; wheels exist for arm64 with Python 3.11 and 3.13). Without it
+  a picture is kept as it is up to 300 KB, otherwise dropped. Stored next to the sound as `<id>.cover.jpg` or `.png`; the index entry's `cover` is that
+  extension, or `""` for a song without a picture. Deleting the sound deletes the cover; a changed file loses its cover and gets a new one.
+- **When**: on upload, and for existing files in the low-priority background pass after the start (after the hashing; one file at a time, 50 ms rest between two,
+  the index saved every second; a song without the `cover` key has not been looked at yet; it is never looked at twice). About 100 to 300 ms per song on a Pi,
+  so 250 songs take one to two minutes in the background.
+- **Serving**: `GET /api/sound/library/{id}/cover` (operator; `Cache-Control: private, max-age=86400`, `ETag`; 404 without a cover). The `sound.music` block of the status
+  names the playing sound (`sound_id`, and `cover`: whether it has a picture); the library list and the tracks of a playlist carry `cover` as well.
+  A trainer phone may read this route (and nothing else of the library besides its list); an unpaired viewer may not and shows the placeholder.
+- **Backups and the music sync**: nothing extra. A backup with audio carries the files, and the picture is inside them; a restore stores each file through the
+  upload and so derives the cover again. The music sync (`musicsync.py`) uploads files and needs nothing: the device derives the cover.
 
 ### Backups
 
@@ -484,6 +546,9 @@ Eisdisco page with its own title and "Beenden" (Play/Pause, playlist choice; vol
   Switching between the kinds (changing `kind` while one is running) leaves the fresh game in place; the tile stops the music of the old page.
 
 ## Import from hockey-online
+
+The admin page offers the import (Sounds > Weitere Werkzeuge) only when the StadionUhr is connected to hockey-online (`GET /api/ho/relay/status`
+says `paired`); the API itself is unchanged.
 
 `POST /api/sound/board/import` reads the export file (`format: "hockeyonline-soundboard"`, board `v` 1, 2 or 3, also the bare board).
 The file contains **no sound files and no file names** (the sounds stay in the browser). Matching to the library is by **original file name**

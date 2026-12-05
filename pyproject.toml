@@ -8,7 +8,7 @@ version = "0.3.0"
 description = "Raspberry Pi controller, API and web UI for an ANNAX XP 280 / XD 280 scoreboard"
 license = "MIT"
 requires-python = ">=3.10"
-dependencies = ["fastapi>=0.110", "mutagen>=1.47", "uvicorn[standard]>=0.27", "pyserial>=3.5", "python-multipart>=0.0.9", "segno>=1.6",
+dependencies = ["fastapi>=0.110", "mutagen>=1.47", "Pillow>=10.4", "uvicorn[standard]>=0.27", "pyserial>=3.5", "python-multipart>=0.0.9", "segno>=1.6",
                 "icalendar>=6.0", "recurring-ical-events>=3.0", "tzdata"]
 
 [project.optional-dependencies]

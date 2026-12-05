@@ -17,7 +17,7 @@ w('game.js', "export const hornButton = o => { (globalThis.__calls ||= []).push(
 w('hall.js', `export const hallButton = o => { (globalThis.__calls ||= []).push('hall'); globalThis.__hallOpts = o;
   return {el: {remove() { globalThis.__calls.push('hall-removed'); }}, update() { globalThis.__calls.push('hall-update'); }, setStatus() {}, destroy() { globalThis.__calls.push('hall-destroy'); }}; };`);
 w('sound.js', 'export const masterVolume = () => {};');
-w('player.js', 'export const playerButton = () => ({pause: false, disabled: false}); export const playerToggle = async () => {};');
+w('player.js', 'export const playerButton = () => ({pause: false, disabled: false}); export const playerToggle = async () => {}; export const playLabel = () => \'Play\';');
 w('volume-button.js', "export const volumeButton = () => ({el: {hidden: false, remove() {}}, set() {}, close() {}, destroy() {}});");
 fs.copyFileSync(path.join(panel, 'topbar.js'), path.join(dir, 'topbar.js'));
 for (const f of ['volume-math.js']) fs.copyFileSync(path.join(panel, f), path.join(dir, f));

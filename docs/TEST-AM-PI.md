@@ -119,6 +119,19 @@ The Pi does not transmit after startup by default. To enable transmitting:
    - Idle: without a game the scoreboard shows the time of day (only if the Pi has a network and the clock is synchronized)
 4. Afterwards turn transmitting off and plug the original control unit back in.
 
+### Line test (no game, no SSH)
+
+Before the first real game, and whenever the board shows random segments or sounds the horn on its own, run the line test. It sends
+fixed telegrams and nothing else: XP the score **12 : 10**, period **1** (`62 3f 31 32 3f 31 30 31 3f 3f 20 03`), XD a real
+penalty pair (home 2:00 standing, `67 3f 3f 3f 3f 3f 32 3f 3f 3f 3f 03`, guest dark), every 2 s (both: XP first, XD 1 s later), never the horn.
+
+- **In the panel:** Admin > System > **Leitungstest**, choose XP, XD or both, **Test starten**. Normal sending pauses and resumes after
+  Stopp, leaving the page, 5 minutes or a restart. It does not start while a game is on the board.
+- **From a shell** (stop the service first, it holds the ports): `sudo systemctl stop stadionuhr`, `python3 tools/line_test.py`
+  (`--xp-only` / `--xd-only`, Ctrl+C stops), `sudo systemctl start stadionuhr`. Based on a test script by Christian Fischbach (fishbach).
+- **Expected:** XP only: 12 : 10, period 1, steady. XD only: one home penalty row showing 2 (minutes), steady, guest dark (no player number on the wire); `--reference` sends the reference script's original XD bytes for comparison. Garbage: see
+  [CONNECTING.md](CONNECTING.md#garbage-on-the-scoreboard-or-an-unexpected-horn) (turn the Dupont plug: DN is the header pin nearer J1; socket pins 4 = DP, 5 = DN).
+
 ## 7. If something does not work
 
 | Observation | Check |
@@ -126,6 +139,7 @@ The Pi does not transmit after startup by default. To enable transmitting:
 | Service does not start | `journalctl -u stadionuhr -n 50` |
 | Scoreboard shows nothing | Transmitting enabled? Original control unit unplugged? `ls -l /dev/serial0` |
 | Clock and score work, penalties do not | `ls -l /dev/ttyAMA3`, warning in the log, line `dtoverlay=uart3` in `/boot/firmware/config.txt` |
+| Random segments or an unexpected horn | line test (above), then [CONNECTING.md](CONNECTING.md#garbage-on-the-scoreboard-or-an-unexpected-horn) |
 | Port busy | is your own script still running? `sudo fuser -v /dev/serial0` |
 | Scoreboard shows 0:00 instead of the time of day | Pi has no network or the time is not synchronized: `timedatectl` |
 | Boot screen: logo upside down | `sudo ./deploy/splash.sh --sense cw`, then `sudo reboot`; sideways: check the rotation in the app, then run the script again |

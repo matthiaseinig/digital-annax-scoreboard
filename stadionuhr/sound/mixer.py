@@ -39,6 +39,8 @@ class Track:
     music_bed: str = "pause"       # pause | duck | none: what an effect does to the music
     stop_at_faceoff: bool = False
     artist: str = ""              # read-only, for the display (the tag of the file; empty when untagged)
+    sound_id: str = ""            # the library sound (the status names it so the panels can show its cover); "" for USB and tones
+    cover: str = ""               # the version of the library sound's stored cover ("" without one): GET /api/sound/library/<id>/cover?v=<it>
 
 
 @dataclass
@@ -252,7 +254,7 @@ class Mixer:
         t = v.track
         pos = None if v.pos.pos_ms is None else max(0, v.pos.pos_ms - t.start_ms)
         end = t.end_ms if t.end_ms is not None else v.pos.dur_ms
-        out = {"tile_id": t.tile_id, "name": t.name, "artist": t.artist, "pos_ms": pos, "dur_ms": None if end is None else max(0, end - t.start_ms)}
+        out = {"tile_id": t.tile_id, "name": t.name, "artist": t.artist, "sound_id": t.sound_id, "cover": t.cover, "pos_ms": pos, "dur_ms": None if end is None else max(0, end - t.start_ms)}
         if v.origin == "preview":
             out["preview"] = True
         return out
@@ -267,7 +269,7 @@ class Mixer:
             m = {"playing": True, "paused": music[-1].paused, "held": False, "user_paused": self.user_paused,
                  **self._view(music[-1])}
         else:
-            m = {"playing": False, "paused": False, "held": False, "user_paused": False, "tile_id": None, "name": None, "artist": "",
+            m = {"playing": False, "paused": False, "held": False, "user_paused": False, "tile_id": None, "name": None, "artist": "", "sound_id": "", "cover": "",
                  "pos_ms": None, "dur_ms": None}
         return {"music": m, "effects": [self._view(v) for v in self.voices if v.layer == "effects"],
                 "volume": {"master": round(self.master, 3), "music": round(self.music_volume, 3)}}

@@ -14,14 +14,14 @@ def test_every_suggested_preset_exists():
     ("Spieltermin: U11 ESVT - Buchloe Spielbeginn: 10:30", "U11", "DEB_U11_A", "ESV Türkheim", "EV Buchloe", "10:30"),
     ("Spieltermin: U13 ESVT - Kaufbeuren 2 (Spielbeginn: 12:30)", "U13", "DEB_U13", "ESV Türkheim",
      "ESV Kaufbeuren 2", "12:30"),
-    ("FS-Spieltermin: Senioren ESVT - ERZiel Echtbruck Spielbeginn: 19:30", "Senioren", "DEB_SENIOR",
+    ("FS-Spieltermin: Senioren ESVT - ERZiel Echtbruck Spielbeginn: 19:30", "Senioren", "BEV_BAYERNLIGA",
      "ESV Türkheim", "ERC Lechbruck", "19:30"),
     ("Spieltermin: U15 ESVT - Lechbruck", "U15", "DEB_U15", "ESV Türkheim", "ERC Lechbruck", None),
     ("Spieltermin: U9 EVBW - ESVT", "U9", "DEB_U9_A", "ESV Türkheim", "EV Bad Wörishofen", None),   # club is home
     ("Spieltermin: U17 ESVT - Ulm/Burgau", "U17", "DEB_U17", "ESV Türkheim", "Ulm/Burgau", None),   # joint team kept
     ("Spieltermin: U13 ESVT - Unbekannter EC", "U13", "DEB_U13", "ESV Türkheim", "Unbekannter EC", None),
     ("Vorbereitungsspiel Senioren ESVT - Lindau", "Senioren", "FRIENDLY", "ESV Türkheim", "EV Lindau", None),
-    ("Senioren PlayOff VF ESVT - Lindau", "Senioren", "DEB_SENIOR", "ESV Türkheim", "EV Lindau", None),
+    ("Senioren PlayOff VF ESVT - Lindau", "Senioren", "BEV_BAYERNLIGA", "ESV Türkheim", "EV Lindau", None),
     # team suffixes of an age class (docs/EISPLAN-ANALYSE.md): the class keeps its suffix, the preset is the base class
     ("Spieltermin: U11B ESVT - Buchloe 1b Spielbeginn: 10:15", "U11B", "DEB_U11_A", "ESV Türkheim", "EV Buchloe",
      "10:15"),

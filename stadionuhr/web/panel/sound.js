@@ -3,6 +3,7 @@
 // `sound` block drives everything live; board and library are read once per visit.
 import {api, h, state, t, toast} from './core.js';
 import {icon} from './icons.js';
+import {coverThumb} from './cover.js';
 import {eisdiscKeyOf, modeKeyOf, musikKeyOf, oneLine, playAction, showsPause} from './player-math.js';
 import {volumeButton} from './volume-button.js';
 
@@ -118,8 +119,11 @@ export function soundStrip({extra = null, plainWhen = null} = {}) {
   const ms = lockButton({compact: true});
   const lock = ms || {el: pp.el, update: () => {}};
   const name = h('span.ss-name');
+  const time = h('span.ss-time');
   const bar = h('i');
-  const status = h('div.ss-status', h('span.ss-note', icon('music', 22)), h('span.ss-text', name), h('span.ss-bar', bar));
+  const cov = coverThumb('md');
+  // the cover left, the title (wraps, never cut at its start), the time right-aligned at a fixed place (issue #179 point 8)
+  const status = h('div.ss-status', h('span.ss-note', icon('music', 22)), cov.el, h('span.ss-text', name), time, h('span.ss-bar', bar));
   lock.el.hidden = status.hidden = true;
   const el = h('div.sound-strip', extra, status, lock.el, ms && pp ? pp.el : null);
   return {
@@ -138,14 +142,16 @@ export function soundStrip({extra = null, plainWhen = null} = {}) {
       el.classList.toggle('timeout-hold', !!sn.timeout_hold && !sn.locked);
       const m = sn.music;
       const fx = sn.effects?.length ? sn.effects[0] : null;
-      let text, p = null;
-      if (sn.locked && m.held) { text = t('sound.heldShort', {name: oneLine(m.name || '-', m.artist), time: mmssMs(m.pos_ms)}); p = m; }
+      let text, p = null, clock = '', song = null;
+      if (sn.locked && m.held) { text = t('sound.heldShort', {name: oneLine(m.name || '-', m.artist), time: mmssMs(m.pos_ms)}); p = m; song = m; }
       else if (sn.locked) text = t('sound.lockedShort');
       else if (sn.timeout_hold) text = t('sound.timeoutShort');
-      else if (m.playing) { text = (m.paused ? '⏸ ' : '') + oneLine(m.name || '-', m.artist) + '  ' + mmssMs(m.pos_ms) + (m.dur_ms ? ' / ' + mmssMs(m.dur_ms) : ''); p = m; }
-      else if (fx) { text = fx.name + '  ' + mmssMs(fx.pos_ms); p = fx; }
+      else if (m.playing) { text = (m.paused ? '⏸ ' : '') + oneLine(m.name || '-', m.artist); clock = mmssMs(m.pos_ms) + (m.dur_ms ? ' / ' + mmssMs(m.dur_ms) : ''); p = m; song = m; }
+      else if (fx) { text = fx.name; clock = mmssMs(fx.pos_ms); p = fx; }
       else text = sn.available ? t('sound.idleShort') : t('sound.unavailable');
       name.textContent = text;
+      time.textContent = clock;
+      cov.set(song?.sound_id, song?.cover);
       progress(bar, p?.pos_ms, p?.dur_ms);
     },
   };

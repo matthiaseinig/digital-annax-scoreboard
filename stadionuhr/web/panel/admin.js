@@ -1,5 +1,5 @@
 // Admin (behind the PIN): home with tiles, Fernbedienung, System (DESIGN-PANEL 3.6, section 2). Notfall-Zugang: override.js.
-import {ApiError, api, confirmDialog, h, hasKey, isAdmin, lang, onState, openDialog, session, setState, state, switchRow, t, toast, ui} from './core.js';
+import {ApiError, api, confirmDialog, h, hasKey, isAdmin, lang, openDialog, session, setState, state, switchRow, t, toast, ui} from './core.js';
 import {pinPad} from './dialogs.js';
 import {icon} from './icons.js';
 import {credentialsCard, staticIpCard} from './admin-network.js';
@@ -7,6 +7,7 @@ import {eisplanCard} from './admin-eisplan.js';
 import {eismeisterLinkCard} from './admin-eismeister.js';
 import {venueCard} from './admin-venue.js';
 import {hdKeyCard} from './admin-hdkey.js';
+import {lineTestCard} from './admin-linetest.js';
 import {setDisplayOffMinutes, setScreensaverMinutes} from './screensaver.js';
 
 const fmtTime = v => {
@@ -438,9 +439,11 @@ function versionTaps(text) {
 }
 
 export const systemPage = adminOnly({
-  mount(view) {
+  mount(view, param) {
     const info = h('dl.kv');
     const health = healthCard();
+    const lineTest = lineTestCard();
+    const upd = updateCard();      // moved here from the Wi-Fi page (#183); #admin/system/update lands on it
     const tx = switchRow(t('system.tx'), state ? state.link.tx_enabled : false, async on => {
       const ok = await confirmDialog(t(on ? 'system.txOnConfirm' : 'system.txOffConfirm'), {danger: on, ok: t(on ? 'system.txOn' : 'system.txOff')});
       if (!ok) { tx.input.checked = !on; return; }
@@ -473,7 +476,7 @@ export const systemPage = adminOnly({
           h('h2.mt', t('system.more')),
           h('div.button-col',
             h('button.btn.btn-large', {disabled: true}, icon('download'), h('span', t('system.exportAll')), h('small.badge', t('system.notYet'))))),
-        health.el, logoCard(), eisplanCard().el, venueCard().el, credentialsCard(changePin), hdKeyCard().el)));
+        upd.el, health.el, lineTest.el, logoCard(), eisplanCard().el, venueCard().el, credentialsCard(changePin), hdKeyCard().el)));
     (async () => {
       let cfg = {};
       try { cfg = await api('/api/config', undefined, {quiet: true}) || {}; } catch { /* older server */ }
@@ -485,9 +488,12 @@ export const systemPage = adminOnly({
         ...kv(t('system.transport'), state ? `${state.link.transport} (${state.link.lines.join(', ')})` : '-'),
         ...kv(t('system.role'), t('role.' + session.role)));
     })();
+    upd.el.id = UPDATE_CARD_ID;
+    if (param === 'update') setTimeout(() => upd.el.scrollIntoView({block: 'start'}), 0);
+    const timer = setInterval(() => upd.reload(), 10000);     // whether a game is on the board changes while the page is open
     return {
-      update(s) { if (document.activeElement !== tx.input) tx.input.checked = !!s.link.tx_enabled; renderTxNote(s); },
-      destroy: health.destroy,
+      update(s) { if (document.activeElement !== tx.input) tx.input.checked = !!s.link.tx_enabled; renderTxNote(s); upd.refresh(); },
+      destroy() { health.destroy(); lineTest.destroy(); clearInterval(timer); upd.destroy(); },
     };
   },
 });
@@ -645,6 +651,7 @@ function wlanCard() {
   };
 }
 
+export const UPDATE_CARD_ID = 'update-card';
 const fmtChecked = v => (v ? fmtTime(v) : t('update.never'));
 // "1.1" -> "v1.1" (the release number from stadionuhr/VERSION); anything else as it is
 const fmtRelease = v => (/^\d+(\.\d+)+$/.test(String(v || '')) ? `v${v}` : (v || '?'));
@@ -758,15 +765,17 @@ function updateCard() {
 }
 
 export const networkPage = adminOnly({
-  mount(view) {
+  mount(view, param) {
+    // the old place of the update card (#admin/network/update, the update banner of earlier versions): on to the card
+    if (param === 'update') { setTimeout(() => ui.navigate('#admin/system/update'), 0); return {}; }
     const wlan = wlanCard();
-    const upd = updateCard();
     const ip = staticIpCard();
     view.append(h('div.page.page-scroll.page-network',
       subHead(t('admin.network')),
-      h('div.mode-cols', wlan.el, ip.el, upd.el)));
-    const off = onState(() => upd.refresh());
-    const timer = setInterval(() => { wlan.refresh(); ip.refresh(); upd.reload(); }, 10000);
-    return {destroy: () => { off(); clearInterval(timer); upd.destroy(); }};
+      h('div.mode-cols', wlan.el, ip.el,
+        h('section.card.update-moved', h('p.muted', t('wlan.updateMoved')),
+          h('button.btn.btn-large', {onclick: () => ui.navigate('#admin/system/update')}, icon('download'), h('span', t('wlan.updateOpen')))))));
+    const timer = setInterval(() => { wlan.refresh(); ip.refresh(); }, 10000);
+    return {destroy: () => clearInterval(timer)};
   },
 });

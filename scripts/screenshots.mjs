@@ -87,12 +87,12 @@ async function unlockAdmin(page, base, hash, query = '') {
   }
 }
 
-// The mock has no GitHub: a fictional newer release (v1.2 over v1.1) for the update card and the banner.
+// The mock has no GitHub: a fictional newer release (v1.3 over v1.2) for the update card and the banner.
 const fakeUpdate = page => page.route(/\/api\/system\/update(\/check)?$/, route => route.fulfill({
   contentType: 'application/json',
-  body: JSON.stringify({available: true, current: {version: 'v1.1', commit: 'a1b2c3d'}, error: null, error_text: null, source: 'release',
+  body: JSON.stringify({available: true, current: {version: 'v1.2', commit: 'a1b2c3d'}, error: null, error_text: null, source: 'release',
     repo: 'owner/repo', game_on_board: false, checked_at: Date.now() / 1000,
-    latest: {ref: 'v1.2', commit: 'e4f5a6b', name: 'v1.2', url: 'https://example.invalid/releases/v1.2', published_at: '2026-11-28T10:00:00Z',
+    latest: {ref: 'v1.3', commit: 'e4f5a6b', name: 'v1.3', url: 'https://example.invalid/releases/v1.3', published_at: '2026-11-28T10:00:00Z',
       notes: 'Fictional release notes for the documentation.'}}),
 }));
 
@@ -111,7 +111,9 @@ const SCENES = [
   {name: 'eisdisco', setup: async b => { await fresh(b); await post(b, '/api/disco', {active: true, kind: 'disco'}); }, hash: 'disco'},
   {name: 'licht', setup: fresh, hash: 'light'},
   {name: 'admin', setup: fresh, admin: 'admin'},
-  {name: 'admin-system', setup: fresh, admin: 'admin/system'},
+  // taller than the others so the Leitungstest (line test) card and the update card are in the shot
+  {name: 'admin-system', setup: fresh, admin: 'admin/system', viewport: {width: 1280, height: 1150}},
+  {name: 'admin-update', setup: fresh, admin: 'admin/system/update', routes: fakeUpdate, viewport: {width: 1280, height: 800}},
   {name: 'mehr', setup: fresh, hash: 'more'},
   {name: 'admin-fernbedienung', setup: fresh, admin: 'admin/remote'},
   {name: 'admin-notfall', setup: fresh, admin: 'admin/override'},
@@ -121,7 +123,7 @@ const SCENES = [
     await p.locator('button', {hasText: /Erstellen/}).click(); await wait(p, 800);
     await p.locator('button', {hasText: /^Fertig$/}).click();
   }},
-  {name: 'admin-wlan-update', setup: fresh, admin: 'admin/network', routes: fakeUpdate},
+  {name: 'admin-wlan-update', setup: fresh, admin: 'admin/network'},
   {name: 'admin-licht', setup: fresh, admin: 'admin/light'},
   {name: 'admin-sounds', setup: fresh, admin: 'admin/sounds', query: '?mock=1'},
   {name: 'admin-signal', setup: fresh, admin: 'admin/lab'},

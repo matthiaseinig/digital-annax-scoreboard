@@ -15,6 +15,10 @@ Tags, in this order, each step only when the one before found neither title nor 
    ``HEAD_BYTES`` and an OGG whose comments lie beyond the capped copy (a large picture first), when ffprobe is
    installed. At boot such a file keeps no tags.
 
+Covers (``read_cover``): the embedded picture of an MP3 (ID3 APIC, tags.py), FLAC (PICTURE block) or M4A (``covr`` atom),
+read by the same rules: block and atom headers are walked by seeking (at most MAX_FLAC_BLOCKS and MAX_ATOMS headers), one
+picture of at most MAX_COVER_BYTES is read, the type comes from the magic bytes (JPEG or PNG), no external tool.
+
 Every value is sanitized (control characters, bounded length, Unicode NFC, UTF-8 text that was decoded as Latin-1 is
 repaired). A missing, empty or broken tag never raises. Pure reads, no writes.
 """
@@ -31,13 +35,14 @@ import unicodedata
 import wave
 from pathlib import Path
 
-from .tags import _open_regular, read_tags
+from .tags import MAX_COVER_BYTES, _open_regular, image_kind, read_cover as _mp3_cover, read_tags
 
 MAX_FIELD = 200
 KEYS = ("title", "artist", "album")
 HEAD_BYTES = 256 * 1024          # what mutagen sees of a FLAC, OGG or M4A file
 TAIL_BYTES = 64 * 1024           # Ogg: the last page holds the length
 MAX_FLAC_BLOCKS = 64             # FLAC metadata block headers walked
+MAX_ATOMS = 200                  # M4A atom headers walked looking for the cover
 FFPROBE_TIMEOUT_S = 10
 FFPROBE_FORMAT = {"mp3": "mp3", "ogg": "ogg", "wav": "wav", "flac": "flac", "m4a": "mov"}
 
@@ -258,3 +263,123 @@ def _mutagen_length(path: Path, ext: str) -> int | None:
     f = mutagen.File(buf)
     n = getattr(getattr(f, "info", None), "length", 0)
     return round(n * 1000) if n else None
+
+
+def _flac_cover(f) -> bytes | None:
+    """The first PICTURE block (type 6) of a FLAC file that holds a JPEG or PNG within MAX_COVER_BYTES."""
+    if f.read(4) != b"fLaC":
+        return None
+    for _ in range(MAX_FLAC_BLOCKS):
+        h = f.read(4)
+        if len(h) < 4:
+            return None
+        last, btype, size = h[0] & 0x80, h[0] & 0x7F, int.from_bytes(h[1:4], "big")
+        if btype == 6 and 32 <= size <= MAX_COVER_BYTES + 4096:
+            body = f.read(size)
+            if len(body) < size:
+                return None
+            img = _flac_picture(body)
+            if img:
+                return img
+        else:
+            f.seek(size, io.SEEK_CUR)
+        if last:
+            return None
+    return None
+
+
+def _flac_picture(b: bytes) -> bytes | None:
+    """The picture data of a METADATA_BLOCK_PICTURE body: type, mime, description, size and depth fields, then the data;
+    every length is checked against the body."""
+    pos = 4
+    for _ in range(2):                               # mime type, description: a length and that many bytes
+        if pos + 4 > len(b):
+            return None
+        pos += 4 + int.from_bytes(b[pos:pos + 4], "big")
+    pos += 16                                        # width, height, depth, colours
+    if pos + 4 > len(b):
+        return None
+    n = int.from_bytes(b[pos:pos + 4], "big")
+    pos += 4
+    if n > MAX_COVER_BYTES or pos + n > len(b):
+        return None
+    img = b[pos:pos + n]
+    return img if image_kind(img) else None
+
+
+def _atom(f, limit: int) -> tuple[bytes, int, int] | None:
+    """(type, payload start, payload end) of the atom at the position, None past ``limit`` or on a bad size."""
+    start = f.tell()
+    h = f.read(8)
+    if len(h) < 8 or start + 8 > limit:
+        return None
+    size, kind = int.from_bytes(h[:4], "big"), h[4:8]
+    hdr = 8
+    if size == 1:
+        ext = f.read(8)
+        if len(ext) < 8:
+            return None
+        size, hdr = int.from_bytes(ext, "big"), 16
+    elif size == 0:
+        size = limit - start                         # runs to the end of the enclosing atom or file
+    if size < hdr or start + size > limit:
+        return None
+    return kind, start + hdr, start + size
+
+
+def _m4a_cover(f) -> bytes | None:
+    """The first ``covr`` image of an M4A: moov, udta, meta (four bytes of version first), ilst, covr, data (eight bytes of
+    type and locale first). Atoms are walked by seeking; at most MAX_ATOMS headers."""
+    f.seek(0, io.SEEK_END)
+    end = f.tell()
+    f.seek(0)
+    path = (b"moov", b"udta", b"meta", b"ilst", b"covr")
+    budget = [MAX_ATOMS]
+
+    def walk(lo: int, hi: int, depth: int) -> bytes | None:
+        pos = lo
+        while pos < hi and budget[0] > 0:
+            budget[0] -= 1
+            f.seek(pos)
+            a = _atom(f, hi)
+            if a is None:
+                return None
+            kind, ps, pe = a
+            if depth == len(path):                   # inside covr: its data atoms
+                if kind == b"data" and 8 <= pe - ps <= MAX_COVER_BYTES + 8:
+                    f.seek(ps + 8)
+                    img = f.read(pe - ps - 8)
+                    if len(img) == pe - ps - 8 and image_kind(img):
+                        return img
+            elif kind == path[depth]:
+                got = walk(ps + 4 if kind == b"meta" else ps, pe, depth + 1)
+                if got:
+                    return got
+            pos = pe
+        return None
+
+    return walk(0, end, 0)
+
+
+def read_cover(path: str | Path, ext: str = "", errors: list | None = None) -> bytes | None:
+    """The embedded picture of an MP3, FLAC or M4A as JPEG or PNG bytes (type by magic bytes, at most MAX_COVER_BYTES,
+    every read bounded); None for no picture, any other format, or a damaged file. Never raises. A file that cannot be read
+    appends "error" to ``errors`` (so the caller can tell it from a file without a picture)."""
+    p = Path(path)
+    ext = ext or p.suffix.lstrip(".").lower()
+    if ext == "mp3":
+        return _mp3_cover(p, errors)
+    if ext not in ("flac", "m4a"):
+        return None
+    try:
+        f = _open_regular(p)
+        if f is None:
+            return None
+        with f:
+            return _flac_cover(f) if ext == "flac" else _m4a_cover(f)
+    except OSError:
+        if errors is not None:
+            errors.append("error")
+    except (ValueError, OverflowError):
+        pass
+    return None

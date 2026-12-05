@@ -4,12 +4,21 @@ Files are stored as ``<uuid>.<ext>`` (the extension comes from the magic bytes, 
 original name lives in the index. Uploads are streamed to a temp file under the size limits, then checked by magic
 bytes. ZIP files are read member by member and flattened (a member's path is never used on disk), with limits against
 size bombs. USB import reads files from mounted volumes under /media and /run/media only.
+
+Covers: the picture embedded in a song (meta.read_cover, bounded) is scaled down once (``make_cover``: at most
+COVER_PX on the long side with Pillow; without it only a small file is kept as it is) and stored next to the sound as
+``<id>.cover.jpg`` or ``.png``. The index entry's ``cover`` is that extension, or "" for a song that has none (a song
+without the key was not looked at yet: the background pass after the start does it, one file at a time); ``cover_v`` is
+a short hash of the stored picture (the version in the cover URL), ``cover_sig`` the file stamp it was derived at (a
+changed file is derived again), ``cover_why`` why there is none: "none" (no picture in the file, never retried), "large"
+(too large without Pillow, retried once Pillow is there) or "error" (read or write failed, retried at the next start).
 """
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import json
 import logging
 import os
@@ -26,7 +35,8 @@ from typing import BinaryIO, Callable, Iterable
 
 from ..config import atomic_write_json
 from .errors import SoundError
-from .meta import clean_text, clean_track, probe_ms, read_meta
+from .meta import clean_text, clean_track, probe_ms, read_cover, read_meta
+from .tags import MAX_COVER_BYTES, image_kind
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +58,13 @@ SAVE_EVERY_S = 1.0                   # while reading tags at boot, the index is 
 TAG_KEYS = ("title", "artist", "album")
 HASH_PAUSE_S = 0.02                  # the background hash rests this long between two chunks (the SD card serves the games first)
 HASH_CHUNK = 256 * 1024
+COVER_PX = 512                       # the long side of a stored cover
+COVER_RAW_MAX = 300 * 1024           # without Pillow a cover is stored as it is up to this size, else dropped
+COVER_STORE_MAX = 1024 * 1024        # a scaled cover larger than this is dropped
+COVER_PIXELS = {"jpg": 64_000_000, "png": 12_000_000}   # decoded size limit per type (JPEG is decoded at 1/8 scale at most)
+COVER_PAUSE_S = 0.05                 # the background pass rests this long between two songs
+COVER_RE = re.compile(r"[0-9a-f]{32}\.cover\.(jpg|png)")
+COVER_MIME = {"jpg": "image/jpeg", "png": "image/png"}
 
 
 def file_sha256(path: Path, stop: Callable[[], bool] | None = None, pause_s: float = 0.0) -> str | None:
@@ -79,6 +96,54 @@ def sniff(head: bytes) -> str | None:
     if head[4:8] == b"ftyp" and head[8:12] in (b"M4A ", b"M4B ", b"mp42", b"isom", b"mp41", b"iso2", b"MSNV", b"dash"):
         return "m4a"
     return None
+
+
+def make_cover(data: bytes) -> tuple[bytes, str] | None:
+    """(bytes, "jpg" | "png") of a cover to store, or None. The type is read from the magic bytes. With Pillow the picture is
+    decoded within a pixel limit and, when larger than COVER_PX or COVER_RAW_MAX, scaled down once (metadata dropped; a PNG
+    without transparency becomes a JPEG); without Pillow it is kept as it is when it is at most COVER_RAW_MAX."""
+    kind = image_kind(data)
+    if kind is None or len(data) > MAX_COVER_BYTES:
+        return None
+    try:
+        from PIL import Image  # type: ignore
+    except ImportError:
+        return (data, kind) if len(data) <= COVER_RAW_MAX else None
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if im.format not in ("JPEG", "PNG"):
+                return None
+            w, h = im.size
+            if w < 1 or h < 1 or w * h > COVER_PIXELS[kind]:
+                return None
+            if max(w, h) <= COVER_PX and len(data) <= COVER_RAW_MAX:
+                im.load()                            # a truncated or broken picture raises here
+                return data, kind
+            if kind == "jpg":
+                im.draft("RGB", (COVER_PX, COVER_PX))
+            im.load()
+            alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
+            im = im.convert("RGBA" if alpha else "RGB")
+            im.thumbnail((COVER_PX, COVER_PX), Image.LANCZOS)
+            out = io.BytesIO()
+            if alpha:
+                im.save(out, "PNG", optimize=True)
+                ext = "png"
+            else:
+                im.save(out, "JPEG", quality=85, optimize=True)
+                ext = "jpg"
+        data = out.getvalue()
+        return (data, ext) if len(data) <= COVER_STORE_MAX else None
+    except Exception:                                # a broken picture or a bomb is "no cover", never an error
+        return None
+
+
+def have_pillow() -> bool:
+    try:
+        import PIL  # type: ignore  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 def clean_name(name: str) -> str:
@@ -151,6 +216,7 @@ class Library:
         self._save_mu = threading.Lock()                # one index write at a time, taken without the index lock by the hasher
         self._hasher: threading.Thread | None = None
         self._hash_stop = threading.Event()
+        self._cover_tried: set[str] = set()              # entries the background pass looked at in this process
         self._load()
 
     # ---- index -------------------------------------------------------------
@@ -191,6 +257,7 @@ class Library:
             changed = bool(v.get("sig"))                    # the file itself changed (not only a new index format)
             if changed:
                 v.pop("sha256", None)                       # the old hash no longer describes the file
+                self._drop_cover(v)                         # nor the cover; the background pass derives it again
             ext = str(v.get("ext") or "")
             v.update(_tags(p, ext, ffprobe=False))
             if changed or v.get("duration_ms") is None:
@@ -270,8 +337,130 @@ class Library:
     def _hash_loop(self) -> None:
         try:
             self.hash_missing(self._hash_stop.is_set, HASH_PAUSE_S)
+            self.covers_missing(self._hash_stop.is_set, COVER_PAUSE_S)
         except Exception:           # a vanished folder (tests, a removed stick): the next start tries again
             log.exception("sound: hashing the library failed")
+
+    # ---- covers ------------------------------------------------------------------------------------------------
+    def _drop_cover(self, entry: dict) -> None:
+        """Forget the cover of an index entry (the caller holds the lock or owns the entry) and remove its file."""
+        sid = str(entry.get("file", "")).split(".")[0]
+        for k in ("cover", "cover_v", "cover_sig", "cover_why"):
+            entry.pop(k, None)
+        for ext in COVER_MIME:
+            with contextlib.suppress(OSError):
+                os.remove(self.root / f"{sid}.cover.{ext}")
+
+    def _store_cover(self, sid: str, src: Path, ext: str) -> dict:
+        """Derive the cover of one song and store it as ``<id>.cover.<jpg|png>``. Returns the index fields: ``cover`` (the
+        extension, "" without one), ``cover_v``, ``cover_sig`` and ``cover_why`` (see the module doc). Reads the picture
+        bounded, writes through a temp file."""
+        sig = _stamp(src)
+        errors: list = []
+        got, raw = None, None
+        try:
+            raw = read_cover(src, ext, errors)
+            got = make_cover(raw) if raw else None
+        except Exception:                                # nothing a file holds may stop the pass
+            errors.append("error")
+        for e in COVER_MIME:
+            with contextlib.suppress(OSError):
+                os.remove(self.root / f"{sid}.cover.{e}")
+        out = {"cover": "", "cover_v": "", "cover_sig": sig, "cover_why": "none"}
+        if got is None:
+            if errors:
+                out["cover_why"] = "error"
+            elif raw and image_kind(raw) and len(raw) > COVER_RAW_MAX and not have_pillow():
+                out["cover_why"] = "large"
+            return out
+        data, kind = got
+        dest = self.root / f"{sid}.cover.{kind}"
+        tmp = self.root / f"{sid}.cover.part"
+        try:
+            tmp.write_bytes(data)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, dest)
+        except OSError:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+            out["cover_why"] = "error"
+            return out
+        return {**out, "cover": kind, "cover_v": hashlib.sha256(data).hexdigest()[:12], "cover_why": ""}
+
+    def _cover_due(self, sid: str, v: dict, retry_errors: bool = True) -> bool:
+        """Whether the background pass has to look at this entry: never looked at, the file changed since, or the last look
+        failed in a way that may not repeat (too large without Pillow, now that Pillow is there; a read or write error, once
+        per start). "No picture in the file" is final."""
+        if not isinstance(v.get("file"), str):
+            return False
+        if "cover" not in v:
+            return True
+        if v.get("cover_sig") != _stamp(self.root / v["file"]):
+            return True                                 # the file changed (or the entry predates the stamp)
+        why = v.get("cover_why")
+        if why == "large":
+            return have_pillow()
+        return why == "error" and retry_errors and sid not in self._cover_tried
+
+    def cover_path(self, sound_id: str) -> Path | None:
+        """The stored cover of a library sound, None without one."""
+        with self._lock:
+            v = self._index.get(sound_id)
+            kind = v.get("cover") if v else None
+        if kind not in COVER_MIME:
+            return None
+        p = self.root / f"{sound_id}.cover.{kind}"
+        return p if p.is_file() and not p.is_symlink() else None
+
+    def uncovered(self) -> int:
+        """How many entries the background pass still has to look at."""
+        with self._lock:
+            return sum(1 for k, v in self._index.items() if self._cover_due(k, v))
+
+    def _sweep_cover_parts(self) -> None:
+        """Remove ``*.cover.part`` files an interrupted write left behind (older than a minute: an upload may be writing one)."""
+        with contextlib.suppress(OSError):
+            for p in self.root.glob("*.cover.part"):
+                with contextlib.suppress(OSError):
+                    if time.time() - p.stat().st_mtime > 60:
+                        p.unlink()
+
+    def covers_missing(self, stop: Callable[[], bool] | None = None, pause_s: float = 0.0) -> int:
+        """Look for the cover of every entry that was not looked at yet (songs from before covers existed, or from a
+        restore), one file at a time outside the lock, the index saved every SAVE_EVERY_S and at the end. Returns how many
+        covers were stored."""
+        self._sweep_cover_parts()
+        with self._lock:
+            todo = [(k, v["file"], v.get("ext") or "") for k, v in self._index.items() if self._cover_due(k, v)]
+        done, last_save, looked = 0, time.monotonic(), 0
+        for sid, name, ext in todo:
+            if stop is not None and stop():
+                break
+            fields = self._store_cover(sid, self.root / name, ext) if (self.root / name).is_file() else None
+            if fields is None:
+                continue
+            self._cover_tried.add(sid)
+            snap = None
+            with self._lock:
+                if sid in self._index and self._index[sid].get("file") == name:
+                    self._index[sid].update(fields)
+                    looked += 1
+                    done += bool(fields["cover"])
+                    if time.monotonic() - last_save >= SAVE_EVERY_S:
+                        snap, last_save = self._snapshot(), time.monotonic()
+                else:                                   # deleted while it was read: no file stays behind
+                    self._drop_cover({"file": name})
+            if snap is not None:
+                with contextlib.suppress(OSError):
+                    self._write(*snap)
+            if pause_s:
+                time.sleep(pause_s)
+        if looked:
+            with self._lock:
+                snap = self._snapshot()
+            with contextlib.suppress(OSError):
+                self._write(*snap)
+        return done
 
     def free_bytes(self) -> int:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -347,7 +536,7 @@ class Library:
             raise
         entry = {"name": clean_name(name), "file": dest.name, "ext": ext, "size": size,
                  "duration_ms": self._probe(dest, ext), "added_at": int(time.time()), "sha256": digest.hexdigest(),
-                 **_tags(dest, ext)}
+                 **_tags(dest, ext), **self._store_cover(sid, dest, ext)}
         with self._lock:
             self._index[sid] = entry
             self._save()
@@ -445,6 +634,7 @@ class Library:
             self._save()
         with contextlib.suppress(OSError):
             os.remove(self.root / entry["file"])
+        self._drop_cover(entry)
 
     # ---- USB sticks --------------------------------------------------------
     def volumes(self) -> list[dict]:

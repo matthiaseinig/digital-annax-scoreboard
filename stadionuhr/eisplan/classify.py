@@ -18,7 +18,7 @@ from ..teams import NAME_MAX
 from .aliases import AliasTable
 
 CLASS_PRESET = {"U7": "DEB_U7", "U9": "DEB_U9_A", "U11": "DEB_U11_A", "U13": "DEB_U13", "U15": "DEB_U15",
-                "U17": "DEB_U17", "U20": "DEB_U20", "Senioren": "DEB_SENIOR"}
+                "U17": "DEB_U17", "U20": "DEB_U20", "Senioren": "BEV_BAYERNLIGA"}
 CUP_PRESET = "HOBBY_2X30"
 FRIENDLY_PRESET = "FRIENDLY"
 

@@ -159,3 +159,75 @@ assert.equal(m.oneLine('Torhorn', undefined), 'Torhorn');
 assert.equal(m.oneLine('', 'Band'), 'Band');
 assert.equal(m.oneLine('', ''), '');
 assert.equal(m.oneLine(null, null), '');
+// byName: playlists for a picker, German collation, case-insensitive, numbers in natural order; a copy, the input is never mutated
+const names = a => m.byName(a.map(name => ({id: name.toLowerCase(), name}))).map(p => p.name).join('|');
+assert.equal(names(['Zebra', 'apfel', 'Ärzte', 'Österreich', 'Oma', 'ski']), 'apfel|Ärzte|Oma|Österreich|ski|Zebra');
+assert.equal(names(['Pause 10', 'Pause 2', 'pause 1']), 'pause 1|Pause 2|Pause 10');
+assert.equal(names(['b', 'B', 'a']).toLowerCase(), 'a|b|b');
+assert.equal(m.byName([{id: 'x'}, {id: 'a', name: 'M'}]).map(p => p.id).join(), 'a,x');            // no name: sorted by id
+const unsortedLists = [{id: '1', name: 'b'}, {id: '2', name: 'a'}];
+assert.notEqual(m.byName(unsortedLists), unsortedLists);
+assert.equal(unsortedLists[0].name, 'b');
+assert.deepEqual(m.byName([]), []);
+// Issue #179 point 6: the picker order. Groups Spiel, Eisdisco, Weitere, Eigene; inside a group the stored rank (the settings file's
+// list order), then the lists without a rank alphabetically; a list without a group is the owner's own.
+const L = (id, name, rank, group) => ({id, name, ...(rank === undefined ? {} : {rank}), ...(group ? {group} : {})});
+const mixed = [L('z', 'Zebra'), L('b', 'Bravo'), L('tor', 'Tor Heim', 5, 'spiel'), L('vor', 'Vor dem Spiel', 0, 'spiel'), L('ed', 'Eisdisco Dezember', 14, 'eisdisco'),
+  L('e', 'Eisdisco', 13, 'eisdisco'), L('f', 'Freier Lauf', 15, 'weitere'), L('a', 'Apfel'), L('x', 'Extra', 99, 'nonsense')];
+assert.equal(m.orderedLists(mixed).map(p => p.id).join(), 'vor,tor,e,ed,f,x,a,b,z');
+assert.deepEqual(m.GROUPS, ['spiel', 'eisdisco', 'weitere', 'eigene']);
+assert.deepEqual(m.groupedLists(mixed).map(g => [g.group, g.items.length]), [['spiel', 2], ['eisdisco', 2], ['weitere', 1], ['eigene', 4]]);
+assert.deepEqual(m.groupedLists([L('q', 'Q', 1, 'weitere')]).map(g => g.group), ['weitere']);       // empty groups do not appear
+assert.deepEqual(m.orderedLists([]), []);
+assert.equal(m.orderedLists([L('p', 'Pause 10'), L('q', 'Pause 2')]).map(p => p.id).join(), 'q,p');   // no rank: byName (natural numbers)
+assert.equal(m.orderedLists([L('p', 'P', 3, 'eigene'), L('q', 'A')]).map(p => p.id).join(), 'p,q');   // a ranked own list comes before the unranked ones
+const copy = [L('b', 'b'), L('a', 'a')]; m.orderedLists(copy); assert.equal(copy[0].id, 'b');         // never mutates
+// Issue #179 point 7: which game event's list the Play key plays. Only phase game (not pregame/postgame, not Eisdisco): stoppage while the
+// period runs or the clock is stopped in play, intermission in a break; elsewhere none (the selected list plays).
+assert.equal(m.gameEventOf(live), 'stoppage');
+assert.equal(m.gameEventOf({...base, home: {score: 1, penalties: []}}), 'stoppage');                  // clock stopped in play
+assert.equal(m.gameEventOf(base), null);                                                              // pregame
+assert.equal(m.gameEventOf({...live, pregame: {active: true}}), null);
+assert.equal(m.gameEventOf({...live, phase: 'intermission', intermission: {active: true}}), 'intermission');
+assert.equal(m.gameEventOf({...live, phase: 'intermission', intermission: {active: false}}), 'intermission');   // a manual break
+assert.equal(m.gameEventOf({...live, phase: 'final'}), null);                                         // postgame
+assert.equal(m.gameEventOf({...live, phase: 'shootout'}), 'stoppage');                                // the shootout is part of the game
+assert.equal(m.gameEventOf({...live, disco: {active: true}}), null);
+assert.equal(m.gameEventOf(null), null);
+const oneSong = [{tile_id: 't', missing: false}];
+const bound = [{id: 'u', name: 'Unterbrechung', bound: ['stoppage'], tracks: oneSong}, {id: 'p', name: 'Pause', bound: ['intermission'], tracks: oneSong}, {id: 'o', name: 'Other', bound: [], tracks: oneSong}];
+assert.equal(m.gameListOf(live, bound).id, 'u');
+assert.equal(m.gameListOf({...live, phase: 'intermission'}, bound).id, 'p');
+assert.equal(m.gameListOf(base, bound), null);
+assert.equal(m.gameListOf(live, [{id: 'o', name: 'Other', bound: [], tracks: oneSong}]), null);                       // nothing bound: the selected list plays
+assert.equal(m.gameListOf(live, undefined), null);
+// Issue #179 point 9: a game is on in phase game (not pregame) and in an intermission, never in Eisdisco or after the end
+assert.equal(m.gameOn(live), true);
+assert.equal(m.gameOn({...live, phase: 'intermission', intermission: {active: true}}), true);
+assert.equal(m.gameOn(base), false);
+assert.equal(m.gameOn({...live, phase: 'shootout'}), true);
+assert.equal(m.gameOn({...live, phase: 'final'}), false);
+assert.equal(m.gameOn({...live, disco: {active: true}}), false);
+assert.equal(m.gameOn(null), false);
+// a list bound to a game event without a group is a game list, in game order of its event, after the ranked ones; the rest alphabetical
+const B = (id, name, bound, extra = {}) => ({id, name, bound, tracks: [{tile_id: id + 't', missing: false}], ...extra});
+const game = [B('z', 'Zebra', []), B('pa', 'Pause', ['intermission']), B('un', 'Unterbrechung', ['stoppage']), B('sg', 'Strafe Gast', ['penalty_guest']), B('tg', 'Tor Gast', ['goal_guest']),
+  B('th', 'Tor Heim', ['goal_home']), B('vo', 'Vor dem Spiel', [], {rank: 0, group: 'spiel'}), B('a', 'Apfel', [])];
+assert.equal(m.orderedLists(game).map(p => p.id).join(), 'vo,th,tg,sg,un,pa,a,z');
+assert.equal(m.groupOf(B('x', 'X', ['goal_home'])), 'spiel');
+assert.equal(m.groupOf(B('x', 'X', ['goal_home'], {group: 'weitere'})), 'weitere');
+assert.equal(m.groupOf(B('x', 'X', [])), 'eigene');
+assert.deepEqual(m.groupedLists(game).map(g => g.group), ['spiel', 'eigene']);
+// an empty bound list: the selected list plays (gameListOf is null), emptyGameListOf names the list for the label
+const emptyBound = [{id: 'u', name: 'Unterbrechung', bound: ['stoppage'], tracks: [{tile_id: 't', missing: true}]}];
+assert.equal(m.gameListOf(live, emptyBound), null);
+assert.equal(m.emptyGameListOf(live, emptyBound).id, 'u');
+assert.equal(m.emptyGameListOf(live, bound), null);
+assert.equal(m.emptyGameListOf(base, emptyBound), null);
+assert.equal(m.gameListOf(live, [{id: 'u', name: 'U', bound: ['stoppage'], tracks: []}]), null);
+// mergeEdit: the draft's order and deletions, songs added elsewhere at the end, songs removed elsewhere dropped
+assert.deepEqual(m.mergeEdit(['a', 'b', 'c'], ['c', 'a', 'b'], ['a', 'b', 'c']), ['c', 'a', 'b']);
+assert.deepEqual(m.mergeEdit(['a', 'b', 'c'], ['c', 'a', 'b'], ['a', 'b', 'c', 'n']), ['c', 'a', 'b', 'n']);      // n added elsewhere
+assert.deepEqual(m.mergeEdit(['a', 'b', 'c'], ['c', 'a', 'b'], ['a', 'c']), ['c', 'a']);                           // b removed elsewhere
+assert.deepEqual(m.mergeEdit(['a', 'b', 'c'], ['c', 'a'], ['a', 'b', 'c', 'n']), ['c', 'a', 'n']);                // b deleted here: it stays gone
+assert.deepEqual(m.mergeEdit(['a', 'b'], [], ['a', 'b', 'n']), ['n']);

@@ -84,6 +84,10 @@ Steckverbinder: J1 ist eine 2 x 5 Buchsenleiste (2,54 mm), die auf die Pi-Pins 1
    erwartet werden Bündel von 9600-Baud-Telegrammen, im Ruhezustand kein Umschalten (ein fester Pegel zwischen DP und DN).
 3. **An der Anzeigetafel:** zuerst das Originalgerät abziehen. Die XP-Leitung anschließen, die Uhr prüfen, dann die XD-Leitung. Nicht an den Buchsenpin mit +24 V anschließen.
 4. **Wenn nichts erscheint:** DP und DN an den Buchsenpins 4 und 5 gegen den Schaltplan (DN am Pin näher an J1) und die ANNAX-Belegung in [connections.de.md](annax/connections.de.md) prüfen; eine falsche Verbindung liefert keine oder verstümmelte Daten.
+5. **Wirres Zeug oder eine Hupe, die niemand gedrückt hat: Leitungstest laufen lassen** (Admin > System > Leitungstest, oder `python3 tools/line_test.py` bei gestopptem Dienst; `--xp-only`, `--xd-only`).
+   Erwartet: nur XP zeigt den Spielstand **12 : 10**, Drittel **1**, ruhig; nur XD zeigt eine Strafzeile Heim mit einer 2 (Minuten), ruhig, Gast dunkel. Sonst den 2-poligen Dupont-Stecker an J3 oder J4 umdrehen
+   (**DN ist der Pfosten näher an J1**), dann die Buchsenpins prüfen (4 = DP, 5 = DN). Mit dem Messgerät liegt DP zu DN im Ruhezustand bei etwa +5 V. Die ganzen Schritte der Reihe nach stehen in
+   [CONNECTING.de.md](CONNECTING.de.md#wirres-zeug-auf-der-tafel-oder-eine-unerwartete-hupe).
 
 ## Optionale Verbesserungen (nicht auf der Referenzplatine)
 

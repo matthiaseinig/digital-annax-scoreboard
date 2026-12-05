@@ -44,6 +44,11 @@ if [ -f "$CFG" ]; then
   if ! grep -qE '^[[:space:]]*dtoverlay=uart3([[:space:]]|,|$)' "$CFG"; then
     sudo cp -n "$CFG" "$CFG.stadionuhr.bak"; echo "dtoverlay=uart3" | sudo tee -a "$CFG" >/dev/null; REBOOT_UART=1
   fi
+  # The XP line is the mini UART: its baud rate follows the core clock. Keep the core clock from dropping below 500 MHz
+  # when idle, so 9600 baud stays exact (the Pi 4 default core_freq is 500; core_freq_min would otherwise allow 200).
+  if ! grep -qE '^[[:space:]]*core_freq_min=' "$CFG"; then
+    sudo cp -n "$CFG" "$CFG.stadionuhr.bak"; echo "core_freq_min=500" | sudo tee -a "$CFG" >/dev/null; REBOOT_UART=1
+  fi
   if ! grep -qE '^[[:space:]]*dtoverlay=vc4-kms-dsi-waveshare-panel' "$CFG"; then
     echo "Hint: with the Waveshare 10.1-DSI-TOUCH-A add dtoverlay=vc4-kms-dsi-waveshare-panel-v2,10_1_inch_a under [all] in $CFG by hand (docs/INSTALL.md#4-display-settings-configtxt)."
   fi

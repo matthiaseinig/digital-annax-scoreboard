@@ -4,6 +4,47 @@
 export const fold = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/ß/g, 's').replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u').replace(/ss/g, 's');
 
+const COLLATOR = new Intl.Collator('de', {sensitivity: 'base', numeric: true});
+
+/** Playlists (or any items with a ``name``) sorted for a picker: German collation, case-insensitive, numbers in natural order
+ * ("Pause 2" before "Pause 10"). A new array; the incoming one is not touched. Items without a name sort by ``id``. */
+export const byName = items => [...items].sort((a, b) => COLLATOR.compare(a.name ?? a.id ?? '', b.name ?? b.id ?? ''));
+
+/** The picker groups in their order (issue #179): the game lists, the Eisdisco lists, the other modes' lists, the owner's own. */
+export const GROUPS = ['spiel', 'eisdisco', 'weitere', 'eigene'];
+/** The game events in game order: the lists bound to them sort in this order where they carry no rank (issue #179). */
+export const EVENT_ORDER = ['goal_home', 'goal_guest', 'penalty_home', 'penalty_guest', 'timeout_home', 'timeout_guest', 'period_start', 'period_end', 'stoppage', 'intermission', 'game_end'];
+/** The place of a list bound to game events in the game order (the first of its events), or null when it is bound to none. */
+const eventRank = p => {
+  const at = (p?.bound || []).map(e => EVENT_ORDER.indexOf(e)).filter(i => i >= 0);
+  return at.length ? Math.min(...at) : null;
+};
+/** The group of a playlist: ``group`` from the board (set by the music sync); without one a list bound to a game event is a game list
+ * (``spiel``), every other the owner's own. */
+export const groupOf = p => (GROUPS.includes(p?.group) ? p.group : eventRank(p) !== null ? 'spiel' : 'eigene');
+
+/** Playlists in the order every picker shows them (issue #179): by group, inside a group the stored ``rank`` (the place in the music
+ * sync's settings file) first, then the lists bound to game events in game order (EVENT_ORDER), then the rest alphabetically (byName).
+ * A new array. */
+export function orderedLists(items) {
+  const ranked = it => Number.isInteger(it.rank);
+  const key = it => GROUPS.indexOf(groupOf(it));
+  const sorted = byName(items);          // the alphabetical order is the base: the sort below is stable
+  return sorted.map((it, i) => [it, i]).sort(([a, i], [b, j]) => key(a) - key(b)
+    || (ranked(a) && ranked(b) ? a.rank - b.rank : ranked(b) - ranked(a))
+    || (eventRank(a) !== null && eventRank(b) !== null ? eventRank(a) - eventRank(b) : (eventRank(b) !== null) - (eventRank(a) !== null)) || i - j).map(x => x[0]);
+}
+
+/** The ordered playlists split into their groups, ``[{group, items}]``, empty groups left out (the picker's headings). */
+export function groupedLists(items) {
+  const out = [];
+  for (const it of orderedLists(items)) {
+    const g = groupOf(it);
+    if (out.at(-1)?.group === g) out.at(-1).items.push(it); else out.push({group: g, items: [it]});
+  }
+  return out;
+}
+
 /** Library sounds (or USB files) that match every word of ``query`` in title, artist or file name. */
 export function search(items, query) {
   const words = fold(query).split(/\s+/).filter(Boolean);
@@ -42,6 +83,44 @@ export function locksMusic(s) {
   if (!s || s.disco?.active || s.phase !== 'game' || s.intermission?.active) return false;
   return !pregame(s);
 }
+
+/** The game event whose playlist the Play key plays (issue #179): ``stoppage`` while a game is in play (the period runs or the clock
+ * is stopped), ``intermission`` in a break, else null (pregame, postgame, Eisdisco, no game): the selected list plays there. */
+export function gameEventOf(s) {
+  if (!s || s.disco?.active) return null;
+  if (s.phase === 'intermission' || (s.phase === 'game' && s.intermission?.active)) return 'intermission';
+  if (s.phase === 'shootout') return 'stoppage';             // the shootout is part of the game
+  return s.phase === 'game' && !pregame(s) ? 'stoppage' : null;
+}
+
+/** A list with a song that can play (a tile without a file does not count). */
+export const playable = p => !!p?.tracks?.some(t => !t.missing);
+
+/** The playlist bound to the game event the Play key plays (gameEventOf) among ``lists`` (the playlists' ``bound`` event names),
+ * or null: then the selected list plays. Found by the binding, never by a name. */
+export const gameListOf = (s, lists) => {
+  const ev = gameEventOf(s);
+  const l = ev && (lists || []).find(p => p.bound?.includes(ev) && playable(p));
+  return l || null;
+};
+
+/** The list bound to the game event that has no playable song (then the selected list plays, and the key's label says so), or null. */
+export const emptyGameListOf = (s, lists) => {
+  const ev = gameEventOf(s);
+  const l = ev && (lists || []).find(p => p.bound?.includes(ev));
+  return l && !playable(l) ? l : null;
+};
+
+/** What Speichern sends after the list was read again (issue #179): the draft's order for the songs still on the device, the draft's
+ * deletions applied (``base``: the ids when editing began, a song of it missing from ``draft`` was deleted), songs added elsewhere
+ * (on the device, not in ``base``) appended at the end. */
+export function mergeEdit(base, draft, device) {
+  const on = new Set(device), was = new Set(base), kept = new Set(draft);
+  return [...draft.filter(id => on.has(id)), ...device.filter(id => !kept.has(id) && !was.has(id))];
+}
+
+/** A game is on (issue #179): phase game after the pregame, an intermission or the shootout; not Eisdisco, not after the end. The Spiel tab shows it. */
+export const gameOn = s => !!s && !s.disco?.active && (['intermission', 'shootout'].includes(s.phase) || (s.phase === 'game' && !pregame(s)));
 
 /** Music the player's button controls is audible: a song plays and the operator has not paused it. An effect never
  * counts (a horn or jingle with bed "pause" holds the song for a moment: music.paused, but not user_paused). */

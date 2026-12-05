@@ -236,6 +236,7 @@ Zahlen, die außerhalb liegen, lehnt die Eingabe mit 422 ab (Lautstärke 0 bis 1
 | `GET /api/sound/board` | das Board (Schema oben) |
 | `GET /api/sound/library` | `{"sounds": [{"id", "name", "ext", "size", "duration_ms", "added_at", "used_by": [tile_id]}], "free_bytes"}` |
 | `GET /api/sound/library/{id}/file` | die Datei (Vorhören im Browser) |
+| `GET /api/sound/library/{id}/cover` | das gespeicherte Cover (JPEG oder PNG, einen Tag im Cache); 404 `not_found` ohne Cover, siehe [Titelbilder](#titelbilder) |
 | `GET/PUT /api/sound/disco`, `POST /api/sound/disco/play`, `/pause`, `/next` | Eisdisco-Playlist und Wiedergabe (älterer Weg), siehe "Eisdisco" |
 | `GET /api/sound/playlists`, `POST /api/sound/playlists` `{"name"}`, `PUT/DELETE /api/sound/playlists/{id}` | Playlists, siehe "Musik und Playlists" |
 | `PUT /api/sound/events/{event}` `{"playlist_id", "auto"?}` | Ereignis an eine Playlist binden (für die Spiel-Einstellungen, nächster Schritt); 409 `bad_binding` für `eisdisco` |
@@ -326,7 +327,7 @@ Import) und die Systemeinstellungen (Ausgabe, Sicherungen zurückholen). Die Bin
 aber nur von der Seite der Spiel-Einstellungen aus (nächster Schritt; die API `PUT /api/sound/events/{event}` steht).
 
 * **Playlists:** `GET /api/sound/playlists` liefert jede Playlist als `{"id", "name", "tracks": [{"tile_id", "sound_id", "name", "title", "artist",
-  "duration_ms", "missing"}], "shuffle", "repeat", "bound": [Ereignis]}`; die Eisdisco-Playlist und die Playlist Freier Lauf stehen immer darin, in dieser Reihenfolge ganz vorn (leer, bis sie zum ersten Mal geändert werden).
+  "duration_ms", "cover", "missing"}], "shuffle", "repeat", "bound": [Ereignis]}`; die Eisdisco-Playlist und die Playlist Freier Lauf stehen immer darin, in dieser Reihenfolge ganz vorn (leer, bis sie zum ersten Mal geändert werden).
   `POST` `{"name"}` legt eine an (ID `pl` + 8 Hex), `PUT /{id}` `{"name"?, "tile_ids"?, "add_sound_ids"?, "shuffle"?, "repeat"?}` benennt um, ordnet
   um oder entfernt (`tile_ids`: eine Auswahl der eigenen Einträge in neuer Reihenfolge, sonst 409 `bad_tiles`), hängt Bibliothekstitel an (je eine neue
   Kachel, außer die Playlist spielt den Ton schon) und setzt Zufall und Wiederholen. `DELETE /{id}` löscht; ein Ereignis, das auf sie zeigte, ist danach ohne Musik.
@@ -341,9 +342,16 @@ aber nur von der Seite der Spiel-Einstellungen aus (nächster Schritt; die API `
   gelöst"), den die Admin-Seite Sound oben zeigt, bis er mit "Verstanden" weggeklickt wird (`GET /api/sound/notices`, `POST /api/sound/notices/dismiss`,
   Admin; gespeichert in `<data>/sound-notices.json`; das bereinigte Board wird beim Laden einmal gespeichert, der Hinweis entsteht also nur einmal).
 * **Die Seite Musik** ist der zentrale Player, jederzeit nutzbar (etwa für freies Laufen während eines Spiels): Quelle wählen (Playlists, USB-Stick wenn
-  eingesteckt, "Bluetooth / Handy"), die Wiedergabe-Leiste, eine scrollbare Playlist mit Ziehen zum Sortieren, "Aus der Bibliothek" mit Suche
-  (Titel, Interpret, Dateiname; Umlaute gefaltet: "Arzte", "Aerzte" und "Ärzte" finden dasselbe) und "Playlists verwalten" (anlegen, umbenennen, löschen).
-  Die Playlists der Spielereignisse (Tor, Strafe, Bully ...) stehen dort nicht, sie gehören in die Spiel-Einstellungen. Die frühere Kachelwand der
+  eingesteckt, "Bluetooth / Handy"), die Wiedergabe-Leiste, eine scrollbare Playlist, "Aus der Bibliothek" mit Suche
+  (Titel, Interpret, Dateiname; Umlaute gefaltet: "Arzte", "Aerzte" und "Ärzte" finden dasselbe) und die Playlist-Verwaltung (anlegen, umbenennen, löschen; erreichbar aus
+  der Playlist-Auswahl, siehe unten). Im normalen Modus spielt ein Tipp auf einen Titel ihn ab (`POST /player/play` mit `tile_id`); es gibt keine Sortier- oder Löschtasten.
+  "Bearbeiten" öffnet den Bearbeiten-Modus: je Titel ein Ziehgriff (Touch und Maus, Pointer-Events) und eine Löschtaste, die Nummern folgen sofort der Reihenfolge;
+  "Verwerfen" stellt die Liste wieder her, "Speichern" sendet die neue Reihenfolge einmal (`PUT /playlists/{id}` mit `tile_ids`). Vor "Speichern" ändert sich am Gerät nichts.
+  "Speichern" liest die Liste zuerst neu und führt zusammen: Reihenfolge und Löschungen des Bearbeiten-Modus für die Titel, die noch auf dem Gerät sind, Titel, die ein anderes Panel
+  inzwischen hinzugefügt hat, hinten angehängt, Titel, die ein anderes Panel entfernt hat, fallen weg; dann ein `PUT`. Schlägt er fehl, bleibt der Bearbeiten-Modus mit dem Entwurf offen
+  und der Grund wird gezeigt. Eine Liste aus der Einstellungsdatei (sie hat einen gespeicherten `rank`) zeigt im Bearbeiten-Modus einen Hinweis: Der nächste Musik-Abgleich stellt die
+  Reihenfolge wieder her, denn die Einstellungsdatei ist die Quelle.
+  Die Playlists der Spielereignisse (Tor, Strafe, Bully ...) stehen dort auch, in der Gruppe Spiel (Issue #179); sie zu binden bleibt in den Spiel-Einstellungen. Die frühere Kachelwand der
   Ereignisse ist von der Musik-Seite entfernt.
 * **Lautstärke:** Genau ein Regler, die Gesamtlautstärke, in der Kopfleiste (Lautsprecher-Knopf mit Prozent; ein Tipp öffnet den Crescendo-Keil, er schließt nach 4 s oder bei einem Tipp daneben). Die Eismeister-Seite nutzt denselben Knopf der Kopfleiste (Issue #50); das Trainer-Handy hat denselben Knopf in seiner Musik-Karte (Issue #75). Auf den Musikseiten (Musik, Eisdisco, Freier Lauf, Eiskunstlauf, Training) gibt es keinen eigenen Regler. Der Musikpegel
   (Lieder gegen Effekte) ist eine Einstellung unter Mehr, Sound, Ausgabe. Ein Zustand vom Server überschreibt nie einen Wert, den der Finger gerade setzt:
@@ -374,10 +382,40 @@ Die Sperre selbst bleibt unverändert beim Server (eigener Zustand mit Folgenumm
 `disco`-Aufrufe) lehnt schon der Client im Server mit **423** ab, solange MUSIK STOPP gilt; `pause` geht immer. Der große rote MUSIK-STOPP-Knopf ist von
 den Seiten Musik und Eisdisco entfernt; auf der Spiel-Seite bleibt MUSIK STOPP kompakt in der Leiste unter dem Spielstand, wo er war.
 
+### Playlist-Auswahl (Issue #179)
+
+Jede Stelle, an der eine Playlist gewählt wird (Musik, die Musikmodi Eisdisco, Freier Lauf, Eiskunstlauf und Training, die Eismeister-Seite, die Vor-dem-Spiel-Seite und
+das Trainer-Handy), nutzt statt des Auswahlmenüs des Browsers eine Touch-Auswahl (`playlist-picker.js`): ein Knopf mit der aktuellen Liste; ein Tipp öffnet ein Blatt mit Zeilen von
+mindestens 70 px, der aktuellen Liste mit Haken, der Anzahl der Titel in jeder Zeile, Gruppenüberschriften und unten "Playlists verwalten" (auf dem Trainer-Handy führt es zu "Meine
+Playlists"). Die Playlists stehen in einer **gespeicherten Reihenfolge**, nicht alphabetisch:
+
+* Das Board hält je Playlist zwei optionale Felder: `rank` (0 bis 9999, die Stelle der Liste in der Einstellungsdatei) und `group` (`spiel`, `eisdisco`, `weitere`, `eigene`),
+  geprüft von `normalize_board`, erhalten von jeder Playlist-Änderung, von Sicherungen und von `PUT /board`; `GET /playlists` gibt beide zurück (`null`, wenn es sie nicht gibt).
+* Der Musik-Abgleich (`stadionuhr-api music sync`) schreibt sie aus der Einstellungsdatei: `rank` ist die Stelle der Liste in `listen`, `group` das optionale `gruppe` der
+  Liste (`Spiel`, `Eisdisco`, `Weitere` oder `Eigene`, in beliebiger Schreibweise; alles andere ist ein Fehler der Einstellungen). Eine Liste ohne `gruppe` bekommt am Gerät keine Gruppe und
+  zählt als `spiel`, wenn sie an ein Spielereignis gebunden ist, sonst als `eigene`. Die Namen `Eisdisco`, `Freier Lauf`, `Eiskunstlauf` und `Training` sind die eigenen Listen der App (IDs
+  `eisdisco`, `freierlauf`, `eiskunstlauf`, `training`), ein Abgleich macht also nie eine zweite Liste desselben Namens; sie lassen sich nicht an ein Spielereignis binden.
+* Reihenfolge in der Auswahl: Gruppe `spiel` (die Überschriften heißen "Spiel", "Eisdisco", "Weitere", "Eigene"), dann `eisdisco`, `weitere`, `eigene`; innerhalb einer Gruppe die Listen
+  mit `rank` nach `rank`, danach die an Spielereignisse gebundenen in Spielreihenfolge (Tor Heim, Tor Gast, Strafe Heim, Strafe Gast, Auszeiten, Drittelbeginn und -ende, Unterbrechung, Pause), danach die übrigen alphabetisch (deutsche Sortierung, Zahlen natürlich, `byName`). Die eigenen Listen des Besitzers und die eigenen Listen der App, die die Datei nicht
+  nennt, kommen daher zuletzt, alphabetisch. Gibt es nur eine Gruppe, entfallen die Überschriften. Die Auswahlen der Musik-Seite, der Musikmodi, der Eismeister-Seite und der Vor-dem-Spiel-Seite zeigen jede Playlist, auch die an Spielereignisse gebundenen
+  (Gruppe `spiel`, in ihrer gespeicherten Reihenfolge), damit der Besitzer Unterbrechung, Pause, Tor Gast und die anderen von Hand wählen und spielen kann; eine Liste, die aus dem Player
+  gespielt wird, nutzt die Startpunkte ihrer Kacheln wie im Spiel. Die eigenen Listen der App (Eisdisco, Freier Lauf, Eiskunstlauf, Training) lassen sich weiterhin nicht an ein Ereignis binden.
+
+### Abspielen während des Spiels (Issue #179)
+
+Läuft ein Spiel auf dem Board, startet Play (die Taste der Kopfleiste und die eigene Taste der Musik-Seite; die MUSIK-STOPP-Taste der Spiel-Seite bleibt unverändert) nicht die gewählte
+Liste: In der Phase `game` (nicht vor oder nach dem Spiel, nicht Eisdisco) spielt es die an das Ereignis **`stoppage`** gebundene Liste (Unterbrechung, mit Startpunkten), solange die Periode
+läuft oder die Uhr im Spiel steht, und in einer Pause die an das Ereignis **`intermission`** gebundene Liste (Pause, ganze Songs). Die Listen werden über die Ereignis-Bindungen gefunden
+(`bound` von `GET /playlists`), nie über den Namen; ohne Bindung spielt die gewählte Liste. Ein USB-Stick oder Handy, das der Bediener gewählt hat, bleibt. Sonst (vor dem Spiel, danach,
+Eisdisco, kein Spiel) spielt Play die gewählte Liste, oder setzt die laufende Quelle fort, wo kein Player zu sehen ist. Tooltip und Aria-Label der Taste nennen die Liste, die sie startet
+("Abspielen: Unterbrechung"). Das Penalty-Schießen zählt als Spiel (Unterbrechungsliste). Hat die gebundene Liste keinen spielbaren Titel (jede Kachel ohne Datei), spielt die gewählte Liste und die Beschriftung der Taste
+sagt es ("Abspielen: Musik (Unterbrechung hat keinen spielbaren Titel)"). Die Bindungen werden beim Tipp gelesen, eine geänderte Bindung gilt also sofort. Die Kacheln behalten ihre Startpunkte (`start_ms`, `end_ms`).
+
 ### Der Player
 
 `POST /api/sound/player/play` `{"playlist_id"?}` setzt einen pausierten Titel derselben Quelle fort, tut nichts, solange einer läuft, und startet sonst
-den nächsten Titel der Playlist (409 `nothing_to_play`); eine andere `playlist_id` wechselt die Playlist. `/next` löst den laufenden Titel ab, `/prev`
+den nächsten Titel der Playlist (409 `nothing_to_play`); eine andere `playlist_id` wechselt die Playlist. Mit `tile_id` (und `playlist_id`) startet dieser Titel der Liste
+sofort, egal was läuft oder pausiert ist, und die Liste geht danach weiter; der Titel zählt für den Durchlauf ohne Wiederholung und die Zufallsrunde als gespielt (ein Tipp auf eine Zeile; 409 `bad_tile`, wenn der Titel nicht in der Liste ist). `/next` löst den laufenden Titel ab, `/prev`
 spielt den vorigen Titel der Wiedergabe (in Reihenfolge geht es danach hinter ihm weiter), ohne vorigen den laufenden von vorn. Der Snapshot trägt
 `sound.player`: `{"source": "playlist"|"usb"|null, "playlist_id", "volume", "tile_id", "title", "playing", "paused"}`.
 
@@ -419,6 +457,28 @@ Vertrag: `GET /api/sound/external` liefert `{"source": "bluetooth"|null, "availa
 `POST /api/sound/external/{prev|playpause|next}` steuert, solange `controls` wahr ist, sonst 501 `not_supported`; unter MUSIK STOPP ist nur Pause
 erlaubt (sonst 423 `locked`). Ein verbundenes Bluetooth-Handy ist die Quelle (AVRCP liefert Titel, Interpret und Steuerung); ohne Handy ist
 `source` `null` und die Knöpfe sind aus. (Spotify Connect direkt auf dem Pi gibt es nicht mehr: Musik vom Handy kommt über Bluetooth.)
+
+### Titelbilder
+
+Das eingebettete Bild eines Titels erscheint überall, wo ein Titel gezeigt wird (Player, Titelliste, Streifen auf der Spiel-Seite, Eismeister-Seite,
+Spielvorbereitung). Ohne Bild zeigt ein neutrales Notensymbol; das Quadrat behält seine Größe, nichts verschiebt sich, wenn das Bild kommt.
+
+- **Quellen** (`sound/tags.py`, `sound/meta.py`, keine Bibliothek und kein externes Werkzeug): MP3 (ID3 `APIC`, v2.2 `PIC`), FLAC (`PICTURE`-Block), M4A (`covr`-Atom).
+  Dasselbe begrenzte Lesen wie bei den Tags: höchstens 200 Frame-, Block- oder Atom-Köpfe, alles andere wird übersprungen; ein Bild von höchstens **8 MB**
+  (ein größeres wird ungelesen übersprungen); komprimierte oder verschlüsselte Frames werden übersprungen; der Typ kommt aus den **Magic Bytes** (nur JPEG oder PNG),
+  nie aus dem angegebenen Mime-Typ; jede angegebene Länge wird gegen das Tag geprüft. OGG und WAV haben kein Cover.
+- **Speichern** (`sound/library.py`, `make_cover`): einmal auf höchstens **512 px** an der langen Seite verkleinert mit Pillow (mit Pixelgrenze entschlüsselt,
+  JPEG höchstens auf ein Achtel verkleinert; eine Bombe oder ein defektes Bild gilt als "kein Cover"; ein deckendes PNG wird zum JPEG, Metadaten entfallen). Pillow ist eine Abhängigkeit des Projekts (`pyproject.toml`; Wheels für arm64 mit Python 3.11 und 3.13 gibt es). Ohne
+  bleibt ein Bild bis 300 KB unverändert, sonst entfällt es. Abgelegt neben dem Sound als `<id>.cover.jpg` oder `.png`; das Feld `cover` des Index-Eintrags ist diese
+  Endung oder `""` für einen Titel ohne Bild. Beim Löschen des Sounds verschwindet das Cover; eine geänderte Datei verliert ihr Cover und bekommt ein neues.
+- **Wann**: beim Hochladen und für vorhandene Dateien im Hintergrund mit niedriger Priorität nach dem Start (nach dem Hashen; eine Datei nach der anderen, 50 ms Pause dazwischen,
+  der Index jede Sekunde gespeichert; ein Titel ohne den Schlüssel `cover` wurde noch nicht angesehen; nie zweimal). Etwa 100 bis 300 ms je Titel auf einem Pi,
+  250 Titel brauchen also ein bis zwei Minuten im Hintergrund.
+- **Ausliefern**: `GET /api/sound/library/{id}/cover` (Bediener; `Cache-Control: private, max-age=86400`, `ETag`; 404 ohne Cover). Der Block `sound.music` des Status
+  nennt den laufenden Sound (`sound_id` und `cover`: ob er ein Bild hat); die Bibliotheksliste und die Titel einer Playlist tragen `cover` ebenfalls.
+  Ein Trainer-Handy darf diese Route lesen (und sonst nur die Liste der Bibliothek); ein nicht gekoppelter Betrachter nicht und zeigt den Platzhalter.
+- **Sicherungen und Musik-Sync**: nichts Zusätzliches. Eine Sicherung mit Audio enthält die Dateien, das Bild steckt darin; eine Wiederherstellung legt jede Datei über den
+  Upload ab und leitet so das Cover neu ab. Der Musik-Sync (`musicsync.py`) lädt Dateien hoch und braucht nichts: das Gerät leitet das Cover ab.
 
 ### Sicherungen
 

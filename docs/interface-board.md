@@ -87,6 +87,10 @@ Connectors: J1 is a 2 x 5 female socket (2.54 mm) that plugs onto Pi pins 1 to 1
 3. **On the scoreboard:** unplug the original controller first. Connect the XP line, check the clock, then the XD line. Do not connect to the
    socket pin with +24 V.
 4. **If nothing shows:** check DP and DN on socket pins 4 and 5 against the schematic (DN on the header pin nearer J1) and the ANNAX pinout in [connections.md](annax/connections.md); a wrong connection gives no or garbled data.
+5. **Garbage or a horn nobody pressed: run the line test** (Admin > System > Leitungstest, or `python3 tools/line_test.py` with the service stopped; `--xp-only`, `--xd-only`).
+   Expected: XP only shows the score **12 : 10**, period **1**, steady; XD only shows one home penalty row with a 2 (minutes), steady, guest dark. If not, turn the 2-pin Dupont plug on J3 or J4 around
+   (**DN is the header pin nearer J1**), then check the socket pins (4 = DP, 5 = DN). With a meter, DP to DN is about +5 V at idle. The full ordered steps are in
+   [CONNECTING.md](CONNECTING.md#garbage-on-the-scoreboard-or-an-unexpected-horn).
 
 ## Optional improvements (not on the reference board)
 

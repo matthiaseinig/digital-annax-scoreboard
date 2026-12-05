@@ -118,6 +118,19 @@ Der Pi sendet nach dem Start nichts. So schaltest du das Senden ein:
    - Leerlauf: ohne Spiel zeigt die Tafel die Uhrzeit (nur wenn der Pi Netz hat und die Uhr synchronisiert ist)
 4. Danach Senden ausschalten und das Original-Steuergerät wieder anstecken.
 
+### Leitungstest (kein Spiel, kein SSH)
+
+Vor dem ersten echten Spiel und immer, wenn die Tafel zufällige Segmente zeigt oder von selbst hupt, den Leitungstest laufen lassen. Er
+sendet feste Telegramme und sonst nichts: XP den Spielstand **12 : 10**, Drittel **1** (`62 3f 31 32 3f 31 30 31 3f 3f 20 03`), XD ein echtes
+Strafzeit-Paar (Heim 2:00 stehend, `67 3f 3f 3f 3f 3f 32 3f 3f 3f 3f 03`, Gast dunkel), alle 2 s (beide: erst XP, XD 1 s später), nie die Hupe.
+
+- **Im Panel:** Admin > System > **Leitungstest**, XP, XD oder beide wählen, **Test starten**. Das normale Senden pausiert und läuft nach
+  Stopp, beim Verlassen der Seite, nach 5 Minuten oder nach einem Neustart weiter. Er startet nicht, solange ein Spiel auf der Tafel steht.
+- **In der Shell** (erst den Dienst stoppen, er hält die Ports): `sudo systemctl stop stadionuhr`, `python3 tools/line_test.py`
+  (`--xp-only` / `--xd-only`, Strg+C beendet), `sudo systemctl start stadionuhr`. Nach einem Testskript von Christian Fischbach (fishbach).
+- **Erwartet:** nur XP: 12 : 10, Drittel 1, ruhig. Nur XD: eine Strafzeile Heim mit 2 (Minuten), ruhig, Gast dunkel (keine Spielernummer auf der Leitung); `--reference` sendet zum Vergleich die Original-XD-Bytes des Referenzskripts. Wirres Zeug: siehe
+  [CONNECTING.de.md](CONNECTING.de.md#wirres-zeug-auf-der-tafel-oder-eine-unerwartete-hupe) (Dupont-Stecker drehen: DN ist der Pfosten näher an J1; Buchsenpins 4 = DP, 5 = DN).
+
 ## 7. Wenn etwas nicht geht
 
 | Beobachtung | Prüfen |
@@ -125,6 +138,7 @@ Der Pi sendet nach dem Start nichts. So schaltest du das Senden ein:
 | Dienst startet nicht | `journalctl -u stadionuhr -n 50` |
 | Tafel zeigt nichts | Senden eingeschaltet? Original-Steuergerät abgesteckt? `ls -l /dev/serial0` |
 | Uhr und Spielstand gehen, Strafen nicht | `ls -l /dev/ttyAMA3`, Warnung im Log, Zeile `dtoverlay=uart3` in `/boot/firmware/config.txt` |
+| Zufällige Segmente oder unerwartete Hupe | Leitungstest (oben), dann [CONNECTING.de.md](CONNECTING.de.md#wirres-zeug-auf-der-tafel-oder-eine-unerwartete-hupe) |
 | Port belegt | läuft noch dein eigenes Skript? `sudo fuser -v /dev/serial0` |
 | Tafel zeigt 0:00 statt Uhrzeit | Pi hat kein Netz oder die Zeit ist nicht synchronisiert: `timedatectl` |
 | Startbild: Logo auf dem Kopf | `sudo ./deploy/splash.sh --sense cw`, dann `sudo reboot`; quer: Drehung in der App prüfen, dann das Skript noch einmal |

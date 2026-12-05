@@ -699,14 +699,14 @@ def test_S5_an_event_the_file_does_not_name_keeps_its_binding_and_lead_in(world,
     assert board(w)["events"]["penalty_home"] == before
 
 
-def test_a_list_named_like_an_app_list_is_not_confused_with_it(world, capsys):
+def test_a_list_named_like_an_app_list_is_that_list(world, capsys):
     w = world
     lists = LISTS + [{"name": "Training", "spielstart": False, "reihenfolge": "fest", "stopp_beim_bully": False}]
     songs = [(sg[0], sg[1] + (["Training"] if sg[0] == "s6" else []), *sg[2:]) for sg in SONGS]
     p = write_world(w.root, songs=songs, lists=lists)
     assert sync(capsys, p)[0] == 0
     ids = {x["id"] for x in board(w)["playlists"]}
-    assert "ms-training" in ids and "training" not in ids
+    assert "training" in ids and "ms-training" not in ids      # Training is the app's own list (issue #179), never a second one
 
 
 # ---- the rest of the review ------------------------------------------------------------------------------------------

@@ -106,7 +106,7 @@ sudo reboot
 Der Desktop erscheint jetzt auf dem Panel, im Hochformat. Die Software dreht ihn später ins Querformat ([Abschnitt 8](#8-erste-inbetriebnahme-und-admin)).
 
 `deploy/install.sh` ändert diese Zeilen nicht; es gibt nur einen Hinweis aus, wenn es das Panel-Overlay nicht findet. Es
-ändert dagegen zwei andere Zeilen: `enable_uart=1` für die XP-Leitung und `dtoverlay=uart3` für die XD-Leitung (eine Sicherung
+ändert dagegen drei andere Zeilen: `enable_uart=1` für die XP-Leitung, `dtoverlay=uart3` für die XD-Leitung und `core_freq_min=500` (die Baudrate der XP-Leitung folgt dem Kerntakt, der im Leerlauf nicht sinken darf) (eine Sicherung
 liegt als `config.txt.stadionuhr.bak`).
 
 ## 5. Bootstrap: Code holen und installieren
@@ -139,7 +139,7 @@ Was `install.sh` tut (es ist unbedenklich, es erneut auszuführen):
 | Pakete | `python3-venv`, `python3-pip`, `git`, `curl`, `mpv` (Musik), `pulseaudio-utils`, `python3-mutagen`, GPIO-Hilfen |
 | Python | eine virtuelle Umgebung `.venv` im Repository, das Projekt darin installiert |
 | Rechte | nimmt deinen Benutzer in die Gruppen `dialout`, `gpio` und `audio` auf, schaltet Lingering ein, damit die Audio-Sitzung ohne Anmeldung läuft |
-| Serielle Ports | setzt `enable_uart=1` und `dtoverlay=uart3` in `config.txt` (XP auf `/dev/serial0`, XD auf `/dev/ttyAMA3`) |
+| Serielle Ports | setzt `enable_uart=1`, `dtoverlay=uart3` und `core_freq_min=500` in `config.txt` (XP auf `/dev/serial0`, XD auf `/dev/ttyAMA3`) |
 | Uhrzeit | schaltet `systemd-timesyncd` (NTP) ein: Der Pi hat keine Batterieuhr, die Tafel zeigt die Uhrzeit erst, wenn die Systemuhr synchronisiert ist |
 | Name | stellt sicher, dass `avahi-daemon` läuft, damit `http://<hostname>.local` funktioniert |
 | Dienst | installiert den systemd-Dienst `stadionuhr` (startet bei jedem Boot), die polkit-Regel (WLAN, die Units für Update und Log-Sync, Ausschalten und Neustart), die Update-Units und das Netzwerk-Hilfsprogramm |
@@ -263,7 +263,7 @@ Neustart. Wenn du das Splash-Skript benutzt hast, führe es danach erneut aus, d
 | Wo | Was |
 |---|---|
 | Admin > System | PIN, "An die Tafel senden" (der Pi sendet bei jedem Start an die Tafel; dieser Schalter schaltet es bis zum nächsten Start aus), Version, Vereinslogo, Bildschirmschoner, Spielstätte, Eisplan, hockeydata-Schlüssel |
-| Admin > WLAN und Update | WLAN, feste Adresse, die Update-Karte ([UPDATING.de.md](UPDATING.de.md)) |
+| Admin > WLAN | WLAN, feste Adresse (die Update-Karte steht unter Admin > System, [UPDATING.de.md](UPDATING.de.md)) |
 | Admin > Licht | Daslight-Laptop, Licht-Rollen, Shelly-Hallenlicht |
 | Admin > Sounds | Soundbibliothek, Kacheln, Playlists, Ereignismusik ([SOUND.de.md](SOUND.de.md)) |
 | Admin > Fernbedienung | QR-Code, um ein Handy als Bediener zu koppeln |
@@ -295,7 +295,7 @@ bekanntem Hallennetz in der Halle ankommen. Lege das Hallennetz an, solange du n
   ```
 
   wähle **Edit a connection** > **Add** > **Wi-Fi**, trage SSID und Passwort der Halle ein, speichere; oder
-* auf dem Panel unter Admin > **WLAN und Update**: tippe **Netzwerke suchen** und wähle das Netz (das geht für WPA2, WPA3,
+* auf dem Panel unter Admin > **WLAN**: tippe **Netzwerke suchen** und wähle das Netz (das geht für WPA2, WPA3,
   WPA Enterprise (PEAP) und versteckte Netze über **Verstecktes Netzwerk**, aber nur ein Netz in Reichweite lässt sich
   scannen; das Terminal ist also der Weg, das Hallennetz von zu Hause aus anzulegen). **Vergessen** löscht ein gespeichertes
   Netz.
@@ -305,10 +305,10 @@ Tippfehler im Passwort kostet dich also nie das funktionierende Netz. Wenn du da
 beitrittst, von einem Gerät aus, das über dieses WLAN verbunden ist, fragt das Panel zuerst nach einer Bestätigung, weil die
 Verbindung abbrechen kann. Das Passwort geht nur an NetworkManager; die App speichert oder protokolliert es nicht.
 
-![WLAN- und Update-Seite](screenshots/admin-wlan-update.png)
+![WLAN-Seite](screenshots/admin-wlan-update.png)
 
 **Eine feste Adresse.** Das Shelly-Hallenlicht ruft die StadionUhr über ihre Adresse auf, und das Notfall-Blatt druckt sie;
-der Pi sollte also dieselbe Adresse behalten. Admin > WLAN und Update > Karte **Feste Adresse** (Mitte der Seite oben):
+der Pi sollte also dieselbe Adresse behalten. Admin > WLAN > Karte **Feste Adresse** (Mitte der Seite oben):
 
 * **Diese Adresse behalten** legt die Adresse fest, die der Pi gerade per DHCP hat.
 * **Adresse eingeben** nimmt eine Adresse aus einem privaten Netz (zum Beispiel `192.168.1.50`), Präfix, Gateway und DNS.

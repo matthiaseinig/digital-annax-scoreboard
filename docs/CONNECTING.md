@@ -10,6 +10,7 @@ Where something was not tested on a real device it says **not verified on hardwa
 
 Contents:
 [1. The ANNAX scoreboard lines (XP and XD)](#1-the-annax-scoreboard-lines-xp-and-xd) |
+[Garbage on the scoreboard or an unexpected horn](#garbage-on-the-scoreboard-or-an-unexpected-horn) |
 [2. The display](#2-the-display) |
 [3. Audio out to the hall mixer](#3-audio-out-to-the-hall-mixer) |
 [4. Show lights (Daslight) and hall light (Shelly)](#4-show-lights-daslight-and-hall-light-shelly) |
@@ -75,6 +76,54 @@ The KFV pin numbering is an open
 point listed in [HARDWARE.md](HARDWARE.md#open-points). Transmit was verified on both lines on a real board; the connector pin
 numbering is not covered by this page. A first test with a second person: [TEST-AM-PI.md](TEST-AM-PI.md). Going back to the
 original controller: switch the Pi off, unplug the StadionUhr, plug the controller back in.
+
+### Garbage on the scoreboard or an unexpected horn
+
+Random segments on the board, or a horn nobody pressed, mean the board reads noise or wrong bits: the wiring is the first
+suspect, the software the last (the encoder sends the same bytes as the reference script). Work through these steps in order and
+stop at the first one that fixes it. Never run two things on one line: unplug the original controller first.
+
+1. **Pi checks** (SSH or a terminal on the Pi):
+   - `ls -l /dev/serial0` points to the UART of the XP line (`ttyS0` or `ttyAMA0`). For XD: `ls -l /dev/ttyAMA3`.
+   - `cat /proc/cmdline` must not contain `console=serial0,115200` or `console=ttyS0,...`: a serial console would write
+     boot text onto the XP line. Remove it with `sudo raspi-config` (Interface Options, Serial Port: login shell **No**).
+   - `systemctl status serial-getty@ttyS0.service` must be inactive or disabled
+     (`sudo systemctl disable --now serial-getty@ttyS0.service`).
+   - `pinctrl get 4,14` must show exactly this (with `dtoverlay=uart3`):
+     ```
+      4: a4    pn | hi // GPIO4 = TXD3
+     14: a5    pn | hi // GPIO14 = TXD1
+     ```
+     `hi` is the correct idle level of a UART output (the line idles high). `ip` or `no` instead of `a4` / `a5` means the pin is
+     not a UART output.
+   - `stty -F /dev/serial0` must show `speed 9600 baud`, `cs8`, `-parenb`, `-cstopb` (9600 8N1). Same for `/dev/ttyAMA3`.
+2. **Line test.** It sends fixed telegrams and nothing else, so what the board shows depends on the wire only.
+   - In the panel: **Mehr > Admin (PIN) > System > Leitungstest**. Choose XP, XD or both and press **Test starten**. Normal sending
+     pauses while it runs and resumes after **Stopp**, when you leave the page, after 5 minutes or after a restart. It does not
+     start while a game is on the board or the clock runs, and it never sends the horn.
+   - From a shell, without the app: `sudo systemctl stop stadionuhr`, then `python3 tools/line_test.py` (`--xp-only`,
+     `--xd-only`; Ctrl+C stops), then `sudo systemctl start stadionuhr`. The script refuses to start while the service runs.
+   - **XP only:** the board shows the score **12 : 10** and period **1**, steady (telegram `62 3f 31 32 3f 31 30 31 3f 3f 20 03`
+     every 2 s). The same bytes as the app's encoder makes for 12 : 10, period 1.
+   - **XD only:** a real penalty pair from the app's encoder every 2 s: `67 3f 3f 3f 3f 3f 32 3f 3f 3f 3f 03` (home, row 1 = 2,
+     a 2:00 minor) and `68 3f 3f 3f 3f 3f 3f 3f 3f 3f 3f 03` (guest dark), 14 ms apart. The XD board shows **one home penalty row
+     with a 2** (two minutes), steady, not counting down; the guest side is dark. The wire has no player number, so no 12 appears.
+     (`tools/line_test.py --reference` sends the original XD bytes of the reference script instead, `62 3f 3f 41 ...`: not a
+     valid telegram, its picture is unknown; use it only to compare.)
+   - **Both:** XP first, the XD pair 1 s later. If XP alone is right and both is not, look at the XD cable.
+   - Garbage, flicker or a horn during the test: the problem is on the line, continue with step 3. A steady, correct picture means
+     the wiring is fine and the cause is elsewhere (another transmitter on the line, the original controller still plugged in).
+3. **Fuse and plug.** Check that the board's fuse is not switched off. Then turn the 2-pin Dupont plug on the interface board
+   (J3 for XP, J4 for XD) around by 180 degrees and run the line test again. **DN is the header pin nearer J1**, DP the one
+   further away ([interface-board.md](interface-board.md)). A reversed pair gives garbage or a horn.
+4. **Socket pin numbers.** At the board's socket the line is **pin 4 = DP** and **pin 5 = DN**. A cable on the wrong pins, or a
+   cable end swapped, gives the same symptoms. Do not touch the pin with +24 V.
+5. **Multimeter.** With the Pi on and no telegram running (service stopped, line test not running), the voltage from DP to
+   DN is about **+5 V** at idle. Around 0 V, or a negative value, means a reversed pair, a missing 5 V or a broken wire. During
+   the line test the voltage drops in short bursts.
+
+Still wrong after step 5: send a photo of the board, `journalctl -u stadionuhr -n 50` and the line test result to the project
+maintainers (GitHub Issues).
 
 ## 2. The display
 

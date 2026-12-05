@@ -7,14 +7,15 @@ import {h, state, t, ui} from './core.js';
 import {hornButton} from './game.js';
 import {hallButton} from './hall.js';
 import {icon} from './icons.js';
-import {playerButton, playerToggle} from './player.js';
+import {playLabel, playerButton, playerToggle} from './player.js';
 import {masterVolume} from './sound.js';
 import {shutdownButton} from './shutdown.js';
 import {volumeButton} from './volume-button.js';
 import {volumeOptions} from './volume-math.js';
 
-/** The player's Play/Pause, icon only (the label is the aria-label and the tooltip): the Musik tab's main button's one decision
- * (player.js playerToggle and playerButton): red is MUSIK STOPP while music plays in a running game, green lifts MUSIK STOPP; then a
+/** The player's Play/Pause, icon only (the label is the aria-label and the tooltip, Play names the list it starts): the Musik tab's main
+ * button's one decision (player.js playerToggle and playerButton; while a game is on Play starts the stoppage or the intermission
+ * list, issue #179): red is MUSIK STOPP while music plays in a running game, green lifts MUSIK STOPP; then a
  * connected Bluetooth phone the snapshot names (AVRCP); then the player. On the Musik tab, the Eismeister page and the Eisdisco pages it follows that
  * page's player selection, anywhere else the live snapshot (Play resumes the server's current source). Hidden until the server has a sound block. */
 function playButton(getRoute) {
@@ -26,11 +27,12 @@ function playButton(getRoute) {
     update(s) {
       btn.hidden = !s.sound;
       if (!s.sound) return;
-      const {pause, disabled} = playerButton(s, {page: getRoute()});
-      const key = (pause ? 'p' : 'P') + (disabled ? 'D' : '');
+      const pb = playerButton(s, {page: getRoute()});
+      const {pause, disabled} = pb;
+      const label = playLabel(pb);     // Play names the list it starts (the game's stoppage or break list while a game is on)
+      const key = (pause ? 'p' : 'P') + (disabled ? 'D' : '') + '|' + label;
       if (last === key) return;
       last = key;
-      const label = t(pause ? 'player.pause' : 'player.play');
       ic.replaceChildren(icon(pause ? 'pause' : 'play', 30));
       btn.disabled = disabled;
       btn.classList.toggle('is-pause', pause);

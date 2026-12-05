@@ -13,6 +13,7 @@ import {eisdiscKeyOf, oneLine} from './player-math.js';
 import {musicPlayer} from './player.js';
 import {isPristine} from './start.js';
 import {soundCall} from './sound.js';
+import {coverThumb} from './cover.js';
 import {devicePairButton} from './trainer-pair.js';
 import {confirmEndTest, testKind} from './testgame.js';
 
@@ -70,10 +71,11 @@ export default {
 
     if (!operator) {   // unpaired: look, don't touch (every control here would answer 401)
       const np = h('p.eis-np');
+      const cov = coverThumb('md', {fetch: false});    // unpaired: the cover route answers 401, the placeholder shows
       const page = h('div.page.page-scroll.page-eis.eis-viewer',
         h('header.page-head', backBtn(), h('h1', t('eis.title'))),
         status.el,
-        h('section.card.eis-now', h('h2', icon('music', 24), h('span', t('eis.music'))), np),
+        h('section.card.eis-now', h('h2', icon('music', 24), h('span', t('eis.music'))), h('div.cv-row', cov.el, np)),
         h('section.card.eis-pair', h('h2', icon('qr', 24), h('span', t('eis.pairTitle'))), h('p', t('eis.pairHint')), h('p.muted.small', t('eis.pairHint2'))),
         h('button.btn.eis-full', {onclick: () => ui.navigate('#board')}, icon('board', 24), h('span', t('eis.viewBoard'))));
       view.append(page);

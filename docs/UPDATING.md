@@ -6,7 +6,7 @@ How new versions reach the Pi, how you install one, what happens when something 
 installed. The install itself is in [INSTALL.md](INSTALL.md).
 
 **The short version.** The Pi checks GitHub for a newer release by itself (every 6 hours) and shows a banner. **Nothing
-installs by itself.** An admin taps **Update installieren** (install update) on the page Admin > WLAN und Update, or you run
+installs by itself.** An admin taps **Update installieren** (install update) on the page Admin > System, or you run
 `stadionuhr update` in a terminal. A failed update rolls back to the old version on its own. **An update does not re-run the
 kiosk and boot splash setup** (`deploy/kiosk.sh`, `deploy/splash.sh`): Admin > System tells you when one of them is older than the
 release and gives the command ([below](#the-kiosk-and-boot-splash-setup-is-not-part-of-the-update)).
@@ -25,7 +25,7 @@ Contents:
 
 Releases are numbered `vX.Y` (for example `v1.1`); the number is in the file `stadionuhr/VERSION`. Four ways to read it:
 
-* **On the panel:** Admin > **WLAN und Update**, card **Update**, line **Installiert** (installed) shows the release and the
+* **On the panel:** Admin > **System**, card **Update**, line **Installiert** (installed) shows the release and the
   short commit, for example `v1.1 (a1b2c3d)`. Admin > **System** shows the version in the card **Tafel**, line **Version**.
 * **In a terminal:** `~/StadionUhr/.venv/bin/stadionuhr update --check` prints **Installiert** and **Neueste Version** (the
   command line messages are in German) and changes nothing.
@@ -34,7 +34,7 @@ Releases are numbered `vX.Y` (for example `v1.1`); the number is in the file `st
 
 The Pi ends up on a tag (a "detached HEAD") or on `main`. That is normal: the updater checks out exactly the release tag.
 
-![Wi-Fi and update page, with a newer release available (fictional versions)](screenshots/admin-wlan-update.png)
+![System page at the Update card, with a newer release available (fictional versions)](screenshots/admin-update.png)
 
 The card shows the installed release, the newest release with its date, when the last check ran (**Zuletzt geprüft**), a
 **Was ist neu** (what's new) button for the release notes, **Jetzt prüfen** (check now) and **Update installieren**.
@@ -55,7 +55,7 @@ The card shows the installed release, the newest release with its date, when the
 
 Three ways, all with the same rules.
 
-**1. On the panel (the normal way).** Open Admin (PIN), **WLAN und Update**, tap **Update installieren**. The card shows the
+**1. On the panel (the normal way).** Open Admin (PIN), **System**, tap **Update installieren**. The card shows the
 current step while it runs, the last log lines and the result. The panel restarts with the service, and every open panel (the
 Pi's own screen, phones, laptops) reloads itself to show the new version. It waits while the game clock runs, a dialog is open or
 somebody is typing. A panel that was opened before this was added reloads with the next restart or when you reload it by hand.

@@ -6,8 +6,7 @@ Wie neue Versionen auf den Pi kommen, wie du eine installierst, was passiert, we
 Version installiert ist. Die Installation selbst steht in [INSTALL.de.md](INSTALL.de.md).
 
 **Die Kurzfassung.** Der Pi prüft von selbst bei GitHub, ob es ein neueres Release gibt (alle 6 Stunden), und zeigt ein
-Banner. **Nichts installiert sich von selbst.** Ein Admin tippt auf **Update installieren** auf der Seite Admin > WLAN und
-Update, oder du führst `stadionuhr update` in einem Terminal aus. Ein fehlgeschlagenes Update wird von selbst auf die alte
+Banner. **Nichts installiert sich von selbst.** Ein Admin tippt auf **Update installieren** auf der Seite Admin > System, oder du führst `stadionuhr update` in einem Terminal aus. Ein fehlgeschlagenes Update wird von selbst auf die alte
 Version zurückgerollt. **Ein Update führt die Kiosk- und Startbild-Einrichtung nicht erneut aus** (`deploy/kiosk.sh`,
 `deploy/splash.sh`): Admin > System sagt dir, wenn eine davon älter ist als das Release, und nennt den Befehl
 ([unten](#kiosk-und-startbild-gehören-nicht-zum-update)).
@@ -27,7 +26,7 @@ Inhalt:
 Releases sind als `vX.Y` nummeriert (zum Beispiel `v1.1`); die Nummer steht in der Datei `stadionuhr/VERSION`. Vier Wege, sie
 zu lesen:
 
-* **Auf dem Panel:** Admin > **WLAN und Update**, Karte **Update**, Zeile **Installiert** zeigt das Release und den kurzen
+* **Auf dem Panel:** Admin > **System**, Karte **Update**, Zeile **Installiert** zeigt das Release und den kurzen
   Commit, zum Beispiel `v1.1 (a1b2c3d)`. Admin > **System** zeigt die Version in der Karte **Tafel**, Zeile **Version**.
 * **In einem Terminal:** `~/StadionUhr/.venv/bin/stadionuhr update --check` gibt **Installiert** und **Neueste Version** aus
   (die Meldungen der Kommandozeile sind deutsch) und ändert nichts.
@@ -37,7 +36,7 @@ zu lesen:
 Der Pi steht am Ende auf einem Tag (ein "detached HEAD") oder auf `main`. Das ist normal: Der Updater checkt genau das
 Release-Tag aus.
 
-![WLAN- und Update-Seite, mit einem neueren Release (erfundene Versionen)](screenshots/admin-wlan-update.png)
+![Seite System bei der Karte Update, mit einem neueren Release (erfundene Versionen)](screenshots/admin-update.png)
 
 Die Karte zeigt das installierte Release, das neueste Release mit Datum, wann die letzte Prüfung lief (**Zuletzt geprüft**),
 eine Schaltfläche **Was ist neu** für die Release-Notizen, **Jetzt prüfen** und **Update installieren**.
@@ -58,7 +57,7 @@ eine Schaltfläche **Was ist neu** für die Release-Notizen, **Jetzt prüfen** u
 
 Drei Wege, alle mit denselben Regeln.
 
-**1. Auf dem Panel (der normale Weg).** Öffne Admin (PIN), **WLAN und Update**, tippe auf **Update installieren**. Die Karte
+**1. Auf dem Panel (der normale Weg).** Öffne Admin (PIN), **System**, tippe auf **Update installieren**. Die Karte
 zeigt während des Laufs den aktuellen Schritt, die letzten Logzeilen und das Ergebnis. Das Panel startet mit dem Dienst neu, und
 jedes offene Panel (der Bildschirm des Pi, Handys, Laptops) lädt sich selbst neu und zeigt die neue Version. Es wartet, solange
 die Spieluhr läuft, ein Dialog offen ist oder jemand tippt. Ein Panel, das schon vor dieser Neuerung offen war, lädt erst beim

@@ -64,7 +64,7 @@ def test_status_and_the_state_snapshot_carry_sound(rig):
     s = client().get("/api/sound/status").json()
     assert set(s) >= {"available", "locked", "music", "effects", "volume", "bluetooth"}
     assert s["music"] == {"playing": False, "paused": False, "held": False, "user_paused": False, "tile_id": None, "name": None, "artist": "",
-                          "pos_ms": None, "dur_ms": None}
+                          "sound_id": "", "cover": "", "pos_ms": None, "dur_ms": None}
     assert s["volume"] == {"master": 0.8, "music": 1.0} and s["available"] is True and s["locked"] is False
     assert "spotify" not in s
     st = client().get("/api/state").json()

@@ -103,7 +103,7 @@ sudo reboot
 The desktop now appears on the panel, in portrait. The software rotates it to landscape later ([section 8](#8-first-start-and-admin)).
 
 `deploy/install.sh` does not edit these lines; it only prints a hint when it does not find the panel overlay. It does edit
-two other lines: `enable_uart=1` for the XP line and `dtoverlay=uart3` for the XD line (a backup is saved as
+three other lines: `enable_uart=1` for the XP line, `dtoverlay=uart3` for the XD line and `core_freq_min=500` (the XP line's baud rate follows the core clock, which must not drop when the Pi is idle) (a backup is saved as
 `config.txt.stadionuhr.bak`).
 
 ## 5. Bootstrap: get the code and install
@@ -135,7 +135,7 @@ What `install.sh` does (it is safe to run again):
 | Packages | `python3-venv`, `python3-pip`, `git`, `curl`, `mpv` (music), `pulseaudio-utils`, `python3-mutagen`, GPIO helpers |
 | Python | a virtual environment `.venv` in the repository, the project installed into it |
 | Permissions | adds your user to the `dialout`, `gpio` and `audio` groups, enables lingering so the audio session runs without a login |
-| Serial ports | sets `enable_uart=1` and `dtoverlay=uart3` in `config.txt` (XP on `/dev/serial0`, XD on `/dev/ttyAMA3`) |
+| Serial ports | sets `enable_uart=1`, `dtoverlay=uart3` and `core_freq_min=500` in `config.txt` (XP on `/dev/serial0`, XD on `/dev/ttyAMA3`) |
 | Time | enables `systemd-timesyncd` (NTP): the Pi has no battery clock, the board shows the time of day only once the system clock is synchronised |
 | Name | makes sure `avahi-daemon` runs, so `http://<hostname>.local` works |
 | Service | installs the systemd service `stadionuhr` (starts at every boot), the polkit rule (Wi-Fi, the update and log sync units, power-off and restart), the update units and the network helper |
@@ -254,7 +254,7 @@ used the splash script, run it again afterwards so the logo is rotated correctly
 | Where | What |
 |---|---|
 | Admin > System | PIN, "An die Tafel senden" (the Pi sends to the scoreboard from every start; this switch turns it off until the next start), version, club logo, screensaver, venue, Eisplan, hockeydata key |
-| Admin > WLAN und Update | Wi-Fi, fixed address, the Update card ([UPDATING.md](UPDATING.md)) |
+| Admin > WLAN | Wi-Fi, fixed address (the Update card is under Admin > System, [UPDATING.md](UPDATING.md)) |
 | Admin > Licht | Daslight laptop, light roles, Shelly hall light |
 | Admin > Sounds | sound library, tiles, playlists, event music ([SOUND.md](SOUND.md)) |
 | Admin > Fernbedienung | QR code to pair a phone as an operator |
@@ -285,7 +285,7 @@ with the rink network already known. Add the rink network while you are still at
   ```
 
   choose **Edit a connection** > **Add** > **Wi-Fi**, enter the rink SSID and password, save; or
-* on the panel under Admin > **WLAN und Update**, tap **Netzwerke suchen** and pick the network (it works for WPA2, WPA3, WPA
+* on the panel under Admin > **WLAN**, tap **Netzwerke suchen** and pick the network (it works for WPA2, WPA3, WPA
   Enterprise (PEAP) and hidden networks via **Verstecktes Netzwerk**, but only a network in range can be scanned, so the
   terminal is the way to add the rink network from home). **Vergessen** deletes a saved network.
 
@@ -294,10 +294,10 @@ typo in the password never costs you the working network. If you switch Wi-Fi of
 that is connected through that Wi-Fi, the panel asks for a confirmation first, because the connection may drop. The password
 is handed to NetworkManager only; the app does not store or log it.
 
-![Wi-Fi and update page](screenshots/admin-wlan-update.png)
+![Wi-Fi page](screenshots/admin-wlan-update.png)
 
 **A fixed address.** The Shelly hall light calls the StadionUhr by address, and the emergency sheet prints it, so the Pi should
-keep the same address. Admin > WLAN und Update > card **Feste Adresse** (middle of the page above):
+keep the same address. Admin > WLAN > card **Feste Adresse** (middle of the page above):
 
 * **Diese Adresse behalten** fixes the address the Pi currently has from DHCP.
 * **Adresse eingeben** takes an address from a private network (for example `192.168.1.50`), prefix, gateway and DNS.

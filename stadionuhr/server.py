@@ -33,6 +33,8 @@ from . import eismeister_link
 from .web_assets import PanelFiles, RevalidatedFiles, build_id, versioned_html
 from .config import Config
 from .engine import Engine
+from . import linetest
+from .linetest import ends_test
 from .presets import PRESETS, Preset
 from .resume import Resume
 from .state import DEFAULT_TEAM_COLORS
@@ -486,7 +488,18 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         e["name"]: {"abbr": e["abbr"], "aliases": e["aliases"]} for e in library.all()})
     from .horelay import HoRelay
     ho_relay = HoRelay(config, data_dir, board=board, wallclock=engine.wallclock, **(ho_relay_kw or {}))
-    op = APIRouter(dependencies=[Depends(auth.require_operator)])
+    async def end_line_test(request: Request) -> None:
+        """A game action of an operator or admin ends a running line test before it is applied (#185). Runs after the
+        role check (a refused request, a viewer, a trainer, an unmatched path never gets here) and ahead of the handler.
+        Async: a thread hop only while a test runs."""
+        if engine.line_test.active and ends_test(request.method, request.url.path):
+            await run_in_threadpool(engine.line_test.end_for_game)
+
+    def trainer_refused_by_line_test() -> None:
+        if engine.line_test_on:
+            raise HTTPException(409, {"code": "trainer_busy", "message": linetest.TRAINER_TEXT})
+
+    op = APIRouter(dependencies=[Depends(auth.require_operator), Depends(end_line_test)])
     lab = APIRouter(dependencies=[Depends(auth.require_admin)])
     # After an update the device comes back where it was (stadionuhr/resume.py, docs/UPDATING.md#what-an-update-does)
     resume = Resume(data_dir, engine, lights=lights, sound=sound)
@@ -730,6 +743,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         (trainer_gate), switched or stopped only while one of them runs. Called under board.lock."""
         if body.active and body.kind not in trainer_mod.TRAINER_KINDS:
             raise HTTPException(403, {"code": "trainer_forbidden", "message": "Dieser Modus nur am Panel."})
+        if body.active:
+            trainer_refused_by_line_test()
         if not body.active and not engine.disco:
             return
         why = trainer_gate()
@@ -742,6 +757,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         game or Eisdisco, nothing touched, not Gott-Modus or a test game): else 409 ``trainer_busy`` with the reason."""
         if not ident.trainer:
             raise HTTPException(403, {"code": "trainer_only", "message": "Nur für ein gekoppeltes Trainer-Handy."})
+        trainer_refused_by_line_test()
         with board.lock:
             why = trainer_gate() if not engine.disco else "Es läuft schon ein Modus."
             if why:
@@ -757,6 +773,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         that already holds changes nothing (a leave outside Eisdisco never resets a running game). Freier Lauf is the
         same mode with kind "free" (public skating: time of day, own playlist, no light); switching between the two
         kinds keeps the fresh game and only changes the kind. A trainer phone: trainer_disco."""
+        if not ident.trainer:
+            engine.line_test.end_for_game()   # after the role check, ahead of the change (#185)
         if ident.trainer:
             with board.lock:         # the check and the switch in one hold (the gate rules out a test game and Gott-Modus)
                 trainer_disco(body)
@@ -1744,6 +1762,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
 
     @app.post("/api/game/restore", dependencies=[Depends(auth.require_operator)])
     def game_restore():
+        engine.line_test.end_for_game()
         if engine.discard_saved_if_stale() or not engine.restore_saved():
             raise HTTPException(404, "no saved game")
         engine.disco, engine.disco_kind = False, "disco"
@@ -2816,6 +2835,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if auth.resolve(socket).role in ("viewer", "trainer"):   # type: ignore[arg-type]  # a WebSocket is an HTTPConnection
             push({"type": "horn_hold_ended", "id": body.id, "reason": "operator"})
             return
+        if body.on:
+            engine.line_test.end_for_game()       # a held horn ends a running line test before it is pressed (#185)
         with owner.lock:
             if owner.closed:                      # the connection ended meanwhile: its leases are released
                 return
@@ -2913,7 +2934,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     from .api_system import create_system_router
     app.include_router(create_system_router(engine, config, auth, resume=resume))
     from .api_god import create_god_router
-    app.include_router(create_god_router(engine, config, auth))
+    app.include_router(create_god_router(engine, config, auth, before=end_line_test))
     if sound is not None:
         from .api_sound import install as install_sound
         sound.attach(engine)

@@ -92,7 +92,8 @@ const STEPS = [
   // with a game on the board: the switch and both hold buttons (in the bar, or up to 900 px in the Start header)
   {id: 'shutdown-dialog', hash: '#start', crit: null, open: async p => { await clickIf(p, '.shutdown-btn:visible'); await p.waitForSelector('.dialog-shutdown .hold-btn', {timeout: 3000}); }, dialog: true},
   {id: 'sound-library-dialog', hash: '#sound', crit: null, open: p => clickIf(p, 'button:has-text("Aus der Bibliothek")'), dialog: true},
-  {id: 'sound-playlists-dialog', hash: '#sound', crit: null, open: p => clickIf(p, 'button:has-text("Playlists verwalten")'), dialog: true},
+  {id: 'sound-picker-sheet', hash: '#sound', crit: null, open: async p => { await clickIf(p, '.music-cols .pl-picker'); await p.waitForSelector('.pl-sheet-row', {timeout: 3000}); }, dialog: true},
+  {id: 'sound-playlists-dialog', hash: '#sound', crit: null, open: async p => { await clickIf(p, '.music-cols .pl-picker'); await clickIf(p, '.pl-sheet-foot button'); }, dialog: true},
   {id: 'game-confirm-dialog', hash: '#game', crit: null, open: p => clickIf(p, '.g-period'), dialog: true},
   {id: 'penalties', hash: '#penalties', crit: 'penalties', noV: true},
   {id: 'sound', hash: '#sound', crit: null},
@@ -114,6 +115,11 @@ const STEPS = [
   {id: 'admin-pin', hash: '#admin', crit: null},
   {id: 'admin', hash: '#admin', crit: null, admin: true},
   ...['remote', 'lab', 'commands', 'experimental', 'light', 'sounds', 'system', 'network'].map(n => ({id: 'admin-' + n, hash: '#admin/' + n, crit: null, admin: true})),
+  // every tab of Admin > Sounds (#183), and the add-songs sheet
+  ...['events', 'output', 'library', 'tools'].map(k => ({id: 'admin-sounds-' + k, hash: '#admin/sounds', crit: null, admin: true, open: p => clickIf(p, `.sd-tabs [data-tab="${k}"]`)})),
+  {id: 'admin-sounds-edit-mode', hash: '#admin/sounds', crit: null, admin: true, open: async p => { await clickIf(p, '.sd-tabs [data-tab="playlists"]'); await p.waitForTimeout(200); await clickIf(p, '.sa-pl-item'); await clickIf(p, '.pl-edit'); await p.waitForTimeout(200); }},
+  {id: 'admin-sounds-event-picker', hash: '#admin/sounds', crit: null, admin: true, open: async p => { await clickIf(p, '.sd-tabs [data-tab="events"]'); await p.waitForTimeout(300); await clickIf(p, '.ev-picker'); await p.waitForSelector('.pl-sheet', {timeout: 3000}); }, dialog: true},
+  {id: 'admin-sounds-add-dialog', hash: '#admin/sounds', crit: null, admin: true, open: async p => { await clickIf(p, '.sd-tabs [data-tab="playlists"]'); await p.waitForTimeout(200); await clickIf(p, '.sa-pl-item'); await clickIf(p, '.sa-pl-tools .btn-blue'); await p.waitForSelector('.dialog-sa-add', {timeout: 3000}); }, dialog: true},
 ];
 
 // ---- collector, runs in the page ------------------------------------------------------------------------------------

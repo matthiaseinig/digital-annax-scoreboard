@@ -14,9 +14,11 @@ import {$, api, confirmDialog, connect, h, loadLang, onState, refreshSession, se
 import {watchBuild} from './build-watch.js';
 import {hallButton} from './hall.js';
 import {icon} from './icons.js';
-import {needsKeep, showsPause} from './player-math.js';
+import {needsKeep, orderedLists, showsPause} from './player-math.js';
+import {playlistPicker} from './playlist-picker.js';
 import {addFromLibrary} from './player.js';
 import {mmssMs} from './sound.js';
+import {coverEl, coverThumb} from './cover.js';
 import {busyOf, isIdle, isOwn, kindOf, pickList, TRAINER_KINDS, withoutTrack} from './trainer-math.js';
 import {volumeButton} from './volume-button.js';
 
@@ -114,7 +116,8 @@ function controlPage() {
   const artist = h('div.tp-artist');
   const bar = h('i');
   const time = h('div.tp-time');
-  const now = h('div.tp-now', source, title, artist, h('div.tp-bar', bar), time);
+  const cov = coverThumb('md');
+  const now = h('div.tp-now.cv-row', cov.el, h('div.cv-text', source, title, artist, h('div.tp-bar', bar), time));
   const tb = (name, key, onclick) => h('button.btn.btn-large.tp-btn', {'aria-label': t(key), title: t(key), onclick}, icon(name, 32));
   // without a source the server would fall back to its default list (maybe empty): name the list the phone shows
   const skipBody = () => (!state?.sound?.player?.playlist_id && canStart() ? {playlist_id: sel} : {});
@@ -128,8 +131,12 @@ function controlPage() {
     await act('/api/sound/player/play', canStart() ? {playlist_id: sel} : {});     // {}: resume the paused track
   }});
   const stop = h('button.btn.btn-large.tr-wide.tr-stop', {onclick: () => act('/api/sound/stop', {layer: 'music'})}, icon('stop', 28), h('span', t('trainer.stopMusic')));
-  const picker = h('select.pl-picker.tr-picker', {'aria-label': t('trainer.playlist'), onchange: () => {
-    sel = picker.value;
+  // the touch picker (playlist-picker.js): my lists carry "(meine)", an empty one "(leer)"; "Playlists verwalten" leads to my lists below
+  const picker = playlistPicker({cls: 'tr-picker', label: t('trainer.playlist'), empty: t('trainer.noLists'),
+    labelOf: p => { const n = isOwn(p.id, session) ? t('trainer.playlistOwn', {name: p.name}) : p.name; return hasTracks(p) ? n : t('trainer.optEmpty', {name: n}); },
+    manage: () => mine.scrollIntoView({block: 'start'}), onPick: id => {
+    sel = id;
+    picker.set(lists, sel);
     if (kindOf(state) && needsKeep(sel, modePick)) {          // stored for the running mode, so the next start preselects it
       modePick = sel;
       act('/api/mode-memory', {playlist: sel, mode: kindOf(state)}, {method: 'PUT'});
@@ -141,9 +148,8 @@ function controlPage() {
   const why = h('p.tr-why', {role: 'status', hidden: true});
   const music = h('section.card.tr-card.tr-music', h('h2', icon('music', 24), h('span', t('trainer.music'))),
     now, h('div.tp-buttons.tr-buttons', prev, play, next), why, stop,
-    h('label.field-label', {for: 'tr-picker'}, t('trainer.playlist')), picker, playList,
+    h('div.field-label', t('trainer.playlist')), picker.el, playList,
     h('div.tr-vol', volume.el));
-  picker.id = 'tr-picker';
 
   // hall light
   const hall = hallButton();
@@ -209,6 +215,7 @@ function controlPage() {
   const trackName = tr => tr.title || tr.name || '-';
   function editor(p) {
     const tracks = p.tracks.length ? p.tracks.map(tr => h('div.tr-track',
+      coverEl('sm', tr.sound_id, tr.cover),
       h('span.tr-track-name', h('span', trackName(tr)), tr.artist ? h('small.muted', tr.artist) : null),
       h('span.tr-track-time', tr.missing ? '' : mmssMs(tr.duration_ms)),
       h('button.btn.tr-icon', {'aria-label': t('trainer.removeTrack', {name: trackName(tr)}), onclick: () => put(p.id, {tile_ids: withoutTrack(p, tr.tile_id)})}, icon('trash', 22))))
@@ -218,7 +225,7 @@ function controlPage() {
       h('button.btn.btn-danger.tr-wide', {onclick: () => remove(p)}, icon('trash', 24), h('span', t('trainer.deleteList'))));
   }
   function drawMine() {
-    const own = lists.filter(p => isOwn(p.id, session));
+    const own = orderedLists(lists.filter(p => isOwn(p.id, session)));
     none.hidden = own.length > 0;
     rows.replaceChildren(...own.map(p => h('div.tr-list', {dataset: {id: p.id}},
       h('div.tr-list-head', h('span.tr-list-name', h('strong', p.name), h('small.muted', t('player.count', {n: p.tracks.length}))),
@@ -227,10 +234,7 @@ function controlPage() {
       editing === p.id ? editor(p) : null)));
   }
   function drawPicker() {
-    const label = p => { const n = isOwn(p.id, session) ? t('trainer.playlistOwn', {name: p.name}) : p.name; return hasTracks(p) ? n : t('trainer.optEmpty', {name: n}); };
-    picker.replaceChildren(...(lists.length ? lists.map(p => h('option', {value: p.id, selected: p.id === sel}, label(p)))
-      : [h('option', {value: ''}, t('trainer.noLists'))]));
-    if (sel && lists.some(p => p.id === sel)) picker.value = sel;
+    picker.set(orderedLists(lists), sel && lists.some(p => p.id === sel) ? sel : null);
     paintPlay(state);
   }
   /** The mode changed (this page, the panel or another phone): read its memory and preselect its playlist. Plays nothing. */
@@ -281,7 +285,7 @@ function controlPage() {
     prev.disabled = next.disabled = blocked || locked || !skipOk(sn);
     stop.disabled = blocked;
     playList.disabled = blocked || locked || !canStart();
-    picker.disabled = !lists.length;
+    picker.setDisabled(!lists.length);
     why.textContent = startWhy(s);              // '' while busy or locked: the banners already say that
     why.hidden = !why.textContent;
   }
@@ -306,6 +310,7 @@ function controlPage() {
       source.textContent = m.held ? t('sound.lockedShort') : lists.find(p => p.id === pl.playlist_id)?.name || t('trainer.nowPlaying');
       title.textContent = m.playing || m.held ? (tr?.title || m.name || '-') : (sn.available ? t('sound.nothingPlaying') : t('sound.unavailable'));
       artist.textContent = tr?.artist || m.artist || '';
+      cov.set(m.playing || m.held ? m.sound_id : '', m.cover);
       time.textContent = m.held ? t('sound.heldAt', {time: mmssMs(m.pos_ms)}) : m.playing ? mmssMs(m.pos_ms) + (m.dur_ms ? ' / ' + mmssMs(m.dur_ms) : '') + (m.paused ? ' · ' + t('sound.paused') : '') : '';
       bar.style.width = m.pos_ms != null && m.dur_ms ? Math.max(0, Math.min(100, (m.pos_ms / m.dur_ms) * 100)) + '%' : '0';
     }

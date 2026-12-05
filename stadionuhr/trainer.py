@@ -66,6 +66,7 @@ TRAINER_ALLOW = frozenset({
     "GET /api/sound/playlists", "POST /api/sound/playlists", "PUT /api/sound/playlists/{pid}",
     "DELETE /api/sound/playlists/{pid}",
     "GET /api/sound/library", "POST /api/sound/library/upload",
+    "GET /api/sound/library/{sound_id}/cover",      # the picture of a song, nothing else of the library (not the file)
     # the main hall light (Shelly relay): status, on and off
     "GET /api/light/hall", "POST /api/light/hall",
 })

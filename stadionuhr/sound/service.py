@@ -686,7 +686,7 @@ class SoundService:
         artist = "" if own_label else snd.get("artist") or ""
         return Track(tile["id"], tile["label"] or snd.get("title") or snd["name"], str(path), tile["start_ms"],
                      tile["end_ms"], tile["fade_in_ms"], tile["fade_out_ms"], tile["gain"], tile["loop"], tile["kind"],
-                     tile["music_bed"], tile["stop_at_faceoff"], artist)
+                     tile["music_bed"], tile["stop_at_faceoff"], artist, tile["sound_id"], snd.get("cover_v") or "")
 
     def _tiles(self) -> dict[str, dict]:
         return {t["id"]: t for t in self.board["tiles"]}
@@ -998,11 +998,12 @@ class SoundService:
                            "name": t["label"] or (snd or {}).get("title") or (snd or {}).get("name") or "-",
                            "title": (snd or {}).get("title", ""), "artist": (snd or {}).get("artist", ""),
                            "album": (snd or {}).get("album", ""), "track": (snd or {}).get("track"),
-                           "duration_ms": (snd or {}).get("duration_ms"), "missing": snd is None})
+                           "duration_ms": (snd or {}).get("duration_ms"), "cover": (snd or {}).get("cover_v") or "",
+                           "missing": snd is None})
         bound = sorted(e for e, b in self.board["events"].items() if pl and b["playlist_id"] == pl["id"])
         return {"id": pl["id"] if pl else pid, "name": (pl["name"] or pl["id"]) if pl else name, "tracks": tracks,
                 "shuffle": bool(pl) and pl["mode"] == "shuffle", "repeat": pl.get("repeat", True) if pl else True,
-                "bound": bound}
+                "bound": bound, "rank": pl.get("rank") if pl else None, "group": pl.get("group") if pl else None}
 
     def get_disco(self) -> dict:
         with self._data:
@@ -1069,11 +1070,17 @@ class SoundService:
                                       (old["name"] if old else OWN_LISTS.get(pid, DISCO_NAME))),
                   "tile_ids": cur, "mode": ("shuffle" if shuffle else "cycle") if shuffle is not None else
                   (old["mode"] if old else "cycle"),
-                  "repeat": repeat if repeat is not None else (old.get("repeat", True) if old else True)}
+                  "repeat": repeat if repeat is not None else (old.get("repeat", True) if old else True),
+                  **self._order_of(old)}
             self._replace_playlist(board, old, pl, fresh)
             if repeat is False and self._src.get("id") == pid:
                 self._begin_pass(self._playlist(pid), current=True)
             return self._view(self._playlist(pid))
+
+    @staticmethod
+    def _order_of(pl: dict | None) -> dict:
+        """The picker order of a playlist (board.py ``rank``, ``group``): an edit keeps it."""
+        return {k: pl[k] for k in ("rank", "group") if pl and k in pl}
 
     def _song_tile(self, tid: str, sid: str, pid: str) -> dict:
         snd = self.library.get(sid) or {}
@@ -1143,7 +1150,8 @@ class SoundService:
                 order.append(tid)
             pl = {"id": DISCO_ID, "name": old["name"] if old else DISCO_NAME, "tile_ids": order,
                   "mode": ("shuffle" if shuffle else "cycle") if shuffle is not None else (old["mode"] if old else "cycle"),
-                  "repeat": repeat if repeat is not None else (old.get("repeat", True) if old else True)}
+                  "repeat": repeat if repeat is not None else (old.get("repeat", True) if old else True),
+                  **self._order_of(old)}
             self._replace_playlist(board, old, pl, fresh)
         return self.get_disco()
 
@@ -1387,10 +1395,12 @@ class SoundService:
             if pl is None or not any(tiles.get(tid) and self._track(tiles[tid]) for tid in pl["tile_ids"]):
                 raise SoundError("nothing_to_play", "Die Playlist hat keinen abspielbaren Titel.", 409)
 
-    def player_play(self, playlist_id: str | None = None, usb: dict | None = None) -> dict:
+    def player_play(self, playlist_id: str | None = None, usb: dict | None = None, tile_id: str | None = None) -> dict:
         """Play: resume a paused player track of the same source (for a USB queue: the same queue, whatever the panel
         resends), do nothing while one plays, else start the next. Play without a source after a USB queue (finished
         or stopped) goes on with that queue, from the start once it has ended; it never switches to a playlist.
+        ``tile_id`` (with ``playlist_id``): that song of the list starts now, whatever plays or is paused, and the list goes on
+        after it (a tap on a row of the Musik page, issue #179).
         The USB checks (volume scan, paths) run here on the caller's thread, before the worker's MUSIK STOPP gate."""
         prep = self._usb_prepare(usb) if usb is not None else None
 
@@ -1398,6 +1408,8 @@ class SoundService:
             seq = self._lock_seq
             self._need_music()
             self._pending_bg = None                     # the operator's player takes over: no stoppage music behind it
+            if tile_id is not None and prep is None:
+                return self._player_from(playlist_id, tile_id, seq)
             if prep is not None:
                 same = self._src.get("kind") == "usb" and self._src.get("qid") == prep["qid"]
             else:
@@ -1428,6 +1440,30 @@ class SoundService:
             self.bt.pause_for_local()       # one music source: the phone pauses (and is muted by the level anyway)
             return {"ok": True, "tile_id": tile["id"]}
         return self._call(run)
+
+    def _player_from(self, playlist_id: str | None, tile_id: str, seq: int) -> dict:
+        """Start ``tile_id`` of the playlist as the player's current song (worker thread, after the MUSIK STOPP gate)."""
+        with self._data:
+            pl = self._playlist(playlist_id) if playlist_id else None
+            if pl is None or tile_id not in pl["tile_ids"]:
+                raise SoundError("bad_tile", "Der Titel gehört nicht zur Playlist.", 409)
+            tile = self._tiles().get(tile_id)
+            track = self._track(tile) if tile else None
+        if track is None:
+            raise SoundError("nothing_to_play", "Der Titel hat keine Sounddatei.", 409)
+        self._select(playlist_id)
+        self.error = None if self.error == "usb_gone" else self.error
+        self._combo = None                              # the operator's music replaces a pending lead-in combo
+        with self._data:
+            if self._pass is None or self._pass["id"] != pl["id"]:
+                self._begin_pass(pl)
+            self._pass["left"].discard(tile_id)         # repeat off: the tapped song is played for this pass
+        self.rotation.mark_played(pl, tile_id)          # shuffle history, or where a cycle goes on
+        self._start(track, "player", seq)
+        self._cur_tile = tile_id
+        self._history = (self._history + [tile_id])[-50:]
+        self.bt.pause_for_local()
+        return {"ok": True, "tile_id": tile_id}
 
     def player_pause(self) -> dict:
         def run() -> dict:
@@ -1810,6 +1846,12 @@ class SoundService:
             raise SoundError("not_found", "Sound nicht gefunden.", 404)
         return {"path": str(p), "ext": s["ext"]}
 
+    def _op_library_cover(self, a, blob, fds):
+        p = self.library.cover_path(_s(a, "id"))
+        if p is None:
+            raise SoundError("not_found", "Kein Titelbild.", 404)
+        return {"path": str(p), "ext": p.suffix.lstrip("."), "v": (self.library.get(_s(a, "id")) or {}).get("cover_v") or ""}
+
     def _op_upload(self, a, blob, fds):
         names = a.get("names")
         if not isinstance(names, list) or len(names) != len(fds):
@@ -1964,7 +2006,7 @@ class SoundService:
         return self.restore_backup(a.get("name", ""))
 
     def _op_player_play(self, a, blob, fds):
-        return self.player_play(a.get("playlist_id"), a.get("usb"))
+        return self.player_play(a.get("playlist_id"), a.get("usb"), a.get("tile_id"))
 
     def _op_player_pause(self, a, blob, fds):
         return self.player_pause()

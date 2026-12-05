@@ -1,15 +1,20 @@
 // The music player shared by the Musik tab and the Eisdisco page (docs/SOUND.md "Musik und Playlists"): one transport
-// (Prev, Play/Pause, Next, Shuffle, Repeat, a wide now-playing), a source panel (a playlist with drag-and-drop order and
-// "add from the library" with search, a USB stick played directly, or an external device) and the playlist management.
+// (Prev, Play/Pause, Next, Shuffle, Repeat, a wide now-playing), a source panel (a playlist: a tap on a row plays it, "Bearbeiten"
+// opens the edit mode with drag handles and delete, Verwerfen or Speichern ends it; "add from the library" with search; a USB stick
+// played directly; or an external device), the touch playlist picker (playlist-picker.js) and the playlist management.
 // Play/Pause (player-math.js, docs/SOUND.md "Transport"): under MUSIK STOPP it shows Play and unlocks; while the game is in
 // play its pause is MUSIK STOPP; in an intermission, pregame, final, Eisdisco or without a game a plain pause. It shows Pause
 // whenever the player's music is audible; effects never change it. Play on a USB queue resends the queue: the server
-// resumes the same queue where it stood.
+// resumes the same queue where it stood. While a game is on, Play plays the list bound to the stoppage event (in play) or to the
+// intermission event (in a break), whatever list is selected (player-math.js gameListOf); elsewhere the selected list.
 import {api, confirmDialog, h, openDialog, state, t, toast, ui} from './core.js';
 import {icon} from './icons.js';
-import {byAlbumTrack, fold, modeKeyOf, moved, musicAudible, needsKeep, playAction, preselect, search} from './player-math.js';
+import {trackDrag} from './list-drag.js';
+import {byAlbumTrack, fold, emptyGameListOf, gameEventOf, gameListOf, mergeEdit, modeKeyOf, musicAudible, needsKeep, orderedLists, playAction, preselect, search} from './player-math.js';
+import {playlistPicker} from './playlist-picker.js';
 import {bluetoothBox} from './bluetooth.js';
 import {mmssMs, soundCall} from './sound.js';
+import {coverEl, coverThumb} from './cover.js';
 
 const LAST = 'stadionuhr.player.playlist';
 const remember = id => { try { localStorage.setItem(LAST, id); } catch { /* private mode */ } };
@@ -26,6 +31,21 @@ const mountedFor = route => { const p = route && mounted.get(route); return p &&
 const PLAY_CALL = {unlock: '/api/sound/unlock', lock: '/api/sound/lock', phone: '/api/sound/external/playpause',
   pause: '/api/sound/player/pause', play: '/api/sound/player/play'};
 
+// The playlists with their event bindings (``bound``) as last read: the Play key needs the stoppage and the intermission list on every
+// page, also where no player is mounted (the top bar). A mounted player hands its list over on every reload; elsewhere it is read
+// at most every 30 s while a game is on, and always fresh at the tap (``playerToggle``).
+let gameLists = [];
+let gameListsAt = 0;
+let gameListsBusy = false;
+const GAME_LISTS_MS = 30000;
+const setGameLists = lists => { gameLists = lists; gameListsAt = Date.now(); };
+async function loadGameLists() {
+  if (gameListsBusy) return;
+  gameListsBusy = true;
+  try { setGameLists(await api('/api/sound/playlists', undefined, {quiet: true})); } catch { /* the last list stays */ } finally { gameListsBusy = false; }
+}
+const staleGameLists = s => !!gameEventOf(s) && !gameListsBusy && Date.now() - gameListsAt > GAME_LISTS_MS;
+
 /** The connected Bluetooth phone is what Play/Pause controls: the live snapshot says a phone is connected and no own music is
  * audible (own music has priority, docs/SOUND.md "Eine Musikquelle zur Zeit"). With a mounted player's selection the phone must be
  * the selected source; without one (the top bar off the page of a player) the phone counts while it plays or while no own track is loaded. */
@@ -40,9 +60,11 @@ function phoneTarget(sn, local) {
  * bar's): ``{pause, disabled, action, body}``. ``local`` is a mounted player's selection ({sel, ext(), playUsb}), or null.
  * 1. MUSIK STOPP (player-math.js playAction): locked shows Play and unlocks; audible music in a running game shows Pause and locks.
  * 2. The Bluetooth phone (phoneTarget): AVRCP play/pause, its state from the snapshot; a player without AVRCP controls is disabled.
- * 3. The player: audible music pauses; otherwise the local selection plays (the playlist, the USB queue), and without one Play
- *    resumes the server's current source (``{}``). A selected phone that is not connected disables it, so does missing sound. */
-function decide(s, local) {
+ * 3. The player: audible music pauses; otherwise, while a game is on, the list bound to the stoppage or the intermission event plays
+ *    (gameListOf, not the selected list; a USB queue or phone the operator chose stays); else the local selection plays (the
+ *    playlist, the USB queue), and without one Play resumes the server's current source (``{}``). A selected phone that is not
+ *    connected disables it, so does missing sound. ``name`` is the list a Play would start (for the label), when known. */
+function decide(s, local, lists = gameLists) {
   const sn = s?.sound;
   if (!sn) return {pause: false, disabled: true, action: null};
   const act = playAction(s);
@@ -53,21 +75,32 @@ function decide(s, local) {
   if (act === 'pause') return {pause: true, disabled, action: 'pause'};
   if (local?.sel.kind === 'external') return {pause: false, disabled: true, action: null};
   if (local?.sel.kind === 'usb') return {pause: false, disabled, action: 'usb'};
-  return {pause: false, disabled, action: 'play', body: local?.sel.id ? {playlist_id: local.sel.id} : {}};
+  const game = gameListOf(s, lists);
+  if (game) return {pause: false, disabled, action: 'play', body: {playlist_id: game.id}, name: game.name};
+  const own = local?.name?.();
+  const empty = emptyGameListOf(s, lists);       // the game's list has no playable song: the selected list plays and the label says so
+  const name = empty ? (own ? t('player.playFallback', {name: own, event: empty.name}) : t('player.playFallbackNone', {event: empty.name})) : own;
+  return {pause: false, disabled, action: 'play', body: local?.sel.id ? {playlist_id: local.sel.id} : {}, name};
 }
 
 // ``own``: a player's own selection (its main button); ``page``: the top bar's current route (the player of that page counts only there)
 const localOf = ({own = null, page = null} = {}) => own || mountedFor(page);
 
-/** What the player's Play/Pause button shows: ``{pause, disabled}`` (decide). ``where``: ``{own}`` or ``{page}`` (localOf). */
+/** What the player's Play/Pause button shows: ``{pause, disabled, name}`` (decide; ``name``: the list Play starts, for the label).
+ * ``where``: ``{own}`` or ``{page}`` (localOf). */
 export function playerButton(s, where) {
-  const {pause, disabled} = decide(s, localOf(where));
-  return {pause, disabled};
+  if (staleGameLists(s)) loadGameLists().then(() => ui.playerChanged?.());
+  const {pause, disabled, name} = decide(s, localOf(where));
+  return {pause, disabled, name: pause ? undefined : name};
 }
+
+/** The label of the Play/Pause button: Pause, or Play with the name of the list it starts. */
+export const playLabel = ({pause, name}) => (pause ? t('player.pause') : name ? t('player.playNamed', {name}) : t('player.play'));
 
 /** What a tap on the player's Play/Pause does: decide on the state at tap time, then its one call (or the USB queue). */
 export async function playerToggle(where) {
   const local = localOf(where);
+  if (gameEventOf(state) && !phoneTarget(state?.sound || {}, local)) { await loadGameLists(); ui.playerChanged?.(); }     // the binding as it is now, and the label with it
   const d = decide(state, local);
   if (d.disabled || !d.action) return;
   if (d.action === 'usb') return local.playUsb(0);
@@ -95,7 +128,7 @@ export async function addFromLibrary(have, done) {
             row.setAttribute('aria-pressed', String(picked.has(s.id)));
             ok.disabled = !picked.size;
             ok.firstChild.textContent = t('player.addOk', {n: picked.size});
-          }}, icon('check', 22), h('span.pa-text', h('span.pa-title', title), h('span.pa-artist', artist || (s.title ? s.name : ''))), h('span.pa-time', mmssMs(s.duration_ms)));
+          }}, icon('check', 22), coverEl('sm', s.id, s.cover_v), h('span.pa-text', h('span.pa-title', title), h('span.pa-artist', artist || (s.title ? s.name : ''))), h('span.pa-time', mmssMs(s.duration_ms)));
           return row;
         }) : [h('p.muted', t(sounds.length ? 'player.noHits' : 'player.libraryEmpty'))]));
       };
@@ -116,13 +149,13 @@ export function managePlaylists(lists, changed) {
         const save = h('button.btn', {onclick: async () => {
           if (!name.value.trim() || name.value.trim() === p.name) return;
           await soundCall('/api/sound/playlists/' + encodeURIComponent(p.id), {name: name.value.trim()}, {method: 'PUT'}).catch(() => {});
-          draw(await changed());
+          draw(orderedLists(await changed()));
         }}, icon('check', 20), h('span', t('common.save')));
         const del = h('button.btn.pm-del', {'aria-label': t('player.delete', {name: p.name}), onclick: async () => {
           const warn = p.bound?.length ? ' ' + t('player.deleteBound') : '';
           if (!(await confirmDialog(t('player.deleteConfirm', {name: p.name}) + warn, {danger: true, ok: t('common.delete')}))) return;
           await soundCall('/api/sound/playlists/' + encodeURIComponent(p.id), undefined, {method: 'DELETE'}).catch(() => {});
-          draw(await changed());
+          draw(orderedLists(await changed()));
         }}, icon('trash', 20));
         return h('div.pm-row', icon('list', 22), name, h('span.pm-meta', t('player.count', {n: p.tracks.length}) +
           (p.bound?.length ? ' · ' + t('player.boundTo') : '')), save, del);
@@ -132,9 +165,9 @@ export function managePlaylists(lists, changed) {
         if (!fresh.value.trim()) return;
         await soundCall('/api/sound/playlists', {name: fresh.value.trim()}).catch(() => {});
         fresh.value = '';
-        draw(await changed());
+        draw(orderedLists(await changed()));
       }}, icon('plus', 20), h('span', t('player.create')));
-      draw(lists);
+      draw(orderedLists(lists));
       el.append(rows, h('div.pm-new', fresh, create), h('p.muted.pm-hint', t('player.backupHint')));
     },
   });
@@ -163,7 +196,8 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
   const artist = h('div.tp-artist');
   const time = h('div.tp-time');
   const bar = h('i');
-  const now = h('div.tp-now', srcLabel, title, artist, h('div.tp-bar', bar), time);
+  const cov = coverThumb('lg');     // the cover of the song that plays, left of its text (docs/SOUND.md "Titelbilder")
+  const now = h('div.tp-now.cv-row', cov.el, h('div.cv-text', srcLabel, title, artist, h('div.tp-bar', bar), time));
   const tb = (name, key, onclick) => h('button.btn.btn-large.tp-btn', {'aria-label': t(key), title: t(key), onclick}, icon(name, 32));
   const prev = tb('prev', 'player.prev', () => skip('prev'));
   const play = h('button.btn.btn-large.tp-btn.tp-play', {onclick: () => playerToggle({own})});
@@ -171,7 +205,7 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
   const shuffle = tb('shuffle', 'player.shuffle', () => mode('shuffle'));
   const repeat = tb('repeat', 'player.repeat', () => mode('repeat'));
   const transport = h('section.card.transport', now, h('div.tp-buttons', prev, play, next, shuffle, repeat, ...extra));
-  const own = {sel, ext: () => ext, playUsb, el: transport};     // this player's selection (decide's ``local``)
+  const own = {sel, ext: () => ext, playUsb, name: () => current()?.name, el: transport};     // this player's selection (decide's ``local``)
 
   const current = () => lists.find(p => p.id === sel.id) || null;
   function skip(dir) {
@@ -206,7 +240,8 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
   };
 
   // ---- source panel ----
-  const picker = h('select.pl-picker', {'aria-label': t('player.playlist'), onchange: () => { sel.id = picker.value; if (!firstId()) remember(sel.id); keep(sel.id); drawList(); }});
+  const picker = playlistPicker({label: t('player.playlist'), manage: () => managePlaylists(lists, async () => { await reload(); return lists; }),
+    onPick: id => { sel.id = id; if (!firstId()) remember(id); keep(id); drawList(); }});
   function keep(id) {
     if (!needsKeep(id, modePick)) return;
     modePick = id;
@@ -220,15 +255,22 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
     try { mem = await api('/api/mode-memory', undefined, {quiet: true}); } catch { /* the default list stays */ }
     modePick = mem?.playlist || null;
     sel.id = null;
+    endEdit();
     drawList();
   }
   const count = h('span.muted.pl-count');
   const addBtn = h('button.btn', {'aria-label': t('player.add'), title: t('player.add'), onclick: () => { const p = current(); if (p) addFromLibrary(new Set(p.tracks.map(x => x.sound_id)), ids => put(p.id, {add_sound_ids: ids})); }},
     icon('plus', 22), h('span', t('player.add')));
-  const manage = h('button.btn', {'aria-label': t('player.manage'), title: t('player.manage'), onclick: () => managePlaylists(lists, async () => { await reload(); return lists; })}, icon('edit', 22), h('span', t('player.manage')));
+  // the edit mode (issue #179): "Bearbeiten" opens it, nothing reaches the device until "Speichern"; "Verwerfen" restores the list
+  const editBtn = h('button.btn.pl-edit', {'aria-label': t('player.edit'), title: t('player.edit'), onclick: () => beginEdit()}, icon('edit', 22), h('span', t('player.edit')));
+  const discardBtn = h('button.btn.pl-discard', {hidden: true, 'aria-label': t('player.discard'), title: t('player.discard'), onclick: () => { endEdit(); drawList(); }}, icon('back', 22), h('span', t('player.discard')));
+  const saveBtn = h('button.btn.btn-blue.pl-save', {hidden: true, 'aria-label': t('common.save'), title: t('common.save'), onclick: () => saveEdit()}, icon('check', 22), h('span', t('common.save')));
+  let draft = null;       // the tile ids in the order and with the deletions of the edit mode (null: normal mode)
+  let base = [];          // the tile ids when the edit mode began (a song of it missing from the draft was deleted)
+  const syncHint = h('p.muted.pl-sync-hint', {hidden: true}, t('player.syncHint'));
   const rows = h('ol.pl-list');
   const empty = h('p.muted.pl-empty', t('player.empty'));
-  const plBox = h('div.pl-box', h('div.pl-head', count, addBtn, manage), h('div.pl-scroll', rows, empty));
+  const plBox = h('div.pl-box', h('div.pl-head', count, addBtn, editBtn, discardBtn, saveBtn), syncHint, h('div.pl-scroll', rows, empty));
   let revealed = null;    // the tile the list was last scrolled to: the song that plays is kept in view once per song, so a manual scroll stays
   const usbQuery = h('input.pl-search', {type: 'search', placeholder: t('player.search'), 'aria-label': t('player.search'), 'data-autosave': true, oninput: () => drawUsb()});
   const usbRows = h('ol.pl-list');
@@ -250,7 +292,7 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
   tabs.usb.hidden = true;
   const connect = h('button.btn.src-connect', {'aria-label': t('player.connect'), title: t('player.connect'), onclick: () => setSource('external')}, icon('bluetooth', 22), h('span', t('player.connect')));
   // [Playlists][dropdown][USB-Stick]: one joined group, so the dropdown visibly belongs to the Playlists source; it is hidden for USB
-  const group = h('div.src-group', {role: 'group', 'aria-label': t('player.source')}, tabs.playlist, picker, tabs.usb);
+  const group = h('div.src-group', {role: 'group', 'aria-label': t('player.source')}, tabs.playlist, picker.el, tabs.usb);
   const panel = h('section.card.player-panel', h('div.src-tabs', group, connect), plBox, usbBox, extBox);
 
   function setSource(kind) {
@@ -258,7 +300,8 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
     plBox.hidden = kind !== 'playlist';
     usbBox.hidden = kind !== 'usb';
     extBox.hidden = kind !== 'external';
-    picker.hidden = kind !== 'playlist';
+    picker.el.hidden = kind !== 'playlist';
+    if (kind !== 'playlist') endEdit();
     for (const [k, b] of Object.entries(tabs)) b.setAttribute('aria-pressed', String(k === kind));
     connect.setAttribute('aria-pressed', String(kind === 'external'));
     if (kind === 'usb') loadUsbFiles();
@@ -267,57 +310,109 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
     update(state);
   }
 
+  /** The numbers follow the rows' order, while dragging and after a delete. */
+  const renumber = () => [...rows.children].forEach((r, i) => { const n = r.querySelector('.pl-num'); if (n) n.textContent = String(i + 1); });
+
   function drag(handle, row) {
     handle.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
       row.classList.add('dragging');
-      const move = ev => {
-        for (const other of [...rows.children]) {
-          if (other === row) continue;
-          const r = other.getBoundingClientRect();
-          if (ev.clientY > r.top && ev.clientY < r.bottom) {
-            const below = ev.clientY > r.top + r.height / 2;
-            const after = row.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING;
-            if (after && below) other.after(row); else if (!after && !below) other.before(row);
-            break;
+      trackDrag(e, {
+        box: rows.closest('.pl-scroll'),
+        onMove: ev => {
+          for (const other of [...rows.children]) {
+            if (other === row) continue;
+            const r = other.getBoundingClientRect();
+            if (ev.clientY > r.top && ev.clientY < r.bottom) {
+              const below = ev.clientY > r.top + r.height / 2;
+              const after = row.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING;
+              if (after && below) other.after(row); else if (!after && !below) other.before(row);
+              renumber();
+              break;
+            }
           }
-        }
-      };
-      const end = () => {
-        handle.removeEventListener('pointermove', move);
-        handle.removeEventListener('pointerup', end);
-        handle.removeEventListener('pointercancel', end);
-        row.classList.remove('dragging');
-        const p = current();
-        const order = [...rows.children].map(r => r.dataset.tile);
-        if (p && order.join() !== p.tracks.map(x => x.tile_id).join()) put(p.id, {tile_ids: order});
-      };
-      handle.addEventListener('pointermove', move);
-      handle.addEventListener('pointerup', end);
-      handle.addEventListener('pointercancel', end);
+        },
+        onEnd: () => {
+          row.classList.remove('dragging');
+          draft = [...rows.children].map(r => r.dataset.tile);       // kept in the draft only: Speichern sends it
+          renumber();
+        },
+      });
     });
   }
 
-  function drawList() {
-    const shown = lists.filter(p => !p.bound?.length);     // event playlists belong to the game settings
-    if (!shown.some(p => p.id === sel.id)) sel.id = preselect(shown.map(p => p.id), {modePick, first: firstId(), recalled: recalled()});
-    picker.replaceChildren(...shown.map(p => h('option', {value: p.id, selected: p.id === sel.id}, p.name)));
+  function beginEdit() {
     const p = current();
-    const ids = p ? p.tracks.map(x => x.tile_id) : [];
-    count.textContent = t('player.count', {n: ids.length});
-    empty.hidden = ids.length > 0;
+    if (!p || !p.tracks.length) return;
+    draft = p.tracks.map(x => x.tile_id);
+    base = [...draft];
+    drawList();
+  }
+  function endEdit() { draft = null; }
+  /** Speichern: read the list again and merge (mergeEdit: the draft's order and deletions, songs added elsewhere at the end), then one PUT.
+   * Edit mode ends only after the save worked; on a failure the draft stays open and says what happened. */
+  async function saveEdit() {
+    const p = current();
+    if (!p || !draft) return;
+    saveBtn.disabled = discardBtn.disabled = true;
+    try {
+      let fresh;
+      try { fresh = await api('/api/sound/playlists', undefined, {quiet: true}); } catch { toast(t('player.saveKept'), 'bad'); return; }
+      lists = fresh;
+      setGameLists(fresh);
+      const now = fresh.find(x => x.id === p.id);
+      if (!now) { toast(t('player.saveGone'), 'bad'); endEdit(); return; }
+      const device = now.tracks.map(x => x.tile_id);
+      const ids = mergeEdit(base, draft, device);
+      if (ids.join() !== device.join()) {
+        try {
+          const d = await soundCall('/api/sound/playlists/' + encodeURIComponent(p.id), {tile_ids: ids}, {method: 'PUT'});
+          lists = lists.map(x => (x.id === d.id ? d : x));
+        } catch { toast(t('player.saveKept'), 'bad'); return; }       // the draft stays open (the server's reason was shown)
+      }
+      endEdit();
+    } finally {
+      saveBtn.disabled = discardBtn.disabled = false;
+      drawList();
+    }
+  }
+  /** A tap on a row plays that song of the list now (the server goes on after it). */
+  const playTile = (p, tr) => soundCall('/api/sound/player/play', {playlist_id: p.id, tile_id: tr.tile_id}).catch(() => {});
+
+  function drawList() {
+    const shown = orderedLists(lists);     // every list, also the ones bound to game events (group Spiel): the owner may pick and play them by hand
+    if (!shown.some(p => p.id === sel.id)) sel.id = preselect(shown.map(p => p.id), {modePick, first: firstId(), recalled: recalled()});
+    picker.set(shown, sel.id);
+    const p = current();
+    if (!p) endEdit();
+    const byTile = new Map((p ? p.tracks : []).map(x => [x.tile_id, x]));
+    if (draft) draft = draft.filter(id => byTile.has(id));      // a song removed elsewhere leaves the draft
+    const tracks = draft ? draft.map(id => byTile.get(id)) : (p ? p.tracks : []);
+    const editing = !!draft;
+    count.textContent = t('player.count', {n: tracks.length});
+    empty.hidden = tracks.length > 0;
     addBtn.disabled = !p;
-    rows.replaceChildren(...(p ? p.tracks : []).map((tr, i) => {
+    addBtn.hidden = editing;
+    editBtn.hidden = editing;
+    editBtn.disabled = !p || !p.tracks.length;
+    discardBtn.hidden = saveBtn.hidden = !editing;
+    syncHint.hidden = !(editing && Number.isInteger(p?.rank));     // a list of the settings file: the next sync puts its order back
+    picker.setDisabled(editing);                                // another list only after Verwerfen or Speichern
+    plBox.classList.toggle('editing', editing);
+    rows.replaceChildren(...tracks.map((tr, i) => {
       const [ttl, art] = trackLine(tr);
-      const handle = h('span.pl-handle', {role: 'img', 'aria-label': t('player.drag')}, icon('grip', 24));
-      const row = h('li.pl-row' + (tr.missing ? '.missing' : ''), {dataset: {tile: tr.tile_id}},
-        handle, h('span.pl-num', String(i + 1)), h('span.pl-text', h('span.pl-title', ttl), h('span.pl-artist', art)),
-        h('span.pl-time', tr.missing ? t('sound.noFile') : mmssMs(tr.duration_ms)),
-        h('button.btn.btn-small.pl-btn', {'aria-label': t('player.up'), disabled: i === 0, onclick: () => put(p.id, {tile_ids: moved(ids, i, i - 1)})}, icon('up', 20)),
-        h('button.btn.btn-small.pl-btn', {'aria-label': t('player.remove', {name: ttl}), onclick: () => put(p.id, {tile_ids: ids.filter((_, k) => k !== i)})}, icon('trash', 20)));
-      drag(handle, row);
-      return row;
+      const text = [h('span.pl-num', String(i + 1)), coverEl('sm', tr.sound_id, tr.cover), h('span.pl-text', h('span.pl-title', ttl), h('span.pl-artist', art)),
+        h('span.pl-time', tr.missing ? t('sound.noFile') : mmssMs(tr.duration_ms))];
+      if (editing) {
+        const handle = h('span.pl-handle', {role: 'img', 'aria-label': t('player.drag')}, icon('grip', 24));
+        const row = h('li.pl-row.editing' + (tr.missing ? '.missing' : ''), {dataset: {tile: tr.tile_id}}, handle, ...text,
+          h('button.btn.btn-small.pl-btn.pl-del', {'aria-label': t('player.remove', {name: ttl}), title: t('player.remove', {name: ttl}),
+            onclick: () => { draft = draft.filter(id => id !== tr.tile_id); drawList(); }}, icon('trash', 20)));
+        drag(handle, row);
+        return row;
+      }
+      const play = () => { if (!tr.missing) playTile(p, tr); };
+      return h('li.pl-row' + (tr.missing ? '.missing' : ''), {dataset: {tile: tr.tile_id}, tabindex: tr.missing ? null : '0', role: 'button',
+        'aria-label': t('player.playSong', {name: ttl}), onclick: play, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } }}, ...text);
     }));
     paintModes();
     update(state);
@@ -353,7 +448,7 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
   }
   const loadExternal = () => bt.refresh();
   async function reload() {
-    try { lists = await api('/api/sound/playlists', undefined, {quiet: true}); } catch { lists = []; }
+    try { lists = await api('/api/sound/playlists', undefined, {quiet: true}); setGameLists(lists); } catch { lists = []; }
     drawList();
   }
 
@@ -379,6 +474,7 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
       artist.textContent = np?.artist || '';
       time.textContent = sn?.locked ? t('sound.lockedShort') : '';
       bar.style.width = '0';
+      cov.set('', false);
       const pb = playerButton(s, {own});     // the phone's live play state comes with the snapshot (no request per change)
       for (const b of [prev, next]) b.disabled = !ext?.controls || !!sn?.locked;
       play.disabled = pb.disabled;
@@ -399,13 +495,14 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
     const uf = mine && pl.source === 'usb' ? usb.files.find(f => 'usb:' + f.path === m.tile_id) : null;   // tags as listed
     title.textContent = m.playing || m.held ? (tr?.title || uf?.title || m.name || '-') : (sn.available ? t('sound.nothingPlaying') : t('sound.unavailable'));
     artist.textContent = tr?.artist || uf?.artist || m.artist || '';
+    cov.set(m.playing || m.held ? m.sound_id : '', m.cover);
     time.textContent = m.held ? t('sound.heldAt', {time: mmssMs(m.pos_ms)}) : m.playing ? mmssMs(m.pos_ms) + (m.dur_ms ? ' / ' + mmssMs(m.dur_ms) : '') + (m.paused ? ' · ' + t('sound.paused') : '') : '';
     bar.style.width = m.pos_ms != null && m.dur_ms ? Math.max(0, Math.min(100, (m.pos_ms / m.dur_ms) * 100)) + '%' : '0';
     const pb = playerButton(s, {own});
     const pause = pb.pause;
     play.replaceChildren(icon(pause ? 'pause' : 'play', 40));
     play.classList.toggle('is-pause', pause);
-    play.setAttribute('aria-label', t(pause ? 'player.pause' : 'player.play'));
+    play.setAttribute('aria-label', playLabel(pb));
     play.title = play.getAttribute('aria-label');
     play.disabled = pb.disabled;
     prev.disabled = next.disabled = !!sn.locked || !sn.available;

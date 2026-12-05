@@ -26,6 +26,7 @@ import {icon} from './icons.js';
 import {watchPairing} from './bluetooth.js';
 import {initOsk} from './osk.js';
 import {rememberPlaylist} from './player.js';
+import {gameOn} from './player-math.js';
 import {mountRelayStatus} from './horelay.js';
 import {createTopbar} from './topbar.js';
 import {watchBuild} from './build-watch.js';
@@ -108,8 +109,8 @@ const ROUTES = {
   'admin/god': {page: godPage, tab: 'more'},   // hidden: 7 taps on the version (Admin, System)
   'admin/light': {page: lightAdminPage, tab: 'more'},
   'admin/sounds': {page: soundsAdminPage, tab: 'more'},
-  'admin/system': {page: systemPage, tab: 'more'},
-  'admin/network': {page: networkPage, tab: 'more'},
+  'admin/system': {page: systemPage, tab: 'more', param: true},   // #admin/system/update lands on the update card (#183)
+  'admin/network': {page: networkPage, tab: 'more', param: true},   // #admin/network/update: the old place of the update card, goes on to System
 };
 
 function parseHash() {
@@ -128,6 +129,18 @@ function syncHome() {
   const running = !!(state && state.clock && state.clock.running);
   homeBtn.disabled = running;
   homeBtn.title = running ? t('tab.homeRunning') : t('tab.homeHint');
+  syncGameTab();
+}
+// While a game is on (phase game after the pregame, or an intermission: player-math.js gameOn) the Spiel tab is highlighted on every page
+// (the selected colours and a running dot, panel.css .tab.live), so the way back to the game is obvious. The dot and the tab icon stay when
+// the labels collapse; the aria label and the tooltip say it too.
+function syncGameTab() {
+  const tab = $('#tabbar .tab[data-tab="game"]');
+  if (!tab) return;
+  const live = isOperator() && gameOn(state);
+  tab.classList.toggle('live', live);
+  tab.title = live ? t('tab.gameRunning') : '';
+  tab.setAttribute('aria-label', live ? t('tab.gameRunning') : t('tab.game'));
 }
 let routeName = 'game';
 const topbar = createTopbar({clockEl: $('#st-clock'), getRoute: () => routeName});
@@ -224,7 +237,7 @@ function syncUpdateBanner() {
   }
   const latest = updateInfo?.available ? updateInfo.latest : null;
   const room = isOperator();
-  const show = !!latest && room && dismissedFor() !== latest.sha && !location.hash.startsWith('#admin/network');
+  const show = !!latest && room && dismissedFor() !== latest.sha && !location.hash.startsWith('#admin/system');
   const offer = !show && room && narrowScreen() && !offerDismissed() && !location.hash.startsWith('#eismeister');   // never on the Eismeister page itself (#168)
   $('#app').dataset.banner = show || offer ? 'true' : 'false';
   bannerEl.hidden = !show && !offer;
@@ -237,7 +250,7 @@ function syncUpdateBanner() {
   }
   if (!show) return;
   bannerEl.replaceChildren(icon('download', 24), h('span', t('update.available', {version: latest.ref})),
-    h('button.btn.btn-blue', {onclick: () => ui.navigate('#admin/network')}, t('update.bannerShow')),
+    h('button.btn.btn-blue', {onclick: () => ui.navigate('#admin/system/update')}, t('update.bannerShow')),
     h('button.btn.btn-quiet', {'aria-label': t('update.bannerDismiss'), title: t('update.bannerDismiss'),
       onclick: () => { try { localStorage.setItem('su.' + bannerKey, latest.sha); } catch { /* private mode */ } syncUpdateBanner(); }}, '×'));
 }

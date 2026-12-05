@@ -47,7 +47,7 @@ and Eismeister page) and fails when the bar or one of its controls is missing, h
 
 **Top bar design (issue #105).** The page entries (Home, Spiel, Musik, Licht, Modus, Mehr) are flat **tabs**: no corners, no box, all six equally
 wide, the active one marked by a 4 px line along its bottom edge (`.tab.active`). Only real actions are **buttons** (boxed, so they never look
-like a tab): play/pause (icon only, left of the volume; the Musik tab's main button's one decision, `playerToggle` and `playerButton` in player.js, in this order: MUSIK STOPP (locked: green, a tap lifts it; music audible while the game is in play: red, a tap is MUSIK STOPP); then a Bluetooth phone, only while the live snapshot says one is connected and no own music is audible (AVRCP play/pause, its play state from the snapshot); then the player: red pauses, green plays, disabled without sound. On the Musik tab, the Eismeister page and the Eisdisco pages (disco, free, figure, training), while their player is shown, that page's own selection counts (the selected playlist, USB queue or phone), so the bar and the page's Play send the same request; anywhere else only the snapshot does, and Play resumes the server's current source (`player/play {}`). A page releases its player when it is left), volume (the speaker shows an X at 0 %, then one arc up to 33 %, two up to 66 %, three above, live), hall light, HUPE, and the
+like a tab): play/pause (icon only, left of the volume; the Musik tab's main button's one decision, `playerToggle` and `playerButton` in player.js, in this order: MUSIK STOPP (locked: green, a tap lifts it; music audible while the game is in play: red, a tap is MUSIK STOPP); then a Bluetooth phone, only while the live snapshot says one is connected and no own music is audible (AVRCP play/pause, its play state from the snapshot); then the player: red pauses, green plays, disabled without sound. On the Musik tab, the Eismeister page and the Eisdisco pages (disco, free, figure, training), while their player is shown, that page's own selection counts (the selected playlist, USB queue or phone), so the bar and the page's Play send the same request; anywhere else only the snapshot does, and Play resumes the server's current source (`player/play {}`). While a game is on, the player step plays the list bound to the stoppage event (in play) or the intermission event (in a break) instead of the selected one (issue #179, docs/SOUND.md "Play during the game"), and the key's label names the list it starts. A page releases its player when it is left), volume (the speaker shows an X at 0 %, then one arc up to 33 %, two up to 66 %, three above, live), hall light, HUPE, and the
 shutdown button right of the clock (icon only; its dialog offers "Neu starten" beside "Herunterfahren" (issue #163), each with its own hold button, the same permission, save and refusals, and every panel's full-screen message says which of the two runs, `shutdown.js`; up to 900 px wide, the 800x480 fallback and the phones, the bar has no room for it and the Start page header carries it instead). The bar is 78 px high and
 its buttons are 60 px (`--tb-btn`), so they have 8 px of air above and below (issue #163; with 70 px it was 3 px, and the pages keep their height). The six tabs are equally wide in every state, also with
 the warning and the relay chip: the minimum of all six columns is what the widest tab needs for its icon and label (`--tab-min`, measured by `app.js` fitBar). The hall light button shows an LED strip at the top with light shining down
@@ -56,6 +56,8 @@ style, top bar only), switching it on never asks. HUPE inverts its colours (blue
 by `hornButton` for pointer, touch and key, and cleared when the press ends outside the button). When the bar is tight the tab labels go
 first (`app.js` fitBar, `tabs-short`), then the warning text, a relay text cut to a letter or two becomes "HO" (`relay-short`), and last (`bar-tight`) play/pause and the shutdown button leave the bar (the shutdown button is then in the Start header); play/pause also leaves a phone under 390 px portrait, but stays in the bar at 800x480. The play button is green when it would play and red when it would stop (`--ok` and `--goal-red` with their on-colours). HUPE is as big as every other bar button (owner decision 2026-11-27): 60 px, 55 px up to 900 px wide or 560 px high; it stays apart by its blue edge, tint and label. The bar is rebuilt when the role, the admin unlock or the language changes (`createTopbar.sync` key), so the shutdown button and the labels follow without a reload. Tests:
 `tests/topbar_ui_check.mjs` (browser), `tests/topbar_check.mjs` (mounting), `tests/layout_audit.mjs` (scenes "top bar").
+
+**Press feedback (issue #184).** One calm style for every key, tile and tab: while pressed the fill is slightly darker (lighter on the dark theme, `--press-filter`) with a 1 px inset edge (`--shadow-pressed`, `--press-edge`), in 80 ms. No coloured glow, no outer shadow, no shift or scale, and the browser's tap highlight is off. Not part of it, by design: HUPE inverts its colours while held (#105), the shutdown and restart hold buttons show their fill, a selected key keeps its ring, and the hall light's yellow glow is the light's state, not a press. The keyboard focus ring (`:focus-visible`) stays. The play and pause symbols are centred in their key within 0.5 px (the triangle optically). Test: `tests/press_style_check.mjs` (browser, mouse and touch at 1280x800 and 800x480).
 
 **Reload after an update (issue #163, `build-watch.js`).** The server names its build in the first message of every WebSocket connection. A page
 that was loaded from another build (the `/panel/v/<build>/` prefix of its own scripts) reloads itself, once per target build
@@ -73,9 +75,9 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
 ### 3.1 Start (after boot, after "Neues Spiel")
 
 * "Spiel fortsetzen" if an autosaved game exists.
-* Large tiles: **DEB Standard 3×20** (default, highlighted), Nachwuchs (U13 to U7), Freundschaftsspiel,
+* Large tiles: **BEV Standard 3×20** (Bayernliga, highlighted), Nachwuchs (U13 to U7), Freundschaftsspiel,
   Training mit Wechselhupe, Eigener Modus.
-* Training mit Wechselhupe has the typical durations (20, 30, 45, 60 min) as buttons under the tile and a fifth button with a stopwatch
+* Training mit Wechselhupe has the typical durations (20, 27, 30, 45 min) as buttons under the tile and a fifth button with a stopwatch
   for any other time (issue #163): a dialog with the duration (1 to 90 min in steps of 1 and 5) and the horn interval (10 to 600 s), then
   "Training starten". Nothing is sent before that. It shares its controls with "Dauer und Hupe" on the Spiel page (`trainingmode.js`).
 * Eigener Modus: periods, minutes, intermission, timeouts, timeout length, count direction, shift horn and
@@ -175,11 +177,23 @@ Two columns from 760 px up (`.music-cols` in panel.css, built in sound.js), one 
   (volume-button.js) and names the Musik tab's own memory key. Its slider popover opens below the key and above it when the window is too low
   (the key sits at the bottom of the left column); it is always clamped inside the window, so a touch reaches the slider.
 * **Right, the playlist card** (the existing `player-panel` of player.js): the source group (Playlists with the picker, USB stick), the
-  Bluetooth key (connect a phone), "Aus der Bibliothek", "Playlists verwalten" and the list. The list scrolls inside its card. The song that plays
+  Bluetooth key (connect a phone), "Aus der Bibliothek", "Bearbeiten" and the list. The list scrolls inside its card. The song that plays
   is highlighted (`.pl-row.playing`) and the list scrolls to it once per song (only the list, never the page, and a manual scroll stays until the next song). This is the shared player.js behaviour, so it holds for every player (Musik, Eismeister, Eisdisco, Freier Lauf, Eiskunstlauf, Training), by owner decision: the current song is highlighted and in view everywhere.
 * Fits 1280x800 and 800x480 without scrolling the controls (at 800 px wide the header keys of the list and the source keys are icons only, one row; the Bluetooth box is compact, so a connected phone and its Disconnect key stay whole and the known devices scroll inside their list). On a phone
   (under 760 px) the columns stack, controls first, and the page scrolls as a whole; in landscape on a phone (under 430 px high) the two columns
   scroll as a whole. Test: tests/musik_check.mjs.
+* **List modes (issue #179).** Normal mode: a row is a plain tap target that plays the song (no handle, no up or down, no delete key); the number and the song text are at
+  least 12 px apart (`.pl-num` margin). "Bearbeiten" switches the card to the edit mode (`.pl-row.editing`): a drag handle (55 px, `touch-action: none`; the move and end
+  listeners sit on the window, because moving the row lets go of a pointer captured by its handle) and a delete key (55 px) per row, "Verwerfen" and "Speichern"
+  in the card's header, the picker and "Aus der Bibliothek" off; the numbers are renumbered on every move and delete; the list sends nothing before "Speichern", which reads the list
+  again, merges (`mergeEdit` in player-math.js) and sends one `PUT`; a failed save keeps the edit mode open. A list of the settings file shows `.pl-sync-hint` (the next sync restores its order).
+* **Playlist picker (issue #179).** `playlist-picker.js`: a button (`.pl-picker.plp-btn`) in place of every native playlist select; the sheet (`.pl-sheet`) has rows of
+  70 px at least (`.pl-sheet-row`), a tick on the current list, the song count, group headings (`.pl-sheet-group`, only when more than one group is shown) and "Playlists verwalten"
+  in its foot. The focus moves to the current row on open and back to the button on close; up, down, Home and End move between the rows; a visible dot and a hidden comma separate the name from the count
+  for screen readers. Order and groups: docs/SOUND.md "Playlist picker". Tests: tests/music_ui_check.mjs, tests/sorted_playlists_check.mjs.
+* **Spiel tab while a game is on (issue #179).** `.tab.live` (selected colours, `--selected-bg` and `--selected-fg`, and a pulsing `--ok` dot in the corner; the pulse stops under
+  `prefers-reduced-motion`) on the Spiel tab on every page while `gameOn` (player-math.js: phase `game` after the pregame, an intermission or the shootout; not Eisdisco, not after the end). The dot and the tab icon stay when the labels collapse; the aria label
+  and the tooltip read "Spiel (läuft)". Test: tests/music_ui_check.mjs.
 
 ### 3.4 Modus
 

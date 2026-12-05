@@ -321,6 +321,16 @@ async function run(browser, base, size) {
   // 5c. one decision (player.js playerToggle / playerButton) behind the Musik tab's button and the top bar's. The Musik tab's selection
   // counts only while that tab is shown; anywhere else the live snapshot decides: MUSIK STOPP first, then a connected phone, then the
   // player (Play {} resumes the server's current source)
+  // the playlist picker is a sheet (issue #179): select its last row, returns that list's id
+  const pickLast = async btn => {
+    await page.waitForFunction(b => document.querySelector(b)?.dataset.value, btn);
+    await page.click(btn);
+    await page.waitForSelector('.pl-sheet-row');
+    const row = page.locator('.pl-sheet-row').last();
+    const id = await row.getAttribute('data-id');
+    await row.click();
+    return id;
+  };
   const tabBtn = '.tp-play';
   const goto = async (name, sel) => { await page.click(`#tabbar .tab[data-tab="${name}"]`); await page.waitForSelector(sel); await page.waitForTimeout(150); };
   const tap = async sel => { posts.length = 0; await page.click(sel); await until(() => posts.length > 0); await page.waitForTimeout(100); return JSON.stringify(posts); };
@@ -331,8 +341,7 @@ async function run(browser, base, size) {
   const phoneOn = playing => ({...base0.bluetooth, available: true, connected: true, playing});
   await music({base: {...idle, bluetooth: noPhone}, music: quiet});
   await goto('sound', tabBtn);
-  const lastList = await page.evaluate(() => { const o = [...document.querySelectorAll('.pl-picker option')]; return o.length ? o[o.length - 1].value : null; });
-  await page.selectOption('.pl-picker', lastList);
+  const lastList = await pickLast('.pl-picker');
   check(!!lastList, tag + 'the Musik tab offers a playlist to select');
   const want = JSON.stringify([['/api/sound/player/play', {playlist_id: lastList}]]);
   let got = await tap(tabBtn);
@@ -416,9 +425,8 @@ async function run(browser, base, size) {
   await page.evaluate(() => { location.hash = '#eismeister'; });
   await page.waitForSelector('.page-eis .tp-play');
   await page.waitForTimeout(250);
-  const eisList = await page.evaluate(() => { const o = [...document.querySelectorAll('.page-eis .pl-picker option')]; return o.length ? o[o.length - 1].value : null; });
+  const eisList = await pickLast('.page-eis .pl-picker');
   check(!!eisList, tag + '(f) the Eismeister page offers a playlist to select');
-  await page.selectOption('.page-eis .pl-picker', eisList);
   await music({base: {...idle, bluetooth: phoneOn(false)}, music: quiet});
   await page.waitForTimeout(150);
   const eisWant = JSON.stringify([['/api/sound/player/play', {playlist_id: eisList}]]);

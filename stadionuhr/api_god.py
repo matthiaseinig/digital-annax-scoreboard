@@ -60,8 +60,9 @@ def _frame_or_422(obj: dict) -> godmode.Frame:
         raise HTTPException(422, str(e)) from e
 
 
-def create_god_router(engine, config, auth) -> APIRouter:
-    router = APIRouter(prefix="/api/god", dependencies=[Depends(auth.require_admin)])
+def create_god_router(engine, config, auth, before=None) -> APIRouter:
+    """``before``: a dependency that runs after the admin check (server.py: ends a running line test first, #185)."""
+    router = APIRouter(prefix="/api/god", dependencies=[Depends(auth.require_admin), *([Depends(before)] if before else [])])
     store = godmode.TemplateStore(config.data_dir)
     router.store = store   # tests
     rstore = godmode.RhythmStore(config.data_dir)

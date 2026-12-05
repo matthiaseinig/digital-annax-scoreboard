@@ -35,7 +35,8 @@ Die obere Leiste ist auf jedem Bildschirm außer dem Bildschirmschoner zu sehen:
 
 * **Start** (ganz links oder rechts, mit einem Türsymbol): zurück zur Startseite. Es beendet oder setzt das Spiel nie zurück und ist
   gesperrt, solange die Spieluhr läuft.
-* Die Tabs **Spiel**, **Musik**, **Licht**, **Modus** und **Mehr**.
+* Die Tabs **Spiel**, **Musik**, **Licht**, **Modus** und **Mehr**. Läuft ein Spiel (auch in der Pause), ist der Tab **Spiel** auf jeder Seite hervorgehoben, mit einem kleinen
+  laufenden Punkt, damit der Weg zurück zum Spiel immer klar ist.
 * Bei breiteren Layouts (wie in den Admin-Screenshots): ein Play- oder Pause-Button für die Musik, der Lautstärke-Button, der
   Lichtzustand, der **HUPE**-Button, die Uhrzeit und der Ein/Aus-Button (Neu starten oder Herunterfahren).
 * Die Uhr rechts ist die Uhrzeit (sie braucht eine synchronisierte Systemuhr, siehe [INSTALL.de.md](INSTALL.de.md#8-erste-inbetriebnahme-und-admin)).
@@ -47,15 +48,15 @@ Ein Gerät, das nicht gekoppelt ist, ist ein Zuschauer: Es sieht nur die Live-Ta
 
 ![Startseite](screenshots/start.png)
 
-Hier beginnt jeder Abend: wählen, **was die Tafel tut**. Die Kacheln sind die Spielmodi **DEB Standard** (Senioren: 3 x 20 Minuten,
-Stoppzeit, 15 Minuten Pause, ein Timeout von 30 s pro Mannschaft; **Varianten** öffnet die Varianten), **Nachwuchs**,
+Hier beginnt jeder Abend: wählen, **was die Tafel tut**. Die Kacheln sind die Spielmodi **BEV Standard** (Senioren, Bayernliga: 3 x 20 Minuten,
+Stoppzeit, 18 Minuten Pause, ein Timeout von 30 s pro Mannschaft; **Varianten** öffnet die Varianten, darunter DEB Senioren mit 15 Minuten Pause), **Nachwuchs**,
 **Freundschaftsspiel**, **Hobby 2x30** und **Training mit Wechselhupe**, sowie die Musikmodi **Eisdisco**, **Freier Lauf**,
 **Eiskunstlauf** und **Training**. Ein Spielmodus öffnet die [Spielvorbereitung](#spielvorbereitung); ein Musikmodus öffnet seine
 [Musikseite](#eisdisco-und-die-eismeister-seite). Oben: der Button für das Shelly-Hallenlicht (hier "Shelly nicht eingerichtet"),
 **HUPE**, der Musikstatus mit **ABSPIELEN** und die Lautstärke. Solange ein Spiel auf der Tafel ist, bietet die Startseite **Zurück
 zum Spiel** und **Neues Spiel** an.
 
-**Training mit Wechselhupe** hat Buttons für 20, 30, 45 und 60 Minuten. Der Button mit der Stoppuhr daneben ist für jede andere
+**Training mit Wechselhupe** hat Buttons für 20, 27, 30 und 45 Minuten. Der Button mit der Stoppuhr daneben ist für jede andere
 Zeit: Dauer (1 bis 90 Minuten) und Abstand der Wechselhupe wählen, dann **Training starten**.
 
 Der Ein/Aus-Button öffnet **Neu starten** und **Herunterfahren**; Letzteres schaltet den Pi sauber aus
@@ -152,9 +153,15 @@ Browser zeigt diese Ansicht von selbst, was ein Zuschauerbildschirm braucht.
 
 Der Tab **Musik** ist der Player. Oben der Player: Titel, Fortschritt, zurück, Wiedergabe oder Pause, weiter, Zufallswiedergabe und
 Wiederholen sowie der Lautstärkeregler. Darunter: die Quelle (**Playlists** mit der Playlist-Auswahl, **USB-Stick** und **Bluetooth /
-Handy**), die Titelliste der gewählten Playlist mit Ziehgriffen, Verschieben- und Löschen-Buttons, **Aus der Bibliothek** (aus der
-Bibliothek hinzufügen) und **Playlists verwalten**. Ereignismusik (Einlauf, Tor, Hupe) kommt aus den Regeln in Admin > Sounds. Regeln
+Handy**), die Titelliste der gewählten Playlist, **Aus der Bibliothek** (aus der Bibliothek hinzufügen) und **Bearbeiten**. Die Playlist-Auswahl ist ein Touch-Blatt mit großen Zeilen, der Titelanzahl, der
+aktuellen Liste markiert und Gruppenüberschriften (Spiel, Eisdisco, Weitere, Eigene); **Playlists verwalten** steht unten darin. Ein Tipp auf einen Titel spielt ihn ab. **Bearbeiten** zeigt je Titel einen
+Ziehgriff und eine Löschtaste; **Verwerfen** und **Speichern** beenden es, vor **Speichern** ändert sich nichts. Läuft ein Spiel, spielt Play im Spiel die Unterbrechungsliste und in der Pause die Pausenliste,
+gleich welche Liste gewählt ist. Ereignismusik (Einlauf, Tor, Hupe) kommt aus den Regeln in Admin > Sounds. Regeln
 wie "stumm, solange die Uhr läuft" und die Sperre **MUSIK STOPP** stehen in [SOUND.de.md](SOUND.de.md).
+
+Das Cover des laufenden Titels erscheint groß links im Player, klein in jeder Listenzeile und im Streifen auf der **Spiel**-Seite
+(Cover, Titel mit Umbruch auf zwei Zeilen, Zeit rechtsbündig an fester Stelle, **MUSIK STOPP**); ein Titel ohne Bild zeigt ein Notensymbol
+([Titelbilder](SOUND.de.md#titelbilder)).
 
 ## Eisdisco und die Eismeister-Seite
 
@@ -205,18 +212,21 @@ Minuten selbst (**Sperrt in 9:58**); **Sperren** sperrt sofort. Die Kacheln:
 | **Signal-Assistent** | die Tasten eines anderen Controllers aufzeichnen |
 | **Eigene Befehle** | gelernte Telegramme als Buttons |
 | **Experimentell** | Effekte, Rohdaten, Aufzeichnungen |
-| **WLAN und Update** | WLAN, feste Adresse, neue Versionen |
+| **WLAN** | WLAN, feste Adresse |
 | **Licht** | Daslight-Laptop, Rollen, Einlauf-Buttons, Shelly |
-| **Sounds** | Bibliothek, Kacheln, Playlists, Ereignisse |
-| **System** | Senden, PIN, Version, Logo, Eisplan |
+| **Sounds** | Playlists, Ereignisse, Ausgabe, Bibliothek, weitere Werkzeuge |
+| **System** | Senden, PIN, Version, neue Versionen (Update), Logo, Eisplan |
 
 ### System
 
 ![Admin, System](screenshots/admin-system.png)
 
 Karte **Tafel**: der Schalter **An die Tafel senden** (aus heißt, der Pi hört nur zu, bis zum nächsten Start) und die Gerätedaten
-(Adresse, Version, Transport, Rolle). Karte **Sicherheit**: **PIN ändern**, **Sperren**. Karte **System-Zustand**: CPU-Temperatur,
-Last, freier Speicherplatz. Weiter unten: **Vereinslogo (Bildschirmschoner)** mit **Bildschirm drehen**, **Eisplan**
+(Adresse, Version, Transport, Rolle). Karte **Sicherheit**: **PIN ändern**, **Sperren**. Karte **Update**: **Installiert**, **Neueste Version**, **Zuletzt geprüft**,
+**Was ist neu**, **Jetzt prüfen** und **Update installieren**; das Update-Banner und `#admin/system/update` öffnen die Seite System
+direkt bei dieser Karte. Wie Updates funktionieren: [UPDATING.de.md](UPDATING.de.md). Karte **System-Zustand**: CPU-Temperatur,
+Last, freier Speicherplatz. Karte **Leitungstest**: **XP**, **XD** oder beide wählen und **Test starten** sendet feste Testtelegramme an die Tafel
+(siehe [CONNECTING.de.md](CONNECTING.de.md)). Weiter unten: **Vereinslogo (Bildschirmschoner)** mit **Bildschirm drehen**, **Eisplan**
 ([CONNECTING.de.md](CONNECTING.de.md#8-eisplan-eiszeiten)) und **Spielort**.
 
 ### Fernbedienung
@@ -244,14 +254,14 @@ die Geräte, die es genutzt haben. Die Anleitung des Vereins: [NOTFALL.de.md](NO
 **Tokens** listet sie mit der letzten Nutzung und **Widerrufen**. **Sicherung**: **Sicherung herunterladen** lädt die Konfiguration
 als ZIP ohne PIN und Tokens herunter, **API-Referenz** öffnet [API.de.md](API.de.md).
 
-### WLAN und Update
+### WLAN
 
-![Admin, WLAN und Update](screenshots/admin-wlan-update.png)
+![Admin, WLAN](screenshots/admin-wlan-update.png)
 
 Karte **WLAN**: Funk an oder aus, **Netzwerke suchen**, **Verstecktes Netzwerk**. Karte **Feste Adresse**: **Diese Adresse behalten**,
-**Adresse eingeben**, **Zurück zu DHCP**. Karte **Update**: **Installiert**, **Neueste Version**, **Zuletzt geprüft**, **Was ist neu**,
-**Jetzt prüfen** und **Update installieren**. Der Screenshot zeigt eine fiktive neuere Version. Wie Updates funktionieren:
-[UPDATING.de.md](UPDATING.de.md). Die WLAN-Karte sagt "NetworkManager ist nicht installiert" nur auf dem Mock-Server.
+**Adresse eingeben**, **Zurück zu DHCP**. Die Update-Karte ist zu **System** umgezogen; diese Seite hat einen Knopf **Zum Update**,
+der dorthin führt (und die alte Adresse `#admin/network/update` auch). Die WLAN-Karte sagt "NetworkManager ist nicht installiert"
+nur auf dem Mock-Server.
 
 ### Licht (Einrichtung)
 
@@ -265,9 +275,26 @@ welche Rolle übernimmt (**Torjubel**, **Tor Links**, **Tor Rechts**, **Mitte**,
 
 ![Admin, Sounds](screenshots/admin-sounds.png)
 
-Tabs **Bibliothek**, **Kacheln** (Kacheln des Soundboards), **Playlists**, **Ereignisse** (welche Musik bei welchem Spielereignis
-spielt), **Import** und **Ausgabe** (Ausgabegerät, Ducking). Die Bibliothek nimmt **Dateien wählen**, **ZIP hochladen** oder Drag and
-Drop (mp3, ogg, wav, m4a, flac) und importiert von einem **USB-Stick**.
+Tabs in der Reihenfolge, die ein Bediener braucht: **Playlists**, **Ereignisse**, **Ausgabe**, **Bibliothek** und **Weitere Werkzeuge**.
+
+**Playlists:** links die Liste der Playlists (Name, Anzahl der Songs, die Ereignisse, bei denen sie spielt), rechts die geöffnete
+Playlist als Zeilen mit Titel, Interpret, Startpunkt und Länge (eine Zeile antippen ändert Start, Ende und Ausblenden). **Bearbeiten** öffnet
+den Bearbeiten-Modus wie auf der Musik-Seite: Griffe zum Sortieren, der Papierkorb entfernt, **Verwerfen** oder **Speichern** (vor Speichern wird
+nichts gesendet; zwischendurch anderswo hinzugefügte Songs bleiben erhalten). **Songs hinzufügen** öffnet ein Suchblatt: Songs aus der Bibliothek (oder vorhandene Kacheln)
+anhaken und hinzufügen. Lange Listen zeigen nur, was auf dem Bildschirm ist; eine Playlist mit 250 Songs ist so flott wie eine mit 10.
+
+**Ereignisse:** eine Zeile pro Spielereignis mit einem Satz, wann es spielt ("Wenn Heim ein Tor schießt, spielt die Playlist ..."),
+die Playlist oder **Nichts** (gewählt im selben Auswahlblatt wie auf der Musik-Seite, kein Dropdown), **Automatisch**, **Zufall** und der Vorspann-Sound. Die Musik zwischen den Dritteln ist das Ereignis
+**Pause**; **Drittelende** und **Spielende** spielen nichts, solange dort keine Playlist gewählt ist.
+
+**Ausgabe:** Ausgabegerät, Absenkung, Musikpegel, Testton.
+
+**Bibliothek:** Songs kommen vom **USB-Stick** auf das Panel (der Hauptknopf; am Panel der einfachste Weg), von einem Handy oder
+Laptop (**Dateien wählen**, **ZIP hochladen**, Ziehen und Ablegen im Desktop-Browser; mp3, ogg, wav, m4a, flac) oder von einem
+Computer mit dem Musik-Sync-Werkzeug ([API.de.md](API.de.md)). Ein Suchfeld findet Songs nach Titel, Interpret oder Dateiname.
+
+**Weitere Werkzeuge:** alle Kacheln (suchen, bearbeiten, neu), die **Sicherungen** des Boards und, nur bei einer Verbindung zu
+hockey-online, der **Import** aus hockey-online.
 
 ### Signal-Assistent
 
@@ -299,7 +326,7 @@ Eismeister-Seite geöffnet ist.
 
 **Ein Spiel starten.**
 
-1. **Start** > die Modus-Kachel wählen (zum Beispiel **DEB Standard**). Die Spielvorbereitung öffnet sich.
+1. **Start** > die Modus-Kachel wählen (zum Beispiel **BEV Standard**). Die Spielvorbereitung öffnet sich.
 2. **Mannschaften und Spielmodus**: die Mannschaften wählen (**Mannschaft wählen**), Drittel und Zeiten prüfen, **Zurück zum Spiel**.
 3. Optional: **HockeyOnline** (das Spiel verknüpfen), **Lichtsteuerung** an, **COUNTDOWN STARTEN** fürs Aufwärmen, **EINLAUF STARTEN**.
 4. **SPIEL BEGINNEN**, dann **START** beim Bully. Die Uhr läuft; die Tafel zeigt Uhr, Spielstand und Strafen.
@@ -326,7 +353,7 @@ und **Licht aus** sind auf derselben Seite. Einmalige Einrichtung in Admin > Lic
 
 **Admin.** **Mehr** > **Admin** > PIN. Zuerst die PIN ändern. Typische Aufgaben: ein Handy koppeln (**Fernbedienung**), das
 Notfall-Blatt drucken (**Notfall-Zugang**), das Vereinslogo hochladen und das Display drehen (**System**), ein Update installieren
-(**WLAN und Update**), die Soundbibliothek pflegen (**Sounds**). Mit **Sperren** wieder sperren.
+(**System**), die Soundbibliothek pflegen (**Sounds**). Mit **Sperren** wieder sperren.
 
 **Nach dem Spiel.** **Spiel beenden**, dann **Start** > **Neues Spiel**. Ein Update oder ein Herunterfahren ([INSTALL.de.md](INSTALL.de.md#12-herunterfahren-vom-panel))
 wird abgelehnt, solange ein Spiel auf der Tafel ist.

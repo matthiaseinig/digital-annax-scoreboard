@@ -46,7 +46,7 @@ def test_top_bar_play_button_is_the_musik_tabs_one_function_not_a_copy():
     assert re.search(r"import \{[^}]*\bplayerButton\b[^}]*\} from './player\.js'", top)
     assert "/api/sound" not in top and "soundCall" not in top and "playPauseAction" not in top     # no copy of the call
     assert "onclick: () => playerToggle({own})" in player           # the Musik tab's main button uses it too, with its own selection
-    assert player.count("/api/sound/player/play'") == 2             # the one play call of playerToggle and the USB queue
+    assert player.count("/api/sound/player/play'") == 3             # the one play call of playerToggle, the USB queue and a tap on a row (#179)
     assert player.count("playerButton(s, {own})") == 2              # both paint paths of the player (playlist/USB and the phone)
     assert "playerToggle({page: getRoute()})" in top and "playerButton(s, {page: getRoute()})" in top   # the route decides off the tab
 

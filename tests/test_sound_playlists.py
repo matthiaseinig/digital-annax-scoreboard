@@ -145,6 +145,49 @@ def test_player_plays_any_playlist_prev_and_snapshot(svc):
     assert names(svc)[-1] == wav(svc, "b") and len(names(svc)) == 4
 
 
+def test_player_plays_the_tapped_song_and_goes_on_after_it(svc):
+    """Issue #179 point 1: a tap on a row plays that song of the list now (also while another one plays or after a pause)."""
+    p = svc.create_playlist("Lauf")
+    view = svc.update_playlist(p["id"], add_sound_ids=[svc.ids["a"], svc.ids["b"], svc.ids["c"]])
+    tiles = [x["tile_id"] for x in view["tracks"]]
+    svc.player_play(p["id"], tile_id=tiles[1])
+    assert names(svc) == [wav(svc, "b")]
+    svc.player_play(p["id"], tile_id=tiles[0])                 # another song while one plays: it takes over
+    assert names(svc)[-1] == wav(svc, "a")
+    svc.player_skip(1)
+    assert names(svc)[-1] == wav(svc, "b")                     # the list goes on after the tapped song
+    svc.player_pause()
+    svc.player_play(p["id"], tile_id=tiles[2])                 # a pause does not keep the tapped song from starting
+    assert names(svc)[-1] == wav(svc, "c")
+    with pytest.raises(SoundError) as e:
+        svc.player_play(p["id"], tile_id="nope")
+    assert e.value.code == "bad_tile"
+    other = svc.create_playlist("Andere")
+    with pytest.raises(SoundError):
+        svc.player_play(other["id"], tile_id=tiles[0])         # a song of another list
+    with pytest.raises(SoundError):
+        svc.player_play(tile_id=tiles[0])                      # the song needs its list
+
+
+def test_a_tapped_song_counts_as_played_for_the_pass_and_the_shuffle_round(svc):
+    p = svc.create_playlist("Lauf")
+    view = svc.update_playlist(p["id"], add_sound_ids=[svc.ids["a"], svc.ids["b"], svc.ids["c"]], repeat=False)
+    tiles = [x["tile_id"] for x in view["tracks"]]
+    svc.player_play(p["id"], tile_id=tiles[1])
+    played = [names(svc)[-1]]
+    for _ in range(2):
+        finish(svc)
+        played.append(names(svc)[-1])
+    assert sorted(played) == sorted(wav(svc, k) for k in "abc")       # one pass: the tapped song once, the others once
+    finish(svc)
+    assert len(names(svc)) == 3                                        # the pass is over
+    q = svc.create_playlist("Mix")
+    view = svc.update_playlist(q["id"], add_sound_ids=[svc.ids["a"], svc.ids["b"], svc.ids["c"]], shuffle=True)
+    t2 = [x["tile_id"] for x in view["tracks"]]
+    svc.player_play(q["id"], tile_id=t2[0])
+    assert svc.rotation.state[q["id"]]["played"] == [t2[0]]            # in the round's history: no repeat before the others
+
+
 # ---- backups --------------------------------------------------------------------------------------------------------
 def test_every_board_write_keeps_a_backup_rotated_to_20_and_restore(svc, tmp_path):
     svc.create_playlist("A")

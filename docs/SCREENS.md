@@ -35,7 +35,8 @@ The top bar is on every screen except the screensaver:
 
 * **Start** (far left or right, with a door symbol): back to the start page. It never ends or resets the game, and it is locked
   while the game clock runs.
-* The tabs **Spiel** (game), **Musik** (music), **Licht** (light), **Modus** (mode) and **Mehr** (more).
+* The tabs **Spiel** (game), **Musik** (music), **Licht** (light), **Modus** (mode) and **Mehr** (more). While a game is on (also in an intermission) the
+  **Spiel** tab is highlighted on every page, with a small running dot, so the way back to the game is obvious.
 * On wider layouts (as in the Admin screenshots): a play or pause button for the music, the volume button, the light state, the
   **HUPE** (horn) button, the time of day, and the power button (restart or shut down).
 * The clock at the right is the time of day (it needs a synchronised system clock, see [INSTALL.md](INSTALL.md#8-first-start-and-admin)).
@@ -47,15 +48,15 @@ A device that is not paired is a viewer: it sees only the live board and the clo
 
 ![Start page](screenshots/start.png)
 
-Where every evening begins: pick **what the board does**. The tiles are the game modes **DEB Standard** (seniors: 3 x 20 minutes,
-stoppage time, 15 minutes break, one timeout of 30 s per team; **Varianten** opens the variants), **Nachwuchs** (youth),
+Where every evening begins: pick **what the board does**. The tiles are the game modes **BEV Standard** (seniors, Bayernliga: 3 x 20 minutes,
+stoppage time, 18 minutes break, one timeout of 30 s per team; **Varianten** opens the variants, including DEB seniors with a 15 minute break), **Nachwuchs** (youth),
 **Freundschaftsspiel** (friendly), **Hobby 2x30** and **Training mit Wechselhupe** (training with a shift horn), and the music
 modes **Eisdisco**, **Freier Lauf** (public skating), **Eiskunstlauf** (figure skating) and **Training**. A game mode opens the
 [pregame](#pregame); a music mode opens its [music page](#ice-disco-and-the-ice-master-page). At the top: the Shelly hall light
 button (here "Shelly nicht eingerichtet", not set up), **HUPE**, the music status with **ABSPIELEN** (play), and the volume.
 While a game is on the board the start page offers **Zurück zum Spiel** (back to the game) and **Neues Spiel** (new game).
 
-**Training mit Wechselhupe** has buttons for 20, 30, 45 and 60 minutes. The button with the stopwatch next to them is for any other
+**Training mit Wechselhupe** has buttons for 20, 27, 30 and 45 minutes. The button with the stopwatch next to them is for any other
 time: choose the duration (1 to 90 minutes) and how often the shift horn sounds, then **Training starten** (start practice).
 
 The power button opens **Neu starten** (restart) and **Herunterfahren** (shut down), which switches the Pi off cleanly
@@ -153,9 +154,15 @@ this view by itself, which is what a viewer screen needs.
 
 The **Musik** tab is the player. At the top the player: title, progress, previous, play or pause, next, shuffle and repeat, and
 the volume slider. Below: the source (**Playlists** with the playlist chooser, **USB-Stick**, and **Bluetooth / Handy**), the track
-list of the chosen playlist with drag handles, move and delete buttons, **Aus der Bibliothek** (add from the library) and
-**Playlists verwalten** (manage playlists). Event music (entrance, goal, horn) comes from the rules in Admin > Sounds. Rules
+list of the chosen playlist, **Aus der Bibliothek** (add from the library) and **Bearbeiten** (edit). The playlist chooser is a touch sheet with
+large rows, the song count, the current list marked and group headings (Spiel, Eisdisco, Weitere, Eigene); **Playlists verwalten** (manage playlists) is at its bottom. A tap on a song plays it. **Bearbeiten**
+shows a drag handle and a delete key per song; **Verwerfen** (discard) and **Speichern** (save) end it, and nothing changes before **Speichern**. While a game is on, Play
+plays the stoppage list in play and the break list in an intermission, whatever list is selected. Event music (entrance, goal, horn) comes from the rules in Admin > Sounds. Rules
 such as "muted while the clock runs" and the **MUSIK STOPP** lock are in [SOUND.md](SOUND.md).
+
+The cover of the song that plays shows large on the left of the player, small in every list row, and in the strip on the **Spiel** page
+(cover, title that wraps to two lines, time right-aligned at a fixed place, **MUSIK STOPP**); a song without a picture shows a music note
+([Song covers](SOUND.md#song-covers)).
 
 ## Ice disco and the ice master page
 
@@ -207,18 +214,21 @@ game), **Übungsmodus** (practice mode: a practice game step by step, without ho
 | **Signal-Assistent** | record the keys of another controller |
 | **Eigene Befehle** | learned telegrams as buttons |
 | **Experimentell** | effects, raw data, captures |
-| **WLAN und Update** | Wi-Fi, fixed address, new versions |
+| **WLAN** | Wi-Fi, fixed address |
 | **Licht** | Daslight laptop, roles, entrance buttons, Shelly |
-| **Sounds** | library, tiles, playlists, events |
-| **System** | sending, PIN, version, logo, Eisplan |
+| **Sounds** | playlists, events, output, library, more tools |
+| **System** | sending, PIN, version, new versions (update), logo, Eisplan |
 
 ### System
 
 ![Admin, System](screenshots/admin-system.png)
 
 Card **Tafel**: the switch **An die Tafel senden** (send to the scoreboard; off means the Pi only listens until the next start)
-and the device facts (address, version, transport, role). Card **Sicherheit**: **PIN ändern**, **Sperren**. Card **System-Zustand**
-(system health): CPU temperature, load, free disk space. Further down: **Vereinslogo (Bildschirmschoner)** with **Bildschirm
+and the device facts (address, version, transport, role). Card **Sicherheit**: **PIN ändern**, **Sperren**. Card **Update**: **Installiert**, **Neueste
+Version**, **Zuletzt geprüft**, **Was ist neu** (release notes), **Jetzt prüfen** (check now) and **Update installieren**; the update
+banner and `#admin/system/update` open the System page right at this card. How updates work: [UPDATING.md](UPDATING.md). Card **System-Zustand**
+(system health): CPU temperature, load, free disk space. Card **Leitungstest** (line test): choose **XP**, **XD** or both and press **Test starten** to send fixed test telegrams to the board
+(see [CONNECTING.md](CONNECTING.md)). Further down: **Vereinslogo (Bildschirmschoner)** with **Bildschirm
 drehen**, **Eisplan** ([CONNECTING.md](CONNECTING.md#8-eisplan-ice-schedule)) and **Spielort** (venue).
 
 ### Fernbedienung (remote control)
@@ -245,15 +255,14 @@ devices that used it. The club's instructions: [NOTFALL.md](NOTFALL.md).
 the last use and **Widerrufen** (revoke). **Sicherung** (backup): **Sicherung herunterladen** downloads the configuration as a ZIP
 without PIN and tokens, **API-Referenz** opens [API.md](API.md).
 
-### WLAN und Update (Wi-Fi and update)
+### WLAN (Wi-Fi)
 
-![Admin, WLAN und Update](screenshots/admin-wlan-update.png)
+![Admin, WLAN](screenshots/admin-wlan-update.png)
 
 Card **WLAN**: radio on or off, **Netzwerke suchen** (scan), **Verstecktes Netzwerk** (hidden network). Card **Feste Adresse**
-(fixed address): **Diese Adresse behalten**, **Adresse eingeben**, **Zurück zu DHCP**. Card **Update**: **Installiert**, **Neueste
-Version**, **Zuletzt geprüft**, **Was ist neu** (release notes), **Jetzt prüfen** (check now) and **Update installieren**. The
-screenshot shows a fictional newer release. How updates work: [UPDATING.md](UPDATING.md). The Wi-Fi card says "NetworkManager ist
-nicht installiert" on the mock server only.
+(fixed address): **Diese Adresse behalten**, **Adresse eingeben**, **Zurück zu DHCP**. The update card moved to **System**; this page
+has a button **Zum Update** that leads there (and the old address `#admin/network/update` still does). The Wi-Fi card says
+"NetworkManager ist nicht installiert" on the mock server only.
 
 ### Licht (setup)
 
@@ -268,9 +277,26 @@ hall light.
 
 ![Admin, Sounds](screenshots/admin-sounds.png)
 
-Tabs **Bibliothek** (library), **Kacheln** (tiles of the soundboard), **Playlists**, **Ereignisse** (events: which music plays at
-which game event), **Import** and **Ausgabe** (output device, ducking). The library takes **Dateien wählen** (files), **ZIP
-hochladen** or drag and drop (mp3, ogg, wav, m4a, flac), and imports from a **USB-Stick**.
+Tabs, in the order an operator needs them: **Playlists**, **Ereignisse**, **Ausgabe**, **Bibliothek** and **Weitere Werkzeuge**.
+
+**Playlists:** the list of playlists on the left (name, number of songs, the events it plays at), the opened playlist on the right
+as rows with title, artist, start point and length (tap a row to change the start, end and fades). **Bearbeiten** opens the same
+edit mode as the Musik page: drag handles to sort, the bin to remove, **Verwerfen** or **Speichern** (nothing is sent before Speichern; songs
+added elsewhere meanwhile are kept). **Songs hinzufügen** opens a search sheet: tick songs from the library (or existing tiles) and add them. Long lists render only
+what is on the screen, so a playlist of 250 songs is as quick as one of 10.
+
+**Ereignisse:** one row per game event with a sentence of when it plays ("Wenn Heim ein Tor schießt, spielt die Playlist ..."),
+the playlist or **Nichts** (chosen in the same touch picker sheet as on the Musik page, no dropdown), **Automatisch**, **Zufall** and the lead-in sound. The music between the periods is the event
+**Pause**; **Drittelende** and **Spielende** play nothing unless a playlist is chosen there.
+
+**Ausgabe:** output device, ducking, music level, test tone.
+
+**Bibliothek:** songs get onto the panel from a **USB-Stick** (the main button; the easiest way on the panel), from a phone or
+laptop (**Dateien wählen**, **ZIP hochladen**, drag and drop in a desktop browser; mp3, ogg, wav, m4a, flac) or from a computer with
+the music sync tool ([API.md](API.md)). A search box finds songs by title, artist or file name.
+
+**Weitere Werkzeuge:** all tiles (search, edit, new), the **Sicherungen** (backups) of the board and, only when the StadionUhr is
+connected to hockey-online, the **Import** from hockey-online.
 
 ### Signal-Assistent (signal assistant)
 
@@ -301,7 +327,7 @@ burn-in. A touch wakes it and presses nothing underneath. It does not start whil
 
 **Start a game.**
 
-1. **Start** > pick the mode tile (for example **DEB Standard**). The pregame opens.
+1. **Start** > pick the mode tile (for example **BEV Standard**). The pregame opens.
 2. **Mannschaften und Spielmodus**: pick the teams (**Mannschaft wählen**), check periods and times, **Zurück zum Spiel**.
 3. Optional: **HockeyOnline** (link the game), **Lichtsteuerung** on, **COUNTDOWN STARTEN** for the warm-up, **EINLAUF STARTEN**.
 4. **SPIEL BEGINNEN**, then **START** at the face-off. The clock runs; the board shows clock, score and penalties.
@@ -327,7 +353,7 @@ play through the Pi with **Bluetooth / Handy** ([CONNECTING.md](CONNECTING.md#5-
 and **Licht aus** are on the same page. Setup once in Admin > Licht.
 
 **Admin.** **Mehr** > **Admin** > PIN. Change the PIN first. Typical jobs: pair a phone (**Fernbedienung**), print the emergency
-sheet (**Notfall-Zugang**), upload the club logo and rotate the display (**System**), install an update (**WLAN und Update**),
+sheet (**Notfall-Zugang**), upload the club logo and rotate the display (**System**), install an update (**System**),
 manage the sound library (**Sounds**). Lock it again with **Sperren**.
 
 **After the game.** **Spiel beenden**, then **Start** > **Neues Spiel**. An update or a shutdown ([INSTALL.md](INSTALL.md#12-shutting-down-from-the-panel))

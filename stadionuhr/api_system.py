@@ -24,6 +24,15 @@
     POST /api/system/restart               like        the same body, checks, refusals and save, then restart the Pi
                                            shutdown    (polkit: org.freedesktop.login1.reboot). A route of its own, not a
                                                        field of the shutdown: a server that does not know it answers 404
+    GET  /api/system/line-test             admin      line test status {running, line, elapsed_s, remaining_s, sent, last_stop,
+                                                       error, lines, blocked, period_s, offset_s, max_s}; counts as "the page
+                                                       is still open" while a test runs (no poll for 12 s ends it)
+    POST /api/system/line-test/start       admin,     {line: "xp" | "xd" | "both"}: pause the normal sending and send the
+                                           same origin fixed telegrams every 2 s (XP score 12 : 10, XD a home penalty) (stadionuhr/linetest.py, #185);
+                                                       409 game_on_board / clock_running / board_muted / tx_off / running,
+                                                       409 no_line for a line that is not set up
+    POST /api/system/line-test/stop        admin,     end the test, normal sending resumes (also after 5 minutes, a page left
+                                           same origin or a game on the board)
     GET  /api/system/health                admin      {cpu_temp_c, throttled: {raw, now{}, since_boot{}}, load: [1, 5, 15],
                                                        memory: {total_mb, available_mb}, disk: {total_mb, free_mb},
                                                        uptime_s, clock_synced, idle_clock}; every field null when its source is
@@ -58,6 +67,7 @@ from .config import Config
 from . import setupcheck
 from .engine import Engine
 from .health import Health
+from .linetest import LineTestRefused
 from .resume import Resume
 from .updater import ERROR_TEXT, REFUSAL_TEXT, UpdateRefused, Updater
 from .wifi import Wifi, WifiError, client_network
@@ -301,6 +311,24 @@ def create_system_router(engine: Engine, config: Config, auth: Auth, updater: Up
     @router.post("/restart", dependencies=[Depends(auth.require_same_origin)], status_code=202)
     async def restart(request: Request):
         return await power_request(request, "restart")
+
+    @router.get("/line-test", dependencies=admin)
+    def line_test_status():
+        if engine.line_test.active:
+            engine.line_test.touch()
+        return engine.line_test.status()
+
+    @router.post("/line-test/start", dependencies=[*admin, Depends(auth.require_same_origin)])
+    async def line_test_start(request: Request):
+        body = await read_body(request)
+        try:
+            return await run_in_threadpool(engine.line_test.start, str(body.get("line", "")))
+        except LineTestRefused as e:
+            raise _fail(e.status, e.code, str(e)) from e
+
+    @router.post("/line-test/stop", dependencies=[*admin, Depends(auth.require_same_origin)])
+    async def line_test_stop():
+        return await run_in_threadpool(engine.line_test.stop)
 
     @router.get("/health", dependencies=admin)
     def health_state():

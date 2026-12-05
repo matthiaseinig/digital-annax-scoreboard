@@ -10,6 +10,7 @@ ersetzen. Wo etwas nicht an echter Hardware getestet wurde, steht **nicht an Har
 
 Inhalt:
 [1. Die ANNAX-Tafelleitungen (XP und XD)](#1-die-annax-tafelleitungen-xp-und-xd) |
+[Wirres Zeug auf der Tafel oder eine unerwartete Hupe](#wirres-zeug-auf-der-tafel-oder-eine-unerwartete-hupe) |
 [2. Das Display](#2-das-display) |
 [3. Audioausgang zum Hallenmischpult](#3-audioausgang-zum-hallenmischpult) |
 [4. Showlicht (Daslight) und Hallenlicht (Shelly)](#4-showlicht-daslight-und-hallenlicht-shelly) |
@@ -77,6 +78,55 @@ offener Punkt, der in [HARDWARE.md](HARDWARE.md#open-points) aufgelistet ist. Se
 Tafel verifiziert; die Pinbelegung der Stecker wird auf dieser Seite nicht behandelt. Ein erster Test mit einer zweiten Person:
 [TEST-AM-PI.de.md](TEST-AM-PI.de.md). Zurück zum originalen Controller: den Pi ausschalten, die StadionUhr abziehen, den Controller
 wieder einstecken.
+
+### Wirres Zeug auf der Tafel oder eine unerwartete Hupe
+
+Zufällige Segmente auf der Tafel oder eine Hupe, die niemand gedrückt hat, heißen: die Tafel liest Rauschen oder falsche Bits.
+Zuerst verdächtig ist die Verdrahtung, zuletzt die Software (der Encoder sendet dieselben Bytes wie das Referenzskript). Die Schritte
+der Reihe nach abarbeiten und beim ersten stoppen, der hilft. Nie zwei Sender auf einer Leitung: erst die Original-Steuerung abstecken.
+
+1. **Pi-Prüfungen** (SSH oder ein Terminal am Pi):
+   - `ls -l /dev/serial0` zeigt auf den UART der XP-Leitung (`ttyS0` oder `ttyAMA0`). Für XD: `ls -l /dev/ttyAMA3`.
+   - `cat /proc/cmdline` darf kein `console=serial0,115200` und kein `console=ttyS0,...` enthalten: eine serielle Konsole
+     würde Boot-Text auf die XP-Leitung schreiben. Entfernen mit `sudo raspi-config` (Interface Options, Serial Port: Login-Shell **Nein**).
+   - `systemctl status serial-getty@ttyS0.service` muss inaktiv oder deaktiviert sein
+     (`sudo systemctl disable --now serial-getty@ttyS0.service`).
+   - `pinctrl get 4,14` muss genau das zeigen (mit `dtoverlay=uart3`):
+     ```
+      4: a4    pn | hi // GPIO4 = TXD3
+     14: a5    pn | hi // GPIO14 = TXD1
+     ```
+     `hi` ist der richtige Ruhepegel eines UART-Ausgangs (die Leitung ruht auf high). `ip` oder `no` statt `a4` / `a5` heißt: der
+     Pin ist kein UART-Ausgang.
+   - `stty -F /dev/serial0` muss `speed 9600 baud`, `cs8`, `-parenb`, `-cstopb` zeigen (9600 8N1). Dasselbe für `/dev/ttyAMA3`.
+2. **Leitungstest.** Er sendet feste Telegramme und sonst nichts, was die Tafel zeigt, hängt also nur vom Draht ab.
+   - Im Panel: **Mehr > Admin (PIN) > System > Leitungstest**. XP, XD oder beide wählen und **Test starten** drücken. Das normale
+     Senden pausiert währenddessen und läuft nach **Stopp**, beim Verlassen der Seite, nach 5 Minuten oder nach einem Neustart
+     weiter. Er startet nicht, solange ein Spiel auf der Tafel steht oder die Uhr läuft, und sendet nie die Hupe.
+   - In der Shell, ohne die App: `sudo systemctl stop stadionuhr`, dann `python3 tools/line_test.py` (`--xp-only`,
+     `--xd-only`; Strg+C beendet), danach `sudo systemctl start stadionuhr`. Das Skript startet nicht, solange der Dienst läuft.
+   - **Nur XP:** die Tafel zeigt den Spielstand **12 : 10** und Drittel **1**, ruhig (Telegramm
+     `62 3f 31 32 3f 31 30 31 3f 3f 20 03` alle 2 s). Dieselben Bytes, die der Encoder der App für 12 : 10, Drittel 1 erzeugt.
+   - **Nur XD:** alle 2 s ein echtes Strafzeit-Paar aus dem Encoder der App: `67 3f 3f 3f 3f 3f 32 3f 3f 3f 3f 03` (Heim, Zeile 1 = 2,
+     eine 2-Minuten-Strafe) und `68 3f 3f 3f 3f 3f 3f 3f 3f 3f 3f 03` (Gast dunkel), 14 ms auseinander. Die XD-Tafel zeigt **eine Strafzeile
+     Heim mit einer 2** (zwei Minuten), ruhig, ohne Herunterzählen; die Gastseite ist dunkel. Eine Spielernummer gibt es auf der Leitung
+     nicht, es erscheint also keine 12. (`tools/line_test.py --reference` sendet stattdessen die Original-XD-Bytes des
+     Referenzskripts, `62 3f 3f 41 ...`: kein gültiges Telegramm, das Bild ist unbekannt; nur zum Vergleich.)
+   - **Beide:** erst XP, 1 s später das XD-Paar. Stimmt XP allein und beide nicht, das XD-Kabel prüfen.
+   - Wirres Zeug, Flackern oder eine Hupe während des Tests: das Problem liegt auf der Leitung, weiter mit Schritt 3. Ein ruhiges,
+     richtiges Bild heißt: die Verdrahtung ist in Ordnung, die Ursache liegt woanders (ein anderer Sender auf der Leitung, die
+     Original-Steuerung noch angesteckt).
+3. **Sicherung und Stecker.** Prüfen, dass die Sicherung der Tafel nicht ausgeschaltet ist. Dann den 2-poligen Dupont-Stecker an der
+   Interface-Platine (J3 für XP, J4 für XD) um 180 Grad drehen und den Leitungstest wiederholen. **DN ist der Pfosten näher an J1**,
+   DP der weiter entfernte ([interface-board.de.md](interface-board.de.md)). Ein vertauschtes Paar gibt wirres Zeug oder eine Hupe.
+4. **Pin-Nummern an der Buchse.** An der Buchse der Tafel ist die Leitung **Pin 4 = DP** und **Pin 5 = DN**. Ein Kabel auf den falschen
+   Pins oder mit vertauschten Enden gibt dieselben Symptome. Den Pin mit +24 V nicht berühren.
+5. **Multimeter.** Bei eingeschaltetem Pi und ohne laufendes Telegramm (Dienst gestoppt, Leitungstest aus) liegt die Spannung von DP zu
+   DN im Ruhezustand bei etwa **+5 V**. Um 0 V oder ein negativer Wert heißt: vertauschtes Paar, fehlende 5 V oder ein gebrochener Draht.
+   Während des Leitungstests fällt die Spannung kurz in Bursts ab.
+
+Nach Schritt 5 immer noch falsch: ein Foto der Tafel, `journalctl -u stadionuhr -n 50` und das Ergebnis des Leitungstests an die
+Projektbetreuer schicken (GitHub Issues).
 
 ## 2. Das Display
 

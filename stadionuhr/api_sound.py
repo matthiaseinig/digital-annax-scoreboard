@@ -38,6 +38,7 @@ MAX_ZIP_BYTES = 300 * 1024 * 1024        # sound/library.py has the same cap
 MAX_UPLOAD_BYTES = 256 * 1024 * 1024     # one request of loose files (each at most 50 MB, see library.py)
 MAX_UPLOAD_FILES = 50
 FORM_OVERHEAD = 64 * 1024                # multipart boundaries and part headers
+COVER_MIME = {"jpg": "image/jpeg", "png": "image/png"}
 MIME = {"mp3": "audio/mpeg", "ogg": "audio/ogg", "wav": "audio/wav", "m4a": "audio/mp4", "flac": "audio/flac"}
 TOO_MANY_OWN = {"code": "too_many", "message": "Zu viele eigene Playlists."}
 NO_ROOM = {"code": "too_many", "message": "Kein Platz mehr für Trainer-Playlists: bitte am Panel aufräumen."}
@@ -111,6 +112,7 @@ class UsbQueue(Strict):
 class PlayerPlay(Strict):
     playlist_id: str | None = Field(None, max_length=64)
     usb: UsbQueue | None = None
+    tile_id: str | None = Field(None, max_length=64)        # with playlist_id: start this song of the list now (a tap on a row)
 
 
 class PlayerSkip(Strict):
@@ -470,6 +472,21 @@ def create_sound_router(sound: Any, auth: Auth, on_volume: Any = None, mode_now:
         if p.parent != root or not p.is_file():            # the sound process names a file; only the library is served
             raise HTTPException(404, detail={"code": "not_found", "message": "Sound nicht gefunden."})
         return FileResponse(p, media_type=MIME.get(info["ext"], "application/octet-stream"))
+
+    @r.get("/library/{sound_id}/cover", dependencies=[music])
+    def library_cover(sound_id: str, request: Request):
+        info = ask("library_cover", {"id": sound_id}).json()
+        root = Path(sound.library_root).resolve()
+        p = Path(info["path"]).resolve()
+        if p.parent != root or not p.is_file():            # only a file of the library is served
+            raise HTTPException(404, detail={"code": "not_found", "message": "Kein Titelbild."})
+        headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
+        if info.get("v"):                                   # the version names the picture: a re-derived cover has a new one
+            headers["ETag"] = f'"{info["v"]}"'
+            seen = {x.strip().removeprefix("W/") for x in request.headers.get("if-none-match", "").split(",")}
+            if headers["ETag"] in seen:
+                return Response(status_code=304, headers=headers)
+        return FileResponse(p, media_type=COVER_MIME.get(info["ext"], "application/octet-stream"), headers=headers)
 
     # ---- admin: library ---------------------------------------------------------------------
     # Uploads: no File() parameter, so FastAPI reads no body before the role dependency has run (upload.py).

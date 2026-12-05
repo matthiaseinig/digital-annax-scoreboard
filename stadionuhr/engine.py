@@ -43,6 +43,7 @@ from . import godmode, protocol
 from .capture import JsonlWriter
 from .config import atomic_write_json
 from .effects import EffectPlayer
+from .linetest import LineTest
 from .state import Scoreboard, fmt_clock, penalty_display
 from .transport import Transport, TxBlocked, TxQueue
 from .wallclock import WallClock
@@ -193,6 +194,9 @@ class Engine:
         # "Tafel nicht ansteuern" (game-scoped, server.py): no automatic telegram and no horn frame reaches the board,
         # TX and auto_send stay as they are; the devices still get every event (their own horn sound plays)
         self.board_mute = False
+        # Line test (linetest.py, issue #185): while on, the normal sending is paused; the test sends its fixed telegrams itself
+        self.line_test_on = False
+        self.line_test = LineTest(self)
         # Idle clock: time of day while no game runs. No wallclock = off (engine tests); create_app wires the real one.
         self.wallclock = wallclock
         self.idle_clock = True              # operator setting (config "idle_clock")
@@ -223,7 +227,7 @@ class Engine:
         self._loop: asyncio.AbstractEventLoop | None = None
         # "Tafel nicht ansteuern" is the last gate of every queue: a frame queued before the mute never goes out after it
         self._tx = {name: TxQueue(line, lambda data, name=name: self._sent(data, name), self._send_failed, f"tx-{name}",
-                                  blocked=lambda: self.board_mute)
+                                  blocked=lambda: self.board_mute or self.line_test_on)
                     for name, line in self.lines.items()}
         self._last: dict[str, Any] = {}    # last queued frame(s) per kind: "time", "score", "pen"
         self._time_kind: str | None = None  # kind of the last queued time telegram
@@ -267,6 +271,7 @@ class Engine:
 
     def close(self) -> None:
         """Stop the TX threads (call before the lines are closed, so nothing is sent into a closed port)."""
+        self.line_test.stop("shutdown")
         for q in self._tx.values():
             q.stop()
 
@@ -317,6 +322,8 @@ class Engine:
         is refused with an error; the automatic ones are held back silently by the queues' gate."""
         if self.board_mute:
             raise TxBlocked("Tafel nicht ansteuern ist an: die Tafel bekommt nichts (erst ausschalten).")
+        if self.line_test_on:
+            raise TxBlocked("Der Leitungstest läuft: die Tafel bekommt nur die Testtelegramme (erst beenden).")
 
     def send(self, data: bytes, repeat: int = 1, spacing_s: float = 0.05, line: str = "xp", wait: bool = True) -> None:
         """Queue a telegram behind everything queued before on that line. ``wait`` (lab, effects): block until it is
@@ -424,7 +431,7 @@ class Engine:
         return self.horn_leases.release_owner(owner)
 
     def _sending(self) -> bool:
-        return self.auto_send and self.transport.tx_enabled and not self.board_mute
+        return self.auto_send and self.transport.tx_enabled and not self.board_mute and not self.line_test_on
 
     def _hold_sending(self) -> bool:
         return self._sending()
@@ -1048,6 +1055,6 @@ class Engine:
         s["postgame"] = {**s["postgame"], "board": board_on, "delay_s": self.postgame_delay_s,
                          "clock_in": math.ceil(left),
                          "time": f"{post_hhmm[0]:02d}:{post_hhmm[1]:02d}" if post_hhmm else None}
-        s["link"] = {"tx_enabled": self.transport.tx_enabled, "auto_send": self.auto_send, "board_mute": self.board_mute,
+        s["link"] = {"tx_enabled": self.transport.tx_enabled, "auto_send": self.auto_send, "board_mute": self.board_mute, "line_test": self.line_test_on,
                      "transport": type(self.transport).__name__, "lines": sorted(self.lines)}
         return s

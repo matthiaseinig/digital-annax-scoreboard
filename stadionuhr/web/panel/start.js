@@ -11,7 +11,7 @@ import {ownTimeDialog, QUICK_MINUTES} from './trainingmode.js';
 
 const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
 const FRIENDLY = ['FRIENDLY', 'FRIENDLY_SHORT'];
-const GROUPED = new Set(['DEB_SENIOR', 'TRAINING', 'HOBBY_2X30', ...YOUTH, ...FRIENDLY]);
+const GROUPED = new Set(['DEB_SENIOR', 'BEV_BAYERNLIGA', 'TRAINING', 'HOBBY_2X30', ...YOUTH, ...FRIENDLY]);
 
 export function presetLabel(p) {
   if (!p) return '';
@@ -246,13 +246,14 @@ export default {
         h('span.tile-head', h('span.tile-title', title), ic ? h('span.tile-icon', icon(ic, 40)) : null),
         kicker ? h('span.tile-kicker', kicker) : null,
         h('span.tile-text', typeof sub === 'string' ? h('span.tile-sub', sub) : sub));
-      if (by.DEB_SENIOR) {
-        const deb = tile('.tile-main', t('start.tileDeb'), lineList(presetLines(by.DEB_SENIOR)), () => applyPreset(by.DEB_SENIOR), null, t('start.kickerSenior'));
-        const variants = [by.DEB_SENIOR, ...builtIn.filter(p => !GROUPED.has(p.key))];
+      const seniorMain = by.BEV_BAYERNLIGA || by.DEB_SENIOR;
+      if (seniorMain) {
+        const main = tile('.tile-main', t('start.tileBev'), lineList(presetLines(seniorMain)), () => applyPreset(seniorMain), null, t('start.kickerSenior'));
+        const variants = [...new Set([seniorMain, by.DEB_SENIOR, ...builtIn.filter(p => !GROUPED.has(p.key))].filter(Boolean))];
         const variantLabel = p => p.key === 'DEB_SENIOR' ? t('start.variantDeb', {minutes: num(p.intermission_minutes)}) : p.key === 'BEV_BAYERNLIGA' ? t('start.variantBev', {minutes: num(p.intermission_minutes)}) : presetLabel(p);
         tiles.push(variants.length > 1
-          ? h('div.tile-cell.has-chip', deb, h('button.btn.tile-chip', {onclick: () => chooser(t('start.variantsTitle'), variants, variantLabel)}, t('start.tileVariants')))
-          : deb);
+          ? h('div.tile-cell.has-chip', main, h('button.btn.tile-chip', {onclick: () => chooser(t('start.variantsTitle'), variants, variantLabel)}, t('start.tileVariants')))
+          : main);
       }
       const youth = YOUTH.map(k => by[k]).filter(Boolean);
       if (youth.length) tiles.push(tile('', t('start.tileYouth'), h('ul.tile-desc', groupedLines(youth, {senior: by.DEB_SENIOR, short: true})), () => chooser(t('start.tileYouth'), youth), null, t('start.tileYouthSub')));

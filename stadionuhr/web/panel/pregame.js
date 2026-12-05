@@ -10,9 +10,11 @@ import {hoBegin, hoCard, paintBegin} from './ho.js';
 import {icon} from './icons.js';
 import {connText, errText, hallSet, hallText, masterSwitch, press, rememberScene, sceneButton, sceneOfferButton} from './light.js';
 import {pushHall} from './hall.js';
-import {modeKeyOf, needsKeep, playAction, preselect, showsPause} from './player-math.js';
-import {recalled, rememberPlaylist} from './player.js';
+import {modeKeyOf, needsKeep, orderedLists, playAction, preselect, showsPause} from './player-math.js';
+import {playlistPicker} from './playlist-picker.js';
+import {managePlaylists, recalled, rememberPlaylist} from './player.js';
 import {mmssMs, soundCall} from './sound.js';
+import {coverThumb} from './cover.js';
 import {clashBar, teamEditDialog} from './teamedit.js';
 import {teamPicker} from './teamlib.js';
 import {loadPresets, presetLabel, presetSummary} from './start.js';
@@ -22,12 +24,14 @@ const LIGHT_POLL_MS = 3000;   // one GET status and one GET config per open preg
 
 // ---- LEFT: music ---------------------------------------------------------------------------------------------------------
 function musicColumn() {
-  let lists = [], sel = null;
+  let lists = [], allLists = [], sel = null;
   let modePick = null, lastMode;     // the playlist the selected game mode remembers (GET /api/mode-memory); lastMode: the mode it was read for
   const title = h('div.pg-now-title'), artist = h('div.pg-now-artist'), time = h('div.pg-now-time'), bar = h('i');
-  const now = h('div.pg-now', title, artist, h('div.pg-now-bar', bar), time);
-  const picker = h('select.pg-picker', {'aria-label': t('player.playlist'), onchange: () => {
-    sel = picker.value;
+  const cov = coverThumb('md');
+  const now = h('div.pg-now.cv-row', cov.el, h('div.cv-text', title, artist, h('div.pg-now-bar', bar), time));
+  const picker = playlistPicker({cls: 'pg-picker', label: t('player.playlist'), manage: () => managePlaylists(allLists, async () => { await reload(); return allLists; }), onPick: id => {
+    sel = id;
+    picker.set(lists, sel);
     rememberPlaylist(sel);
     if (needsKeep(sel, modePick)) {          // every pick is stored for the selected game mode, like the pregame volume
       modePick = sel;
@@ -47,16 +51,16 @@ function musicColumn() {
   const btText = h('span.pg-bt-text');
   const btBtn = h('button.btn.pg-bt-btn', {onclick: () => ui.navigate('#sound')}, icon('bluetooth', 24), h('span', t('player.connect')));
   const el = h('section.card.pg-col.pg-music', h('h2', icon('music', 26), h('span', t('pre.music'))), now,
-    h('label.pg-picker-wrap', h('span.field-label', t('player.playlist')), picker),
+    h('div.pg-picker-wrap', h('span.field-label', t('player.playlist')), picker.el),
     h('div.pg-transport', prev, playBtn, next),
     h('div.pg-bt', btText, btBtn));
 
   async function reload() {
-    try { lists = (await api('/api/sound/playlists', undefined, {quiet: true})).filter(p => !p.bound?.length); } catch { lists = []; }
+    try { allLists = await api('/api/sound/playlists', undefined, {quiet: true}); lists = orderedLists(allLists); } catch { allLists = []; lists = []; }
     try { modePick = (await api('/api/mode-memory', undefined, {quiet: true}))?.playlist || null; } catch { modePick = null; }
     if (!lists.some(p => p.id === sel)) sel = preselect(lists.map(p => p.id), {modePick, recalled: recalled()});
-    picker.replaceChildren(...lists.map(p => h('option', {value: p.id, selected: p.id === sel}, p.name)));
-    picker.disabled = !lists.length;
+    picker.set(lists, sel);
+    picker.setDisabled(!lists.length);
   }
   return {
     el, reload,
@@ -68,6 +72,7 @@ function musicColumn() {
       const m = sn?.music || {};
       title.textContent = m.playing || m.held ? m.name || '-' : sn ? (sn.available ? t('sound.nothingPlaying') : t('sound.unavailable')) : t('pre.noSound');
       artist.textContent = m.playing || m.held ? m.artist || '' : '';
+      cov.set(m.playing || m.held ? m.sound_id : '', m.cover);
       time.textContent = m.playing && !m.held ? mmssMs(m.pos_ms) + (m.dur_ms ? ' / ' + mmssMs(m.dur_ms) : '') + (m.paused ? ' · ' + t('sound.paused') : '') : sn?.locked ? t('sound.lockedShort') : '';
       bar.style.width = m.pos_ms != null && m.dur_ms && m.playing ? Math.max(0, Math.min(100, (m.pos_ms / m.dur_ms) * 100)) + '%' : '0';
       const pause = showsPause(s);

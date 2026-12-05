@@ -167,7 +167,7 @@ function show() {
   fallback.hidden = true;
   logo.addEventListener('error', () => { logo.hidden = true; fallback.hidden = false; });
   timeEl = h('div.saver-time', {'aria-hidden': 'true'});
-  const box = h('div.saver-box', logo, fallback, timeEl, h('p.saver-hint', t('saver.touch')));
+  const box = h('div.saver-box', logo, fallback, timeEl);   // no hint line (owner 2026-12-05): any touch wakes the panel
   overlay = h('div.saver', {role: 'presentation'}, box);
   document.body.append(overlay);
   tickTime();     // logo, time and hint are in the box before it is placed

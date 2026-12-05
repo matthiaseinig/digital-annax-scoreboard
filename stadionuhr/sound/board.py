@@ -6,7 +6,8 @@ Schema ``stadionuhr-soundboard`` v1::
      "tiles":     [{"id", "label", "color", "icon", "sound_id", "start_ms", "end_ms", "fade_in_ms", "fade_out_ms",
                     "gain", "loop", "kind": "song|effect", "music_bed": "pause|duck|none", "stop_at_faceoff",
                     "origin": null | "playlist:<id>"}],
-     "playlists": [{"id", "name", "tile_ids": [], "mode": "cycle|shuffle", "repeat": true}],
+     "playlists": [{"id", "name", "tile_ids": [], "mode": "cycle|shuffle", "repeat": true,
+                    "rank": 0..9999 (optional), "group": "spiel|eisdisco|weitere|eigene" (optional)}],
      "events":    {"goal_home": {"playlist_id": null, "auto": true, "lead_id": null, "combo": "after|together",
                                  "gap_ms": 0}, ...}}
 
@@ -65,6 +66,10 @@ TRAINING_NAME = "Training"
 OWN_LISTS = {DISCO_ID: DISCO_NAME, FREE_ID: FREE_NAME, FIGURE_ID: FIGURE_NAME,
              TRAINING_ID: TRAINING_NAME}      # the lists the mode pages always offer (empty until first edited)
 MAX_DISCO_TRACKS = MAX_PLAYLIST_TILES
+# The order the pickers list the playlists in (issue #179): ``rank`` (the place in the music sync's settings file) and ``group``
+# (its ``gruppe``) per playlist, both optional; a list without them is the owner's own and comes last, alphabetically.
+GROUPS = ("spiel", "eisdisco", "weitere", "eigene")
+MAX_RANK = 9999
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 ORIGIN_PREFIX = "playlist:"
 
@@ -244,8 +249,14 @@ def normalize_board(raw: Any, now: int | None = None, cleared: list[str] | None 
         if mode not in ("cycle", "shuffle"):
             raise _bad(f"Playlist {p['id']}: mode")
         name = p.get("name", "")
-        lists.append({"id": p["id"], "name": name.strip()[:MAX_LABEL] if isinstance(name, str) else "",
-                      "tile_ids": list(tile_ids), "mode": mode, "repeat": p.get("repeat", True) is not False})
+        entry = {"id": p["id"], "name": name.strip()[:MAX_LABEL] if isinstance(name, str) else "",
+                 "tile_ids": list(tile_ids), "mode": mode, "repeat": p.get("repeat", True) is not False}
+        rank, group = p.get("rank"), p.get("group")
+        if isinstance(rank, int) and not isinstance(rank, bool) and 0 <= rank <= MAX_RANK:
+            entry["rank"] = rank
+        if isinstance(group, str) and group in GROUPS:
+            entry["group"] = group
+        lists.append(entry)
     if len({p["id"] for p in lists}) != len(lists):
         raise _bad("doppelte Playlist-ID")
     events = default_board()["events"]
@@ -350,6 +361,23 @@ class Rotation:
         order = playlist["tile_ids"]
         if tile_id in order and playlist.get("mode") != "shuffle":
             self.state.setdefault(playlist["id"], {})["next"] = order[(order.index(tile_id) + 1) % len(order)]
+
+    def mark_played(self, playlist: dict, tile_id: str) -> None:
+        """The operator picked ``tile_id`` by hand: it counts as played (shuffle: in the round's history, so it does not come
+        again before the others; cycle: the list goes on after it)."""
+        order = playlist["tile_ids"]
+        if tile_id not in order:
+            return
+        if playlist.get("mode") == "shuffle":
+            st = self.state.setdefault(playlist["id"], {})
+            st["played"] = [t for t in st.get("played", []) if t in order and t != tile_id] + [tile_id]
+            st.pop("next", None)
+            if self._save:
+                self._save(self.state)
+        else:
+            self.continue_after(playlist, tile_id)
+            if self._save:
+                self._save(self.state)
 
     def forget(self, live_ids: set[str]) -> None:
         for k in [k for k in self.state if k not in live_ids]:

@@ -123,7 +123,7 @@ try {
     const tile = await page.locator('.training-cell .tile').innerText();
     ok(/1 Spielabschnitt/.test(tile) && !/Min/.test(tile.split('\n')[1] || ''), `${w}x${h} card wording: ${JSON.stringify(tile.split('\n').slice(0, 3))}`);
     const chips = await page.locator('.training-min').allInnerTexts();
-    ok(chips.join('|') === '20 Min|30 Min|45 Min|60 Min', `${w}x${h} chips ${chips}`);
+    ok(chips.join('|') === '20 Min|27 Min|30 Min|45 Min', `${w}x${h} chips ${chips}`);
     const bb = await page.locator('.training-cell').boundingBox();
     ok(bb.width > 0 && bb.height > 0, `${w}x${h} cell rendered (the Start page scrolls on small windows)`);
     await ownTime(page, w, h);
@@ -165,10 +165,10 @@ try {
     const sel = await page.locator('.dialog-train .train-chips .seg.selected').allInnerTexts();
     const stepTxt = await page.locator('.dialog-train .stepper', {hasText: 'Dauer'}).locator('.stepper-value').innerText();
     ok(sel.join('|') === '45 Min' && stepTxt === '45', `${w}x${h} cancelled shrink restores chip and stepper: chip ${JSON.stringify(sel)}, stepper ${stepTxt}`);
-    await page.locator('.dialog-train .train-chips .seg', {hasText: '60 Min'}).click();
+    await page.locator('.dialog-train .stepper', {hasText: 'Dauer'}).locator('button', {hasText: '+5'}).click();   // 45 -> 50: longer, no chip for it
     await page.waitForTimeout(900);
     st = await (await fetch(base + '/api/state')).json();
-    ok(await page.locator('.dialog-small').count() === 0 && st.clock.period_length === 3600, `${w}x${h} longer length: no confirm, ${st.clock.period_length}`);
+    ok(await page.locator('.dialog-small').count() === 0 && st.clock.period_length === 3000, `${w}x${h} longer length: no confirm, ${st.clock.period_length}`);
     await page.locator('.dialog-train .train-chips .seg', {hasText: '20 Min'}).click();
     await page.locator('.dialog-small .btn-danger').click();               // confirm
     await page.waitForTimeout(600);

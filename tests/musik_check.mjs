@@ -37,7 +37,14 @@ const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:
 const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await new Promise(r => setTimeout(r, 40)); } return false; };
 const rect = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height}; }, sel);
 
-const LIST = 'Musik109';
+// The playlist picker is a sheet (issue #179): open it from its button and tap the row of the list.
+const pickList = async (page, label, scope = '') => {
+  await page.waitForFunction(sel => document.querySelector(sel)?.dataset.value, scope + ' .pl-picker');
+  await page.click(scope + ' .pl-picker');
+  await page.click(`.pl-sheet-row:has(.pl-sheet-name:text-is("${label}"))`);
+};
+
+const LIST = 'Musik109', BOUND = 'Tor Gast 109';
 function wav() {
   const n = 4000, b = Buffer.alloc(44 + n * 2);
   b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20);
@@ -55,6 +62,8 @@ async function seed(base) {
   const up = await (await fetch(base + '/api/sound/library/upload', {method: 'POST', headers: H, body: form})).json();
   const pl = await (await fetch(base + '/api/sound/playlists', {method: 'POST', headers: J, body: JSON.stringify({name: LIST})})).json();
   const done = await (await fetch(base + '/api/sound/playlists/' + pl.id, {method: 'PUT', headers: J, body: JSON.stringify({add_sound_ids: up.added.map(x => x.id)})})).json();
+  const bound = await (await fetch(base + '/api/sound/playlists', {method: 'POST', headers: J, body: JSON.stringify({name: BOUND})})).json();
+  await fetch(base + '/api/sound/events/goal_guest', {method: 'PUT', headers: J, body: JSON.stringify({playlist_id: bound.id})});
   return {id: done.id, tiles: done.tracks.map(t => t.tile_id)};
 }
 
@@ -84,10 +93,12 @@ async function run(browser, base, size, list) {
   }
   await page.goto(`${base}/panel#sound`);
   await page.waitForSelector('.music-cols .pl-picker');
-  await page.waitForSelector('.pl-picker option', {state: 'attached'});
-  await page.selectOption('.pl-picker', {label: LIST});
+  await pickList(page, LIST);
   await page.waitForSelector('.pl-row');
   check(await page.locator('.pl-row').count() === 16, tag + 'the playlist shows 16 songs');
+  await page.click('.music-cols .pl-picker');
+  check(await page.locator(`.pl-sheet-row:has(.pl-sheet-name:text-is("${BOUND}"))`).count() === 1, tag + 'the picker also lists a playlist bound to a game event (#179)');
+  await page.click('.pl-sheet .dialog-x');
   const tile = n => list.tiles[n - 1];
 
   // ---- the columns
@@ -201,8 +212,7 @@ async function extras(browser, base, size, list) {
   await page.goto(`${base}/panel#sound`);
   await page.waitForSelector('.music-cols .pl-picker');
   await page.waitForSelector('.src-tab[data-kind=usb]:not([hidden])');
-  await page.waitForSelector('.pl-picker option', {state: 'attached'});
-  await page.selectOption('.pl-picker', {label: LIST});
+  await pickList(page, LIST);
   await page.waitForSelector('.pl-row');
 
   // 1. the volume popover opens where it fits, from the Musik key and from the top bar's key
@@ -257,8 +267,7 @@ async function tagsCheck(browser, base, size) {
   await page.route('**/api/sound/usb/files*', route => route.fulfill({json: {files: usb}}));
   await page.goto(`${base}/panel#sound`);
   await page.waitForSelector('.music-cols .pl-picker');
-  await page.waitForSelector('.pl-picker option', {state: 'attached'});
-  await page.selectOption('.pl-picker', {label: TL});
+  await pickList(page, TL);
   await page.waitForSelector('.pl-row');
   const rowsOf = sel => texts(page, '.player-panel .pl-box:not([hidden]) ' + sel);
   // the curated playlist keeps its order; tagged rows show title and artist, an untagged one its file name, the length as m:ss
@@ -333,12 +342,13 @@ async function tagsMore(browser, base, size) {
     await page.evaluate(() => fetch('/api/admin/unlock', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({pin: '0000'})}));
     await page.evaluate(() => { location.hash = '#admin/sounds'; });
     await page.reload();                 // the unlock cookie is read on load
+    await page.click('.sd-tabs [data-tab="library"]');
     await page.waitForSelector('.lib-row[data-sound]');
     const names = await texts(page, '.lib-row[data-sound] .lib-name strong'), subs = await texts(page, '.lib-row[data-sound] .lib-name small');
     check(names.join('|') === 'Beta 2|Alpha 2|Beta 1|Alpha 1|Ohne Album|nur_dateiname.mp3', tag + `admin library: title, the file name when untagged (${JSON.stringify(names)})`);
     check(subs[0] === 'Art b2 · MP3' && subs[5] === 'MP3', tag + `admin library: artist and type under the title (${JSON.stringify(subs)})`);
-    await page.locator('.sd-tabs .seg').nth(1).click();          // Kacheln
-    await page.locator('.lib-actions .btn-blue').first().click();
+    await page.click('.sd-tabs [data-tab="tools"]');          // Weitere Werkzeuge: Kacheln
+    await page.locator('.sa-tools-card .lib-actions .btn-blue').first().click();
     await page.waitForSelector('.dialog-tile select.text-input');
     const opts = await page.evaluate(() => [...document.querySelectorAll('.dialog-tile select.text-input')].flatMap(sel => [...sel.options]).map(o => o.textContent));
     check(opts.includes('Art b2 - Beta 2 (0:01)') && opts.includes('nur_dateiname.mp3 (0:01)'), tag + `tile dialog: the sound picker shows "Artist - Title", the file name when untagged (${JSON.stringify(opts.slice(0, 3))})`);
@@ -400,6 +410,7 @@ async function discoIcons(browser, base, size) {
   await page.goto(`${base}/panel#start`);
   await page.waitForSelector('#tabbar');
   await page.evaluate(async () => { await fetch('/api/disco', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({active: true, kind: 'disco'})}); });
+  await page.waitForFunction(async () => (await import(new URL('core.js', document.querySelector('script[type=module][src]').src).href)).state?.disco?.active);   // the page's state has the mode before it is opened
   await page.goto(`${base}/panel#disco`);
   await page.waitForSelector('.disco-cols .pl-head .btn');
   const boxes = await page.evaluate(() => [...document.querySelectorAll('.disco-cols .pl-head > .btn, .disco-cols .src-connect')].filter(b => b.offsetParent).map(b => { const i = b.querySelector('.icon svg'); const r = i ? i.getBoundingClientRect() : {width: 0, height: 0}; return {label: b.getAttribute('aria-label') || b.textContent, w: r.width, h: r.height}; }));

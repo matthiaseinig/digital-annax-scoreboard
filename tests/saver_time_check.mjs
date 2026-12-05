@@ -108,7 +108,7 @@ async function main() {
       check(await fitsOnScreen(page), 'logo, time and hint fully on screen (after the slide)');
       const op = await page.evaluate(() => [getComputedStyle(document.querySelector('.saver-time')).opacity, getComputedStyle(document.querySelector('.saver-logo')).opacity]);
       check(Number(op[0]) < 1 && Number(op[0]) <= Number(op[1]) + 0.05, 'time is dimmed like the logo: ' + op);
-      check(await page.locator('.saver-hint').count() === 1, 'touch hint stays');
+      check(await page.locator('.saver-hint').count() === 0, 'no touch hint line (owner 2026-12-05)');
       if (SHOT) { await page.waitForTimeout(3500); await page.screenshot({path: SHOT}); }
       await setSynced(page, false);
       check(await timeText(page) === '', 'not synced: no time: ' + await timeText(page));
@@ -195,7 +195,7 @@ async function main() {
       const after = await at();
       check(state.fits, 'on the small screen at once: ' + JSON.stringify(state));
       check(after.left === before.left, 'the horizontal spot is kept (clamped, not placed again): ' + before.left + ' -> ' + after.left);
-      check(before.top > state.hMax && Math.abs(after.top - state.hMax) < 0.5, 'the vertical spot is pulled in to the edge: ' + before.top + ' -> ' + after.top + ' (max ' + state.hMax + ')');
+      check(before.top > state.hMax ? Math.abs(after.top - state.hMax) < 0.5 : after.top === before.top, 'the vertical spot is pulled in to the edge (kept when it already fits): ' + before.top + ' -> ' + after.top + ' (max ' + state.hMax + ')');
       check(state.anim === 0, 'the re-placement did not slide (snap): ' + state.anim + ' animation(s)');
     }, {rnd: 0.3});
 
