@@ -394,8 +394,9 @@ export function repeatOnHold(btn, fn) {
   return btn;
 }
 
-/** A stepper: [−] value [+]. get/set work on numbers; fmt formats the value. */
-export function stepper({value, min = 0, max = 99, step = 1, fmt = v => String(v), onChange, label}) {
+/** A stepper: [−] value [+]. get/set work on numbers; fmt formats the value. ``big``: a second, larger step with buttons of its own
+ * outside: [−5] [−] value [+] [+5]. */
+export function stepper({value, min = 0, max = 99, step = 1, big = 0, fmt = v => String(v), onChange, label}) {
   let v = value;
   const out = h('output.stepper-value');
   const render = () => { out.textContent = fmt(v); };
@@ -403,11 +404,11 @@ export function stepper({value, min = 0, max = 99, step = 1, fmt = v => String(v
     const nv = Math.max(min, Math.min(max, Math.round((v + d) * 1000) / 1000));
     if (nv !== v) { v = nv; render(); onChange && onChange(v); }
   };
-  const minus = repeatOnHold(h('button.btn.stepper-btn', {'aria-label': (label || '') + ' −'}, '−'), () => change(-step));
-  const plus = repeatOnHold(h('button.btn.stepper-btn', {'aria-label': (label || '') + ' +'}, '+'), () => change(step));
+  const btn = (text, d) => repeatOnHold(h('button.btn.stepper-btn', {'aria-label': (label || '') + ' ' + text}, text), () => change(d));
   render();
-  const el = h('div.stepper', label ? h('span.stepper-label', label) : null, h('div.stepper-row', minus, out, plus));
-  return {el, get: () => v, set: nv => { v = nv; render(); }};
+  const row = big ? h('div.stepper-row.has-big', btn('−' + big, -big), btn('−', -step), out, btn('+', step), btn('+' + big, big))
+    : h('div.stepper-row', btn('−', -step), out, btn('+', step));
+  return {el: h('div.stepper', label ? h('span.stepper-label', label) : null, row), get: () => v, set: nv => { v = nv; render(); }};
 }
 
 /** A switch row: the on/off toggle LEFT of its label (so it is clear which label a toggle belongs to; one pattern for

@@ -185,8 +185,8 @@ used, they are connected in two ways, both started by the timekeeper at the pane
    colours, crests, lineups and the live events. It never writes anything over this channel. On the pregame page tap the
    **HockeyOnline** button, enter the link of the game's live page or the game id (the sheet **Spiel verbinden**), and tap **Verbinden**.
 2. **Relay link as the timekeeper device.** The scorekeeper shows a **link code** in hockey-online (eight characters, shown as
-   `XXXX-XXXX`, valid 10 minutes, single use). Type it into the same sheet. The StadionUhr then reports the game clock and the
-   period starts and ends to the scorekeeper's app over one WebSocket. **Stadionuhr trennen** disconnects.
+   `XXXX-XXXX`, valid 10 minutes, single use). Type it into the same sheet. The StadionUhr then reports the game clock, the
+   period starts and ends, goals, penalties, timeouts and goalkeeper changes to the scorekeeper's app over one WebSocket. **Stadionuhr trennen** disconnects.
 
 Needs only an outgoing internet connection (HTTPS and WebSocket); nothing connects in. The Pi stores the link token in its
 configuration file (mode 0600), never logs it and never shows it. If the relay is not reachable, results are kept and resent. Full

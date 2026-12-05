@@ -26,7 +26,7 @@ export function teamPicker(side) {
     title: t('teamlib.title', {team: teamName(side)}),
     className: 'dialog-wide dialog-teamlib',
     body: (el, close) => {
-      const input = (ph, extra = {}) => h('input.text-input', {type: 'search', placeholder: ph, 'aria-label': ph, maxlength: 40, autocomplete: 'off', spellcheck: 'false', ...extra});
+      const input = (ph, extra = {}) => h('input.text-input', {type: 'search', placeholder: ph, 'aria-label': ph, maxlength: 40, autocomplete: 'off', spellcheck: 'false', 'data-autosave': true, ...extra});
       const debounce = fn => { let timer = null; return () => { clearTimeout(timer); timer = setTimeout(fn, 120); }; };
       const show = (...nodes) => el.replaceChildren(...nodes);
       const closeBtn = () => h('button.btn.btn-large', {onclick: () => close()}, t('common.close'));

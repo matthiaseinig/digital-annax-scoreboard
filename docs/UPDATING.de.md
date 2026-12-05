@@ -8,7 +8,9 @@ Version installiert ist. Die Installation selbst steht in [INSTALL.de.md](INSTAL
 **Die Kurzfassung.** Der Pi prüft von selbst bei GitHub, ob es ein neueres Release gibt (alle 6 Stunden), und zeigt ein
 Banner. **Nichts installiert sich von selbst.** Ein Admin tippt auf **Update installieren** auf der Seite Admin > WLAN und
 Update, oder du führst `stadionuhr update` in einem Terminal aus. Ein fehlgeschlagenes Update wird von selbst auf die alte
-Version zurückgerollt.
+Version zurückgerollt. **Ein Update führt die Kiosk- und Startbild-Einrichtung nicht erneut aus** (`deploy/kiosk.sh`,
+`deploy/splash.sh`): Admin > System sagt dir, wenn eine davon älter ist als das Release, und nennt den Befehl
+([unten](#kiosk-und-startbild-gehören-nicht-zum-update)).
 
 Inhalt:
 [Welche Version installiert ist](#welche-version-installiert-ist) |
@@ -57,7 +59,10 @@ eine Schaltfläche **Was ist neu** für die Release-Notizen, **Jetzt prüfen** u
 Drei Wege, alle mit denselben Regeln.
 
 **1. Auf dem Panel (der normale Weg).** Öffne Admin (PIN), **WLAN und Update**, tippe auf **Update installieren**. Die Karte
-zeigt während des Laufs den aktuellen Schritt, die letzten Logzeilen und das Ergebnis. Das Panel startet mit dem Dienst neu.
+zeigt während des Laufs den aktuellen Schritt, die letzten Logzeilen und das Ergebnis. Das Panel startet mit dem Dienst neu, und
+jedes offene Panel (der Bildschirm des Pi, Handys, Laptops) lädt sich selbst neu und zeigt die neue Version. Es wartet, solange
+die Spieluhr läuft, ein Dialog offen ist oder jemand tippt. Ein Panel, das schon vor dieser Neuerung offen war, lädt erst beim
+nächsten Neustart oder von Hand neu.
 
 **2. In einem Terminal auf dem Pi.**
 
@@ -102,6 +107,32 @@ stellt er all das wieder her und löscht die Markierung, aber nur, wenn die Mark
 Boot stammt und der Update-Status zeigt, dass genau dieses Update den Dienst neu gestartet hat. Das Panel zeigt dann 10
 Minuten lang **Update auf vX installiert, Zustand wiederhergestellt**. Ein normaler Neustart oder ein Stromausfall verhält
 sich wie bisher: Setze das Spiel mit **Fortsetzen** fort.
+
+### Kiosk und Startbild gehören nicht zum Update
+
+Das Update ersetzt das Programm und installiert die System-Units neu, führt aber nie `deploy/kiosk.sh` (Chromium-Kiosk-Starter,
+Touch-Zuordnung, Ladeseite) oder `deploy/splash.sh` (das Startbild beim Booten) aus. Eine Korrektur in einem dieser beiden
+Skripte, zum Beispiel für den Start oder den Touch, kommt deshalb erst auf einem Pi an, wenn du das Skript erneut ausführst.
+`update.sh` startet sie mit Absicht nicht: Sie ändern die Desktop-Sitzung und die Boot-Dateien, was ein Update aus dem Panel nicht
+von sich aus tun darf.
+
+Damit das sichtbar wird, hat jedes Skript im Release eine Einrichtungs-Version (`deploy/kiosk.version`,
+`deploy/splash.version`) und schreibt die Nummer, mit der es gelaufen ist, am Ende in den Datenordner
+(`data/setup-kiosk.version`, `data/setup-splash.version`). Der Server vergleicht beide. Ist die installierte Einrichtung älter,
+zeigt Admin > **System**, Karte **System-Zustand**, einen gelben Hinweis mit dem genauen Befehl, zum Beispiel:
+
+```bash
+cd ~/StadionUhr && ./deploy/kiosk.sh          # Kiosk: als Desktop-Benutzer, ohne sudo davor
+cd ~/StadionUhr && sudo ./deploy/splash.sh    # Startbild: mit sudo
+sudo reboot                                    # danach einmal, um das Ergebnis zu sehen
+```
+
+* Ein Pi, der vor den Markierungen eingerichtet wurde, hat keine Markierung und zählt als Version 0. Er bekommt den Hinweis
+  einmal nach dem ersten Update auf ein Release, das sie hat. Der Befehl schreibt die Markierung, dann verschwindet der Hinweis.
+* Ein Teil, der hier nicht installiert ist (kein `~/.local/bin/stadionuhr-kiosk`, kein `/usr/share/plymouth/themes/stadionuhr`:
+  ein Entwicklungsrechner, ein Pi ohne Kiosk), wird nie gemeldet.
+* Der Hinweis informiert nur. Nichts führt die Skripte für dich aus. Beide kannst du gefahrlos erneut ausführen
+  ([INSTALL.de.md](INSTALL.de.md)).
 
 ## Rollback und Wiederherstellung
 
@@ -203,6 +234,9 @@ Arbeitsverzeichnis, einem `main`, das vom Remote abweicht, oder wenn seit dem le
 * Das Repository ist das, das die Geräte prüfen (`--repo <owner>/<name>`, Standard dieselbe Einstellung wie oben:
   `STADIONUHR_RELEASE_REPO`, sonst der Projekt-Standard). Das git-Remote (`--remote`, Standard `origin`) muss auf dieses
   Repository zeigen, damit Tag, Release und Geräte immer übereinstimmen; das Skript lehnt sonst ab.
+* Soll eine Änderung an `deploy/kiosk.sh` oder `deploy/splash.sh` auch Geräte erreichen, die schon eingerichtet sind, erhöhe die
+  ganze Zahl in `deploy/kiosk.version` oder `deploy/splash.version` im selben Pull Request (`tests/test_setupcheck.py` prüft das
+  Format). Admin > System zeigt dann auf jedem Pi mit älterer Markierung den Hinweis.
 * Schlägt der Push fehl, werden der lokale Release-Commit und das Tag zurückgenommen. Hat der Push funktioniert, aber `gh`
   konnte das Release nicht erstellen, führe das Skript erneut aus: Es findet das Tag ohne Release und erstellt dieses Release,
   statt eine neue Nummer zu vergeben.

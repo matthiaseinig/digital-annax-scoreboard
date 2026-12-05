@@ -230,7 +230,7 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
   const empty = h('p.muted.pl-empty', t('player.empty'));
   const plBox = h('div.pl-box', h('div.pl-head', count, addBtn, manage), h('div.pl-scroll', rows, empty));
   let revealed = null;    // the tile the list was last scrolled to: the song that plays is kept in view once per song, so a manual scroll stays
-  const usbQuery = h('input.pl-search', {type: 'search', placeholder: t('player.search'), 'aria-label': t('player.search'), oninput: () => drawUsb()});
+  const usbQuery = h('input.pl-search', {type: 'search', placeholder: t('player.search'), 'aria-label': t('player.search'), 'data-autosave': true, oninput: () => drawUsb()});
   const usbRows = h('ol.pl-list');
   const usbImport = h('button.btn', {onclick: async () => {
     const files = usbShown();

@@ -361,8 +361,8 @@ async function sessionView(view, sid) {
         await reload(); renderList();
       } catch { /* toast shown */ }
     };
-    const name = h('input.text-input.lab-name', {type: 'text', maxlength: 80, autocomplete: 'off', 'aria-label': t('lab.step.name'), placeholder: t('lab.step.namePh'), onchange: save});
-    const desc = h('input.text-input', {type: 'text', autocomplete: 'off', 'aria-label': t('lab.step.desc'), placeholder: t('lab.step.descPh'), onchange: save});
+    const name = h('input.text-input.lab-name', {type: 'text', maxlength: 80, autocomplete: 'off', 'aria-label': t('lab.step.name'), placeholder: t('lab.step.namePh'), 'data-autosave': true, onchange: save});
+    const desc = h('input.text-input', {type: 'text', autocomplete: 'off', 'aria-label': t('lab.step.desc'), placeholder: t('lab.step.descPh'), 'data-autosave': true, onchange: save});
     name.value = txt(s.title);
     desc.value = rec.instruction || '';
     return h('div.lab-custom', h('label.field-label', t('lab.step.name')), name, h('label.field-label', t('lab.step.desc')), desc);

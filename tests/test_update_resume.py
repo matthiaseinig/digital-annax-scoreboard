@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from stadionuhr import api_system, cli, resume
+from stadionuhr import __version__, api_system, cli, resume
 from stadionuhr import updater as up
 from stadionuhr.engine import Engine
 from stadionuhr.server import create_app
@@ -289,7 +289,7 @@ def test_install_request_writes_the_marker_with_every_field_before_the_unit_star
     assert m == json.loads((data / resume.MARKER).read_text())
     assert m["kind"] == "update" and m["version"] == 1 and m["boot_id"] == BOOT
     assert before - 1 <= m["saved_at"] <= time.time() + 1
-    assert m["update"]["ref"] == "v0.4.0" and m["update"]["sha"] == NEW and m["update"]["from_version"] == "0.3.0"
+    assert m["update"]["ref"] == "v0.4.0" and m["update"]["sha"] == NEW and m["update"]["from_version"] == __version__
     assert m["game"] == engine.board.export_state() and m["phase"] == engine.board.phase
     assert m["mode"] == {"disco": True, "kind": "free"}
     assert m["tx"] == {"enabled": True, "auto_send": True}

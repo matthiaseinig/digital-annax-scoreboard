@@ -72,3 +72,22 @@ def test_keep_played_is_for_the_training_only():
         s = c.post("/api/settings", json={"period_minutes": 25, "keep_played": True}).json()
         assert s["phase"] == "game" and s["clock"]["period_length"] == 1500
         assert s["clock"]["display"].startswith("19:00"), s["clock"]["display"]   # unchanged behaviour: shown time kept
+
+
+def test_the_dialogs_offer_exactly_the_range_the_routes_accept():
+    """#163: "any time" is the whole range of /api/settings and /api/horns, in steps of one minute. A changed limit on the server
+    must reach the dialogs (trainingmode.js MINUTES, INTERVAL_S)."""
+    import re
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent / "stadionuhr/web/panel/trainingmode.js").read_text("utf-8")
+    nums = {name: {k: int(v) for k, v in re.findall(r"(\w+): (\d+)", re.search(rf"export const {name} = \{{([^}}]*)\}}", src).group(1))}
+            for name in ("MINUTES", "INTERVAL_S")}
+    assert nums["MINUTES"]["step"] == 1
+    engine, c = make()
+    with c:
+        assert c.post("/api/preset", json={"key": "TRAINING"}).status_code == 200
+        for path, key, r, below in (("/api/settings", "period_minutes", nums["MINUTES"], 0), ("/api/horns", "shift_interval_s", nums["INTERVAL_S"], 9)):
+            for ok in (r["min"], r["max"]):
+                assert c.post(path, json={key: ok}).status_code == 200, (path, ok)
+            assert c.post(path, json={key: below}).status_code == 422 and r["min"] - below == 1
+            assert c.post(path, json={key: r["max"] + 1}).status_code == 422, (path, r["max"] + 1)

@@ -37,7 +37,7 @@ Die obere Leiste ist auf jedem Bildschirm außer dem Bildschirmschoner zu sehen:
   gesperrt, solange die Spieluhr läuft.
 * Die Tabs **Spiel**, **Musik**, **Licht**, **Modus** und **Mehr**.
 * Bei breiteren Layouts (wie in den Admin-Screenshots): ein Play- oder Pause-Button für die Musik, der Lautstärke-Button, der
-  Lichtzustand, der **HUPE**-Button, die Uhrzeit und der Herunterfahren-Button.
+  Lichtzustand, der **HUPE**-Button, die Uhrzeit und der Ein/Aus-Button (Neu starten oder Herunterfahren).
 * Die Uhr rechts ist die Uhrzeit (sie braucht eine synchronisierte Systemuhr, siehe [INSTALL.de.md](INSTALL.de.md#8-erste-inbetriebnahme-und-admin)).
 * Ein Banner **Update verfügbar** erscheint, wenn eine neuere Version existiert ([UPDATING.de.md](UPDATING.de.md)).
 
@@ -53,7 +53,13 @@ Stoppzeit, 15 Minuten Pause, ein Timeout von 30 s pro Mannschaft; **Varianten** 
 **Eiskunstlauf** und **Training**. Ein Spielmodus öffnet die [Spielvorbereitung](#spielvorbereitung); ein Musikmodus öffnet seine
 [Musikseite](#eisdisco-und-die-eismeister-seite). Oben: der Button für das Shelly-Hallenlicht (hier "Shelly nicht eingerichtet"),
 **HUPE**, der Musikstatus mit **ABSPIELEN** und die Lautstärke. Solange ein Spiel auf der Tafel ist, bietet die Startseite **Zurück
-zum Spiel** und **Neues Spiel** an. **Herunterfahren** schaltet den Pi sauber aus ([INSTALL.de.md](INSTALL.de.md#12-herunterfahren-vom-panel)).
+zum Spiel** und **Neues Spiel** an.
+
+**Training mit Wechselhupe** hat Buttons für 20, 30, 45 und 60 Minuten. Der Button mit der Stoppuhr daneben ist für jede andere
+Zeit: Dauer (1 bis 90 Minuten) und Abstand der Wechselhupe wählen, dann **Training starten**.
+
+Der Ein/Aus-Button öffnet **Neu starten** und **Herunterfahren**; Letzteres schaltet den Pi sauber aus
+([INSTALL.de.md](INSTALL.de.md#12-herunterfahren-vom-panel)).
 
 ## Spielvorbereitung
 
@@ -162,7 +168,7 @@ Startseite zurück. Der orange Hinweis sagt, dass die Tageszeit erst angezeigt w
 
 **Mehr** > **Eismeister** ist die Seite für das Handy des Eismeisters: Sie startet **Freier Lauf**, **Eiskunstlauf**, **Training** oder
 **Eisdisco**, beendet den Modus (**Beenden**), spielt die Hupe und steuert die Musik und **Licht-Automatik**. **Gerät koppeln** zeigt
-den QR-Code. Solange die Tafel im **Leerlauf** ist, zeigt sie keine Tageszeit.
+den QR-Code. Solange die Tafel im **Leerlauf** ist, zeigt sie keine Tageszeit. Der Pfeil oben links geht zurück zum Start; auf einem Handy erscheint das Angebot "Eismeister-Seite öffnen?" auf dieser Seite nicht.
 
 ## Licht
 
@@ -171,7 +177,7 @@ den QR-Code. Solange die Tafel im **Leerlauf** ist, zeigt sie keine Tageszeit.
 Der Tab **Licht** ist die Seite des Bedieners für das Showlicht. Das Bild der Eisfläche zeigt die beiden Tore (**Tor Links**,
 **Tor Rechts**) und die Mitte (**Mitte**) und welche Seite angreift (hier "NOR greift an" im ersten Drittel). **Licht-Automatik**
 schaltet das automatische Torlicht und den Torjubel **für dieses Spiel** ein (sie ist nach jedem neuen Spiel aus). **Heim spielt im 1.
-Drittel** **links (Wertach)** oder **rechts (Waldstr.)** sagt dem System, welches Tor zu welcher Mannschaft gehört. Weiter unten: die
+Drittel** **links (Wertach)** oder **rechts (Waldstr.)** sagt dem System, welches Tor zu welcher Mannschaft gehört. Der Hallenlicht-Knopf (Shelly) steht in der ersten Reihe daneben, also im ersten Bild. Weiter unten: die
 Einlauf-Buttons und die vollständige Liste der Show-Buttons. Die Einrichtung (Daslight-Laptop, Rollen, Shelly) steht in Admin > Licht
 ([unten](#admin), [LIGHTS.de.md](LIGHTS.de.md)). Das grüne "Verbunden" zeigt die Verbindung (hier der Simulator).
 

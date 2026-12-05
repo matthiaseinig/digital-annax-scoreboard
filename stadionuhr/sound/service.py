@@ -60,13 +60,16 @@ from .board import (
     MAX_DISCO_TRACKS,
     MAX_PLAYLIST_TILES,
     MAX_PLAYLISTS,
+    MAX_SYNC_RECORD_BYTES,
     OWN_LISTS,
     TRAINING_ID,
     Rotation,
     check_offsets,
     default_board,
+    empty_sync_record,
     import_hockey,
     normalize_board,
+    normalize_sync_record,
     origin_of,
     parse_json,
     sound_usages,
@@ -107,6 +110,8 @@ SINK_RE_LINE = ("pactl", "list", "short", "sinks")
 MAX_BACKUPS = 20              # board versions kept in <data>/backups (rotated by sequence, lowest dropped)
 BACKUP_RE = re.compile(r"soundboard-(\d{8})-\d{8}T\d{12}Z\.json")   # sequence, then the UTC time of one clock read
 NOTICE_CODES = ("disco_binding_cleared", "lead_binding_cleared")
+LEASE_MAX_S = 600             # the longest lease a sync may ask for (a longer one in the file is stale)
+SYNC_RECORD_FILE = "music-sync.json"    # which tiles, playlists and sounds the music sync made (docs/API.md "Music sync")
 NOTICES_FILE = "sound-notices.json"     # one-time notices for the admin Sound page (an old board's binding cleared)
 MAX_NOTICES = 20
 MAX_USB_QUEUE = 500           # files the player takes from a USB stick in one queue
@@ -496,6 +501,7 @@ class SoundService:
         if w is not None and w is not threading.current_thread():
             w.join(2)
         self.bt.close()
+        self.library.stop_hashing()
         if self._work.acquire(timeout=2):
             try:
                 self.mixer.close()
@@ -522,8 +528,10 @@ class SoundService:
         self.startup()
 
     def startup(self) -> None:
-        """Once after start (attach, or the sound process): the Bluetooth backend starts."""
+        """Once after start (attach, or the sound process): the Bluetooth backend starts and the library hashes the
+        files that have no content hash yet, in the background (the music sync asks for it)."""
         self.bt.start()
+        self.library.start_hashing()
 
     def _changed(self) -> None:
         """Make the engine publish at once (lock and unlock must show on the panels without waiting 0.2 s)."""
@@ -737,6 +745,11 @@ class SoundService:
         effect leaves it alone."""
         if track.kind == "song":
             self._combo = None
+            if name not in BACKGROUND:       # background music this song replaces (a stoppage that is already playing, delay 0) follows it
+                bg = next((v.origin.split(":", 1)[1] for v in self.mixer.voices
+                           if v.layer == "music" and v.fade is None and v.origin in CONTINUOUS), None)
+                if bg is not None:
+                    self._pending_bg = bg
         if lead is None:
             self._start(track, f"event:{name}")
             return
@@ -857,6 +870,8 @@ class SoundService:
         refusal = self._refusal(track, origin, seq)
         if refusal:
             raise refusal
+        if origin == "player":
+            self._pending_bg = None                     # the player's own music (also next and prev): nothing waits behind it
         try:
             v = self.mixer.play(track, origin)
         except PlayerError as e:
@@ -921,6 +936,7 @@ class SoundService:
             track = self._tile_track(tile_id)
             if track.kind == "song":
                 self._combo = None                      # the operator's music replaces a pending lead-in combo
+                self._pending_bg = None                 # and the background music that waited behind an event song
             self._start(track, "manual")
             return {"ok": True, "tile_id": tile_id}
         return self._call(run)
@@ -1381,6 +1397,7 @@ class SoundService:
         def run() -> dict:
             seq = self._lock_seq
             self._need_music()
+            self._pending_bg = None                     # the operator's player takes over: no stoppage music behind it
             if prep is not None:
                 same = self._src.get("kind") == "usb" and self._src.get("qid") == prep["qid"]
             else:
@@ -1474,6 +1491,8 @@ class SoundService:
         if action not in ("prev", "playpause", "next"):
             raise SoundError("bad_request", "Unbekannte Aktion.", 400)
         if self.bt.controls():
+            if not self.locked:                          # the phone's music takes over: no stoppage music waits behind a song
+                self._call(lambda: setattr(self, "_pending_bg", None))
             return self.bt.control(action, locked=self.locked)
         raise SoundError("not_supported", "Das externe Gerät wird über sein eigenes Telefon gesteuert.", 501)
 
@@ -1699,7 +1718,9 @@ class SoundService:
         for t in board["tiles"]:
             if t["sound_id"]:
                 used.setdefault(t["sound_id"], []).append(t["id"])
+        # an entry that has no content hash and whose file is gone is flagged: nothing will ever hash it (the music sync skips it)
         sounds = [{k: v for k, v in s.items() if k != "file"} | {"used_by": used.get(s["id"], [])}
+                  | ({"file_missing": True} if not s.get("sha256") and self.library.path(s["id"]) is None else {})
                   for s in self.library.list()]
         return {"sounds": sounds, "free_bytes": self.library.free_bytes()}
 
@@ -1842,6 +1863,55 @@ class SoundService:
                 or not isinstance(body.get("dry_run", False), bool)):
             raise SoundError("bad_board", "Erwartet {export, dry_run?}.", 422)
         return self.import_board(body["export"], body.get("dry_run", False))
+
+    def _sync_record(self) -> dict:
+        raw = self._read_json(self.dir / SYNC_RECORD_FILE)
+        try:
+            return normalize_sync_record(raw) if raw is not None else empty_sync_record()
+        except SoundError:
+            return empty_sync_record()          # a damaged file owns nothing
+
+    def _active_lease(self, rec: dict) -> dict | None:
+        """The lease of a running sync, or None. One that ends later than LEASE_MAX_S from now is stale: the clock went back (the
+        Pi has no battery clock) after the lease was written."""
+        lease = rec.get("lease")
+        now = self.wall()
+        return lease if lease and now < lease["expires"] <= now + LEASE_MAX_S else None
+
+    def _op_sync_record(self, a, blob, fds):
+        rec = self._sync_record()
+        if not self._active_lease(rec):
+            rec.pop("lease", None)
+        return {**rec, "now": self.wall()}
+
+    def _op_put_sync_record(self, a, blob, fds):
+        """Replace the record. ``lease`` in the body (``{id, ttl_s}``) takes or refreshes the lease of the sync that runs
+        (ttl 0 releases it); while another sync holds a lease that has not expired the write is refused (409 ``locked``).
+        ``force`` (a backup restore) writes without a lease and drops it."""
+        if len(blob) > MAX_SYNC_RECORD_BYTES:
+            raise SoundError("too_large", "Datei zu groß.", 413)
+        raw = parse_json(blob)
+        want = raw.pop("lease", None) if isinstance(raw, dict) else None
+        if want is not None and not (isinstance(want, dict) and isinstance(want.get("id"), str)
+                                     and re.fullmatch(r"[0-9a-f]{32}", want["id"]) and isinstance(want.get("ttl_s"), (int, float))
+                                     and not isinstance(want["ttl_s"], bool) and 0 <= want["ttl_s"] <= LEASE_MAX_S
+                                     and isinstance(want.get("hold", False), bool)):
+            raise SoundError("bad_record", "Ungültiger Abgleich-Eintrag: lease", 422)
+        rec = normalize_sync_record(raw)
+        with self._data:
+            now = self.wall()
+            active = None if a.get("force") is True else self._active_lease(self._sync_record())
+            if want and want.get("hold") and not (active and active["id"] == want["id"]):
+                raise SoundError("lease_lost", "Die Sperre dieses Musik-Abgleichs ist weg (Wiederherstellung oder abgelaufen).", 409)
+            if active and (want is None or want["id"] != active["id"]):
+                raise SoundError("locked", f"Ein Musik-Abgleich läuft gerade (noch {int(active['expires'] - now) + 1} s).", 409)
+            if want and want["ttl_s"] > 0:
+                rec["lease"] = {"id": want["id"], "expires": now + float(want["ttl_s"])}
+            try:
+                atomic_write_json(self.dir / SYNC_RECORD_FILE, rec)
+            except OSError as e:
+                raise SoundError("not_saved", "Der Abgleich-Eintrag konnte nicht gespeichert werden.", 507) from e
+        return rec
 
     def _op_settings(self, a, blob, fds):
         return self.settings()

@@ -389,6 +389,10 @@ const TABS = () => {
     }
     if (r.left < -0.5 || r.right > innerWidth + 0.5) bad.push(`tab ${tab.dataset.tab} is outside the window`);
   }
+  // all tabs are equally wide, whatever chips the bar shows (#163); on a narrow phone Home is in the second row and has its own width
+  const rows = new Map();
+  for (const tab of document.querySelectorAll('#tabbar .tab')) if (shown(tab)) { const r = R(tab), k = Math.round(r.top); rows.set(k, [...(rows.get(k) || []), r.width]); }
+  for (const w of rows.values()) if (Math.max(...w) - Math.min(...w) > 1) bad.push(`the tabs are not equally wide (${w.map(x => Math.round(x * 10) / 10).join(', ')})`);
   const bar = document.querySelector('#tabbar');
   if (bar.scrollWidth > bar.clientWidth + 1) bad.push(`tab bar scrolls sideways (${bar.scrollWidth} in ${bar.clientWidth})`);
   if (document.documentElement.scrollWidth > innerWidth + 1) bad.push(`page scrolls sideways (${document.documentElement.scrollWidth} in ${innerWidth})`);

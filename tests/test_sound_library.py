@@ -207,3 +207,63 @@ def test_usb_import_refuses_traversal_symlink_and_foreign_volume(usb):
     assert ei.value.code == "unknown_volume"
     with pytest.raises(SoundError):
         L.usb_files("/etc")
+
+
+# ---- content hash (issue #169: the music sync recognises a song by its content, not by its name) -----------------------
+def test_a_new_file_carries_the_sha256_of_its_content(L):
+    import hashlib
+    data = wav_bytes(300)
+    e = add(L, "a.wav", data)
+    assert e["sha256"] == hashlib.sha256(data).hexdigest()
+    assert L.get(e["id"])["sha256"] == e["sha256"]
+    assert add(L, "other-name.wav", data)["sha256"] == e["sha256"]          # same content, same hash, whatever the name
+
+
+def test_hash_missing_fills_old_entries_and_keeps_new_ones(L, tmp_path):
+    import hashlib
+    e = add(L, "a.wav", wav_bytes(300))
+    old = add(L, "b.wav", wav_bytes(400))
+    del L._index[old["id"]]["sha256"]                    # an entry from before the hash existed
+    assert L.unhashed() == 1
+    assert L.hash_missing() == 1
+    assert L.get(old["id"])["sha256"] == hashlib.sha256((L.root / old["file"]).read_bytes()).hexdigest()
+    assert L.get(e["id"])["sha256"] and L.unhashed() == 0
+    assert Library(L.root, disk_free=lambda p: 10**10, probe=lambda p, x: 1).get(old["id"])["sha256"]    # saved to the index
+
+
+def test_hash_missing_skips_a_vanished_file_and_stops_on_request(L):
+    a, b = add(L, "a.wav", wav_bytes(300)), add(L, "b.wav", wav_bytes(400))
+    for x in (a, b):
+        del L._index[x["id"]]["sha256"]
+    (L.root / a["file"]).unlink()
+    assert L.hash_missing() == 1 and "sha256" not in L.get(a["id"])
+    del L._index[b["id"]]["sha256"]
+    assert L.hash_missing(stop=lambda: True) == 0
+
+
+def test_the_hash_runs_in_the_background_and_never_delays_the_start(tmp_path):
+    import time
+    L = Library(tmp_path / "s", disk_free=lambda p: 10**10, probe=lambda p, x: 1)
+    ids = [add(L, f"{i}.wav", wav_bytes(100 + i))["id"] for i in range(5)]
+    for i in ids:
+        del L._index[i]["sha256"]
+    L._save()
+    t0 = time.monotonic()
+    L2 = Library(L.root, disk_free=lambda p: 10**10, probe=lambda p, x: 1)       # opening reads no file for the hash
+    assert time.monotonic() - t0 < 1 and L2.unhashed() == 5
+    L2.start_hashing()
+    for _ in range(100):
+        if L2.unhashed() == 0:
+            break
+        time.sleep(0.05)
+    L2.stop_hashing()
+    assert L2.unhashed() == 0
+
+
+def test_a_changed_file_loses_its_old_hash(L):
+    e = add(L, "a.wav", wav_bytes(300))
+    p = L.root / e["file"]
+    p.write_bytes(wav_bytes(500))                         # replaced behind the library's back (size and mtime change)
+    L._index[e["id"]]["sig"] = [1, 1]                     # the stamp the index remembers no longer fits the file
+    L._refresh()
+    assert "sha256" not in L.get(e["id"])

@@ -7,7 +7,8 @@ import pytest
 from sound_fakes import board as mkboard
 from sound_fakes import make_service, tile
 
-from stadionuhr.sound.board import (EVENTS, Rotation, default_board, import_hockey, normalize_board)
+from stadionuhr.sound.board import (EVENTS, MAX_BOARD_BYTES, MAX_PLAYLIST_TILES, MAX_PLAYLISTS, MAX_TILES,
+                                    Rotation, default_board, import_hockey, normalize_board)
 from stadionuhr.sound.errors import SoundError
 
 SID = "0" * 32
@@ -35,7 +36,9 @@ def test_normalize_clamps_and_fills_defaults():
     mkboard([tile("a")], [("p", ["ghost"], None)]), mkboard([tile("a")], [("p", ["a"], "random")]),
     mkboard([tile("a")], [("p", ["a"], None), ("p", ["a"], None)]),
     mkboard([tile("a")], events={"goal_moon": {}}), mkboard([tile("a")], events={"goal_home": {"playlist_id": "ghost"}}),
-    mkboard([tile(f"t{i}") for i in range(201)]),
+    mkboard([tile(f"t{i}") for i in range(MAX_TILES + 1)]),
+    mkboard([tile(f"t{i}") for i in range(MAX_PLAYLIST_TILES + 1)], [("p", [f"t{i}" for i in range(MAX_PLAYLIST_TILES + 1)], None)]),
+    mkboard([tile("a")], [("p", [{"x": 1}], None)]),
 ])
 def test_normalize_refuses_bad_boards(raw):
     with pytest.raises(SoundError) as ei:
@@ -230,3 +233,64 @@ def test_import_of_deeply_nested_json_text_is_refused_cleanly():
 def test_playlist_repeat_defaults_to_true_and_is_kept():
     b = normalize_board({"tiles": [], "playlists": [{"id": "a"}, {"id": "b", "repeat": False}, {"id": "c", "repeat": "no"}]})
     assert [p["repeat"] for p in b["playlists"]] == [True, False, True]     # only an explicit false turns it off
+
+
+# ---- the limits (issue #169: about 550 entries for 250 songs, one tile per song and playlist) -----------------------------
+def test_the_limits_fit_the_music_plan_and_the_board_size():
+    assert (MAX_TILES, MAX_PLAYLIST_TILES, MAX_PLAYLISTS) == (1000, 500, 100)
+    assert MAX_TILES >= 600 and MAX_PLAYLIST_TILES >= 250
+
+
+def test_a_full_board_is_accepted_and_stays_far_below_the_size_limit():
+    """The worst board the limits allow: 1000 tiles with the longest label of two byte characters (escaped to 6 bytes
+    each), the longest ids and origins, 5000 playlist entries with the longest ids."""
+    sid = "a" * 32
+    tiles = [tile("t" * 60 + f"{i:04d}", sid, label="\u00e4" * 60, origin="playlist:" + "p" * 55 + "00", color="pink", icon="music",
+                  fade_out_ms=1500) for i in range(MAX_TILES)]
+    ids = [t["id"] for t in tiles]
+    lists = [("l" * 60 + f"{i:04d}", ids[(i * 83) % 500:(i * 83) % 500 + 42], "shuffle") for i in range(60)]
+    lists[0] = (lists[0][0], ids[:MAX_PLAYLIST_TILES], "shuffle")
+    out = normalize_board(mkboard(tiles, lists))
+    assert len(out["tiles"]) == MAX_TILES and len(out["playlists"][0]["tile_ids"]) == MAX_PLAYLIST_TILES
+    assert len(json.dumps(out)) < MAX_BOARD_BYTES * 0.6
+
+
+def test_the_most_entries_all_playlists_may_hold_still_fit_the_size_limit():
+    ids = [f"{'t' * 60}{i:04d}" for i in range(MAX_TILES)]
+    tiles = [tile(i, "a" * 32, label="\u00e4" * 60, origin="playlist:" + "p" * 64) for i in ids]
+    per = 30
+    lists = [("l" * 60 + f"{k:04d}", ids[k * 9:k * 9 + per], "cycle") for k in range(MAX_PLAYLISTS)]
+    assert len(json.dumps(normalize_board(mkboard(tiles, lists)))) < MAX_BOARD_BYTES
+
+
+def test_normalizing_a_plan_sized_board_is_quick():
+    import time
+    tiles = [tile(f"t{i}", SID) for i in range(MAX_TILES)]
+    lists = [(f"p{k}", [f"t{i}" for i in range(k * 30, k * 30 + 100)], "shuffle") for k in range(15)]
+    t0 = time.perf_counter()
+    for _ in range(20):
+        normalize_board(mkboard(tiles, lists))
+    assert (time.perf_counter() - t0) / 20 < 0.25
+
+
+def test_the_rotation_state_of_big_shuffle_lists_stays_small():
+    r = Rotation(rng=random.Random(3))
+    for k in range(15):
+        p = pl([f"t{k}-{i}" for i in range(MAX_PLAYLIST_TILES)], "shuffle", pid=f"p{k}")
+        for _ in range(MAX_PLAYLIST_TILES - 1):
+            r.next_tile(p)
+    assert len(json.dumps(r.state)) < 200_000
+
+
+def test_the_worst_board_fits_what_backup_and_trainer_rules_depend_on():
+    from stadionuhr import backup
+    from stadionuhr.config import TRAINER_MAX_PLAYLISTS_TOTAL, TRAINER_OPERATOR_RESERVE
+    ids = [f"{'t' * 60}{i:04d}" for i in range(MAX_TILES)]
+    tiles = [tile(i, "a" * 32, label="\u00e4" * 60, origin="playlist:" + "p" * 64) for i in ids]
+    lists = [("l" * 60 + f"{k:04d}", ids[k * 9:k * 9 + 30], "cycle") for k in range(MAX_PLAYLISTS)]
+    worst = len(json.dumps(normalize_board(mkboard(tiles, lists))))
+    assert worst < backup.MAX_JSON_BYTES / 2 and worst < MAX_BOARD_BYTES      # a backup member and the board size cap
+    assert backup.MAX_ENTRIES >= 1000 + 50 + 7                                   # a library of 1000 sounds still restores
+    # the owner keeps 20 slots for hand-made lists next to all trainer lists, the 4 own lists and 16 synced lists
+    assert MAX_PLAYLISTS - TRAINER_MAX_PLAYLISTS_TOTAL - 4 - 16 >= 20
+    assert MAX_PLAYLISTS - TRAINER_OPERATOR_RESERVE >= TRAINER_MAX_PLAYLISTS_TOTAL + 4 + 16

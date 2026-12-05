@@ -58,9 +58,10 @@ const P = {
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.7.6 1 1.3 1 2.1h5c0-.8.3-1.5 1-2.1A6 6 0 0 0 12 3z"/>',
   home: '<path d="M3.5 11.5L12 4l8.5 7.5M6 9.5V20h4.5v-5.5h3V20H18V9.5"/>',
   unlink: '<path d="M9.5 14.5l-2 2a3.5 3.5 0 0 1-5-5l2-2M14.5 9.5l2-2a3.5 3.5 0 0 1 5 5l-2 2"/><path d="M8 3.5v2M3.5 8h2M16 20.5v-2M20.5 16h-2"/>',
-  hall: '<path d="M12 2.5V5M7.5 5h9l3 8h-15z"/><path d="M7.5 16.5L6 20.5M12 16.5V21M16.5 16.5l1.5 4"/>',
+  hall: '<rect class="hall-strip" x="2.5" y="4.25" width="19" height="4" rx="2"/><path d="M6.5 11.75L4.5 16.25M12 11.75v8M17.5 11.75l2 4.5"/>',   // an LED strip under the hall ceiling, light shining down (#168)
   shuffle: '<path d="M3 7h3.5c4 0 5 10 9 10H21M3 17h3.5c1.5 0 2.6-1.6 3.6-3.4M21 7h-5.5c-1.5 0-2.6 1.2-3.6 2.6M18 4l3 3-3 3M18 14l3 3-3 3"/>',
   power: '<path d="M12 3.5v8.5M7 6.5a7.5 7.5 0 1 0 10 0"/>',
+  restart: '<path d="M19.5 12.5a7.5 7.5 0 1 1-2.2-5.8L19.5 9M19.5 4v5h-5"/>',
   theme: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
 };
 

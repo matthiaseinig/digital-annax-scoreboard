@@ -97,7 +97,7 @@ und nie zwei Sender an eine Leitung hängen. Lies [docs/HARDWARE.md](docs/HARDWA
 **Anbindung an hockey-online**
 
 * Koppelt sich über einen Link-Code mit einem Spiel und ist das Zeitnehmer-Gerät: Es liest Mannschaften, Farben, Wappen und
-  Aufstellungen aus hockey-online und meldet Spielzeit sowie Drittelanfänge und -enden. Siehe
+  Aufstellungen aus hockey-online und meldet Spielzeit, Drittelanfänge und -enden, Tore, Strafen, Auszeiten und Torhüterwechsel. Siehe
   [docs/ARCHITECTURE.de.md](docs/ARCHITECTURE.de.md#verbindung-zu-hockey-online).
 
 **Betrieb und Updates**

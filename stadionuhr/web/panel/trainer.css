@@ -24,6 +24,7 @@
 .tr-buttons .tp-btn { flex: 1 1 0; max-width: 96px; min-width: 70px; }
 .tr-buttons .tp-play { flex: 0 0 92px; max-width: none; }
 .tr-wide { width: 100%; min-height: 70px; justify-content: flex-start; gap: 12px; padding: 4px 16px; font-weight: 800; }
+.tr-stop { background: var(--goal-red); color: var(--on-goal-red); border-color: var(--goal-red); }   /* stop is always red (#168) */
 .tr-why { margin: 0; padding: 8px 12px; border-radius: var(--radius-button); background: var(--surface-sunk); font-weight: 700; overflow-wrap: anywhere; }
 .tr-why[hidden] { display: none; }
 .tr-picker { width: 100%; min-height: 70px; min-width: 0; }

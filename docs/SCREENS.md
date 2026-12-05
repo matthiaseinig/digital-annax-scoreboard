@@ -37,7 +37,7 @@ The top bar is on every screen except the screensaver:
   while the game clock runs.
 * The tabs **Spiel** (game), **Musik** (music), **Licht** (light), **Modus** (mode) and **Mehr** (more).
 * On wider layouts (as in the Admin screenshots): a play or pause button for the music, the volume button, the light state, the
-  **HUPE** (horn) button, the time of day, and the shutdown button.
+  **HUPE** (horn) button, the time of day, and the power button (restart or shut down).
 * The clock at the right is the time of day (it needs a synchronised system clock, see [INSTALL.md](INSTALL.md#8-first-start-and-admin)).
 * A banner **Update verfügbar** (update available) appears when a newer release exists ([UPDATING.md](UPDATING.md)).
 
@@ -54,7 +54,12 @@ modes **Eisdisco**, **Freier Lauf** (public skating), **Eiskunstlauf** (figure s
 [pregame](#pregame); a music mode opens its [music page](#ice-disco-and-the-ice-master-page). At the top: the Shelly hall light
 button (here "Shelly nicht eingerichtet", not set up), **HUPE**, the music status with **ABSPIELEN** (play), and the volume.
 While a game is on the board the start page offers **Zurück zum Spiel** (back to the game) and **Neues Spiel** (new game).
-**Herunterfahren** (shut down) switches the Pi off cleanly ([INSTALL.md](INSTALL.md#12-shutting-down-from-the-panel)).
+
+**Training mit Wechselhupe** has buttons for 20, 30, 45 and 60 minutes. The button with the stopwatch next to them is for any other
+time: choose the duration (1 to 90 minutes) and how often the shift horn sounds, then **Training starten** (start practice).
+
+The power button opens **Neu starten** (restart) and **Herunterfahren** (shut down), which switches the Pi off cleanly
+([INSTALL.md](INSTALL.md#12-shutting-down-from-the-panel)).
 
 ## Pregame
 
@@ -164,7 +169,8 @@ page. The orange notice says that the time of day cannot be shown until the cloc
 
 **Mehr** > **Eismeister** is the page for the ice master's phone: it starts **Freier Lauf**, **Eiskunstlauf**, **Training** or
 **Eisdisco**, ends the mode (**Beenden**), plays the horn, and controls the music and **Licht-Automatik**. **Gerät koppeln** (pair
-a device) shows the QR code. While the board is in **Leerlauf** (idle) it shows no time of day.
+a device) shows the QR code. While the board is in **Leerlauf** (idle) it shows no time of day. The arrow at the top left goes back to
+Start; on a phone the "Eismeister-Seite öffnen?" offer is not shown on this page.
 
 ## Light
 
@@ -173,7 +179,7 @@ a device) shows the QR code. While the board is in **Leerlauf** (idle) it shows 
 The **Licht** tab is the operator's page for the show lights. The rink picture shows the two goals (**Tor Links**, **Tor Rechts**)
 and the centre (**Mitte**) and which side is attacking (here "NOR greift an" in the first period). **Licht-Automatik** switches the
 automatic goal light and goal celebration on **for this game** (it is off after every new game). **Heim spielt im 1. Drittel**
-(home plays in the 1st period) **links (Wertach)** or **rechts (Waldstr.)** tells the system which goal belongs to which team. Further
+(home plays in the 1st period) **links (Wertach)** or **rechts (Waldstr.)** tells the system which goal belongs to which team. The hall light button (Shelly) is in the first row, next to them, so it is in the first screen. Further
 down: the entrance buttons and the full list of the show's buttons. The setup (Daslight laptop, roles, Shelly) is in
 Admin > Licht ([below](#admin), [LIGHTS.md](LIGHTS.md)). The green "Verbunden" shows the connection (here the simulator).
 

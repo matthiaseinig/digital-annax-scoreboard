@@ -79,6 +79,7 @@ try {
     const docLs = {};
     globalThis.document = {addEventListener: (t, f) => { (docLs[t] ||= []).push(f); }, removeEventListener() {}};
     globalThis.innerWidth = 800;
+    globalThis.innerHeight = 480;                       // volume-button.js place(): under the button, or above it in a low window
     const {volumeButton} = await import(pathToFileURL(path.join(vdir, 'volume-button.js')).href);
     const sent = [];
     const vb = volumeButton({label: 'Lautstaerke', value: 0.5, onInput: v => sent.push(v)});

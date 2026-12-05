@@ -29,6 +29,8 @@
   /* the hint sits at the top edge (the logo box and the text are centred below it) and wraps: it fits 390x844, 800x480, 1024x600 */
   #boot-hint { display: none; position: fixed; top: 2vh; left: 5vw; width: 90vw; max-width: 90vw; box-sizing: border-box;
                font-size: clamp(16px, 3.2vw, 28px); line-height: 1.3; color: #b0b0b0; white-space: normal; text-align: center; }
+  /* in the bottom corner, outside the hint's lines, the logo and the text */
+  #boot-hint button { position: fixed; right: 2vw; bottom: 2vh; min-width: 120px; min-height: 56px; padding: 0 16px; font: inherit; font-size: 1rem; color: #fff; background: #1b3a5c; border: 2px solid #fff; border-radius: 8px; cursor: pointer; }
   #boot-d2 { animation-name: boot-d2; }
   #boot-d3 { animation-name: boot-d3; }
   @keyframes boot-d2 { 0% { visibility: hidden; } 33.333% { visibility: visible; } }
@@ -43,7 +45,7 @@
 <link rel="stylesheet" href="/panel/ho-ext.css">
 </head>
 <body>
-<div id="boot" role="status"><div id="boot-box"><img id="boot-logo" src="/api/logo" alt="" onerror="this.style.visibility='hidden'"><div id="boot-text">Wird geladen<span>.</span><span id="boot-d2">.</span><span id="boot-d3">.</span></div></div><div id="boot-hint">Steuerung startet nicht. Neu laden oder kurz warten.</div></div>
+<div id="boot" role="status"><div id="boot-box"><img id="boot-logo" src="/api/logo" alt="" onerror="this.style.visibility='hidden'"><div id="boot-text">Wird geladen<span>.</span><span id="boot-d2">.</span><span id="boot-d3">.</span></div></div><div id="boot-hint">Steuerung startet nicht. Neu laden oder kurz warten.<button type="button" onclick="location.reload()">Neu laden</button></div></div>
 <!-- fallback without any module JS: after 20 s (?bootwait=SECONDS for tests) show the hint; in kiosk mode reload at 30 s, then every 60 s. endBoot() in app.js stops it.
      Defense in depth: once any app version (also one without endBoot, from a stale cache) has rendered a page into #view, this script
      removes the placeholder by itself. While a reload is under way (__bootReloading) nothing resets the reload counter: the dying page
@@ -95,6 +97,25 @@
 </div>
 <div id="dialog-root"></div>
 <div id="toast" class="toast" role="status" hidden></div>
+<!-- a module that does not load (the server went down again right after an update reload, #163): in kiosk mode (?kiosk=1, like the boot
+     fallback above) try again after 1, 2, 4, 8 s, then leave it to the boot fallback; anywhere else (#103) a page never reloads by itself:
+     the hint offers the button. Without a session storage nothing could count the tries: no retry -->
+<script>
+(function () {
+  var KEY = 'su.module-tries', MAX = 4, failed = false;
+  var kiosk = new URLSearchParams(location.search).get('kiosk') === '1';
+  window.addEventListener('error', function (e) {
+    var el = e.target;
+    if (failed || !el || el.tagName !== 'SCRIPT' || el.type !== 'module' || !kiosk) return;
+    failed = true;
+    var n;
+    try { n = +sessionStorage.getItem(KEY) || 0; sessionStorage.setItem(KEY, String(n + 1)); } catch (x) { return; }
+    if (n >= MAX) return;
+    setTimeout(function () { location.reload(); }, 1000 * Math.pow(2, n));
+  }, true);
+  window.addEventListener('load', function () { if (!failed) try { sessionStorage.removeItem(KEY); } catch (x) { /* no storage */ } });
+})();
+</script>
 <script type="module" src="/panel/app.js"></script>
 </body>
 </html>

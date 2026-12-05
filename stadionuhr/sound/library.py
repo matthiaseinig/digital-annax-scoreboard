@@ -9,6 +9,7 @@ size bombs. USB import reads files from mounted volumes under /media and /run/me
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -45,6 +46,24 @@ MAX_USB_LIST = 500
 LOAD_BUDGET_S = 5.0                  # the boot reads tags for at most this long (the hello is due after 15 s)
 SAVE_EVERY_S = 1.0                   # while reading tags at boot, the index is saved this often
 TAG_KEYS = ("title", "artist", "album")
+HASH_PAUSE_S = 0.02                  # the background hash rests this long between two chunks (the SD card serves the games first)
+HASH_CHUNK = 256 * 1024
+
+
+def file_sha256(path: Path, stop: Callable[[], bool] | None = None, pause_s: float = 0.0) -> str | None:
+    """The SHA-256 of a file's content (hex), None when it cannot be read or ``stop`` says so."""
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            while chunk := f.read(HASH_CHUNK):
+                if stop is not None and stop():
+                    return None
+                h.update(chunk)
+                if pause_s:
+                    time.sleep(pause_s)
+    except OSError:
+        return None
+    return h.hexdigest()
 
 
 def sniff(head: bytes) -> str | None:
@@ -128,6 +147,10 @@ class Library:
         self.media_roots, self._is_mount = tuple(media_roots), is_mount
         self._lock = threading.RLock()
         self._index: dict[str, dict] = {}
+        self._ver, self._saved_ver = 0, 0
+        self._save_mu = threading.Lock()                # one index write at a time, taken without the index lock by the hasher
+        self._hasher: threading.Thread | None = None
+        self._hash_stop = threading.Event()
         self._load()
 
     # ---- index -------------------------------------------------------------
@@ -166,6 +189,8 @@ class Library:
             if time.monotonic() > deadline:
                 continue
             changed = bool(v.get("sig"))                    # the file itself changed (not only a new index format)
+            if changed:
+                v.pop("sha256", None)                       # the old hash no longer describes the file
             ext = str(v.get("ext") or "")
             v.update(_tags(p, ext, ffprobe=False))
             if changed or v.get("duration_ms") is None:
@@ -181,7 +206,72 @@ class Library:
                 self._save()
 
     def _save(self) -> None:
-        atomic_write_json(self.root / "index.json", {"v": 1, "sounds": self._index})
+        """Write the index (the caller holds the lock). Versioned, so a write that was slower never overwrites a newer one."""
+        self._write(*self._snapshot())
+
+    def _snapshot(self) -> tuple[int, dict]:
+        """(version, a copy of the index to write); the caller holds the lock. Writing it needs no lock (``_write``)."""
+        self._ver += 1
+        return self._ver, {"v": 1, "sounds": {k: dict(v) for k, v in self._index.items()}}
+
+    def _write(self, ver: int, data: dict) -> None:
+        with self._save_mu:
+            if ver > self._saved_ver:
+                atomic_write_json(self.root / "index.json", data)
+                self._saved_ver = ver
+
+    # ---- content hash: the music sync (stadionuhr-api music sync) recognises a song by its content --------------------
+    def unhashed(self) -> int:
+        with self._lock:
+            return sum(1 for v in self._index.values() if not v.get("sha256") and isinstance(v.get("file"), str))
+
+    def hash_missing(self, stop: Callable[[], bool] | None = None, pause_s: float = 0.0) -> int:
+        """Hash the entries that have no ``sha256`` yet (files from before the hash existed, or from a restore): one file
+        at a time, outside the lock, the index saved every SAVE_EVERY_S and at the end. Returns how many were hashed."""
+        with self._lock:
+            todo = [(k, v["file"]) for k, v in self._index.items() if not v.get("sha256") and isinstance(v.get("file"), str)]
+        done, last_save = 0, time.monotonic()
+        for sid, name in todo:
+            if stop is not None and stop():
+                break
+            digest = file_sha256(self.root / name, stop, pause_s)
+            if digest is None:
+                continue
+            with self._lock:
+                snap = None
+                if sid in self._index and self._index[sid].get("file") == name:
+                    self._index[sid]["sha256"] = digest
+                    done += 1
+                    if time.monotonic() - last_save >= SAVE_EVERY_S:
+                        snap, last_save = self._snapshot(), time.monotonic()
+            if snap is not None:                        # the fsync runs without the index lock: uploads and listings go on
+                with contextlib.suppress(OSError):
+                    self._write(*snap)
+        if done:
+            with self._lock:
+                snap = self._snapshot()
+            with contextlib.suppress(OSError):
+                self._write(*snap)
+        return done
+
+    def start_hashing(self) -> None:
+        """Hash the old entries in a background thread after the start (never part of the start itself)."""
+        if self._hasher is not None and self._hasher.is_alive():
+            return
+        self._hash_stop.clear()
+        self._hasher = threading.Thread(target=self._hash_loop, name="library-hash", daemon=True)
+        self._hasher.start()
+
+    def stop_hashing(self) -> None:
+        self._hash_stop.set()
+        if self._hasher is not None and self._hasher is not threading.current_thread():
+            self._hasher.join(2)
+
+    def _hash_loop(self) -> None:
+        try:
+            self.hash_missing(self._hash_stop.is_set, HASH_PAUSE_S)
+        except Exception:           # a vanished folder (tests, a removed stick): the next start tries again
+            log.exception("sound: hashing the library failed")
 
     def free_bytes(self) -> int:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -231,7 +321,7 @@ class Library:
         self.root.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.root, prefix="upload-", suffix=".part")
         try:
-            size, head = 0, b""
+            size, head, digest = 0, b"", hashlib.sha256()
             with os.fdopen(fd, "wb") as out:
                 while True:
                     chunk = src.read(65536)
@@ -243,6 +333,7 @@ class Library:
                     if len(head) < 16:
                         head += chunk[:16 - len(head)]
                     out.write(chunk)
+                    digest.update(chunk)
             ext = sniff(head)
             if ext is None or size < 16:
                 raise SoundError("bad_type", "Kein unterstütztes Audioformat (mp3, ogg, wav, m4a, flac).", 415)
@@ -255,7 +346,8 @@ class Library:
                 os.remove(tmp)
             raise
         entry = {"name": clean_name(name), "file": dest.name, "ext": ext, "size": size,
-                 "duration_ms": self._probe(dest, ext), "added_at": int(time.time()), **_tags(dest, ext)}
+                 "duration_ms": self._probe(dest, ext), "added_at": int(time.time()), "sha256": digest.hexdigest(),
+                 **_tags(dest, ext)}
         with self._lock:
             self._index[sid] = entry
             self._save()

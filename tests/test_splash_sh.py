@@ -1132,3 +1132,20 @@ def test_root_refreshes_the_kiosk_logo_as_the_page_owner_through_runuser(tmp_pat
     assert p.returncode == 0, p.stdout + p.stderr
     assert log.read_text().startswith("-u pi -- env ")
     assert (page / "logo.png").read_bytes() == logo.read_bytes()
+
+
+# ---- the setup version marker (issue #168): the in-app update never runs this script, Admin > System compares the marker ----
+def test_install_writes_the_setup_version_of_the_release(tmp_path):
+    pi = Pi(tmp_path)
+    pi.run()
+    marker = pi.data / "setup-splash.version"
+    assert marker.read_text() == (ROOT / "deploy" / "splash.version").read_text()
+    assert oct(marker.stat().st_mode & 0o777) == "0o644"          # the app (another user than root) reads it
+
+
+def test_remove_deletes_the_setup_version(tmp_path):
+    pi = Pi(tmp_path)
+    pi.run()
+    assert (pi.data / "setup-splash.version").exists()
+    pi.run("--remove")
+    assert not (pi.data / "setup-splash.version").exists()

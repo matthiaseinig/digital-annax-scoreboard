@@ -7,7 +7,9 @@ installed. The install itself is in [INSTALL.md](INSTALL.md).
 
 **The short version.** The Pi checks GitHub for a newer release by itself (every 6 hours) and shows a banner. **Nothing
 installs by itself.** An admin taps **Update installieren** (install update) on the page Admin > WLAN und Update, or you run
-`stadionuhr update` in a terminal. A failed update rolls back to the old version on its own.
+`stadionuhr update` in a terminal. A failed update rolls back to the old version on its own. **An update does not re-run the
+kiosk and boot splash setup** (`deploy/kiosk.sh`, `deploy/splash.sh`): Admin > System tells you when one of them is older than the
+release and gives the command ([below](#the-kiosk-and-boot-splash-setup-is-not-part-of-the-update)).
 
 Contents:
 [Which version is installed](#which-version-is-installed) |
@@ -54,7 +56,9 @@ The card shows the installed release, the newest release with its date, when the
 Three ways, all with the same rules.
 
 **1. On the panel (the normal way).** Open Admin (PIN), **WLAN und Update**, tap **Update installieren**. The card shows the
-current step while it runs, the last log lines and the result. The panel restarts with the service.
+current step while it runs, the last log lines and the result. The panel restarts with the service, and every open panel (the
+Pi's own screen, phones, laptops) reloads itself to show the new version. It waits while the game clock runs, a dialog is open or
+somebody is typing. A panel that was opened before this was added reloads with the next restart or when you reload it by hand.
 
 **2. In a terminal on the Pi.**
 
@@ -97,6 +101,30 @@ automatisch" and the chosen music source (music never starts by itself). After t
 the marker, but only if the marker is younger than 15 minutes, comes from the same boot and the update status shows that this
 update really restarted the service. The panel then shows **Update auf vX installiert, Zustand wiederhergestellt** for 10
 minutes. A normal restart or a power cut works as before: resume the game with **Fortsetzen**.
+
+### The kiosk and boot splash setup is not part of the update
+
+The update replaces the program and re-installs the system units, but it never runs `deploy/kiosk.sh` (the Chromium kiosk
+launcher, touch mapping, loading page) or `deploy/splash.sh` (the boot splash). A fix in one of those two scripts, for example
+for the boot or for touch, therefore reaches a Pi only when you run the script again. `update.sh` does not run them on purpose:
+they change the desktop session and the boot files, which an update from the panel must not do on its own.
+
+To make this visible, each script has a setup version in the release (`deploy/kiosk.version`, `deploy/splash.version`) and
+writes the number it ran with into the data folder when it finishes (`data/setup-kiosk.version`, `data/setup-splash.version`).
+The server compares the two. When the installed setup is older, Admin > **System**, card **System health**, shows a yellow notice with
+the exact command, for example:
+
+```bash
+cd ~/StadionUhr && ./deploy/kiosk.sh          # kiosk: as the desktop user, no sudo in front
+cd ~/StadionUhr && sudo ./deploy/splash.sh    # boot splash: with sudo
+sudo reboot                                    # afterwards, once, to see the result
+```
+
+* A Pi that was set up before the markers existed has no marker and counts as version 0, so it gets the notice once after the
+  first update to a release that has them. Running the command writes the marker and the notice goes away.
+* A part that is not installed here (no `~/.local/bin/stadionuhr-kiosk`, no `/usr/share/plymouth/themes/stadionuhr`: a
+  development machine, a Pi without kiosk) is never reported.
+* The notice only informs. Nothing runs the scripts for you. Both are safe to run again ([INSTALL.md](INSTALL.md)).
 
 ## Rollback and recovery
 
@@ -194,5 +222,8 @@ last release.
 * The repository is the one the devices check (`--repo <owner>/<name>`, default the same setting as above:
   `STADIONUHR_RELEASE_REPO`, else the project default). The git remote (`--remote`, default `origin`) must point at that
   repository, so tag, release and devices always agree; the script refuses otherwise.
+* When a change to `deploy/kiosk.sh` or `deploy/splash.sh` should reach devices that are already set up, raise the whole number
+  in `deploy/kiosk.version` or `deploy/splash.version` in the same pull request (`tests/test_setupcheck.py` guards the format).
+  Admin > System then shows the notice on every Pi whose marker is older.
 * If the push fails, the local release commit and tag are undone. If the push worked but `gh` could not create the release, run
   the script again: it finds the tag without a release and creates that release instead of numbering a new one.

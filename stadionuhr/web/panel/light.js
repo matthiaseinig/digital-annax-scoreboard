@@ -200,10 +200,11 @@ export default {
     const offer = sceneOfferButton();     // the running mode's last scene as one tap (also for the game modes)
     const page = h('div.page.page-scroll.page-light',
       warn,
-      h('section.card.light-rink-card', rinkWrap, legend),
-      h('div.light-top',
+      h('div.light-top',   // above the rink: the hall light button is in the first screen at 1280x800 and 800x480 (#168)
         h('section.card.light-auto', master.el, blockNote),
-        h('section.card.light-sidecard', h('span.light-side-label', t('light.sideLabel')), h('div.seg-row', ...sideSeg))),
+        h('section.card.light-sidecard', h('span.light-side-label', t('light.sideLabel')), h('div.seg-row', ...sideSeg)),
+        h('section.card.light-hallcard', hall.el)),
+      h('section.card.light-rink-card', rinkWrap, legend),
       h('section.card.light-cues', h('h2', t('light.cues')), offer.el, cueRow),
       h('section.card.light-show', h('div.light-show-head', h('h2', t('light.allButtons')), showTitle), grid),
       setup);
@@ -275,7 +276,7 @@ export default {
           onclick: () => press({uuid: b.uuid, on: !b.on}).then(r => { if (r && !b.on) rememberScene(sc.label); return refresh(); })}, icon('bulb', 34), h('span.light-cue-label', sc.label));
         el.classList.toggle('is-on', !!(b && b.on));
         return el;
-      }), offBtn, hall.el);
+      }), offBtn);
       if (!scenes.length) cueRow.prepend(h('p.muted.light-no-scenes', t('light.noScenes')));
     }
 

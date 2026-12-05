@@ -88,6 +88,9 @@ const STEPS = [
   {id: 'mode-color-dialog', hash: '#mode', crit: null, open: p => clickIf(p, '.team-color-btn'), dialog: true},
   {id: 'mode-crest-dialog', hash: '#mode', crit: null, open: p => clickIf(p, 'button:has-text("Wappen wählen")'), dialog: true},
   {id: 'start-variants-dialog', hash: '#start', crit: null, open: p => clickIf(p, '.tile-chip'), dialog: true},
+  {id: 'start-own-time-dialog', hash: '#start', crit: null, open: async p => { await clickIf(p, '.training-own'); await p.waitForSelector('.dialog-train-own', {timeout: 3000}); }, dialog: true},
+  // with a game on the board: the switch and both hold buttons (in the bar, or up to 900 px in the Start header)
+  {id: 'shutdown-dialog', hash: '#start', crit: null, open: async p => { await clickIf(p, '.shutdown-btn:visible'); await p.waitForSelector('.dialog-shutdown .hold-btn', {timeout: 3000}); }, dialog: true},
   {id: 'sound-library-dialog', hash: '#sound', crit: null, open: p => clickIf(p, 'button:has-text("Aus der Bibliothek")'), dialog: true},
   {id: 'sound-playlists-dialog', hash: '#sound', crit: null, open: p => clickIf(p, 'button:has-text("Playlists verwalten")'), dialog: true},
   {id: 'game-confirm-dialog', hash: '#game', crit: null, open: p => clickIf(p, '.g-period'), dialog: true},

@@ -30,8 +30,11 @@ def test_hall_poll_needs_a_visible_button():
 
 def test_horn_is_as_big_as_the_other_bar_buttons_and_the_phone_keeps_the_status_row():
     css = (PANEL / "panel.css").read_text("utf-8")
-    # owner decision 2026-11-27 (issue #105): HUPE has the bar's one button size (--tb-btn: --tap-crit, --tap-min on a small screen)
-    assert "#tabbar { --tb-btn: var(--tap-crit); }" in css
+    # owner decision 2026-11-27 (issue #105): HUPE has the bar's one button size (--tb-btn). #163: 60 px, so 8 px of air stay above and
+    # below in the 78 px bar; --tap-min on a small screen
+    assert "#tabbar { --tb-btn: 60px; }" in css
+    assert "#tabbar { --tb-btn: var(--tap-min); }" in css
+    assert re.search(r"--tabbar: 78px;", css)                          # the bar did not grow: no page loses height
     assert re.search(r"#tabbar \.vol-btn[^{]*#tabbar \.g-horn-top \{ width: var\(--tb-btn\)", css)
     assert not re.search(r"\.tab-status \{ display: none; \}", css)    # the phone portrait rule no longer hides it
 
@@ -57,7 +60,8 @@ def test_a_pages_player_is_released_when_the_page_is_left():
     disco = (PANEL / "disco.js").read_text("utf-8")
     assert "p.el.isConnected" in player and "mountedFor(page)" in player and "page === 'sound'" not in player
     assert re.search(r"function destroy\(\) \{\s*if \(mounted\.get\(route\) !== own\) return;\s*mounted\.delete\(route\);", player)
-    assert "musicPlayer({tag: musikKeyOf, route: 'sound'})" in sound and "destroy: player.destroy" in sound
+    assert re.search(r"musicPlayer\(\{tag: musikKeyOf, route: 'sound'[,}]", sound)
+    assert re.search(r"destroy\(\) \{[^}]*\bplayer\.destroy\(\);", sound)         # the page's destroy also ends its volume key
     assert "route: 'eismeister'" in eis and "destroy: player.destroy" in eis
     assert "musicPlayer({route: kind," in disco and "destroy: player.destroy" in disco
     assert "let active" not in player                                # the old never-cleared last-built player

@@ -42,7 +42,7 @@
   --gap: clamp(8px, 1.25vmin, 14px);
   --ctl: clamp(64px, 11vh, 88px);        /* in-game control height */
   --osk-h: 0px;                          /* height of the on-screen keyboard while it is open */
-  --tabbar: 78px;                        /* HUPE (70 px), 3 px air above and below it and the 2 px bottom border (issue #105); .page gives the 6 px back from its top padding */
+  --tabbar: 78px;                        /* the buttons (60 px, --tb-btn), 8 px air above and below them and the 2 px bottom border (issues #105, #163) */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light;
 }
@@ -139,7 +139,7 @@ p { margin: 0 0 8px; }
 
 /* ---- tab bar ---- */
 .tabbar {
-  display: grid; grid-template-columns: repeat(6, minmax(min-content, 1fr)) minmax(0, auto); gap: 4px; align-items: stretch;   /* a tab is never narrower than its icon and label; the status area gives way (the chips shrink) */
+  display: grid; grid-template-columns: repeat(6, minmax(var(--tab-min, min-content), 1fr)) minmax(0, auto); gap: 4px; align-items: stretch;   /* six equal tabs (#163): none is narrower than the widest icon and label, measured by app.js fitBar (--tab-min); the status area gives way (the chips shrink) */
   padding: 0 var(--pad); background: var(--surface); border-bottom: 2px solid var(--boards); box-shadow: var(--shadow-2);
 }
 .tab {
@@ -155,7 +155,8 @@ p { margin: 0 0 8px; }
 .tab-status { display: flex; align-items: center; gap: 10px; padding-left: 8px; min-width: 0; }
 .tab-status > * { flex: none; }
 .tab-status > .chip-warn, .tab-status > .horelay-status { flex: 0 1 auto; }
-.tab-clock { font: 900 clamp(1.5rem, 4.2vh, 2.1rem) / 1 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; color: var(--ink); min-width: 2.6em; text-align: right; }
+.tab-clock { font: 900 clamp(1.5rem, 4.2vh, 2.1rem) / 1 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; color: var(--ink); min-width: 2.6em; text-align: right;
+  min-width: round(up, 2.6em, 1px); }   /* a whole number of pixels: the buttons left of it sit on whole pixels, their icons are not drawn half a pixel off (#163); the line above is for browsers without round() */
 .chip.chip-warn { border: 0; cursor: pointer; min-height: 36px; padding: 4px 12px; font-size: 0.95rem; background: var(--boards-yellow); color: var(--on-boards-yellow); touch-action: manipulation; }
 .chip.chip-warn[hidden] { display: none; }
 .st-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; font-weight: 700; }
@@ -395,7 +396,9 @@ label.check input { width: 26px; height: 26px; }
 .pg-picker { width: 100%; min-height: var(--tap-crit); font: inherit; font-weight: 800; padding: 0 12px; border-radius: var(--radius-button); border: 2px solid var(--blue-line); background-color: var(--surface); color: inherit; }
 .pg-transport { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--tap-gap); }
 .page-pregame .pg-tp { min-height: var(--tap-crit); padding: 0; }
-.pg-play:not(:disabled) { background: color-mix(in srgb, var(--blue-line) 18%, var(--surface)); border-color: var(--blue-line); }
+/* one rule for every play button (#168): play is green (it would PLAY), pause or stop is red (it would STOP), with their on-colours, in both themes */
+.pg-play:not(:disabled), .tp-play:not(:disabled), .musik-stopp.play-pause { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
+.pg-play.is-pause:not(:disabled), .tp-play.is-pause:not(:disabled), .musik-stopp.play-pause.is-pause { background: var(--goal-red); border-color: var(--goal-red); color: var(--on-goal-red); }
 .pg-bt { margin-top: auto; display: flex; flex-direction: column; gap: var(--tap-gap); }
 .pg-bt-text { font-weight: 700; color: var(--ink-muted); text-align: center; }
 .pg-bt-text.on { color: var(--ok); }
@@ -972,9 +975,7 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .musik-stopp { gap: 14px; border-color: transparent; border-radius: var(--radius-rink); color: var(--on-goal-red); text-align: left;
   font: 900 clamp(1.6rem, 5vh, 2.6rem) / 1 var(--font-display); letter-spacing: 0.05em; text-transform: uppercase;
   background: linear-gradient(180deg, color-mix(in srgb, var(--goal-red) 88%, white), var(--goal-red)); box-shadow: inset 0 1px 0 var(--gloss), var(--shadow-3); }
-/* the player's Play/Pause is not a stop: Play calm green, Pause neutral; only MUSIK STOPP (lockButton) stays red */
-.musik-stopp.play-pause { background: linear-gradient(180deg, color-mix(in srgb, var(--start-green) 88%, white), var(--start-green)); color: var(--on-start-green); }
-.musik-stopp.play-pause.is-pause { background: var(--surface); color: var(--ink); border-color: var(--border-soft); box-shadow: var(--shadow-1); }
+/* the player's Play/Pause: green and red by the one rule at .pg-play (#168); MUSIK STOPP (lockButton) stays red */
 .musik-stopp.locked { color: var(--on-start-green); background: linear-gradient(180deg, color-mix(in srgb, var(--start-green) 88%, white), var(--start-green));
   outline: 4px solid var(--boards-yellow); outline-offset: 3px; }
 .ms-text { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
@@ -1166,6 +1167,8 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .health-warn.hw-warn { background: var(--boards-yellow); color: var(--on-boards-yellow); }
 .health-warn.hw-note { background: var(--surface-3); color: var(--ink-muted); }
 .health-warn.hw-ok { color: var(--ok); padding-left: 0; }
+.health-setup { flex-direction: column; align-items: flex-start; gap: 6px; }
+.health-cmd { display: block; max-width: 100%; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--on-boards-yellow) 12%, transparent); font: 700 0.95rem / 1.3 var(--font-mono, monospace); overflow-wrap: anywhere; user-select: all; }
 
 /* tap the big clock = set clock; strength chip between phase and clock */
 .tk-clock-btn { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -1335,7 +1338,9 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .light-warn[hidden] { display: none; }
 .page-light .card { margin-bottom: var(--gap); }
 .page-light h2 { margin: 0 0 10px; font-size: 1.15rem; }
-.light-top { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--gap); align-items: stretch; }
+.light-top { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: var(--gap); align-items: stretch; }
+.light-hallcard { display: flex; align-items: center; justify-content: center; padding: 8px 12px; }
+.light-hallcard:has(.hall-btn[hidden]) { display: none; }
 .light-top .card { margin-bottom: var(--gap); }
 .light-block { display: block; min-height: 1.2em; margin: 4px 0 0; }
 .light-block.is-running { color: var(--ink); font-weight: 800; }
@@ -1453,6 +1458,11 @@ textarea.osk-copy { min-height: 120px; resize: none; }
   .light-cue-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .light-map-row { grid-template-columns: minmax(0, 1fr) auto; }
   .light-map-row select { grid-column: 1 / -1; }
+}
+/* 601 to 900 px (the 800x480 panel): the side switch and the hall light share a row under the automatic switch, so the hall light is in the first screen (#168) */
+@media (min-width: 601px) and (max-width: 900px) {
+  .light-top { grid-template-columns: minmax(0, 1fr) auto; }
+  .light-top .light-auto { grid-column: 1 / -1; }
 }
 /* Spiel page: light status and quick "Licht aus" in the clock card corners, out of the layout flow */
 .tk-clock-card { position: relative; }
@@ -1578,9 +1588,7 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .tp-btn { width: 72px; height: 72px; min-height: 72px; padding: 0; justify-content: center; }
 .tp-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--blue-line) 20%, var(--surface)); border-color: var(--blue-line); color: var(--blue-line); }
 .tp-play { width: 92px; height: 92px; border-radius: 50%; }
-.tp-play:not(:disabled) { background: linear-gradient(180deg, color-mix(in srgb, var(--start-green) 88%, white), var(--start-green)); border-color: transparent; color: var(--on-start-green); }
-.tp-play.is-pause:not(:disabled) { background: var(--surface); border-color: var(--border-soft); color: var(--ink); box-shadow: var(--shadow-1); }
-.transport.locked .tp-play { background: var(--start-green); border-color: var(--start-green); color: var(--on-start-green); }
+.transport.locked .tp-play { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
 .player-panel { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 260px; }
 .src-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
 .src-tab[aria-pressed="true"], .src-connect[aria-pressed="true"] { background: color-mix(in srgb, var(--blue-line) 18%, var(--surface)); border-color: var(--blue-line); }
@@ -1989,7 +1997,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .eis-music .transport { box-shadow: none; border: 0; padding: 0; background: transparent; grid-template-columns: minmax(0, 1fr); }
 .eis-music .tp-buttons { justify-content: space-between; gap: 8px; }
 .eis-music .tp-btn { width: auto; flex: 1 1 0; min-width: 0; max-width: 72px; }
-.eis-music .tp-play { flex: 0 0 72px; max-width: none; }
+.eis-music .tp-play { flex: 0 0 72px; max-width: none; height: 72px; min-height: 72px; }   /* round (#168): 72 x 72, not 72 x 92 */
 @media (max-width: 400px) { .eis-music { padding-inline: 6px; } }   /* 360 px phones: five buttons and four 8 px gaps, each at least 55 px wide */
 .eis-horn .g-horn { width: 100%; min-height: 88px; flex-direction: row; }
 .eis-light .master-switch { padding: 4px 10px; }
@@ -2191,6 +2199,8 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .horelay-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .horelay-short { display: none; }
 @media (max-width: 1100px) { .horelay-text { display: none; } .horelay-short { display: inline; } }
+.app.relay-short .horelay-text { display: none; }
+.app.relay-short .horelay-short { display: inline; }
 /* the relay chip gives way first, never below its dot and "HO" (62 px on a phone, see above) */
 .tab-status > .horelay-status { flex-shrink: 8; min-width: 66px; max-width: min(20vw, 300px); }
 /* a phone in portrait: the status area is a row of its own under the tabs (above), the relay chip is in it */
@@ -2254,33 +2264,34 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .vol-btn-pct { font-variant-numeric: tabular-nums; }
 .vol-pop { position: fixed; z-index: 40; padding: 8px 12px; border-radius: var(--radius-button); background: var(--surface); border: 2px solid var(--boards); box-shadow: var(--shadow-3); }
 .vol-pop[hidden] { display: none; }
-#tabbar .hall-btn { min-width: var(--tap-crit); min-height: var(--tap-crit); padding: 2px 8px; gap: 0; justify-content: center; position: relative; overflow: hidden; color: var(--ink-muted); }
-/* the hall light: an LED strip along the bottom of the button; dark and dim when off, lit with a glow when on (issue #105) */
-#tabbar .hall-btn::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 7px; height: 4px; border-radius: 2px; background: var(--border-soft); }
+#tabbar .hall-btn { flex-direction: column; padding: 2px 8px; gap: 0; justify-content: center; position: relative; overflow: hidden; color: var(--ink-muted); }
+/* the hall light: the icon is an LED strip at the top with light shining down (#168); the strip is dark and dim when off, lit with a glow when on (issue #105).
+   The icon is the only thing in the button, so it is centred (#163) */
 #tabbar .hall-btn.is-on { background: var(--boards-yellow); color: var(--on-boards-yellow); border-color: var(--boards-yellow);
   box-shadow: 0 0 16px 3px color-mix(in srgb, var(--boards-yellow) 60%, transparent), inset 0 0 10px #ffffff66; }
-#tabbar .hall-btn.is-on::after { background: #fffbe6; box-shadow: 0 0 8px 2px #fffbe6, 0 0 14px 4px var(--boards-yellow); }
+.hall-btn .hall-strip { fill: color-mix(in srgb, currentColor 35%, transparent); }
+.hall-btn.is-on .hall-strip { fill: #fffbe6; stroke: #fffbe6; filter: drop-shadow(0 0 2px #fffbe6) drop-shadow(0 0 4px var(--boards-yellow)); }
 #tabbar .hall-btn.is-on .icon { filter: drop-shadow(0 0 3px #ffffffaa); }
 #tabbar .hall-btn:not(.is-on) .icon { opacity: 0.8; }
 /* play/pause and shutdown: icon-only action buttons of the bar */
-#tabbar .tb-play, #tabbar .shutdown-btn { min-width: var(--tap-crit); min-height: var(--tap-crit); padding: 2px 8px; }
+#tabbar .tb-play, #tabbar .shutdown-btn { padding: 2px 8px; }
 #tabbar .tb-play[hidden], #tabbar .shutdown-btn[hidden] { display: none; }
 /* play is green (it would PLAY), pause is red (it would STOP): the panel's own ok and goal-red tokens with their on-colours, which carry the contrast in every theme */
 #tabbar .tb-play { background: var(--ok); color: var(--on-ok); border-color: var(--ok); }
 #tabbar .tb-play.is-pause { background: var(--goal-red); color: var(--on-goal-red); border-color: var(--goal-red); }
-/* every button of the bar has the same size (--tb-btn): HUPE is no bigger than the volume button (owner decision 2026-11-27, issue #105); it stays apart by its blue edge, tint and label */
-#tabbar { --tb-btn: var(--tap-crit); }
+/* every button of the bar has the same size (--tb-btn): HUPE is no bigger than the volume button (owner decision 2026-11-27, issue #105); it stays apart by its blue edge, tint and label.
+   60 px (10 mm on the panel), not the 70 px of the keys on the pages: the bar keeps its height and the buttons get 8 px of air (#163) */
+#tabbar { --tb-btn: 60px; }
 #tabbar .vol-btn, #tabbar .hall-btn, #tabbar .tb-play, #tabbar .shutdown-btn, #tabbar .g-horn-top { width: var(--tb-btn); min-width: var(--tb-btn); min-height: var(--tb-btn); }
 #tabbar .shutdown-btn { color: var(--ink-muted); }
 #tabbar .hall-btn .hall-btn-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #tabbar .g-horn-top { flex-direction: column; gap: 2px; padding: 2px 10px; font: 900 0.8rem / 1 var(--font-display); letter-spacing: 0.04em; }
-#tabbar .g-horn-top:focus-visible { outline-offset: -6px; }   /* HUPE fills the bar's height: an outside ring would be cut at the window edge */
+#tabbar .g-horn-top:focus-visible { outline-offset: -6px; }
 @media (max-height: 560px), (max-width: 900px) {
   #tabbar { --tb-btn: var(--tap-min); }
   #tabbar .g-horn-top { padding: 2px 6px; }   /* HUPE is as big as the other buttons; the label goes */
   #tabbar .g-horn-top span:not(.icon) { display: none; }
   .vol-btn, #tabbar .hall-btn, #tabbar .tb-play, #tabbar .shutdown-btn { padding: 2px 6px; }
-  #tabbar .hall-btn::after { left: 9px; right: 9px; bottom: 5px; }
 }
 /* 800x480: the top bar is 72 px for HUPE (70 px), 8 px more than before #52. The pages give them back from boxes that are not
    controls, so every game-critical control keeps its full 70 px without scrolling (tests/layout_audit.mjs, CRIT_FULL):
@@ -2313,8 +2324,14 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .hold-btn { position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; }
 .hold-btn .hold-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--goal-red); opacity: 0.9; pointer-events: none; }
 .hold-btn.holding .hold-fill { width: 100%; transition: width 1.5s linear; }
-.hold-btn .hold-text { position: relative; }
-.dialog-shutdown .dialog-actions > .btn { flex: 1 1 180px; }
+.btn-restart .hold-fill { background: color-mix(in srgb, var(--blue-line) 45%, var(--surface)); }   /* the label stays readable on the filled and on the empty part */
+.hold-btn .icon { position: relative; }
+.hold-btn .hold-text { position: relative; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.hold-btn .hold-hint { font: 700 1rem / 1.2 var(--font-body); }
+/* "Neu starten" beside "Herunterfahren" (#163), one under the other where the dialog is narrow */
+.dialog-shutdown { width: min(620px, 96vw); }
+.hold-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: var(--gap); margin-top: var(--gap); }
+.hold-row .hold-btn { min-height: max(var(--ctl), 84px); gap: 12px; justify-content: flex-start; }
 .shutdown-warn { font-weight: 700; }
 .shutdown-screen { position: fixed; inset: 0; z-index: 2000;   /* above the screensaver (1000) and every dialog */ display: grid; place-items: center; padding: 4vmin; background: #000; color: #fff; text-align: center; }
 .shutdown-box { display: flex; flex-direction: column; align-items: center; gap: 2vmin; max-width: 40rem; }
@@ -2323,8 +2340,24 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 
 /* ---- Training (#110): minute quick picks on the mode card, "Dauer und Hupe" button on the Spiel page ---- */
 .training-cell { flex-direction: column; gap: 8px; }
-.training-minutes { display: flex; gap: 8px; flex: none; }
-.training-min { flex: 1 1 0; min-width: 0; min-height: var(--tap-crit, 56px); font-weight: 800; }
+.training-minutes { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }   /* a narrow card (800x480, phones): the own time goes to a second row, no button under 55 px */
+.training-min, .training-own { flex: 1 1 var(--tap-min); min-width: var(--tap-min); min-height: var(--tap-crit, 56px); font-weight: 800; padding-inline: 4px; }
+/* 800x480: the card is 256 px wide, five buttons of 55 px do not fit one row and a second row makes every tile of the page taller. The own
+   time sits in the tile beside its lines instead (the lines are short), so the page is as high as before and no button is under 55 px */
+.training-cell { container-type: inline-size; }
+@media (max-height: 560px) {
+  @container (max-width: 306px) {
+    .training-own { position: absolute; right: 12px; bottom: calc(var(--tap-crit, 56px) + 8px + 10px); flex: none; width: var(--tap-min); min-width: var(--tap-min); height: var(--tap-min); min-height: var(--tap-min); padding: 0; }
+  }
+}
+/* both training dialogs (#163): the typical durations, then the duration in steps of 1 and 5 minutes, then the horn interval */
+.train-fields { display: grid; gap: var(--gap); }
+.train-fields .train-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.train-fields .stepper-btn { min-width: 0; min-height: var(--tap-crit); }
+.train-fields .stepper-row { grid-template-columns: var(--tap-crit) minmax(3.5em, 1fr) var(--tap-crit); }
+.train-fields .stepper-row.has-big { grid-template-columns: repeat(2, minmax(var(--tap-min), var(--tap-crit))) minmax(2em, 1fr) repeat(2, minmax(var(--tap-min), var(--tap-crit))); }   /* the keys give up to 15 px each on a 360 px phone: the row was 14 px wider than the dialog */
+.dialog-train { width: min(560px, 96vw); }
+.dialog-train-own .dialog-actions > .btn-primary { flex-basis: 250px; }
 .g-center-actions .g-training[hidden] { display: none; }
 .g-center-actions .g-training { font-size: clamp(.9rem, 2.2vh, 1.15rem); }
 @media (max-height: 520px) { .g-center-actions .g-training { font-size: 0.85rem; } }
@@ -2442,6 +2475,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
   #app input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), #app select, #app textarea, #dialog-root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), #dialog-root select, #dialog-root textarea { font-size: max(16px, 1rem); }
   .page-sound .tp-buttons, .page-disco .tp-buttons { gap: var(--tap-gap); }
   .page-sound .tp-btn, .page-disco .tp-btn { width: auto; flex: 1 1 0; min-width: var(--tap-min); max-width: 72px; }
+  .page-sound .tp-play, .page-disco .tp-play, .page-disco .disco-left .tp-play { height: auto; min-height: 0; aspect-ratio: 1; }   /* round at any width the row gives it (#168) */
   .page-sound .pl-picker, .page-disco .pl-picker { min-width: 0; flex: 1 1 0; max-width: 100%; }
   .page-sound .src-group .pl-picker, .page-disco .src-group .pl-picker { min-width: 0; }
   .page-mode .stepper-row { grid-template-columns: var(--tap-min) minmax(0, 1fr) var(--tap-min); gap: 4px; }
@@ -2476,6 +2510,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 @media (max-width: 600px) and (orientation: portrait) {
   .page-sound .tp-buttons, .page-disco .tp-buttons { display: grid; grid-template-columns: repeat(3, minmax(var(--tap-crit), 1fr)); }
   .page-sound .tp-btn, .page-disco .tp-btn { min-width: var(--tap-crit); max-width: none; height: 72px; }
+  .page-sound .tp-play, .page-disco .tp-play { width: 72px; min-width: 72px; max-width: 72px; height: 72px; justify-self: center; }   /* round (#168), not 111 x 72 */
   .page-disco .disco-leave { min-height: var(--tap-crit); }
   .view .page-game:not(.page-shootout) .g-score-row { grid-template-columns: var(--tap-crit) minmax(0, 1fr); }
   .view .page-game:not(.page-shootout) .g-score-btn { min-width: var(--tap-crit); }
@@ -2484,7 +2519,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 /* modal dialog close X (core.js openDialog): a full 56 px touch target, a heavy glyph and a visible frame (issue #106) */
 .dialog-x { min-width: 56px; width: 56px; min-height: 56px; height: 56px; padding: 0; font-size: 2rem; font-weight: 800; line-height: 1; color: var(--ink); background: var(--surface); border: 2px solid var(--ink-muted); }
 .page-start .page-head { min-height: 0; }
-.light-cue-row .hall-btn { flex-direction: column; justify-content: center; gap: 8px; min-height: 130px; font-size: 1.25rem; text-align: center; padding: 4px 16px; }
+.light-hallcard .hall-btn { flex-direction: column; justify-content: center; gap: 6px; min-height: var(--tap-crit); font-size: 1.1rem; text-align: center; padding: 4px 16px; }
 
 /* ---- Spiel view redesign (issue #112) -------------------------------------------------------------------------------------
    Action row: Drittel beenden | Alle Strafen | Verlauf | Spielmodus (or Training): fixed places, nothing shifts when one is pressed.

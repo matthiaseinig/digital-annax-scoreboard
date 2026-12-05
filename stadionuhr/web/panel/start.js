@@ -7,7 +7,7 @@ import {soundCall} from './sound.js';
 import {masterSwitch} from './light.js';
 import {confirmEndTest, testKind} from './testgame.js';
 import {shutdownButton} from './shutdown.js';
-import {QUICK_MINUTES} from './trainingmode.js';
+import {ownTimeDialog, QUICK_MINUTES} from './trainingmode.js';
 
 const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
 const FRIENDLY = ['FRIENDLY', 'FRIENDLY_SHORT'];
@@ -260,17 +260,25 @@ export default {
       if (fr.length) tiles.push(tile('', t('start.tileFriendly'), h('ul.tile-desc', groupedLines(fr)), () => (fr.length > 1 ? chooser(t('start.tileFriendly'), fr) : applyPreset(fr[0]))));
       if (by.HOBBY_2X30) tiles.push(tile('', presetLabel(by.HOBBY_2X30), lineList(presetLines(by.HOBBY_2X30)), () => applyPreset(by.HOBBY_2X30)));
       if (by.TRAINING) {
-        // #110: "1 Spielabschnitt" and the typical durations to pick; the duration also changes later on the Spiel page
+        // #110: "1 Spielabschnitt" and the typical durations to pick, #163: any other time; the duration also changes later on the Spiel page
         const tp = by.TRAINING;
-        const startTraining = async minutes => {
-          if (!(await applyPreset(tp))) return;
-          if (minutes !== Math.round(tp.period_minutes)) { try { setState(await api('/api/settings', {period_minutes: minutes}, {quiet: true})); } catch { toast(t('train.notApplied', {minutes}), 'bad'); } }
+        // the mode first, then what differs from its defaults; a value that was not taken is named, the training has started anyway
+        const startTraining = async (minutes, interval = tp.shift_interval_s) => {
+          if (!(await applyPreset(tp))) return false;
+          const missed = [];
+          const set = async (path, body, text) => { try { setState(await api(path, body, {quiet: true})); } catch { missed.push(text); } };
+          if (minutes !== Math.round(tp.period_minutes)) await set('/api/settings', {period_minutes: minutes}, t('train.notApplied', {minutes}));
+          if (interval !== tp.shift_interval_s) await set('/api/horns', {shift_interval_s: interval}, t('train.notAppliedHorn', {sec: interval}));
+          if (missed.length) toast(missed.join(' '), 'bad');
+          return true;
         };
+        const own = h('button.btn.training-own', {'aria-label': t('train.own'), title: t('train.own'),
+          onclick: () => ownTimeDialog({minutes: Math.round(tp.period_minutes), interval: tp.shift_interval_s, onStart: startTraining})}, icon('stopwatch', 30));
         const lines = presetLines(tp).map((l, i) => (i === 0 ? t('train.periodLine') : l));
         tiles.push(h('div.tile-cell.training-cell',
           tile('', t('start.tileTraining'), lineList(lines), () => startTraining(Math.round(tp.period_minutes))),
           h('div.training-minutes', {role: 'group', 'aria-label': t('train.quickMinutes')},
-            ...QUICK_MINUTES.map(m => h('button.btn.training-min', {onclick: () => startTraining(m)}, t('train.pickMinutes', {minutes: m}))))));
+            ...QUICK_MINUTES.map(m => h('button.btn.training-min', {onclick: () => startTraining(m)}, t('train.pickMinutes', {minutes: m}))), own)));
       }
       custom.forEach(p => tiles.push(tile('.tile-custom', p.label, lineList(presetLines(p)), () => applyPreset(p))));
       tiles.push(discoTile());

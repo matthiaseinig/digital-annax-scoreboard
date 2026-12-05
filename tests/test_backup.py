@@ -262,6 +262,10 @@ BAD_CONFIGS = [
     ("custom preset key mismatch", lambda cfg: cfg["custom_presets"]["CUSTOM_HOBBY"].update(key="CUSTOM_OTHER")),
     ("custom preset bad key", lambda cfg: cfg["custom_presets"].update(
         {"DEB_SENIOR": {**cfg["custom_presets"]["CUSTOM_HOBBY"], "key": "DEB_SENIOR"}})),
+    ("custom preset horns string bool", lambda cfg: cfg["custom_presets"]["CUSTOM_HOBBY"].update(horns={"period_end": "false"})),
+    ("custom preset horns extra", lambda cfg: cfg["custom_presets"]["CUSTOM_HOBBY"].update(horns={"shift_enabled": True})),
+    ("custom preset shift_horn string bool", lambda cfg: cfg["custom_presets"]["CUSTOM_HOBBY"].update(shift_horn="false")),
+    ("custom preset count_down string bool", lambda cfg: cfg["custom_presets"]["CUSTOM_HOBBY"].update(count_down="false")),
     ("idle clock not a bool", lambda cfg: cfg.update(idle_clock="yes")),
     ("tx_on_start not a bool", lambda cfg: cfg.update(tx_on_start="true")),
     ("default preset unknown", lambda cfg: cfg.update(default_preset="NOPE")),
@@ -300,6 +304,19 @@ def test_restore_refuses_invalid_config_before_anything_changes(rig, what, chang
     assert "config.json" in r.json()["detail"]["message"]
     assert (data / "config.json").read_bytes() == before
     assert not (data / "backups").exists()                              # not even the automatic backup ran
+
+
+def test_restore_writes_the_validated_custom_presets_not_the_raw_dict(rig):
+    c, _, _, _, data, _ = rig
+    files = unzip(c.get("/api/backup").content)
+    cfg = json.loads(files["config.json"])
+    cfg["custom_presets"]["CUSTOM_HOBBY"]["horns"] = {"period_end": False}       # partial: the rest takes the defaults
+    cfg["custom_presets"]["CUSTOM_PLAIN"] = {**cfg["custom_presets"]["CUSTOM_HOBBY"], "key": "CUSTOM_PLAIN", "horns": None}
+    files["config.json"] = json.dumps(cfg).encode()
+    restore(c, make_zip(files)).raise_for_status()
+    stored = json.loads((data / "config.json").read_text())["custom_presets"]
+    assert stored["CUSTOM_HOBBY"]["horns"] == {"period_end": False, "intermission_end": True, "timeout_end": True}
+    assert "horns" not in stored["CUSTOM_PLAIN"]                                  # no horns: null for an older build to trip over
 
 
 def test_restore_accepts_a_default_preset_from_the_bundle(rig):

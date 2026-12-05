@@ -130,7 +130,7 @@ export const lightAdminPage = adminOnly({
       const move = (i, d) => { const l = scenes.slice(); [l[i], l[i + d]] = [l[i + d], l[i]]; save(l); };
       const rows = scenes.map((sc, i) => {
         const b = sceneButton(sc, st.buttons);
-        const name = h('input.text-input', {type: 'text', maxlength: 40, value: sc.label, 'aria-label': t('light.sceneName')});
+        const name = h('input.text-input', {type: 'text', maxlength: 40, value: sc.label, 'aria-label': t('light.sceneName'), 'data-autosave': true});
         name.addEventListener('change', () => {
           const label = name.value.trim();
           if (!label) { name.value = sc.label; return; }
@@ -170,7 +170,7 @@ export const lightAdminPage = adminOnly({
     function entranceCard() {
       const en = cfg.entrance || {};
       const list = h('datalist', {id: 'entrance-songs'}, songs.map(x => h('option', {value: x})));
-      const song = h('input.text-input', {type: 'text', maxlength: 80, value: en.song || '', list: 'entrance-songs', 'aria-label': t('light.entranceSong')});
+      const song = h('input.text-input', {type: 'text', maxlength: 80, value: en.song || '', list: 'entrance-songs', 'aria-label': t('light.entranceSong'), 'data-autosave': true});
       song.addEventListener('change', () => { const v = song.value.trim(); if (v) saveCfg({entrance: {song: v}}); else song.value = en.song || ''; });
       const scene = h('select.text-input', {'aria-label': t('light.entranceScene')});
       const labels = (cfg.scenes || []).map(x => x.label);

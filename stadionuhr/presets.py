@@ -26,9 +26,13 @@ class Preset:
     shift_interval_s: int = 60
     count_down: bool = False
     overtime_minutes: float = 5       # default overtime length, 0 = none stated (operator sets minutes)
+    horns: dict | None = None         # custom modes only: {"period_end", "intermission_end", "timeout_end"} switches, None = leave as they are
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        if d["horns"] is None:        # the built-in modes and old custom modes have none
+            del d["horns"]
+        return d
 
 
 PRESETS: dict[str, Preset] = {p.key: p for p in [

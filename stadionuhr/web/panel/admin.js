@@ -397,7 +397,10 @@ function healthCard() {
       if (!rows.length) rows.push(['ok', t('health.powerOk')]);
     }
     if (d.idle_clock === true && d.clock_synced === false) rows.push(['warn', t('health.clockUnsynced')]);
-    warns.replaceChildren(...rows.map(([k, text]) => h('p.health-warn.hw-' + k, text)));
+    // the kiosk and splash setup the in-app update does not apply (stadionuhr/setupcheck.py, #168): what is old and the command to run
+    const setupOld = (d.setup?.items || []).filter(i => i.outdated).map(i =>
+      h('div.health-warn.hw-warn.health-setup', h('span', t('health.setupOld', {part: t('health.setup.' + i.name), installed: i.installed, required: i.required})), h('code.health-cmd', i.command)));
+    warns.replaceChildren(...rows.map(([k, text]) => h('p.health-warn.hw-' + k, text)), ...setupOld);
     info.replaceChildren(
       ...(d.load ? kv(t('health.load'), d.load.map(x => x.toFixed(2)).join(' / ')) : []),
       ...(d.memory ? kv(t('health.memory'), `${fmtMb(d.memory.available_mb)} / ${fmtMb(d.memory.total_mb)}`) : []),
@@ -469,7 +472,6 @@ export const systemPage = adminOnly({
             h('button.btn.btn-large', {onclick: lock}, icon('lock'), h('span', t('admin.lock')))),
           h('h2.mt', t('system.more')),
           h('div.button-col',
-            h('button.btn.btn-large', {disabled: true}, h('span', t('system.hockeyOnline')), h('small.badge', t('system.phase2'))),
             h('button.btn.btn-large', {disabled: true}, icon('download'), h('span', t('system.exportAll')), h('small.badge', t('system.notYet'))))),
         health.el, logoCard(), eisplanCard().el, venueCard().el, credentialsCard(changePin), hdKeyCard().el)));
     (async () => {
@@ -708,8 +710,8 @@ function updateCard() {
     render();
     if (installing) startPolling();
   };
-  // While the installer runs, the server restarts: requests fail for a while. Keep asking quietly and reload the
-  // panel when the new version answers, so the new JavaScript is used.
+  // While the installer runs, the server restarts: requests fail for a while. Keep asking quietly. The new JavaScript comes with the
+  // reload every open page does by itself when the server runs another build (build-watch.js).
   const startPolling = () => {
     if (poll) return;
     installing = true; render();
@@ -718,7 +720,8 @@ function updateCard() {
       if (!st) return;   // server restarting
       if (!st.installing && st.result && st.result.state !== 'running') {
         clearInterval(poll); poll = null; installing = false;
-        if (st.result.state === 'ok') { toast(t('update.result.ok')); setTimeout(() => location.reload(), 1500); } else { await refreshCheck(); }
+        if (st.result.state === 'ok') toast(t('update.result.ok'));
+        await refreshCheck();
         render();
       }
     }, 2000);

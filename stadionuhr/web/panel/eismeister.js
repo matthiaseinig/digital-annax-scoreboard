@@ -59,6 +59,9 @@ function statusLine() {
   }};
 }
 
+/** The back button of a full page (like Admin and Start): to Start (#168). */
+const backBtn = () => h('button.btn.eis-back', {type: 'button', onclick: () => ui.navigate('#start'), 'aria-label': t('common.back'), title: t('common.back')}, icon('back'));
+
 export default {
   async mount(view) {
     const status = statusLine();
@@ -68,7 +71,7 @@ export default {
     if (!operator) {   // unpaired: look, don't touch (every control here would answer 401)
       const np = h('p.eis-np');
       const page = h('div.page.page-scroll.page-eis.eis-viewer',
-        h('header.page-head', h('h1', t('eis.title'))),
+        h('header.page-head', backBtn(), h('h1', t('eis.title'))),
         status.el,
         h('section.card.eis-now', h('h2', icon('music', 24), h('span', t('eis.music'))), np),
         h('section.card.eis-pair', h('h2', icon('qr', 24), h('span', t('eis.pairTitle'))), h('p', t('eis.pairHint')), h('p.muted.small', t('eis.pairHint2'))),
@@ -95,7 +98,7 @@ export default {
     const warn = h('div.disco-warn', {hidden: true, role: 'status'}, icon('clock', 24), h('span', t('disco.noTime')));
 
     view.append(h('div.page.page-scroll.page-eis',
-      h('header.page-head', h('h1', t('eis.title'))),
+      h('header.page-head', backBtn(), h('h1', t('eis.title'))),
       h('div.eis-cols',
         h('div.eis-col.eis-left',
           status.el, warn,

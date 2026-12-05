@@ -32,6 +32,8 @@
 # KIOSK_DESTDIR (tests): stands in for / for the Chromium policy file, which is then written without sudo.
 # KIOSK_PYTHON, KIOSK_RSVG (tests): the python3 and the rsvg-convert that the dependency check asks about.
 # KIOSK_DATA_DIR (tests): the app's data folder (default: data/ in this repository, like the service).
+# Setup version (issue #168): the in-app update never runs this script, so when it finishes it writes deploy/kiosk.version (the
+# number in the release) to $DATA_DIR/setup-kiosk.version; Admin > System tells when that is older than the release's.
 set -euo pipefail
 
 URL="${URL:-http://localhost:8080/panel}"
@@ -69,6 +71,7 @@ set_block() { # file text
 KIOSK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$KIOSK_DIR/.." && pwd)"
 DATA_DIR="${KIOSK_DATA_DIR:-$REPO/data}"
+SETUP_MARKER="$DATA_DIR/setup-kiosk.version"
 CONFIG_JSON="$DATA_DIR/config.json"
 DEFAULT_LOGO="$REPO/stadionuhr/web/panel/default-logo.png"
 # The loading page and its logo (deploy/splash.sh refreshes the logo here for every kiosk user it finds).
@@ -93,7 +96,7 @@ if [ "${1:-}" = "--remove" ]; then
   [ -f "$LABWC_ENV" ] && set_block "$LABWC_ENV" ""
   rm -rf "$CURSOR_DIR"
   rmdir "$HOME/.icons" 2>/dev/null || true
-  rm -f "$LAUNCHER" "$NO_DESKTOP"
+  rm -f "$LAUNCHER" "$NO_DESKTOP" "$SETUP_MARKER"
   rm -rf "$PAGE_DIR"
   rmdir "$(dirname "$PAGE_DIR")" 2>/dev/null || true
   if [ -e "$POLICY" ]; then as_root rm -f "$POLICY" || echo "Could not remove $POLICY (no sudo): delete it by hand."; fi
@@ -300,6 +303,11 @@ fi
 # No screen blanking (writes the setting that the Bookworm desktop reads).
 if command -v raspi-config >/dev/null 2>&1; then
   sudo raspi-config nonint do_blanking 1 || true
+fi
+
+# The setup version of this run, for Admin > System (a failure to write it only means that the notice stays).
+if mkdir -p "$DATA_DIR" 2>/dev/null && cp "$KIOSK_DIR/kiosk.version" "$SETUP_MARKER" 2>/dev/null; then :; else
+  echo "Could not write $SETUP_MARKER: Admin > System may keep saying that the kiosk setup is old."
 fi
 
 echo "Kiosk installed. After the next login Chromium shows the loading page at once, then $URL. Reboot to try it: sudo reboot"

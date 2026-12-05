@@ -6,7 +6,7 @@
 The ZIP holds ``manifest.json`` (format, version, created, flags, size and sha256 of every member) and only members
 from a fixed list (``MEMBER_RE``): ``config.json`` (secret sections left out unless asked for), ``soundboard.json``
 (tiles, playlists, event bindings, as the sound process returns it), ``sound-settings.json`` (output device, duck
-level, stoppage delay, volume), ``lights-settings.json`` and ``lights-owned.json``, ``teams.json``, ``crests/*``,
+level, stoppage delay, volume), ``music-sync.json`` (the ids the music sync made, so it still knows its own after a restore), ``lights-settings.json`` and ``lights-owned.json``, ``teams.json``, ``crests/*``,
 ``logo.png``/``logo.svg`` and, with ``media=1``, ``sounds/index.json`` plus the audio files.
 
 Secret sections of config.json are exactly the top-level sections listed in ``SECRET_TOP`` (the admin PIN hash, the
@@ -82,17 +82,17 @@ SECRET_TOP = frozenset({"pin", "api_tokens", "devices", "override", "eismeister_
 SHELLY_SECRET = "shelly_pass"     # the hall light relay's password (lights/shelly.py SECRET_KEY)
 # not secret, but security relevant (the host of the pairing link): applied only by a restore from the admin area
 SESSION_TOP = frozenset({"public_url"})
-JSON_MEMBERS = ("config.json", "soundboard.json", "sound-settings.json", "lights-settings.json", "lights-owned.json",
+JSON_MEMBERS = ("config.json", "soundboard.json", "sound-settings.json", "music-sync.json", "lights-settings.json", "lights-owned.json",
                 "teams.json", "sounds/index.json")
 # always used with fullmatch: ``$`` alone would accept a trailing newline ("crests/<id>.png\n" skips the image check)
-MEMBER_RE = re.compile(r"(manifest\.json|config\.json|soundboard\.json|sound-settings\.json|lights-settings\.json|"
+MEMBER_RE = re.compile(r"(manifest\.json|config\.json|soundboard\.json|sound-settings\.json|music-sync\.json|lights-settings\.json|"
                        r"lights-owned\.json|teams\.json|logo\.(png|svg)|crests/[0-9a-f]{16}\.(png|svg)|sounds/index\.json|"
                        r"sounds/[0-9a-f]{32}\.(mp3|ogg|wav|m4a|flac))")
 # what a damaged or unsupported ZIP member raises while it is read (bad CRC, encrypted, unknown compression, a local
 # header name that differs from the directory, truncated data)
 ZIP_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, NotImplementedError, EOFError, OSError,
               ValueError, zlib.error)
-STORES = ("media", "soundboard", "sound_settings", "lights", "teams", "crests", "logo", "config")
+STORES = ("media", "soundboard", "music_sync", "sound_settings", "lights", "teams", "crests", "logo", "config")
 
 
 class BundleError(Exception):
@@ -166,6 +166,8 @@ class Backup:
             st = self.ask("settings")
             out["sound-settings.json"] = _dumps({k: st.get(k) for k in ("output_device", "duck_level",
                                                                         "stoppage_delay_s", "volume")})
+            rec = self.ask("sync_record")
+            out["music-sync.json"] = _dumps({k: rec.get(k, []) for k in ("v", "tiles", "playlists", "sounds")})
         if self.lights is not None:
             out["lights-settings.json"] = _dumps(self.lights.settings.get())
             out["lights-owned.json"] = _dumps({"owned": self.lights.settings.owned()})
@@ -359,6 +361,13 @@ class Bundle:
             b = j["soundboard.json"]
             need(isinstance(b, dict) and isinstance(b.get("tiles"), list) and isinstance(b.get("playlists", []), list)
                  and isinstance(b.get("events", {}), dict), "soundboard.json")
+        if "music-sync.json" in j:
+            from .sound.board import normalize_sync_record
+            from .sound.errors import SoundError
+            try:
+                normalize_sync_record(j["music-sync.json"])
+            except SoundError as e:
+                raise BundleError("music-sync.json has the wrong shape") from e
         if "sound-settings.json" in j:
             s = j["sound-settings.json"]
             need(isinstance(s, dict), "sound-settings.json")
@@ -403,6 +412,9 @@ def _config_model():
 
     class StoredPreset(CustomPreset):
         key: str = Field(pattern=r"^CUSTOM_[A-Z0-9_]{1,40}$")
+        running_time: StrictBool = False        # a string "false" would be stored and read back as true
+        shift_horn: StrictBool = False
+        count_down: StrictBool = False
 
     class TeamCfg(Strict):
         name: str = Field("", max_length=teams_mod.NAME_MAX)
@@ -501,6 +513,22 @@ def _config_model():
         hockeydata_key: Annotated[str, Field(pattern=hdkey.KEY_RE)] = None   # type: ignore[assignment]  # old name of hd_key
 
     return RestoreConfig
+
+
+def normalized_custom_presets(cfg: dict) -> dict:
+    """The custom presets of a validated config.json as the validated model holds them (what the route would have stored), so a restore
+    writes these values and not the raw dict of the bundle. A mode without horns has no ``horns`` key."""
+    model = _config_model().model_validate(cfg)
+    out = {}
+    for key, p in (model.custom_presets or {}).items():
+        d = dict(cfg["custom_presets"][key])                  # the numbers keep the form they were written in
+        d.update({f: getattr(p, f) for f in ("running_time", "shift_horn", "count_down")})
+        if p.horns is None:
+            d.pop("horns", None)
+        else:
+            d["horns"] = p.horns.model_dump()
+        out[key] = d
+    return out
 
 
 def validate_config(cfg: dict) -> None:
@@ -603,7 +631,7 @@ class Restorer:
         self.shelly_cleared: tuple[str | None, int, str] | None = None   # (host, gen, password) before apply_lights
 
     def run(self) -> None:
-        steps = (("media", self.apply_media), ("soundboard", self.apply_soundboard),
+        steps = (("media", self.apply_media), ("soundboard", self.apply_soundboard), ("music_sync", self.apply_music_sync),
                  ("sound_settings", self.apply_sound_settings), ("lights", self.apply_lights),
                  ("teams", self.apply_teams), ("crests", self.apply_crests), ("logo", self.apply_logo),
                  ("config", self.apply_config))
@@ -685,6 +713,22 @@ class Restorer:
         before = content(self.b.ask("board"))
         self.b.ask("put_board", None, json.dumps(board).encode(), (), 10.0)
         self.changed["soundboard"] = content(self.b.ask("board")) != before
+
+    def apply_music_sync(self) -> None:
+        """The ids the music sync made. They follow the board: a bundle with a soundboard but without this member (made
+        before it existed) leaves the device owning nothing, so a stale record can never name the owner's content in the
+        restored board. Sound ids are mapped to the ids the restore gave the audio files."""
+        if "soundboard.json" not in self.bundle.json and "music-sync.json" not in self.bundle.json:
+            return
+        if self.b.sound is None:
+            self.report["skipped"]["music-sync.json"] = "no sound process"
+            return
+        rec = self.bundle.json.get("music-sync.json") or {}
+        body = {"v": 1, "tiles": list(rec.get("tiles", [])), "playlists": list(rec.get("playlists", [])),
+                "sounds": [self.remap.get(i, i) for i in rec.get("sounds", [])]}
+        before = {k: self.b.ask("sync_record").get(k) for k in ("tiles", "playlists", "sounds")}
+        self.b.ask("put_sync_record", {"force": True}, json.dumps(body).encode(), (), 10.0)
+        self.changed["music_sync"] = {k: body[k] for k in before} != before
 
     def apply_sound_settings(self) -> None:
         s = self.bundle.json.get("sound-settings.json")
@@ -828,6 +872,8 @@ class Restorer:
             out = {k: v for k, v in new.items() if k not in keep and k != "tx_on_start"}   # older bundles: ignored
             out.update({k: v for k, v in cur.items() if k in keep})
             out = migrate_hd_key(out)          # an older bundle's "hockeydata_key" lands as "hd_key"
+            if out.get("custom_presets"):
+                out["custom_presets"] = normalized_custom_presets(new)
             if "pin" not in out:
                 out["pin"] = cur["pin"]
             changed_keys.extend(sorted(k for k in set(cur) | set(out) if cur.get(k) != out.get(k)))

@@ -46,6 +46,22 @@ All writes are atomic (temp file, fsync, rename).
 | `music_bed` | What an effect does to the music: `pause` (music pauses, then continues), `duck` (quieter, level = `duck_level`), `none` |
 | `stop_at_faceoff` | fades out when the game clock starts |
 
+## Limits of the board
+
+| Limit | Value | Why it is safe |
+|---|---|---|
+| tiles | 1000 | one song in several playlists needs one tile per playlist (each with its own start point); about 550 tiles carry 250 songs |
+| playlists | 100 | 20 for trainers, the 16 of the music sync, the app's own lists and at least 20 for hand-made ones; trainers keep 20 free for the operators |
+| entries in one playlist | 500 | the Eisdisco list can carry every song of the library |
+| board JSON | 2 MB | checked on every write and restore; it is the only bound on the entries of all playlists together (there is no separate cap, so every board the earlier versions accepted still loads); 557 tiles and 16 playlists are 270 KB |
+| library | 1000 sounds, 50 MB each | unchanged; the library index grows by one SHA-256 (64 characters) per sound |
+
+The board lives in memory and is checked in linear time (about 2 ms for 1000 tiles). The rotation state holds at most one id list
+per playlist (below 200 KB for 15 full lists). Every board write keeps the previous file in `<data>/backups` (the last 20, so at
+most about 40 MB at the worst case, in practice 5 MB). The admin pages Kacheln and Playlisten render 557 tiles in about 0.3 s on a desktop
+browser (12,000 elements on the playlist page, because each playlist offers every tile to add). The sound process
+exchanges the board as one frame of at most 4 MB (requests) and 32 MB (answers); nothing else carries the tile list.
+
 ## Playlist and events
 
 ```json
@@ -106,6 +122,11 @@ not the background music (`stoppage`, `intermission`).
 * **A second event song queues up behind the first** (e.g. `game_end` right after the sudden-death goal, a second goal of the same team), at most 2 waiting.
   Exception: a **goal of the other team** cuts it off (the event of the running song belongs to one team, the goal to the other; events without a team such as
   `period_end` are not cut off).
+* **Background music an event song replaces comes back.** If the stoppage music already plays when an event song (goal, penalty,
+  period end, timeout) starts (always the case with `stoppage_delay_s` 0 and a goal entered a few seconds after the clock stopped),
+  the event song replaces it, and the stoppage music follows after the song as long as the clock is still stopped within the period
+  (the faceoff drops it). Music the operator starts meanwhile (tapping a tile, the player's Play, Next or Prev, the phone's
+  Bluetooth controls) takes over: nothing waits behind it, as with Stopp and MUSIK STOPP.
 * Effects (goal horn as an effect) are not affected, they play immediately.
 * At the faceoff, waiting songs with `stop_at_faceoff` are dropped; **Stopp** (music or all) and **MUSIK STOPP** discard everything waiting.
 * What the operator triggers by hand (`play`, `play_event`) plays immediately and replaces as before.
@@ -230,6 +251,7 @@ Numbers that are out of range are rejected by the input with 422 (volume 0 to 1)
 | Call | Response |
 |---|---|
 | `GET /api/sound/backups`, `POST /api/sound/backups/restore` `{"name"}` | the board backups (newest first) and restoring one, see "Backups" |
+| `GET /api/sound/sync-record`, `PUT /api/sound/sync-record` | the ownership record of the music sync (`{v: 1, tiles, playlists, sounds}`: ids of what `stadionuhr-api music sync` made; docs/API.md), kept in `<data>/music-sync.json`; the answer also has `now` (device time) and, while a sync runs, its `lease`; a `PUT` with `lease: {id, ttl_s, hold?}` takes, refreshes (with `hold` only while the caller still holds it, else 409 `lease_lost`) or (ttl 0) gives back the lease, any other write while it is held is 409 `locked`; 422 `bad_record`. An entry in `GET /api/sound/library` without `sha256` and whose file is gone carries `file_missing: true` |
 | `GET /api/sound/notices`, `POST /api/sound/notices/dismiss` | one-time notices (an old binding of an event to Eisdisco was cleared) and dismissing them, see "Own tiles" |
 | `POST /api/sound/library/upload` (multipart, field `files`, several; **operator**) | `{"added": [entry], "rejected": [{"name", "reason"}]}`, status 200 even on partial rejection |
 | `POST /api/sound/library/zip` (multipart, field `file`) | as above; files in the ZIP are checked individually and stored flat (paths in the ZIP are never used) |
@@ -264,7 +286,7 @@ At start the library only reads files that are new in the index or have changed 
 for at most 5 s (the rest at the next start; the hello to the server is due after 15 s) and saves the index every second meanwhile;
 entries with tags but without a stamp (from before this version or from a backup) keep their tags and only get the stamp. USB listings read
 only with `sound/tags.py` (no `mutagen`, no `ffprobe`). Length: `wave` (WAV), MP3 frame headers (`mutagen` MPEGInfo, tag skipped),
-FLAC STREAMINFO, `mutagen` on the copy (OGG, M4A), otherwise `ffprobe`, otherwise `null`. Backups carry `title`, `artist`, `album`, `track`.
+FLAC STREAMINFO, `mutagen` on the copy (OGG, M4A), otherwise `ffprobe`, otherwise `null`. Backups carry `title`, `artist`, `album`, `track`. Every library entry also carries `sha256`, the SHA-256 of the file's content (hex): computed while an upload is stored, for older files in the background after the start (a low-priority thread that reads one file at a time and saves the index every second; the start itself reads nothing for it), dropped when a file changes behind the library's back. The music sync (docs/API.md) recognises songs by it.
 ZIP: at most 300 MB, 200 files, 500 MB unpacked, compression ratio 100 (from 1 MB), no symlinks, no encrypted entries, entries
 with `..` or an absolute path are rejected. Reasons in `rejected[].reason`: `bad_type`, `too_large`, `disk_full`, `library_full`, `unsafe_path`,
 `symlink`, `encrypted`, `zip_bomb`, `bad_zip`, `unreadable`. Whole-ZIP errors: 413 `zip_too_many`, `zip_too_large`, `too_large`; 415 `bad_zip`.

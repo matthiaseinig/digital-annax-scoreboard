@@ -61,16 +61,83 @@ stadionuhr-api event set goal_home tor-heim --auto on
 stadionuhr-api lights get
 stadionuhr-api lights set '{"auto": true, "times": {"celebration_s": 12}}'
 stadionuhr-api presets list
+stadionuhr-api music sync musik.json      # songs, playlists, start points, events from one settings file (below)
+stadionuhr-api music sync musik.json --dry-run   # the same plan, nothing is changed
 stadionuhr-api backup                     # stadionuhr-backup.zip; --media includes all audio files
 stadionuhr-api restore stadionuhr-backup.zip
 stadionuhr-api call GET /api/sound/status # any other endpoint
 ```
 
-Exit code 0 on success, 1 on an HTTP error (`HTTP <code>: <detail>` on stderr), 2 when the URL or token is missing or
-contains characters that are not allowed in a request (fixed message, the value is never printed). The client does not
+Exit code 0 on success, 1 on an HTTP error (`HTTP <code>: <detail>` on stderr), 2 when the URL or token is missing, a settings file is not usable or
+contains characters that are not allowed in a request (fixed message, the value is never printed), 3 when `music sync` refuses to change the device. The client does not
 follow redirects (3xx), so the token never reaches another host; they end as an HTTP error.
 It ignores the proxy variables of the environment (`http_proxy`, `all_proxy` ...): the request goes directly to
 `STADIONUHR_URL`, the token never travels through a proxy.
+
+### Music sync (`stadionuhr-api music sync`)
+
+Puts the whole music of a club on the device from one settings file (JSON) and sends only what is new or changed. Run it from
+any computer that reaches the device; the songs stay on that computer's disk and never go into a repository.
+
+```sh
+export STADIONUHR_URL=http://192.168.1.20:8080 STADIONUHR_TOKEN=su_...
+stadionuhr-api music sync /path/to/Settings/musik.json --dry-run     # read the plan first
+stadionuhr-api music sync /path/to/Settings/musik.json
+```
+
+The settings file:
+
+| Key | Meaning |
+|---|---|
+| `ziel_lautheit` | target loudness in LUFS (optional) |
+| `listen` | `[{name, spielstart, reihenfolge, stopp_beim_bully}]`: a playlist each. `spielstart` true: its songs start at their `spielstart_s` (and end at `ende_s`), otherwise at 0. `reihenfolge`: `fest` (cycle) or `zufall` (shuffle). `stopp_beim_bully`: the song fades at the faceoff (`stop_at_faceoff`). The names `Eisdisco` and `Freier Lauf` are the app's own lists (ids `eisdisco`, `freierlauf`); the list `Effekte` makes effect tiles (horns, sirens), not songs |
+| `songs` | `[{id, datei, titel, spielstart_s, ende_s, laenge_s, lautheit, listen: [names]}]`. `datei` is relative to the folder above the settings file. A song in several playlists gets one tile per playlist (each with its own start point) but is sent once |
+| `ereignisse` | `{event name: {liste, automatisch, verzoegerung_s?, nachwuchs_liste?}}`. Names: Tor Heim, Tor Gast, Strafe Heim, Strafe Gast, Unterbrechung, Pause (also Auszeit Heim, Auszeit Gast, Drittelbeginn, Drittelende). `verzoegerung_s` (0 to 30) belongs to Unterbrechung only: it sets the sound setting `stoppage_delay_s` (the pause before the stoppage music starts); other events refuse it; when it is missing the setting is left alone. `Spielende Sieg`, `Spielende Niederlage` and `nachwuchs_liste` have no counterpart on the board yet: they are reported as "not applied" |
+
+What it does, in this order:
+
+1. **Checks the whole file** before anything is sent and lists every problem at once (exit code 2): a missing file or song file,
+   a start behind the end or behind the song's length, an unknown playlist or event, a duplicate id, a `verzoegerung_s` outside
+   Unterbrechung.
+2. **Recognises songs by their content**, not by name: the device keeps a SHA-256 per library sound (`sha256` in
+   `GET /api/sound/library`). A song that is already on the device, whoever uploaded it and under whatever name, is reused;
+   two songs of the file with the same content are sent once. The device hashes files from before this feature in the
+   background after its start; the sync waits for that as long as it makes progress (and shows how far it is), gives up after
+   60 seconds without progress, and refuses rather than guess. An entry whose file is gone from the device (`file_missing` in the
+   listing) cannot be hashed and is skipped with a warning.
+3. **Refuses** (exit code 3, nothing changed) while the game clock runs or a game is on the board, when the free space does not
+   cover the files plus the 500 MB the device keeps free, when a board or library limit would be exceeded, or when a start or end
+   point would be refused by the device. A `--dry-run` prints the same plan in any case and says what a real run would refuse.
+4. **Uploads** only the missing songs, one file per request (file name `ms-<title>.<ext>`), with progress. Before every file it
+   checks the board again: when the clock starts or a game appears, the upload stops (exit code 3) and the next run continues.
+   Every song the device took is written into the ownership record at once, so an interrupted run leaves a harmless library with
+   some songs already in; the next run sees them by content and sends the rest.
+5. **Writes the board once** (`PUT /api/sound/board`, so the automatic copy in `<data>/backups` holds the state before), sets
+   `stoppage_delay_s` when the file has a different value, then removes the songs of the file that are gone.
+6. Prints a short summary. A second run without changes sends nothing (`no changes`).
+
+What the sync owns is an explicit record on the device (`GET` and `PUT /api/sound/sync-record`, admin; the file
+`<data>/music-sync.json`): the ids of the tiles, playlists and library sounds the sync made. Only recorded items are ever changed
+or removed, never a guess from a name or an id prefix. Songs, tiles and playlists that disappeared from the file are removed;
+everything else (other tiles, lists, sounds, events, a tile the editor made in a synced list, a hand upload named `ms-...`, a tile id
+`ms-...`) is never changed or removed. A device without a record owns nothing: a tile or list that matches the settings exactly
+is adopted into the record, anything else with an id the sync wants is the owner's and the sync takes the next free id
+(`...-2`); sounds are never adopted, so a hand upload with the same content is reused but stays yours. In a list the owner's tiles
+come first, in their order, and the synced tiles after them; the app's own lists (Eisdisco, Freier Lauf) keep their name, mode and
+repeat setting. A list whose id is exactly one the sync plans (a restored backup, a lost record) is adopted with the owner's tiles in
+it: they stay, untouched, in their place (behind the synced ones when they were behind them). The record is part of a backup; a
+restore brings back the record of the backup, and a backup without one (made before it existed) leaves the device owning nothing, so
+a stale record can never name the owner's content in the restored board.
+
+One sync at a time: before it changes anything the run takes a lease in the record (`lease` with an expiry in device time, five
+minutes, refreshed by every write and while it waits for the hashes, given back at the end). A second run, and every other write to
+the record, is refused (409 `locked`) until the lease is back or has expired; a crashed run therefore blocks for at most five
+minutes. A lease that ends more than ten minutes from now is stale (the clock went back after a power cut). A run whose lease is gone (a restore with
+the record replaced it) stops at its next write with a clear message and writes nothing over the restored board (409 `lease_lost`).
+The sync removes only sounds its record names: a crash can leave at most one unrecorded copy of a song, and it stays, like every sound
+the owner uploaded.
+Loudness: `lautheit` and `ziel_lautheit` give the tile gain, which can only lower the volume. mpv applies its volume cubed, so the
+gain for a song that is `d` dB too loud is `10 ** (-d / 60)`. The token is only read from the environment and never printed.
 
 ### With Claude
 
@@ -154,15 +221,16 @@ before it undoes it and a set forward does it again.
 | POST | `/api/sound/play_event` | operator | `{event}` |
 | POST | `/api/sound/volume` | operator, trainer | `{master?, music?, mode?}` 0..1; a trainer tags only `training`, `free`, `figure` or "" |
 | GET | `/api/sound/status` | operator, trainer | snapshot: playing, locked, volume, Spotify |
-| GET/PUT | `/api/sound/board` | operator / admin | the whole board (tiles, playlists, events), PUT replaces it (2 MB); every write keeps a copy in `<data>/backups` |
+| GET/PUT | `/api/sound/board` | operator / admin | the whole board (tiles, playlists, events), PUT replaces it (2 MB; at most 1000 tiles, 100 playlists, 500 entries in one playlist); every write keeps a copy in `<data>/backups` |
 | GET | `/api/sound/playlists` | operator, trainer | list |
-| POST | `/api/sound/playlists` | operator, trainer | `{name}`; a trainer's list is its own. 409 `too_many` for a trainer at 5 own lists per phone, at 20 trainer lists in total, or when the list would leave fewer than 20 of the board's 60 playlist slots free for the operators; ids an operator deleted or a board restore dropped do not count |
+| POST | `/api/sound/playlists` | operator, trainer | `{name}`; a trainer's list is its own. 409 `too_many` for a trainer at 5 own lists per phone, at 20 trainer lists in total, or when the list would leave fewer than 20 of the board's 100 playlist slots free for the operators; ids an operator deleted or a board restore dropped do not count |
 | PUT | `/api/sound/playlists/{id}` | operator, trainer (own lists only, else 403; 409 `in_use` when bound to a game event; 404 `not_found` when the list is gone, which also ends the ownership) | `{name?, tile_ids?, add_sound_ids?, shuffle?, repeat?}` |
 | DELETE | `/api/sound/playlists/{id}` | operator, trainer (own lists only; 409 `in_use` when bound to a game event; 404 `not_found` when already gone) | whoever deletes a list, no trainer owns it afterwards |
 | PUT | `/api/sound/events/{event}` | operator | `{playlist_id or null, auto?}`; events: `goal_home`, `goal_guest`, `penalty_home`, `penalty_guest`, `timeout_home`, `timeout_guest`, `period_start`, `period_end`, `game_end`, `intermission`, `stoppage` |
 | POST | `/api/sound/player/play` | operator, trainer (no USB queue) | `{playlist_id}` or a USB queue; `/player/pause`, `/player/next`, `/player/prev` |
 | GET/PUT | `/api/sound/settings` | admin | output device, duck level, stoppage delay |
 | GET | `/api/sound/backups`, POST `/api/sound/backups/restore` | admin | the automatic board copies |
+| GET/PUT | `/api/sound/sync-record` | admin | what the music sync made: `{v: 1, tiles, playlists, sounds}` (ids), see "Music sync"; 422 `bad_record` |
 
 ### Lights (docs/LIGHTS.md)
 
@@ -205,7 +273,7 @@ pairs the installed app as the same device. Pairing again gives a new device and
 | GET | `/eismeister/manifest.webmanifest` | public | the web app manifest of the panel app (name `StadionUhr`, id `/panel`; linked from `panel.html` with `crossorigin="use-credentials"`; `no-store`, standalone, same icons). `start_url` is `/e/app/<token>` only when the request has an operator device cookie and an `su_app` cookie that is that device's token, else `/panel`. The modes (Freier Lauf, Eiskunstlauf, Training, Eisdisco) are started with the existing `POST /api/disco`; an operator device may already do that, so nothing new is needed there |
 | POST | `/api/trainer/training` | trainer only (401 viewer, 403 operator, admin and API token) | "Training starten": starts Training only on an idle board (no mode, no game, nothing touched, not Gott-Modus or a test game), else 409 `trainer_busy` with the reason in `message`. Returns the state |
 | POST | `/api/disco` | operator, trainer | `{active, kind}`; a trainer: `training`, `free`, `figure` only (403), starts only from an untouched board (409 `trainer_busy`) |
-| GET | `/api/state`, WebSocket `/ws` | public, trainer | the state; a trainer's `horn_hold` is answered `horn_hold_ended` (`operator`) |
+| GET | `/api/state`, WebSocket `/ws` | public, trainer | the state; the first `/ws` message (`{type: "state", state, build}`) also names the build of the panel files, a page of another build reloads itself; a trainer's `horn_hold` is answered `horn_hold_ended` (`operator`) |
 
 ### Game modes (presets)
 
@@ -214,7 +282,7 @@ pairs the installed app as the same device. Pairing again gives a new device and
 | GET | `/api/presets` | public | built-in and custom |
 | GET, PUT | `/api/mode-memory` | operator, trainer (PUT: a playlist for `training`, `free` or `figure` only) | what the running mode remembers (`{mode, playlist, volume}`); PUT `{playlist}` or `{scene}` (one of them, optional `mode` = the mode the panel is in, "" none) stores a pick; the volume route takes the same optional `mode`. Restored at the next mode start (docs/SPEC.md 4.9) |
 | GET | `/api/presets/custom`, `/api/presets/custom/{key}` | operator | |
-| POST | `/api/presets/custom` | operator | create (`key` omitted) or replace (`key` of a custom mode): `{label, periods, period_minutes, intermission_minutes?, ...}` |
+| POST | `/api/presets/custom` | operator | create (`key` omitted) or replace (`key` of a custom mode): `{label, periods, period_minutes, intermission_minutes?, ..., horns?: {period_end, intermission_end, timeout_end}}`; `horns` is kept with the mode, returned by GET and applied when it starts (a mode saved without it, like every built-in mode, turns all three on; every mode change sets the switches) |
 | DELETE | `/api/presets/custom/{key}` | operator | |
 | GET/POST | `/api/config` | operator / admin | language, default preset, screensaver (`screensaver_minutes`, 0..120, 0 = off), display rotation (`display_rotation`, exactly 0, 90, 180 or 270, default 0; turns the panel picture with `wlr-randr`; every save applies it again, the answer carries `warnings: ["display_rotation_not_applied"]` when the session was not reachable, the value is saved and retried), display off (`display_off_minutes`, integer 0..240, default 30, 0 = never), idle clock, TX. Changing `public_url` (the host of the pairing link) needs the admin session (403 for a token); sending the current value is allowed |
 | POST | `/api/display` | kiosk itself or PIN-unlocked admin area | `{on: bool}`: switch the local panel display (DPMS via `wlopm`, else the backlight). Idempotent. 200 `{supported, ok, on, method}` (`supported: false` on a machine without a display, nothing is run); 502 `display_failed` when the switch failed; 403 for a paired phone, an API token or another site. The server also switches the display on at every start |
@@ -247,11 +315,13 @@ The API key of the team search. Precedence: the key set in Admin > System, else 
 | Method | Path | Role | Notes |
 |---|---|---|---|
 | GET | `/api/system/shutdown` | operator | `{allowed, state, game_on_board, clock_running}`; `allowed` is true only for the panel itself (trusted host) or a PIN-unlocked admin session; `state`: `idle`, `saving`, `powering_off`, `failed` |
-| POST | `/api/system/shutdown` | the panel itself or an admin session; never a trainer, a paired remote without the PIN, an API token (403 `not_allowed`), same origin | `{"confirm": true, "force"?: true}` (400 `not_confirmed` without `confirm`). Autosave, `sync`, log sync (`stadionuhr-logsync.service`, failure ignored), then `systemctl poweroff` 3 s later. 409 `clock_running` / `game_on_board` unless `force` is true; 409 `update_running` (never overridden); 202 `{started, state}`. A second call while it runs answers 202 again |
+| POST | `/api/system/shutdown` | the panel itself or an admin session; never a trainer, a paired remote without the PIN, an API token (403 `not_allowed`), same origin | `{"confirm": true, "force"?: true}` (400 `not_confirmed` without `confirm`). Autosave, `sync`, log sync (`stadionuhr-logsync.service`, failure ignored), then `systemctl poweroff` 3 s later. 409 `clock_running` / `game_on_board` unless `force` is true; 409 `update_running` (never overridden); 202 `{started, state, action}`. A second call while it runs answers 202 again, with the `action` that really runs |
+| POST | `/api/system/restart` | like the shutdown | the same body, checks, refusals and save, then `systemctl reboot` (issue #163). A route of its own, so a server without it answers 404 and never powers off instead |
 
-`GET /api/state` carries `shutdown`: `null`, `"saving"` or `"powering_off"` (every panel shows the black "Wird heruntergefahren" screen,
-the screensaver gives way and the display is switched on), `"failed"` after a power-off that did not work (the panels drop the screen and say so).
-`POST /api/system/update/install` answers 409 `shutting_down` while a shutdown runs.
+`GET /api/state` carries `shutdown`: `null`, `"saving"` or `"powering_off"` (every panel shows the black "Wird heruntergefahren" or "Wird neu gestartet" screen,
+the screensaver gives way and the display is switched on), `"failed"` after a power-off or restart that did not work (the panels drop the screen and say so).
+`shutdown_action` says which of the two it is: `"poweroff"`, `"restart"`, or `null` when there was none.
+`POST /api/system/update/install` answers 409 `shutting_down` while a shutdown or restart runs.
 
 ### Saved game (Start page "Spiel fortsetzen", resume game)
 
@@ -269,8 +339,8 @@ the screensaver gives way and the display is switched on), `"failed"` after a po
 | POST | `/api/restore` | admin; with `secrets=1` admin session (PIN) | body: the ZIP (`Content-Type: application/zip`, at most 1 GiB). `?secrets=1&confirm=export-secrets` imports secret sections from a bundle that has them (403 for a token). `?confirm_tx_on_start=1` is needed when the bundle switches `tx_on_start` on |
 
 The ZIP holds `manifest.json` (format `stadionuhr-backup`, version 1, created, flags, size and SHA-256 of every member)
-and only these members: `config.json`, `soundboard.json` (tiles, playlists, event bindings), `sound-settings.json`
-(output device, duck level, stoppage delay, volume), `lights-settings.json`, `lights-owned.json`, `teams.json` (team
+and only these members: `config.json`, `soundboard.json` (tiles, playlists, event bindings), `music-sync.json` (the ids the music sync made),
+`sound-settings.json` (output device, duck level, stoppage delay, volume), `lights-settings.json`, `lights-owned.json`, `teams.json` (team
 library), `crests/<id>.png|svg`, `logo.png|svg` and, with media, `sounds/index.json` and `sounds/<id>.<ext>`. Custom game
 modes are part of `config.json`.
 

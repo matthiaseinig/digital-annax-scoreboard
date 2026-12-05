@@ -213,7 +213,8 @@ class Engine:
         # A one-off notice for the panel ("Update auf vX installiert, Zustand wiederhergestellt", stadionuhr/resume.py):
         # in every state as "resume" until it expires or is dismissed.
         self.notice: dict | None = None
-        self.shutdown: str | None = None   # "saving" | "powering_off" while the Pi shuts down (api_system.py): every panel shows it
+        self.shutdown: str | None = None   # "saving" | "powering_off" while the Pi shuts down or restarts (api_system.py): every panel shows it
+        self.shutdown_action: str | None = None   # which of the two: "poweroff" | "restart" (#163)
         self._notice_until = 0.0
         self.postgame_delay_s = 60.0        # postgame: the final time stays this long, then the time of day (config)
         self.writer = JsonlWriter(capture_path) if capture_path else None
@@ -900,7 +901,8 @@ class Engine:
         self._notice_until = time.monotonic() + seconds if notice is not None else 0.0
         self.board.touch()
 
-    def set_shutdown(self, phase: str | None) -> None:
+    def set_shutdown(self, phase: str | None, action: str | None = None) -> None:
+        self.shutdown_action = action      # first: a state read in between never shows a restart as a power-off
         self.shutdown = phase
         self.board.touch()
 
@@ -1035,6 +1037,7 @@ class Engine:
                                                                      else time.monotonic())}
         s["horn_hold"] = {"on": self._hold_on}
         s["shutdown"] = self.shutdown
+        s["shutdown_action"] = self.shutdown_action
         s["resume"] = self.notice if self.notice is not None and time.monotonic() < self._notice_until else None
         with b.lock:
             mono = time.monotonic()

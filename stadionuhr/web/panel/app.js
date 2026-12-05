@@ -28,6 +28,7 @@ import {initOsk} from './osk.js';
 import {rememberPlaylist} from './player.js';
 import {mountRelayStatus} from './horelay.js';
 import {createTopbar} from './topbar.js';
+import {watchBuild} from './build-watch.js';
 
 // nothing above fetches at import time, so the mock can still patch fetch and WebSocket before boot()
 if (new URLSearchParams(location.search).has('mock')) await import('./mock.js');
@@ -224,7 +225,7 @@ function syncUpdateBanner() {
   const latest = updateInfo?.available ? updateInfo.latest : null;
   const room = isOperator();
   const show = !!latest && room && dismissedFor() !== latest.sha && !location.hash.startsWith('#admin/network');
-  const offer = !show && room && narrowScreen() && !offerDismissed();
+  const offer = !show && room && narrowScreen() && !offerDismissed() && !location.hash.startsWith('#eismeister');   // never on the Eismeister page itself (#168)
   $('#app').dataset.banner = show || offer ? 'true' : 'false';
   bannerEl.hidden = !show && !offer;
   if (offer) {
@@ -309,6 +310,12 @@ function renderStatus() {
 // shutdown button leave the bar ("bar-tight"; the shutdown button is then in the Start header). A relay chip cut short also
 // gives up the warning text. Up to 900 px the tab labels are off anyway (panel.css). Overflow: the bar or the status area scrolls
 // sideways, a tab gets under 55 px (--tap-min), or the clock leaves the window.
+// The six tabs are equally wide in every state (#163): none gets less than the widest of them needs for its icon and label (--tab-min,
+// the minimum of all six grid columns in panel.css), so no label is cut and the chips take from all tabs alike.
+const tabNeeds = tab => {
+  const c = getComputedStyle(tab), kids = [...tab.children].filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect());
+  return kids.length ? kids[kids.length - 1].right - kids[0].left + parseFloat(c.paddingLeft) + parseFloat(c.paddingRight) : 0;
+};
 let fitQueued = false, fitKey = null;
 function fitBar() {
   if (fitQueued) return;
@@ -325,7 +332,9 @@ function fitBar() {
     const key = [innerWidth, innerHeight, bar.clientWidth, warn && $('#st-warn').textContent, relay && relay.textContent, $('#st-clock').textContent, session.language, status.querySelectorAll(':scope > :not([hidden])').length].join('|');
     if (key === fitKey) return;
     fitKey = key;
-    app.classList.remove('tabs-short', 'warn-short', 'bar-tight');
+    app.classList.remove('tabs-short', 'warn-short', 'bar-tight', 'relay-short');
+    const equalTabs = () => bar.style.setProperty('--tab-min', Math.ceil(Math.max(55, ...[...bar.querySelectorAll('.tab')].map(tabNeeds))) + 'px');
+    equalTabs();
     const overflows = () => {
       const c = $('#st-clock').getBoundingClientRect();
       return bar.scrollWidth > bar.clientWidth + 1 || status.scrollWidth > status.clientWidth + 1 || c.right > innerWidth + 0.5
@@ -333,15 +342,20 @@ function fitBar() {
     };
     const cut = warn && relay && relay.scrollWidth > relay.clientWidth + 1;
     if (cut) app.classList.add('warn-short');
-    if (overflows()) app.classList.add('tabs-short');
+    if (overflows()) { app.classList.add('tabs-short'); equalTabs(); }
     if (warn && overflows()) app.classList.add('warn-short');
     if (overflows()) app.classList.add('bar-tight');   // last: play/pause and the shutdown button leave the bar (panel.css)
+    const line = relay && relay.querySelector('.horelay-text');
+    if (line && line.clientWidth && line.clientWidth < 60 && line.scrollWidth > line.clientWidth) app.classList.add('relay-short');   // "H…" says nothing: the dot and "HO", as on a narrow bar
   });
 }
 if (window.ResizeObserver) new ResizeObserver(fitBar).observe($('#tabbar'));
 window.addEventListener('resize', fitBar);
 new MutationObserver(fitBar).observe($('#tabbar .tab-status'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'], characterData: true});
-document.fonts?.ready.then(fitBar);
+// a label is wider in its own font than in the fallback it was first measured with
+const refit = () => { fitKey = null; fitBar(); };
+document.fonts?.ready.then(refit);
+document.fonts?.addEventListener?.('loadingdone', refit);
 onMessage('link', m => { online = m.online; renderStatus(); });
 let lastTx = null;
 let lastNotice;
@@ -410,6 +424,7 @@ async function boot() {
   $('#tabbar').setAttribute('aria-label', t('tab.label'));
   labelTabs();
   try { setState(await api('/api/state', undefined, {quiet: true})); } catch { /* the socket brings it */ }
+  watchBuild();            // after an update the server runs another build: this page reloads itself (#163)
   connect();
   if (isOperator()) prepareApp();
   if (!location.hash && isOperator()) {

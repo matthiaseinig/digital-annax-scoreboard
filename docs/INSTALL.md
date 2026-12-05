@@ -138,7 +138,7 @@ What `install.sh` does (it is safe to run again):
 | Serial ports | sets `enable_uart=1` and `dtoverlay=uart3` in `config.txt` (XP on `/dev/serial0`, XD on `/dev/ttyAMA3`) |
 | Time | enables `systemd-timesyncd` (NTP): the Pi has no battery clock, the board shows the time of day only once the system clock is synchronised |
 | Name | makes sure `avahi-daemon` runs, so `http://<hostname>.local` works |
-| Service | installs the systemd service `stadionuhr` (starts at every boot), the polkit rule (Wi-Fi, the update and log sync units, power-off), the update units and the network helper |
+| Service | installs the systemd service `stadionuhr` (starts at every boot), the polkit rule (Wi-Fi, the update and log sync units, power-off and restart), the update units and the network helper |
 
 At the end it prints the address of the panel, for example `http://192.168.1.50:8080`. Reboot once so the group rights and the
 UART overlay take effect:
@@ -347,20 +347,22 @@ procedure for a first test with another person is in [TEST-AM-PI.md](TEST-AM-PI.
 
 ## 12. Shutting down from the panel
 
-The start screen has a **Herunterfahren** (shut down) button, so the Pi can be switched off cleanly before the power is cut. It
-asks in a dialog and then needs a press-and-hold of 1.5 seconds; with a game on the board (or a running clock) a switch must be
-turned on first. The server saves the game, writes the log to the card (`stadionuhr-logsync.service`, a failure does not stop
-the shutdown), then runs `systemctl poweroff`. Every open panel shows "Wird heruntergefahren". Wait until the screen is black
-before you cut the power. It is refused while an update is installing.
+The power button in the top bar (right of the clock; on a small screen at the top of the start page) opens a dialog with
+**Neu starten** (restart) and **Herunterfahren** (shut down), so the Pi can be restarted, or switched off cleanly before the power
+is cut. Each needs a press-and-hold of 1.5 seconds; with a game on the board (or a running clock) a switch must be turned on
+first. The server saves the game, writes the log to the card (`stadionuhr-logsync.service`, a failure does not stop it), then runs
+`systemctl poweroff` or `systemctl reboot`. Every open panel shows "Wird heruntergefahren" (shutting down) or "Wird neu gestartet"
+(restarting). After **Herunterfahren** wait until the screen is black before you cut the power; during a restart leave the power
+on. A game that was on the board is resumed with **Fortsetzen** afterwards. Both are refused while an update is installing.
 
 * Only the panel itself (the Pi's own screen) and a browser with the PIN-unlocked admin area may do it. Trainer phones, paired
   remotes without the PIN, API tokens and other websites are refused (the button is hidden for them).
-* The polkit rule from `install.sh` lets the service user power off (`org.freedesktop.login1.power-off`) and nothing more (no
-  reboot), and start `stadionuhr-logsync.service`. Run `install.sh` again after an update of an older installation, otherwise
-  the panel reports that shutting down did not work.
-* Power-off fails (the panel says so and goes back to normal) while another user, or root, has a login session on the Pi, for
+* The polkit rule from `install.sh` lets the service user power off and restart the Pi (`org.freedesktop.login1.power-off` and
+  `org.freedesktop.login1.reboot`, nothing more of logind) and start `stadionuhr-logsync.service`. An update from the panel
+  installs the current rule. After a manual `git pull` run `install.sh` again, otherwise the panel reports that it did not work.
+* Both fail (the panel says so and goes back to normal) while another user, or root, has a login session on the Pi, for
   example an open SSH session. Log out there and try again. The reason is in `journalctl -u stadionuhr -e` ("poweroff
-  refused").
+  refused" or "reboot refused").
 
 ## 13. Optional extras
 

@@ -747,9 +747,11 @@ maps fields one to one. Start with local operation, add the connector after the 
 
 ## Power and SD card
 
-The Pi and the screen lose power when the game is over. The start screen has a **Herunterfahren** button (panel itself or
+The Pi and the screen lose power when the game is over. The panel has a **Herunterfahren** button (panel itself or
 PIN-unlocked admin session only, see `POST /api/system/shutdown` in [API.md](API.md)) that saves the game, writes the log
 and powers the Pi off, so the power can be cut cleanly once the screen is black; unplugging without it stays safe too.
+**Neu starten** beside it does the same and restarts the Pi (`POST /api/system/restart`); the game then waits for **Fortsetzen**
+like after a power cut (another boot is always a passive start, `resume.py`).
 Measures against SD card damage:
 
 * Game state, settings and logo are written atomically (temporary file, then rename), only on change.

@@ -68,7 +68,7 @@ export function nameDialog(team, slot, current, kind = 'pen') {
       const [path, target] = editTarget(kind, team, slot);
       const save = () => post(path, {...target, name: input.value.trim()}).then(close);
       input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
-      if (oskEnabled()) input.addEventListener('change', save);
+      if (oskEnabled()) { input.addEventListener('change', save); input.setAttribute('data-autosave', ''); }
       el.append(input, h('div.pe-follow-row.pe-name-btns', h('button.btn.btn-large', {onclick: () => close()}, t('common.cancel')), h('span'), h('span'),
         h('button.btn.btn-large.btn-blue', {onclick: save}, t('common.save'))));
       setTimeout(() => input.focus(), 0);

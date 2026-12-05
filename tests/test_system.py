@@ -6,6 +6,7 @@ and fails on any call that is not expected, so a stray call can never reach the 
 
 import json
 import logging
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1162,3 +1163,16 @@ def test_health_endpoint_roles_and_shape(tmp_path, monkeypatch):
     assert r.status_code == 401 and r.json() == {"detail": "admin required"}
     body = admin(op).get("/api/system/health").json()
     assert body["throttled"]["now"]["under_voltage"] is True and body["memory"]["total_mb"] == 3796
+
+
+def test_health_endpoint_carries_the_setup_check_of_the_program_folder(tmp_path, monkeypatch):
+    """Issue #168: ``setup`` is the kiosk and splash check for the updater's program folder and the app's data folder."""
+    engine = Engine(MockTransport(), Scoreboard())
+    monkeypatch.setattr(api_system, "Health", lambda *a, **k: make_health(tmp_path, run=FakeVcgencmd()))
+    asked = []
+    answer = {"outdated": True, "items": [{"name": "kiosk", "installed": 0, "required": 1, "outdated": True, "command": "cd /x && ./deploy/kiosk.sh"}]}
+    monkeypatch.setattr(api_system.setupcheck, "check", lambda repo, data_dir=None, **kw: asked.append((repo, data_dir)) or answer)
+    app = create_app(engine, "captures", data_dir=tmp_path / "data")
+    body = admin(TestClient(app, client=LOCAL)).get("/api/system/health").json()
+    assert body["setup"] == answer
+    assert asked and asked[0][1] == tmp_path / "data" and (Path(asked[0][0]) / "deploy" / "kiosk.sh").exists()

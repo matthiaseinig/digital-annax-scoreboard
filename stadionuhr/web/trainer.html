@@ -24,6 +24,24 @@
 </div>
 <div id="dialog-root"></div>
 <div id="toast" class="toast" role="status" hidden></div>
+<!-- a module that does not load (a server that went down again after an update reload, #163): this page never reloads by itself (#103), it
+     says so and offers the button -->
+<script>
+window.addEventListener('error', function (e) {
+  var el = e.target;
+  if (!el || el.tagName !== 'SCRIPT' || el.type !== 'module' || document.getElementById('load-hint')) return;
+  var d = document.createElement('div'), b = document.createElement('button');
+  d.id = 'load-hint';
+  d.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#000;color:#e6e6e6;font:20px sans-serif;text-align:center;padding:16px';
+  var en = /^en/i.test(navigator.language || '');      // the page's language is only known once the modules ran: the browser's decides here
+  d.textContent = en ? 'Controls did not start. Reload or wait a moment.' : 'Steuerung startet nicht. Neu laden oder kurz warten.';
+  b.type = 'button'; b.textContent = en ? 'Reload' : 'Neu laden';
+  b.style.cssText = 'min-width:160px;min-height:60px;padding:0 24px;font:inherit;color:#fff;background:#1b3a5c;border:2px solid #fff;border-radius:8px';
+  b.onclick = function () { location.reload(); };
+  d.appendChild(b);
+  document.body.appendChild(d);
+}, true);
+</script>
 <script type="module" src="/panel/trainer.js"></script>
 </body>
 </html>

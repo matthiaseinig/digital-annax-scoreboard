@@ -317,7 +317,8 @@ TOKEN_FORBIDDEN = {("POST", "/api/admin/pin"), ("POST", "/api/admin/tokens"), ("
                    ("POST", "/api/light/hall/webhook"), ("DELETE", "/api/light/hall/webhook"),   # the Shelly webhook secret
                    ("POST", "/api/trainer/pairing"),           # the trainer QR pairs a device (issue #29)
                    ("POST", "/api/system/update/install"),     # hands a version to root (issue #76)
-                   ("POST", "/api/system/shutdown")}           # powers the Pi off: the panel or the PIN session (issue #72)
+                   ("POST", "/api/system/shutdown"),           # powers the Pi off: the panel or the PIN session (issue #72)
+                   ("POST", "/api/system/restart")}            # restarts the Pi: the same gate as the shutdown (#163)
 
 
 def test_token_cannot_change_the_pin_or_get_a_pairing_link(rig):

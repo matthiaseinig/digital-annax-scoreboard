@@ -43,7 +43,12 @@ MAX_GAP_MS = 2000
 AUTO_DEFAULT = {"goal_home", "goal_guest", "penalty_home", "penalty_guest", "period_end"}
 COLORS = ("red", "orange", "yellow", "green", "teal", "blue", "indigo", "purple", "pink", "grey")
 ICONS = ("horn", "megaphone", "music", "goal", "penalty", "timeout", "goalie", "period")
-MAX_TILES, MAX_PLAYLISTS, MAX_PLAYLIST_TILES = 200, 60, 200
+# 1000 tiles: one song in several playlists needs one tile per playlist (each with its own start point); the owner's
+# music plan is about 550 entries. 100 playlists: 20 for trainers, the 16 of the music sync, the app's own lists and at least
+# 20 for the owner's hand-made ones. A playlist holds at most 500 of them (the Eisdisco list can carry every song).
+# There is no cap on the entries of all playlists together (main never had one: a board it accepted must load): the 2 MB board
+# size cap (checked on every write and restore) and the per-list cap bound the board.
+MAX_TILES, MAX_PLAYLISTS, MAX_PLAYLIST_TILES = 1000, 100, 500
 MAX_LABEL = 60
 MAX_FADE_MS = 10_000
 MAX_SOUND_MS = 3 * 60 * 60 * 1000
@@ -62,6 +67,38 @@ OWN_LISTS = {DISCO_ID: DISCO_NAME, FREE_ID: FREE_NAME, FIGURE_ID: FIGURE_NAME,
 MAX_DISCO_TRACKS = MAX_PLAYLIST_TILES
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 ORIGIN_PREFIX = "playlist:"
+
+
+MAX_SYNC_SOUNDS = 1000        # the library's file cap (library.MAX_LIBRARY_FILES)
+MAX_SYNC_RECORD_BYTES = 256 * 1024
+
+
+def empty_sync_record() -> dict:
+    return {"v": 1, "tiles": [], "playlists": [], "sounds": []}
+
+
+def normalize_sync_record(raw: Any) -> dict:
+    """The ownership record of the music sync (``stadionuhr-api music sync``): the ids of the tiles, playlists and library
+    sounds the sync created and may therefore change or remove, never a guess from a name or id prefix, and the optional
+    ``lease`` (``{id, expires}``, device time) of the sync that runs now. Ids that do not have the form of their kind are
+    refused (422 ``bad_record``); duplicates and unknown fields are dropped."""
+    def bad(what: str) -> SoundError:
+        return SoundError("bad_record", f"Ungültiger Abgleich-Eintrag: {what}", 422)
+    if not isinstance(raw, dict) or raw.get("v", 1) != 1:
+        raise bad("Format")
+    out = empty_sync_record()
+    lease = raw.get("lease")
+    if isinstance(lease, dict) and isinstance(lease.get("id"), str) and re.fullmatch(r"[0-9a-f]{32}", lease["id"]) \
+            and isinstance(lease.get("expires"), (int, float)) and not isinstance(lease["expires"], bool) \
+            and math.isfinite(lease["expires"]):
+        out["lease"] = {"id": lease["id"], "expires": float(lease["expires"])}   # one sync at a time (service.py)
+    for key, cap, ok in (("tiles", MAX_TILES, lambda i: bool(ID_RE.match(i))), ("playlists", MAX_PLAYLISTS, lambda i: bool(ID_RE.match(i))),
+                         ("sounds", MAX_SYNC_SOUNDS, lambda i: bool(re.fullmatch(r"[0-9a-f]{32}", i)))):
+        items = raw.get(key, [])
+        if not isinstance(items, list) or len(items) > cap or not all(isinstance(i, str) and ok(i) for i in items):
+            raise bad(key)
+        out[key] = list(dict.fromkeys(items))
+    return out
 
 
 def origin_of(pid: str) -> str:
@@ -193,15 +230,15 @@ def normalize_board(raw: Any, now: int | None = None, cleared: list[str] | None 
     if len(tiles_raw) > MAX_TILES or len(lists_raw) > MAX_PLAYLISTS:
         raise _bad("zu viele Kacheln oder Playlists")
     tiles = [_tile(t) for t in tiles_raw]
-    ids = [t["id"] for t in tiles]
-    if len(set(ids)) != len(ids):
+    ids = {t["id"] for t in tiles}
+    if len(ids) != len(tiles):
         raise _bad("doppelte Kachel-ID")
     lists = []
     for p in lists_raw:
         if not isinstance(p, dict) or not isinstance(p.get("id"), str) or not ID_RE.match(p["id"]):
             raise _bad("Playlist-ID")
         tile_ids = p.get("tile_ids", [])
-        if not isinstance(tile_ids, list) or len(tile_ids) > MAX_PLAYLIST_TILES or any(i not in ids for i in tile_ids):
+        if not isinstance(tile_ids, list) or len(tile_ids) > MAX_PLAYLIST_TILES or not all(isinstance(i, str) and i in ids for i in tile_ids):
             raise _bad(f"Playlist {p['id']}: tile_ids")
         mode = p.get("mode", "cycle")
         if mode not in ("cycle", "shuffle"):
@@ -212,6 +249,8 @@ def normalize_board(raw: Any, now: int | None = None, cleared: list[str] | None 
     if len({p["id"] for p in lists}) != len(lists):
         raise _bad("doppelte Playlist-ID")
     events = default_board()["events"]
+    list_ids = {p["id"] for p in lists}
+    tile_by_id = {t["id"]: t for t in tiles}
     ev_raw = raw.get("events", {})
     if not isinstance(ev_raw, dict):
         raise _bad("events")
@@ -221,7 +260,7 @@ def normalize_board(raw: Any, now: int | None = None, cleared: list[str] | None 
         if not isinstance(b, dict):
             raise _bad(f"Ereignis {name}")
         pid = b.get("playlist_id")
-        if pid is not None and pid not in {p["id"] for p in lists}:
+        if pid is not None and pid not in list_ids:
             raise _bad(f"Ereignis {name}: playlist_id")
         if pid in OWN_LISTS:    # the Eisdisco, Freier Lauf, Eiskunstlauf and Training lists belong to no game event (operators edit them freely)
             if cleared is not None and pid == DISCO_ID:
@@ -229,7 +268,7 @@ def normalize_board(raw: Any, now: int | None = None, cleared: list[str] | None 
             pid = None
         lead = b.get("lead_id")
         if lead is not None:
-            t = next((t for t in tiles if t["id"] == lead), None) if isinstance(lead, str) else None
+            t = tile_by_id.get(lead) if isinstance(lead, str) else None
             if t is not None and t["kind"] != "effect" and leads_cleared is not None:
                 leads_cleared.append(name)
                 lead = None

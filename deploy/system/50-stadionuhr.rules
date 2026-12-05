@@ -3,9 +3,10 @@
 //  2. NetworkManager: add, change and delete ANY system connection (not only Wi-Fi: polkit cannot scope an action
 //     to one connection or connection type), activate and deactivate connections, switch the Wi-Fi radio, scan.
 //     The app only ever touches Wi-Fi profiles, but the service user could change wired settings too.
-//  3. start the log sync unit (stadionuhr-logsync.service: RAM journal to the card), run right before a power-off
-//  4. power the machine off (org.freedesktop.login1.power-off only: not reboot, not suspend, not the multiple-sessions
-//     or ignore-inhibit variants). The panel's "Herunterfahren" runs `systemctl poweroff` as the service user (issue #72).
+//  3. start the log sync unit (stadionuhr-logsync.service: RAM journal to the card), run right before a power-off or a restart
+//  4. power the machine off and restart it (org.freedesktop.login1.power-off and org.freedesktop.login1.reboot only: not
+//     suspend, not hibernate, not the multiple-sessions or ignore-inhibit variants of either). The panel's "Herunterfahren"
+//     and "Neu starten" run `systemctl poweroff` and `systemctl reboot` as the service user (issues #72, #163).
 // Installed by deploy/install-units.sh to /etc/polkit-1/rules.d/ (__USER__ is replaced by the service user).
 polkit.addRule(function(action, subject) {
   if (subject.user !== "__USER__") {
@@ -21,7 +22,8 @@ polkit.addRule(function(action, subject) {
       action.lookup("verb") === "start") {
     return polkit.Result.YES;
   }
-  if (action.id === "org.freedesktop.login1.power-off") {
+  if (action.id === "org.freedesktop.login1.power-off" ||
+      action.id === "org.freedesktop.login1.reboot") {
     return polkit.Result.YES;
   }
   var nm = [

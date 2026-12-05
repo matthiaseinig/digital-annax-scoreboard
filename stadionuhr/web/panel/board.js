@@ -26,7 +26,7 @@ export function powerplayChip(cls = '') {
     el,
     update(s) {
       const p = s.powerplay;
-      const hide = !p || s.phase === 'shootout' || s.phase === 'final';
+      const hide = !p || s.phase === 'shootout' || s.phase === 'final' || (s.phase === 'intermission' && !s.timeout?.active);   // in the break the label says only "Pause" (#168, as the Spiel page)
       el.hidden = hide;
       if (hide) return;
       const adv = p.advantage;

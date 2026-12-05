@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from .auth import Auth, Identity
 from .config import TRAINER_MAX_PLAYLISTS, TRAINER_MAX_PLAYLISTS_TOTAL, TRAINER_OPERATOR_RESERVE
 from .trainer import TRAINER_KINDS
-from .sound.board import MAX_PLAYLISTS
+from .sound.board import MAX_PLAYLIST_TILES, MAX_PLAYLISTS, MAX_SYNC_RECORD_BYTES
 from .sound.errors import SoundError
 from .upload import read_form
 
@@ -74,7 +74,7 @@ class VolumeBody(Strict):
 
 
 class DiscoBody(Strict):
-    sound_ids: list[str] = Field(max_length=200)
+    sound_ids: list[str] = Field(max_length=MAX_PLAYLIST_TILES)
     shuffle: bool | None = None
     repeat: bool | None = None
 
@@ -85,8 +85,8 @@ class PlaylistCreate(Strict):
 
 class PlaylistUpdate(Strict):
     name: str | None = Field(None, min_length=1, max_length=60)
-    tile_ids: list[str] | None = Field(None, max_length=200)
-    add_sound_ids: list[str] | None = Field(None, max_length=200)
+    tile_ids: list[str] | None = Field(None, max_length=MAX_PLAYLIST_TILES)
+    add_sound_ids: list[str] | None = Field(None, max_length=MAX_PLAYLIST_TILES)
     shuffle: bool | None = None
     repeat: bool | None = None
 
@@ -538,6 +538,15 @@ def create_sound_router(sound: Any, auth: Auth, on_volume: Any = None, mode_now:
         out = await run_in_threadpool(call, "put_board", None, raw, (), BOARD_TIMEOUT_S)
         await run_in_threadpool(after_board_replaced)
         return out
+
+    @r.get("/sync-record", dependencies=[admin])
+    def get_sync_record():
+        return call("sync_record")
+
+    @r.put("/sync-record", dependencies=[admin])
+    async def put_sync_record(request: Request):
+        raw = await read_capped(request, MAX_SYNC_RECORD_BYTES)
+        return await run_in_threadpool(call, "put_sync_record", None, raw, (), BOARD_TIMEOUT_S)
 
     @r.post("/board/import", dependencies=[admin])
     async def import_board(request: Request):

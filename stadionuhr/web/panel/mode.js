@@ -10,8 +10,8 @@ import {confirmEndTest, testKind} from './testgame.js';
 /** Name and crest of one team (stored locally on the Pi, in the snapshot as home.name and home.logo_url). */
 function teamRow(side) {
   const img = h('img.team-crest', {alt: '', hidden: true});
-  const name = h('input.text-input', {type: 'text', maxlength: 48, placeholder: t(side === 'home' ? 'team.home' : 'team.guest'), 'aria-label': t('mode.teamName')});
-  const short = h('input.text-input.team-short', {type: 'text', maxlength: 5, 'aria-label': t('mode.teamShort'), placeholder: t('mode.teamShort')});
+  const name = h('input.text-input', {type: 'text', maxlength: 48, placeholder: t(side === 'home' ? 'team.home' : 'team.guest'), 'aria-label': t('mode.teamName'), 'data-autosave': true});
+  const short = h('input.text-input.team-short', {type: 'text', maxlength: 5, 'aria-label': t('mode.teamShort'), placeholder: t('mode.teamShort'), 'data-autosave': true});
   const save = () => api('/api/team/' + side, {name: name.value, short: short.value}).then(setState).catch(() => {});
   for (const f of [name, short]) {
     f.addEventListener('change', save);

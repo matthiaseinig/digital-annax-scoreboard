@@ -48,19 +48,36 @@ and Eismeister page) and fails when the bar or one of its controls is missing, h
 **Top bar design (issue #105).** The page entries (Home, Spiel, Musik, Licht, Modus, Mehr) are flat **tabs**: no corners, no box, all six equally
 wide, the active one marked by a 4 px line along its bottom edge (`.tab.active`). Only real actions are **buttons** (boxed, so they never look
 like a tab): play/pause (icon only, left of the volume; the Musik tab's main button's one decision, `playerToggle` and `playerButton` in player.js, in this order: MUSIK STOPP (locked: green, a tap lifts it; music audible while the game is in play: red, a tap is MUSIK STOPP); then a Bluetooth phone, only while the live snapshot says one is connected and no own music is audible (AVRCP play/pause, its play state from the snapshot); then the player: red pauses, green plays, disabled without sound. On the Musik tab, the Eismeister page and the Eisdisco pages (disco, free, figure, training), while their player is shown, that page's own selection counts (the selected playlist, USB queue or phone), so the bar and the page's Play send the same request; anywhere else only the snapshot does, and Play resumes the server's current source (`player/play {}`). A page releases its player when it is left), volume (the speaker shows an X at 0 %, then one arc up to 33 %, two up to 66 %, three above, live), hall light, HUPE, and the
-shutdown button right of the clock (icon only; its confirm dialog with the hold button is unchanged, `shutdown.js`; up to 900 px wide, the 800x480 fallback and the phones, the bar has no room for it and the Start page header carries it instead). The bar is 78 px high so
-the 70 px buttons have 3 px of air above and below (the pages take the 6 px from their top padding; nothing touches the bottom border). The hall light button has its icon centred and an LED
-strip along its bottom: dark and dim when off, lit with a glow on a yellow face when on; switching it OFF asks first (`confirmDialog`, danger
+shutdown button right of the clock (icon only; its dialog offers "Neu starten" beside "Herunterfahren" (issue #163), each with its own hold button, the same permission, save and refusals, and every panel's full-screen message says which of the two runs, `shutdown.js`; up to 900 px wide, the 800x480 fallback and the phones, the bar has no room for it and the Start page header carries it instead). The bar is 78 px high and
+its buttons are 60 px (`--tb-btn`), so they have 8 px of air above and below (issue #163; with 70 px it was 3 px, and the pages keep their height). The six tabs are equally wide in every state, also with
+the warning and the relay chip: the minimum of all six columns is what the widest tab needs for its icon and label (`--tab-min`, measured by `app.js` fitBar). The hall light button shows an LED strip at the top with light shining down
+(`icons.js` `hall`, readable at 28 to 34 px), centred in the button: the strip is dark and dim when off, lit with a glow on a yellow face when on; switching it OFF asks first (`confirmDialog`, danger
 style, top bar only), switching it on never asks. HUPE inverts its colours (blue face, white icon) for as long as it is held (`.pressed`, set
 by `hornButton` for pointer, touch and key, and cleared when the press ends outside the button). When the bar is tight the tab labels go
-first (`app.js` fitBar, `tabs-short`), then the warning text, and last (`bar-tight`) play/pause and the shutdown button leave the bar (the shutdown button is then in the Start header); play/pause also leaves a phone under 390 px portrait, but stays in the bar at 800x480. The play button is green when it would play and red when it would stop (`--ok` and `--goal-red` with their on-colours). HUPE is as big as every other bar button (owner decision 2026-11-27): 70 px, 55 px up to 900 px wide or 560 px high; it stays apart by its blue edge, tint and label. The bar is rebuilt when the role, the admin unlock or the language changes (`createTopbar.sync` key), so the shutdown button and the labels follow without a reload. Tests:
+first (`app.js` fitBar, `tabs-short`), then the warning text, a relay text cut to a letter or two becomes "HO" (`relay-short`), and last (`bar-tight`) play/pause and the shutdown button leave the bar (the shutdown button is then in the Start header); play/pause also leaves a phone under 390 px portrait, but stays in the bar at 800x480. The play button is green when it would play and red when it would stop (`--ok` and `--goal-red` with their on-colours). HUPE is as big as every other bar button (owner decision 2026-11-27): 60 px, 55 px up to 900 px wide or 560 px high; it stays apart by its blue edge, tint and label. The bar is rebuilt when the role, the admin unlock or the language changes (`createTopbar.sync` key), so the shutdown button and the labels follow without a reload. Tests:
 `tests/topbar_ui_check.mjs` (browser), `tests/topbar_check.mjs` (mounting), `tests/layout_audit.mjs` (scenes "top bar").
+
+**Reload after an update (issue #163, `build-watch.js`).** The server names its build in the first message of every WebSocket connection. A page
+that was loaded from another build (the `/panel/v/<build>/` prefix of its own scripts) reloads itself, once per target build
+(sessionStorage), and only when the server already serves a page of that build. It waits while the game clock runs, the horn is held, a
+dialog is open, the full-screen keyboard (`.osk-full`) is open, a text field has the focus or holds a change the page has not saved, the device
+shuts down or restarts, or somebody touched the page in the last 3 seconds. Only a field with the attribute `data-autosave`
+(Modus and team dialog: the team names; the Lab step names; the penalty name with the on-screen keyboard; the light scene name and entrance song; the USB and team library search boxes) counts as saved on its `change` event;
+every other changed field counts until the page is left or the give-up time (no guessing from button text). The focus and
+unsaved waits end after 15 minutes without a touch or key (`?givewait=SECONDS` shortens it for tests; a negative, zero or non-numeric value is ignored), so a forgotten page still updates; an open
+keyboard never gives up. The panel, the Eismeister page and the trainer page all do it. A module that does not load (the server went down again
+right after the reload): in kiosk mode (`?kiosk=1`) `panel.html` tries again after 1, 2, 4 and 8 seconds (counted in sessionStorage, no retry
+without it) and then leaves it to the boot fallback; everywhere else (#103) the page never reloads by itself: the boot hint (panel) or a notice
+(`trainer.html`, German or English by the browser language) shows a "Neu laden" / "Reload" button. Tests: `tests/build_reload_check.mjs` (browser, a server swapped under open pages), `tests/test_build_reload.py`.
 
 ### 3.1 Start (after boot, after "Neues Spiel")
 
 * "Spiel fortsetzen" if an autosaved game exists.
 * Large tiles: **DEB Standard 3×20** (default, highlighted), Nachwuchs (U13 to U7), Freundschaftsspiel,
   Training mit Wechselhupe, Eigener Modus.
+* Training mit Wechselhupe has the typical durations (20, 30, 45, 60 min) as buttons under the tile and a fifth button with a stopwatch
+  for any other time (issue #163): a dialog with the duration (1 to 90 min in steps of 1 and 5) and the horn interval (10 to 600 s), then
+  "Training starten". Nothing is sent before that. It shares its controls with "Dauer und Hupe" on the Spiel page (`trainingmode.js`).
 * Eigener Modus: periods, minutes, intermission, timeouts, timeout length, count direction, shift horn and
   interval, horns on/off. Can be saved under a name and appears as a tile.
 * No headline (the Home tab already names the page) and no now-playing card (the top bar has play/pause, the Musik page the

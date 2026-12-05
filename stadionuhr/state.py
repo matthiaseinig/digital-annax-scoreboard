@@ -360,6 +360,7 @@ class Scoreboard:
         self.timeouts_per_team = self.preset.timeouts_per_team
         self.timeout_s = self.preset.timeout_seconds
         self.horns = HornConfig(shift_enabled=self.preset.shift_horn, shift_interval_s=self.preset.shift_interval_s)
+        self._load_horn_switches(self.preset)
         # counting-down clock: last minute as seconds and tenths on the four clock digits ("59:9")
         self.tenths_last_minute = False
         if period_length is not None:
@@ -566,6 +567,12 @@ class Scoreboard:
             return PRESETS[key]
         return self.preset_lookup(key) if self.preset_lookup else None
 
+    def _load_horn_switches(self, p: Preset) -> None:
+        """Every preset load sets all three automatic horn switches: the mode's own (custom modes, #172), else all on, so a custom
+        mode's switches never carry over into the next mode."""
+        for k in ("period_end", "intermission_end", "timeout_end"):
+            setattr(self.horns, k, (p.horns or {}).get(k, True))
+
     def _load_preset(self, p: Preset) -> None:
         self.preset = p
         self.clock = GameClock(p.period_minutes * 60, p.count_down)
@@ -575,6 +582,7 @@ class Scoreboard:
         self.timeout_s = p.timeout_seconds
         self.horns.shift_enabled = p.shift_horn
         self.horns.shift_interval_s = p.shift_interval_s
+        self._load_horn_switches(p)
         self._regular_length = None
 
     def apply_preset(self, key: str) -> None:
@@ -605,7 +613,7 @@ class Scoreboard:
     def change_preset_midgame(self, key: str) -> None:
         """Another game mode after "Spiel beginnen": score, penalties, timeouts and the clock
         stay exactly as they are; the rules of the new mode apply from now on: the number of periods, the period length
-        (the shown time is kept, cut to the new length), intermission, timeouts, shift horn, and the overtime and
+        (the shown time is kept, cut to the new length), intermission, timeouts, shift horn, the three horn switches (the mode's own or all on), and the overtime and
         shootout rules (they read the preset). A period that has not started yet also takes the counting direction.
         Refused while the clock runs (ValueError, the route answers 409, "Uhr anhalten"), in overtime, shootout or when
         the game is over. In the pregame it is ``change_preset``."""
@@ -641,6 +649,7 @@ class Scoreboard:
             self.timeout_s = p.timeout_seconds
             self.horns.shift_enabled = p.shift_horn
             self.horns.shift_interval_s = p.shift_interval_s
+            self._load_horn_switches(p)
             if done:        # the period is over: it stays over at the new length, the next one counts the new way
                 length = float(p.period_minutes * 60)
                 self.clock.period_length, self.clock.count_down = length, p.count_down

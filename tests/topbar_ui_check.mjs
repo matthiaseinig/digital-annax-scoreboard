@@ -2,7 +2,7 @@
 // corners, no box, the active one underlined, Home as wide as the others); the horn inverts its colours while held (mouse, touch,
 // and when the press ends outside the button) and is back on release; switching the hall light OFF asks first (danger dialog),
 // switching it on does not; the play/pause button (icon only) toggles through the music API; the shutdown button sits right of the
-// clock; the buttons keep air above and below. Nothing is powered off and no sound is played: the calls are answered by the test.
+// clock; the buttons keep air above and below, the tabs are equally wide with every chip and the hall light icon is centred (#163). Nothing is powered off and no sound is played: the calls are answered by the test.
 // (The node-only harness for the controls' mounting is tests/topbar_check.mjs.)
 //
 //   node tests/topbar_ui_check.mjs [--url http://127.0.0.1:PORT] [--shots DIR]     Exit code 1 on a failure. Needs playwright (NODE_PATH).
@@ -44,6 +44,79 @@ const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (D
 const rect = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height}; }, sel);
 const bg = (page, sel) => page.evaluate(s => getComputedStyle(document.querySelector(s)).backgroundColor, sel);
 const center = r => ({x: r.l + r.w / 2, y: r.t + r.h / 2});
+
+const AIR = 8;      // px between a button of the bar and the bar's upper and lower edge (#163)
+
+/** Where the hall light icon (the LED strip at the top and the light shining down, #168) really is in its button, from the pixels: the distance of its centre from the
+ * button's centre (x, y), in CSS px. Only the colours are changed for the shot (black on white), the geometry is the panel's. */
+async function hallInk(page) {
+  const style = await page.addStyleTag({content: `#tabbar .hall-btn, #tabbar .hall-btn.is-on { background: #fff !important; border-color: #fff !important; box-shadow: none !important; transition: none !important; }
+    #tabbar .hall-btn .icon { color: #000 !important; opacity: 1 !important; filter: none !important; }
+    #tabbar .hall-btn .hall-strip { fill: #000 !important; stroke: #000 !important; filter: none !important; }`});
+  const r = await rect(page, '#tabbar .hall-btn');
+  const at = {x: Math.floor(r.l), y: Math.floor(r.t)};       // a clip is cut at whole pixels: the button's own offset in it is taken out below
+  const png = (await page.screenshot({clip: {...at, width: Math.ceil(r.w) + 1, height: Math.ceil(r.h) + 1}, scale: 'device'})).toString('base64');
+  await style.evaluate(e => e.remove());
+  return page.evaluate(async ({png, w, h, ox, oy}) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data, k = devicePixelRatio, edge = Math.ceil(4 * k);
+    let x0 = Infinity, x1 = -1, y0 = Infinity, y1 = -1;
+    for (let y = edge; y < (oy + h) * k - edge; y++) for (let x = edge; x < (ox + w) * k - edge; x++) {
+      if (d[(y * c.width + x) * 4] < 128) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+    }
+    const px = v => Math.round(v * 100) / 100, l = x0 / k - ox, rt = x1 / k - ox, t = y0 / k - oy, b = y1 / k - oy;
+    return {dx: px((l + rt) / 2 - w / 2), dy: px((t + b) / 2 - h / 2), top: px(t), bottom: px(h - b), left: px(l), right: px(w - rt)};
+  }, {png, w: r.w, h: r.h, ox: r.l - at.x, oy: r.t - at.y});
+}
+
+/** The bar in every state of its chips (#163): the six tabs are equally wide, no label is cut, the buttons keep their air, the icon is
+ * centred, and the shutdown button stays right of the clock at 1280x800, also with the hall light, a warning and the relay chip. */
+async function states(browser, base) {
+  const RELAY = {paired: true, state: 'online', link: 'AbCd', since: null, peer: true, peer_offline: false, mode: 'live', error: null, retry_in_s: null, ended: null, clock_sync: 'ok', rtt_ms: 40, anchor_rev: 3, pending: 0, entries: []};
+  const lang0 = (await (await fetch(base + '/api/session')).json()).language || 'de';
+  for (const language of ['de', 'en']) {
+    await fetch(base + '/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({language})});
+    for (const name of ['plain', 'hall', 'hall+warn', 'hall+relay', 'hall+warn+relay']) {
+      const tag = `1280x800 ${language} ${name}: `;
+      const ctx = await browser.newContext({viewport: {width: 1280, height: 800}, deviceScaleFactor: 2, colorScheme: 'dark'});
+      const page = await ctx.newPage();
+      await page.routeWebSocket(/\/ws$/, ws => { const server = ws.connectToServer(); let first = true; server.onMessage(m => { if (first) { first = false; ws.send(m); } }); });
+      await page.route('**/api/light/hall', r => r.abort());
+      await page.route('**/api/ho/relay/status', r => r.fulfill({json: name.includes('relay') ? RELAY : {state: 'unpaired'}}));
+      await page.goto(`${base}/panel#start`);
+      await page.waitForSelector('#tabbar .shutdown-btn:not([hidden])');
+      const st = await (await page.request.get(`${base}/api/state`)).json();
+      await setState(page, {hall_light: {configured: true, state: name === 'plain' ? 'off' : 'on', live: true}, ...(name.includes('warn') ? {link: {...st.link, tx_enabled: false}} : {})});
+      await page.waitForTimeout(700);
+      const m = await page.evaluate(() => {
+        const R = e => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width}; };
+        const vis = s => { const e = document.querySelector(s); return !!e && !e.hidden && e.getClientRects().length > 0; };
+        return {warn: vis('#st-warn'), relay: vis('.horelay-status'), on: document.querySelector('#tabbar .hall-btn').classList.contains('is-on'),
+          tabs: [...document.querySelectorAll('#tabbar .tab')].map(e => ({w: R(e).w, cut: e.scrollWidth > e.clientWidth + 1, label: !!e.querySelector('span:not(.icon)').getClientRects().length})),
+          bar: R(document.querySelector('#tabbar')), clock: R(document.querySelector('#st-clock')), off: vis('#tabbar .shutdown-btn') && R(document.querySelector('#tabbar .shutdown-btn')),
+          buttons: [...document.querySelectorAll('#tabbar .tab-status button')].filter(e => e.id !== 'st-warn' && e.getClientRects().length).map(R)};
+      });
+      check(m.warn === name.includes('warn') && m.relay === name.includes('relay') && m.on === name.includes('hall'), tag + 'the state is the one to measure');
+      const w = m.tabs.map(x => Math.round(x.w * 10) / 10);
+      check(Math.max(...w) - Math.min(...w) <= 1, tag + `the tabs are equally wide (${w.join(', ')})`);
+      check(m.tabs.every(x => x.label && !x.cut), tag + 'every tab shows its whole label');
+      check(!!m.off && m.off.l >= m.clock.r && m.off.r <= 1280, tag + 'the shutdown button is in the bar, right of the clock');
+      const air = Math.min(...m.buttons.flatMap(b => [b.t - m.bar.t, m.bar.b - 2 - b.b]));
+      check(m.buttons.length >= 4 && air >= AIR, tag + `at least ${AIR} px of air above and below the buttons (${Math.round(air * 10) / 10})`);
+      const ink = await hallInk(page);
+      check(Math.abs(ink.dx) <= 0.75 && Math.abs(ink.dy) <= 0.75, tag + `the hall light icon is centred in the button (${ink.dx} / ${ink.dy} px off; air ${ink.left} ${ink.top} ${ink.right} ${ink.bottom})`);
+      if (SHOTS) await page.screenshot({path: path.join(SHOTS, `state-${language}-${name}.png`), clip: {x: 0, y: 0, width: 1280, height: 90}});
+      await ctx.close();
+    }
+  }
+  await fetch(base + '/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({language: lang0})});
+}
 
 async function run(browser, base, size) {
   const tag = `${size.w}x${size.h}: `;
@@ -101,20 +174,19 @@ async function run(browser, base, size) {
   const bar = await rect(page, '#tabbar');
   for (const sel of ['#tabbar .tb-play', '#tabbar .vol-btn', '#tabbar .hall-btn', '#tabbar .g-horn'].concat(size.w > 900 ? ['#tabbar .shutdown-btn'] : [])) {
     const r = await rect(page, sel);
-    check(!!r && r.t - bar.t >= 3 && bar.b - 2 - r.b >= 3, tag + `${sel} has at least 3 px above and below (${r && Math.round(r.t - bar.t)} / ${r && Math.round(bar.b - 2 - r.b)})`);
+    check(!!r && r.t - bar.t >= AIR && bar.b - 2 - r.b >= AIR, tag + `${sel} has at least ${AIR} px above and below (${r && Math.round(r.t - bar.t)} / ${r && Math.round(bar.b - 2 - r.b)})`);
   }
   if (size.w > 900) {   // up to 900 px the bar has no room for it: the Start header carries it (panel.css)
     const clock = await rect(page, '#st-clock'), off = await rect(page, '#tabbar .shutdown-btn');
     check(off && clock && off.l >= clock.r, tag + 'the shutdown button is right of the clock');
   }
-  const hr = await rect(page, '#tabbar .hall-btn'), hi = await rect(page, '#tabbar .hall-btn .icon');
-  check(hr && hi && Math.abs((hi.l + hi.w / 2) - (hr.l + hr.w / 2)) <= 1.5, tag + 'the hall light icon is centred');
   const hornBox = await rect(page, '#tabbar .g-horn');
   // owner decision 2026-11-27: HUPE is as big as the other buttons of the bar (the volume button), at every size
   const volBox = await rect(page, '#tabbar .vol-btn');
   check(Math.abs(hornBox.w - volBox.w) <= 0.5 && Math.abs(hornBox.h - volBox.h) <= 0.5, tag + `HUPE is as big as the volume button (${Math.round(hornBox.w)}x${Math.round(hornBox.h)} / ${Math.round(volBox.w)}x${Math.round(volBox.h)})`);
   check(hornBox.w >= 54.5 && hornBox.h >= 54.5, tag + 'HUPE is at least 55 px');
-  if (size.w > 900) check(hornBox.w >= 69.5 && hornBox.h >= 69.5, tag + 'on the wide bar the buttons are 70 px');
+  if (size.w > 900) check(hornBox.w >= 59.5 && hornBox.h >= 59.5, tag + 'on the wide bar the buttons are 60 px (#163: 70 px left 3 px of air)');
+  check(bar.b - bar.t <= 78.5, tag + `the bar did not grow (${Math.round(bar.b - bar.t)} px)`);
 
   // 3. horn: inverted while held; mouse, press ending outside, touch
   const before = await bg(page, '#tabbar .g-horn');
@@ -435,6 +507,7 @@ async function main() {
   try {
     if (SHOTS) fs.mkdirSync(SHOTS, {recursive: true});
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) await run(browser, base, size);
+    await states(browser, base);
     if (SHOTS) await phoneShots(browser, base);
   } catch (e) {
     failures.push(String(e && e.stack || e));

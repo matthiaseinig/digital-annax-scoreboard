@@ -489,3 +489,47 @@ def test_a_newer_combo_counts_as_running_over_an_older_song_under_its_lead_in(tm
     g.time(500)
     g.do(g.b.goal, "guest")                             # guest combo cuts it; the home song still fades under the lead-in
     assert svc._running_event() == "goal_guest"
+
+
+# ---- stoppage delay 0 (issue #169: the owner's settings file sets verzoegerung_s 0 for Unterbrechung) -----------------
+def stoppage_game(tmp_path):
+    songs = [("goal", "b", {"kind": "song", "stop_at_faceoff": False, "start_ms": 500}),
+             ("stop", "c", {"kind": "song", "stop_at_faceoff": True, "start_ms": 1500})]
+    svc, g = setup(tmp_path, songs, [("pg", ["goal"], "cycle"), ("pb", ["stop"], "cycle")],
+                   {"goal_home": {"playlist_id": "pg", "auto": True}, "stoppage": {"playlist_id": "pb", "auto": True}})
+    svc.set_settings(None, None, 0)
+    assert svc.stoppage_delay_s == 0
+    g.b.clock.set_elapsed(120)
+    g.do(g.b.start_clock)
+    return svc, g
+
+
+def test_with_delay_0_the_clock_stop_starts_the_stoppage_song_at_its_start_point_at_once(tmp_path):
+    svc, g = stoppage_game(tmp_path)
+    g.do(g.b.stop_clock)
+    assert names(svc) == ["c"]
+    assert svc.fake_player.started()[-1][3] == 1500                 # from its start point, no waiting time
+
+
+def test_a_goal_a_few_seconds_into_the_stoppage_replaces_it_and_the_stoppage_music_follows(tmp_path):
+    svc, g = stoppage_game(tmp_path)
+    g.do(g.b.stop_clock)
+    g.time(3000)
+    assert names(svc) == ["c"]
+    g.do(g.b.goal, "home")                                           # the clock is still stopped
+    assert names(svc) == ["c", "b"]
+    assert svc.fake_player.started()[-1][3] == 500                   # the goal song at its own start point
+    g.time(10_000)                                                   # the goal song ends (10 s file, started at 0.5 s)
+    g.time(1000)
+    assert names(svc) == ["c", "b", "c"]                             # the clock is still stopped: the stoppage music follows
+    assert svc.fake_player.started()[-1][3] == 1500
+
+
+def test_the_stoppage_music_does_not_follow_the_goal_song_when_the_clock_runs_again(tmp_path):
+    svc, g = stoppage_game(tmp_path)
+    g.do(g.b.stop_clock)
+    g.time(2000)
+    g.do(g.b.goal, "home")
+    g.do(g.b.start_clock)
+    g.time(12_000)
+    assert names(svc) == ["c", "b"]

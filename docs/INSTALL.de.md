@@ -142,7 +142,7 @@ Was `install.sh` tut (es ist unbedenklich, es erneut auszuführen):
 | Serielle Ports | setzt `enable_uart=1` und `dtoverlay=uart3` in `config.txt` (XP auf `/dev/serial0`, XD auf `/dev/ttyAMA3`) |
 | Uhrzeit | schaltet `systemd-timesyncd` (NTP) ein: Der Pi hat keine Batterieuhr, die Tafel zeigt die Uhrzeit erst, wenn die Systemuhr synchronisiert ist |
 | Name | stellt sicher, dass `avahi-daemon` läuft, damit `http://<hostname>.local` funktioniert |
-| Dienst | installiert den systemd-Dienst `stadionuhr` (startet bei jedem Boot), die polkit-Regel (WLAN, die Units für Update und Log-Sync, Ausschalten), die Update-Units und das Netzwerk-Hilfsprogramm |
+| Dienst | installiert den systemd-Dienst `stadionuhr` (startet bei jedem Boot), die polkit-Regel (WLAN, die Units für Update und Log-Sync, Ausschalten und Neustart), die Update-Units und das Netzwerk-Hilfsprogramm |
 
 Am Ende gibt es die Adresse des Panels aus, zum Beispiel `http://192.168.1.50:8080`. Starte einmal neu, damit die
 Gruppenrechte und das UART-Overlay wirksam werden:
@@ -360,22 +360,25 @@ Die Verdrahtung (Pins, die Schnittstellenplatine, das Schaltbild) und alles Weit
 
 ## 12. Herunterfahren vom Panel
 
-Der Startbildschirm hat eine Schaltfläche **Herunterfahren**, damit der Pi sauber ausgeschaltet werden kann, bevor der Strom
-getrennt wird. Sie fragt in einem Dialog nach und verlangt dann ein Gedrückthalten von 1,5 Sekunden; steht ein Spiel auf der
-Tafel (oder läuft die Uhr), muss zuerst ein Schalter umgelegt werden. Der Server sichert das Spiel, schreibt das Log auf die
-Karte (`stadionuhr-logsync.service`, ein Fehler dort stoppt das Herunterfahren nicht) und führt dann `systemctl poweroff`
-aus. Jedes offene Panel zeigt "Wird heruntergefahren". Warte, bis der Bildschirm schwarz ist, bevor du den Strom trennst.
-Während ein Update installiert wird, wird es abgelehnt.
+Der Ein/Aus-Button in der oberen Leiste (rechts neben der Uhr; auf einem kleinen Bildschirm oben auf der Startseite) öffnet
+einen Dialog mit **Neu starten** und **Herunterfahren**. So lässt sich der Pi neu starten oder sauber ausschalten, bevor der Strom
+getrennt wird. Beides verlangt ein Gedrückthalten von 1,5 Sekunden; steht ein Spiel auf der Tafel (oder läuft die Uhr), muss
+zuerst ein Schalter umgelegt werden. Der Server sichert das Spiel, schreibt das Log auf die Karte (`stadionuhr-logsync.service`,
+ein Fehler dort stoppt den Vorgang nicht) und führt dann `systemctl poweroff` oder `systemctl reboot` aus. Jedes offene Panel
+zeigt "Wird heruntergefahren" oder "Wird neu gestartet". Warte nach **Herunterfahren**, bis der Bildschirm schwarz ist, bevor du
+den Strom trennst; bei einem Neustart bleibt der Strom an. Ein Spiel, das auf der Tafel stand, geht danach mit **Fortsetzen**
+weiter. Während ein Update installiert wird, wird beides abgelehnt.
 
 * Nur das Panel selbst (der eigene Bildschirm des Pi) und ein Browser mit dem per PIN entsperrten Admin-Bereich dürfen es.
   Trainer-Handys, gekoppelte Fernbedienungen ohne PIN, API-Tokens und andere Websites werden abgelehnt (die Schaltfläche ist
   für sie ausgeblendet).
-* Die polkit-Regel aus `install.sh` erlaubt dem Dienstbenutzer das Ausschalten (`org.freedesktop.login1.power-off`) und
-  sonst nichts (kein Neustart) sowie den Start von `stadionuhr-logsync.service`. Führe `install.sh` nach einem Update einer
-  älteren Installation erneut aus, sonst meldet das Panel, dass das Herunterfahren nicht geklappt hat.
-* Das Ausschalten schlägt fehl (das Panel sagt es und kehrt zum Normalzustand zurück), solange ein anderer Benutzer oder root
+* Die polkit-Regel aus `install.sh` erlaubt dem Dienstbenutzer das Ausschalten und den Neustart des Pi
+  (`org.freedesktop.login1.power-off` und `org.freedesktop.login1.reboot`, sonst nichts von logind) sowie den Start von
+  `stadionuhr-logsync.service`. Ein Update vom Panel aus installiert die aktuelle Regel. Führe `install.sh` nach einem `git pull`
+  von Hand erneut aus, sonst meldet das Panel, dass es nicht geklappt hat.
+* Beides schlägt fehl (das Panel sagt es und kehrt zum Normalzustand zurück), solange ein anderer Benutzer oder root
   eine Login-Sitzung auf dem Pi hat, zum Beispiel eine offene SSH-Sitzung. Melde dich dort ab und versuche es erneut. Der
-  Grund steht in `journalctl -u stadionuhr -e` ("poweroff refused").
+  Grund steht in `journalctl -u stadionuhr -e` ("poweroff refused" oder "reboot refused").
 
 ## 13. Optionale Extras
 

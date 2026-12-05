@@ -368,6 +368,14 @@ class DisplaySet(BaseModel):
     on: StrictBool
 
 
+class CustomHorns(BaseModel):
+    """The three automatic horn switches a custom mode keeps (the shift horn is shift_horn / shift_interval_s)."""
+    model_config = ConfigDict(extra="forbid")
+    period_end: StrictBool = True
+    intermission_end: StrictBool = True
+    timeout_end: StrictBool = True
+
+
 class CustomPreset(BaseModel):
     """Same fields and limits as presets.Preset plus the GameSettings limits. ``key`` only to replace one."""
     model_config = ConfigDict(extra="forbid")
@@ -383,6 +391,7 @@ class CustomPreset(BaseModel):
     shift_interval_s: int = Field(60, ge=10, le=600)
     count_down: bool = False
     overtime_minutes: float = Field(5, ge=0, le=30)
+    horns: CustomHorns | None = None        # optional: a mode saved before has none and keeps today's defaults
 
 
 def parse_mmss(text: str) -> float:
@@ -1686,7 +1695,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     @app.post("/api/presets/custom", dependencies=[Depends(auth.require_operator)])
     def custom_save(body: CustomPreset):
         """Create a custom preset, or replace one when ``key`` names an existing custom preset."""
-        fields = body.model_dump(exclude={"key"})
+        fields = body.model_dump(exclude={"key"})        # horns: a plain dict (or None)
         if body.key is None:
             key = new_custom_key(body.label)
         elif config.get_custom_preset(body.key) is None:
@@ -2828,7 +2837,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 queue.put_nowait(event)
 
         async def sender() -> None:
-            await socket.send_json({"type": "state", "state": engine.state()})
+            # the first message also names this server's build: a page loaded from another one reloads (build-watch.js, #163)
+            await socket.send_json({"type": "state", "state": engine.state(), "build": asset_build})
             while True:
                 await socket.send_json(await queue.get())
 

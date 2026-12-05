@@ -46,6 +46,22 @@ Alle Schreibzugriffe sind atomar (temp-Datei, fsync, rename).
 | `music_bed` | Was ein Effekt mit der Musik macht: `pause` (Musik pausiert, danach weiter), `duck` (leiser, Pegel = `duck_level`), `none` |
 | `stop_at_faceoff` | blendet beim Start der Spieluhr aus |
 
+## Grenzen des Boards
+
+| Grenze | Wert | Warum es sicher ist |
+|---|---|---|
+| Kacheln | 1000 | ein Song in mehreren Playlists braucht je Playlist eine Kachel (jede mit eigenem Startpunkt); rund 550 Kacheln tragen 250 Songs |
+| Playlists | 100 | 20 für Trainer, die 16 des Musik-Abgleichs, die eigenen Listen der App und mindestens 20 handgemachte; Trainer lassen 20 für die Bediener frei |
+| Einträge in einer Playlist | 500 | die Eisdisco-Liste kann jeden Song der Bibliothek tragen |
+| Board-JSON | 2 MB | bei jedem Schreiben und Wiederherstellen geprüft; sie ist die einzige Grenze für die Einträge aller Playlists zusammen (es gibt keine eigene Obergrenze, jedes Board der früheren Versionen lädt also weiter); 557 Kacheln und 16 Playlists sind 270 KB |
+| Bibliothek | 1000 Sounds, je 50 MB | unverändert; der Bibliotheksindex wächst um ein SHA-256 (64 Zeichen) je Sound |
+
+Das Board liegt im Speicher und wird in linearer Zeit geprüft (etwa 2 ms für 1000 Kacheln). Der Rotationszustand hält höchstens eine
+ID-Liste je Playlist (unter 200 KB für 15 volle Listen). Jeder Schreibvorgang behält die vorige Datei in `<data>/backups` (die letzten 20,
+also im schlimmsten Fall etwa 40 MB, in der Praxis 5 MB). Die Admin-Seiten Kacheln und Playlisten zeigen 557 Kacheln in etwa 0,3 s in einem
+Desktop-Browser (12.000 Elemente auf der Playlist-Seite, weil jede Playlist jede Kachel zum Hinzufügen anbietet). Der Sound-Prozess
+tauscht das Board als einen Rahmen von höchstens 4 MB (Anfragen) und 32 MB (Antworten) aus; sonst trägt nichts die Kachelliste.
+
 ## Playlist und Ereignisse
 
 ```json
@@ -106,6 +122,11 @@ nicht die Hintergrundmusik (`stoppage`, `intermission`).
 * **Ein zweiter Ereignis-Song reiht sich hinter dem ersten ein** (z. B. `game_end` direkt nach dem Sudden-Death-Tor, ein zweites Tor desselben Teams), höchstens 2 warten.
   Ausnahme: ein **Tor des anderen Teams** schneidet ab (das Ereignis des laufenden Songs gehört einem Team, das Tor dem anderen; Ereignisse ohne Team wie
   `period_end` werden nicht abgeschnitten).
+* **Hintergrundmusik, die ein Ereignis-Song ablöst, kommt zurück.** Spielt die Unterbrechungsmusik schon, wenn ein Ereignis-Song (Tor,
+  Strafe, Drittelende, Auszeit) startet (mit `stoppage_delay_s` 0 und einem Tor, das einige Sekunden nach dem Uhrstopp eingegeben wird,
+  immer der Fall), ersetzt der Ereignis-Song sie, und die Unterbrechungsmusik folgt nach dem Song, solange die Uhr noch im Drittel steht
+  (der Anpfiff verwirft sie). Musik, die der Bediener dazwischen startet (Kachel antippen, Play, Weiter oder Zurück des Players, die
+  Bluetooth-Tasten des Handys), übernimmt: nichts wartet dahinter, wie bei Stopp und MUSIK STOPP.
 * Effekte (Tor-Horn als Effekt) sind davon nicht betroffen, sie spielen sofort.
 * Beim Anpfiff entfallen wartende Songs mit `stop_at_faceoff`; **Stopp** (Musik oder alles) und **MUSIK STOPP** verwerfen alles Wartende.
 * Was der Bediener von Hand auslöst (`play`, `play_event`), spielt sofort und löst wie bisher ab.
@@ -230,6 +251,7 @@ Zahlen, die außerhalb liegen, lehnt die Eingabe mit 422 ab (Lautstärke 0 bis 1
 | Aufruf | Antwort |
 |---|---|
 | `GET /api/sound/backups`, `POST /api/sound/backups/restore` `{"name"}` | die Sicherungen des Boards (neueste zuerst) und das Zurückholen, siehe "Sicherungen" |
+| `GET /api/sound/sync-record`, `PUT /api/sound/sync-record` | der Besitz-Eintrag des Musik-Abgleichs (`{v: 1, tiles, playlists, sounds}`: IDs dessen, was `stadionuhr-api music sync` gemacht hat; docs/API.de.md), gespeichert in `<data>/music-sync.json`; die Antwort hat außerdem `now` (Gerätezeit) und, solange ein Abgleich läuft, seine `lease`; ein `PUT` mit `lease: {id, ttl_s, hold?}` nimmt, erneuert (mit `hold` nur solange der Aufrufer sie noch hält, sonst 409 `lease_lost`) oder (ttl 0) gibt die Sperre zurück, jedes andere Schreiben ist solange sie gehalten wird 409 `locked`; 422 `bad_record`. Ein Eintrag in `GET /api/sound/library` ohne `sha256`, dessen Datei fehlt, trägt `file_missing: true` |
 | `GET /api/sound/notices`, `POST /api/sound/notices/dismiss` | einmalige Hinweise (eine alte Bindung eines Ereignisses an Eisdisco wurde gelöst) und das Wegklicken, siehe "Eigene Kacheln" |
 | `POST /api/sound/library/upload` (multipart, Feld `files`, mehrere; **Bediener**) | `{"added": [Eintrag], "rejected": [{"name", "reason"}]}`, Status 200 auch bei teilweiser Ablehnung |
 | `POST /api/sound/library/zip` (multipart, Feld `file`) | wie oben; Dateien im ZIP werden einzeln geprüft und flach gespeichert (Pfade im ZIP werden nie verwendet) |
@@ -264,7 +286,7 @@ Beim Start liest die Bibliothek nur Dateien, die neu im Index sind oder sich ge�
 höchstens 5 s lang (der Rest beim nächsten Start; das Hello an den Server ist nach 15 s fällig) und speichert den Index dabei jede Sekunde;
 Einträge mit Tags aber ohne Stempel (vor diesem Stand oder aus einer Sicherung) behalten ihre Tags und bekommen nur den Stempel. USB-Listen lesen
 nur mit `sound/tags.py` (kein `mutagen`, kein `ffprobe`). Länge: `wave` (WAV), MP3-Frame-Köpfe (`mutagen` MPEGInfo, Tag übersprungen),
-FLAC STREAMINFO, `mutagen` auf der Kopie (OGG, M4A), sonst `ffprobe`, sonst `null`. Sicherungen tragen `title`, `artist`, `album`, `track`.
+FLAC STREAMINFO, `mutagen` auf der Kopie (OGG, M4A), sonst `ffprobe`, sonst `null`. Sicherungen tragen `title`, `artist`, `album`, `track`. Jeder Bibliothekseintrag trägt außerdem `sha256`, das SHA-256 des Dateiinhalts (hex): beim Speichern eines Uploads berechnet, für ältere Dateien nach dem Start im Hintergrund (ein Thread mit niedriger Last, der eine Datei nach der anderen liest und den Index jede Sekunde speichert; der Start selbst liest dafür nichts) und verworfen, wenn sich eine Datei hinter dem Rücken der Bibliothek ändert. Der Musik-Abgleich (docs/API.de.md) erkennt Songs daran.
 ZIP: höchstens 300 MB, 200 Dateien, 500 MB entpackt, Kompressionsfaktor 100 (ab 1 MB), keine Symlinks, keine verschlüsselten Einträge, Einträge
 mit `..` oder absolutem Pfad werden abgelehnt. Gründe in `rejected[].reason`: `bad_type`, `too_large`, `disk_full`, `library_full`, `unsafe_path`,
 `symlink`, `encrypted`, `zip_bomb`, `bad_zip`, `unreadable`. Ganze ZIP-Fehler: 413 `zip_too_many`, `zip_too_large`, `too_large`; 415 `bad_zip`.

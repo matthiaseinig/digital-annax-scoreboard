@@ -11,6 +11,7 @@
 // Every route it calls is on the trainer allow-list (stadionuhr/trainer.py); anything else would be 403.
 // An unpaired device (viewer) sees only how to pair. An operator opening /trainer sees the same controls (the audits run as localhost).
 import {$, api, confirmDialog, connect, h, loadLang, onState, refreshSession, session, setState, state, t, toast, ui} from './core.js';
+import {watchBuild} from './build-watch.js';
 import {hallButton} from './hall.js';
 import {icon} from './icons.js';
 import {needsKeep, showsPause} from './player-math.js';
@@ -354,6 +355,7 @@ async function boot() {
   await loadLang(session.language || 'de');
   document.title = t('trainer.title') + ' · StadionUhr';
   try { setState(await api('/api/state', undefined, {quiet: true})); } catch { /* the socket brings it */ }
+  watchBuild();              // reload after an update, like the panel (#163)
   connect();
   await render();
   const refreshLists = () => { if (document.visibilityState === 'visible') current?.refresh?.(); };

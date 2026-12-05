@@ -50,6 +50,8 @@
 # Test overrides (never set them on the Pi): SPLASH_DESTDIR (stand-in for /), SPLASH_DATA_DIR, SPLASH_PYTHON,
 # SPLASH_IMAGE_TOOL (pil or magick), SPLASH_KERNEL (instead of uname -r), SPLASH_FONT (instead of DejaVu Sans),
 # SPLASH_HOMES (instead of $D/home, where the kiosk loading pages are looked for).
+# Setup version (issue #168): the in-app update never runs this script, so when it finishes it writes deploy/splash.version (the
+# number in the release) to $DATA/setup-splash.version (readable by the app); Admin > System tells when that is older than the release's.
 set -euo pipefail
 set -f   # no pathname expansion: kernel command line tokens are split as words below
 
@@ -60,6 +62,7 @@ fi
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DATA="${SPLASH_DATA_DIR:-$REPO/data}"
+SETUP_MARKER="$DATA/setup-splash.version"
 DEFAULT_LOGO="$REPO/stadionuhr/web/panel/default-logo.png"
 PY="${SPLASH_PYTHON:-python3}"
 THEME=stadionuhr
@@ -846,7 +849,7 @@ if [ "$MODE" = remove ]; then
   modules_remove
   plymouthd_remove
   theme_remove
-  rm -f "$STATE/installed"
+  rm -f "$STATE/installed" "$SETUP_MARKER"
   if [ "$THEME_FAILED" = 1 ]; then
     say "Boot splash removed except the Plymouth theme (see the ERROR above): fix that, then run --remove again."
     exit 1
@@ -871,6 +874,9 @@ else
   if [ "$THEME_FAILED" = 1 ]; then
     say "Boot splash installed EXCEPT the Plymouth theme (see the ERROR above). Run sudo ./deploy/splash.sh again."
     exit 1
+  fi
+  if mkdir -p "$DATA" 2>/dev/null && cp "$REPO/deploy/splash.version" "$SETUP_MARKER" 2>/dev/null && chmod 644 "$SETUP_MARKER"; then :; else
+    say "Could not write $SETUP_MARKER: Admin > System may keep saying that the splash setup is old."
   fi
   say "Boot splash installed. Reboot to see it: sudo reboot"
 fi

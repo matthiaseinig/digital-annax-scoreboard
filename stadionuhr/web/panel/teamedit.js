@@ -41,6 +41,7 @@ export function teamEditDialog(side) {
       const field = (key, max, extra = {}) => h('input.text-input', {type: 'text', maxlength: max, placeholder: t(key), 'aria-label': t(key), ...extra});
       const name = field('mode.teamName', 48), short = field('mode.teamShort', 5), abbr = field('tedit.abbr', 8), aliases = field('tedit.aliases', 400);
       name.placeholder = t(side === 'home' ? 'team.home' : 'team.guest');
+      for (const f of [name, short]) f.setAttribute('data-autosave', '');       // saved on change (saveSide); build-watch.js
       // a field the user has edited and not yet saved is never repainted from a state push (the focus does not matter);
       // a save marks a field clean only when it still holds the value that was sent
       const dirty = new Set();

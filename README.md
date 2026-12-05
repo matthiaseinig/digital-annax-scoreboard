@@ -95,7 +95,7 @@ put two transmitters on one line. Read [docs/HARDWARE.md](docs/HARDWARE.md) befo
 **hockey-online integration**
 
 * Pairs with a game through a link code and acts as the timekeeper device: it reads teams, colours, crests and lineups
-  from hockey-online and reports the game clock and the period starts and ends. See
+  from hockey-online and reports the game clock, period starts and ends, goals, penalties, timeouts and goalkeeper changes. See
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#connection-to-hockey-online).
 
 **Operation and updates**

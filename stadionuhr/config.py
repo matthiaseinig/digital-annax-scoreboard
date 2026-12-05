@@ -209,7 +209,9 @@ class Config:
         return Preset(**d) if d else None
 
     def save_custom_preset(self, preset: Preset) -> None:
-        self.update("custom_presets", lambda d: {**d, preset.key: asdict(preset)}, {})
+        # no "horns": null for a mode without them, an older build reads Preset(**d) without that field
+        d = {k: v for k, v in asdict(preset).items() if not (k == "horns" and v is None)}
+        self.update("custom_presets", lambda cur: {**cur, preset.key: d}, {})
 
     def delete_custom_preset(self, key: str) -> bool:
         found = key in self.get("custom_presets", {})

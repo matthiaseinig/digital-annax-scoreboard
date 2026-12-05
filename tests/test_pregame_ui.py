@@ -64,7 +64,10 @@ def test_spiel_beginnen_is_the_only_green_button_of_the_pregame_page():
     assert "pg-begin" in button_classes
     greens = green_classes()
     assert "pg-begin" in greens and "startstop" in greens           # the detector sees the real green rules
-    assert button_classes & greens == {"pg-begin"}, sorted(button_classes & greens)
+    # the music's play key is green by the owner's rule "play always green, pause or stop always red" (#168); it is red as .is-pause
+    assert button_classes & greens == {"pg-begin", "pg-play"}, sorted(button_classes & greens)
+    css = (PANEL / "panel.css").read_text("utf-8")
+    assert re.search(r"\.pg-play\.is-pause:not\(:disabled\)[^{]*\{[^}]*background: var\(--goal-red\)", css)
     # the music transport of the page is never the green play button of the Musik tab (.tp-play)
     assert "tp-play" not in src and "btn-primary" not in src
     # the begin button has no play icon and carries the hint text underneath

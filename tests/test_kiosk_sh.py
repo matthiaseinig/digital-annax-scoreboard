@@ -53,7 +53,8 @@ class Kiosk:
     def run(self, *args: str, **env: str):
         e = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.home),
              "KIOSK_DESTDIR": str(self.dest), "XDG_SESSION_TYPE": "wayland",
-             "KIOSK_PYTHON": str(self.pil), "KIOSK_RSVG": "rsvg-convert", **env}
+             "KIOSK_PYTHON": str(self.pil), "KIOSK_RSVG": "rsvg-convert",
+             "KIOSK_DATA_DIR": str(self.home / "data"), **env}   # never the repository's data folder: the setup marker goes there
         p = subprocess.run(["bash", str(KIOSK), *args], env=e, capture_output=True, text=True, timeout=60)
         assert not self.violations.exists(), self.violations.read_text()
         return p
@@ -555,3 +556,26 @@ def test_deploy_scripts_pass_shellcheck():
         pytest.skip("shellcheck not installed")
     for script in (KIOSK, BOOT_REPORT):
         assert subprocess.run([sc, "-x", str(script)]).returncode == 0, script.name
+
+
+# ---- the setup version marker (issue #168): the in-app update never runs this script, Admin > System compares the marker ----
+def test_install_writes_the_setup_version_of_the_release(kiosk):
+    assert kiosk.run().returncode == 0
+    marker = kiosk.home / "data" / "setup-kiosk.version"
+    assert marker.read_text() == (ROOT / "deploy" / "kiosk.version").read_text()
+    assert kiosk.run().returncode == 0 and marker.read_text() == (ROOT / "deploy" / "kiosk.version").read_text()   # again: same
+
+
+def test_remove_deletes_the_setup_version(kiosk):
+    assert kiosk.run().returncode == 0
+    assert (kiosk.home / "data" / "setup-kiosk.version").exists()
+    assert kiosk.run("--remove").returncode == 0
+    assert not (kiosk.home / "data" / "setup-kiosk.version").exists()
+
+
+def test_an_unwritable_data_folder_does_not_fail_the_install(kiosk, tmp_path):
+    blocker = tmp_path / "file-not-folder"
+    blocker.write_text("x")
+    p = kiosk.run(KIOSK_DATA_DIR=str(blocker / "data"))
+    assert p.returncode == 0, p.stderr
+    assert "Could not write" in p.stdout

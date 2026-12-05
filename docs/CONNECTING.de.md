@@ -191,8 +191,8 @@ ohne sie. Wenn beide genutzt werden, sind sie auf zwei Arten verbunden, beide vo
    vor dem Spiel den Button **HockeyOnline** antippen, den Link der Live-Seite des Spiels oder die Spiel-ID eingeben (das Blatt
    **Spiel verbinden**) und **Verbinden** antippen.
 2. **Relay-Verbindung als Zeitnehmer-Gerät.** Der Spielführer zeigt in hockey-online einen **Verbindungscode** (acht Zeichen,
-   angezeigt als `XXXX-XXXX`, 10 Minuten gültig, einmalig). Ihn in dasselbe Blatt eintippen. Die StadionUhr meldet dann die Spielzeit
-   sowie Beginn und Ende der Drittel über einen WebSocket an die App des Spielführers. **Stadionuhr trennen** trennt die Verbindung.
+   angezeigt als `XXXX-XXXX`, 10 Minuten gültig, einmalig). Ihn in dasselbe Blatt eintippen. Die StadionUhr meldet dann die Spielzeit,
+   Beginn und Ende der Drittel, Tore, Strafen, Auszeiten und Torhüterwechsel über einen WebSocket an die App des Spielführers. **Stadionuhr trennen** trennt die Verbindung.
 
 Braucht nur eine ausgehende Internetverbindung (HTTPS und WebSocket); nichts verbindet sich von außen herein. Der Pi speichert den
 Verbindungs-Token in seiner Konfigurationsdatei (Modus 0600), schreibt ihn nie ins Log und zeigt ihn nie an. Ist das Relay nicht

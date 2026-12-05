@@ -182,7 +182,7 @@ def test_http_roles_and_flow(rig):
     assert op.post("/api/sound/disco/next").json()["ok"] is True
     assert op.put("/api/sound/disco", json={"sound_ids": ["x" * 32]}).status_code == 422
     assert op.put("/api/sound/disco", json={"sound_ids": [], "bogus": 1}).status_code == 422
-    assert op.put("/api/sound/disco", json={"sound_ids": [svc.ids["a"]] * 201}).status_code == 422
+    assert op.put("/api/sound/disco", json={"sound_ids": [svc.ids["a"]] * 501}).status_code == 422
 
 
 def test_http_locked_is_423(rig):

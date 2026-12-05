@@ -95,12 +95,13 @@ class Client:
             raw = r.read()
         return json.loads(raw) if raw else None
 
-    def upload(self, path: str, field: str, files: list[Path]) -> Any:
+    def upload(self, path: str, field: str, files: list[Path], names: list[str] | None = None) -> Any:
+        """``names``: the file name each part carries (default: the file's own name)."""
         boundary = "----stadionuhr" + secrets.token_hex(12)
         parts = []
-        for f in files:
+        for i, f in enumerate(files):
             ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
-            name = f.name.replace('"', "'").replace("\r", "").replace("\n", "")
+            name = (names[i] if names else f.name).replace('"', "'").replace("\r", "").replace("\n", "")
             parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\n'
                          f"Content-Type: {ctype}\r\n\r\n".encode() + f.read_bytes() + b"\r\n")
         body = b"".join(parts) + f"--{boundary}--\r\n".encode()
@@ -183,6 +184,12 @@ def parser() -> argparse.ArgumentParser:
     rs = sub.add_parser("restore", help="restore a backup ZIP (refused while the game clock runs)")
     rs.add_argument("file", type=Path)
 
+    mu = sub.add_parser("music", help="the owner's music").add_subparsers(dest="sub", required=True)
+    ms = mu.add_parser("sync", help="songs, playlists, start points and events from one settings file; only what is new "
+                       "or changed is sent (see docs/API.md)")
+    ms.add_argument("settings", type=Path, help="the settings file (musik.json); song paths are relative to the folder above it")
+    ms.add_argument("--dry-run", action="store_true", help="print the plan and change nothing")
+
     ca = sub.add_parser("call", help="any endpoint: call GET /api/sound/status, call POST /api/score '{...}'")
     ca.add_argument("method")
     ca.add_argument("path")
@@ -253,6 +260,16 @@ def dispatch(c: Client, a: argparse.Namespace) -> Any:
 
 def main(argv: list[str] | None = None) -> int:
     a = parser().parse_args(argv)
+    settings = None
+    if a.cmd == "music":                  # the file is checked first: a mistake in it needs no device and no token
+        from . import musicsync
+        try:
+            settings = musicsync.load_settings(a.settings)
+        except musicsync.SettingsError as e:
+            print(f"{a.settings}: {len(e.problems)} problem(s), nothing was sent:", file=sys.stderr)
+            for line in e.problems:
+                print(f"  - {line}", file=sys.stderr)
+            return 2
     base, token = os.environ.get("STADIONUHR_URL", "").strip(), os.environ.get("STADIONUHR_TOKEN", "").strip()
     if not base or not token:
         print("set STADIONUHR_URL (e.g. http://192.168.1.20:8080) and STADIONUHR_TOKEN (su_...)", file=sys.stderr)
@@ -261,6 +278,8 @@ def main(argv: list[str] | None = None) -> int:
         print(BAD_HEADER_MESSAGE, file=sys.stderr)
         return 2
     try:
+        if settings is not None:
+            return musicsync.run(Client(base, token), settings, a.dry_run)
         out = dispatch(Client(base, token), a)
     except HeaderError:
         print(BAD_HEADER_MESSAGE, file=sys.stderr)
