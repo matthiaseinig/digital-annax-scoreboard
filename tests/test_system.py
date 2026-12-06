@@ -1010,10 +1010,14 @@ def test_cli_update_refuses_a_game_on_the_board_even_when_forced(monkeypatch, ca
 
 
 @pytest.mark.parametrize("answer,expected", [
-    (b'{"clock": {"running": false}, "game_on_board": true}', {"clock_running": False, "game_on_board": True}),
-    (b'{"clock": {"running": true}, "game_on_board": false}', {"clock_running": True, "game_on_board": False}),
-    (b'{"clock": {"running": false}}', None),                  # cannot say whether a game is on the board
-    (b'{"clock": {"running": false}, "game_on_board": "no"}', None),
+    (b'{"clock": {"running": false}, "update_blocked": true}', {"clock_running": False, "game_on_board": True}),
+    (b'{"clock": {"running": true}, "update_blocked": false}', {"clock_running": True, "game_on_board": False}),
+    (b'{"clock": {"running": false}}', None),                  # cannot say whether a game blocks the update
+    (b'{"clock": {"running": false}, "game_on_board": true}', {"clock_running": False, "game_on_board": True}),   # old server
+    (b'{"clock": {"running": false}, "game_on_board": false}', {"clock_running": False, "game_on_board": False}),
+    (b'{"clock": {"running": false}, "game_on_board": true, "update_blocked": false}',
+     {"clock_running": False, "game_on_board": False}),                # the new field wins
+    (b'{"clock": {"running": false}, "update_blocked": "no"}', None),
     (b'[1, 2]', None),
     (b'[' * 100_000 + b']' * 100_000, None),                    # deeply nested: no RecursionError escapes
     (OSError("connection refused"), None),

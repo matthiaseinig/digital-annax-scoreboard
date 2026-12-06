@@ -74,8 +74,8 @@ it moves to the newest release tag and runs the installer.
 
 **When an update is refused.**
 
-* While the **game clock runs**, and while a **game is on the board**: finish the game and start **Neues Spiel** first, so an
-  update never takes a game away. `stadionuhr update --force` does not override a game on the board; it only covers the case
+* While the **game clock runs**, and while a **game is in progress on the board**: finish the game first, so an
+  update never takes a game away. A finished game (after the final horn) does not block; a tie that still awaits overtime or a shootout does in a mode that states an overtime (BEV, DEB seniors, Freundschaftsspiel, Hobby), until **Spiel beenden**; the resume after the update restores it. `stadionuhr update --force` does not override a game on the board; it only covers the case
   that the server does not answer at all.
 * Only an admin with the **PIN-unlocked** admin area may start the install; an API token cannot.
 * **Local changes** in `~/StadionUhr` block the update, nothing is overwritten.

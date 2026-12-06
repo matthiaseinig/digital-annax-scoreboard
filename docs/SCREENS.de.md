@@ -368,5 +368,5 @@ und **Licht aus** sind auf derselben Seite. Einmalige Einrichtung in Admin > Lic
 Notfall-Blatt drucken (**Notfall-Zugang**), das Vereinslogo hochladen und das Display drehen (**System**), ein Update installieren
 (**System**), die Soundbibliothek pflegen (**Sounds**). Mit **Sperren** wieder sperren.
 
-**Nach dem Spiel.** **Spiel beenden** (oder **Spiel abbrechen**), dann **Start** > **Neues Spiel**. Ein Update oder ein Herunterfahren ([INSTALL.de.md](INSTALL.de.md#12-herunterfahren-vom-panel))
-wird abgelehnt, solange ein Spiel auf der Tafel ist.
+**Nach dem Spiel.** **Spiel beenden** (oder **Spiel abbrechen**), dann **Start** > **Neues Spiel**. Ein Update wird nur abgelehnt, solange ein Spiel läuft oder ein Unentschieden auf Verlängerung wartet (siehe [UPDATING.de.md](UPDATING.de.md)); ein beendetes Spiel blockiert nicht; ein Herunterfahren
+([INSTALL.de.md](INSTALL.de.md#12-herunterfahren-vom-panel)) wird abgelehnt, solange irgendein Spiel auf der Tafel ist.

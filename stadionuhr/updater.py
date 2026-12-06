@@ -52,8 +52,7 @@ ERROR_TEXT = {
 REFUSAL_TEXT = {
     "clock_running": "Die Spieluhr läuft. Update erst nach dem Spiel starten.",
     "no_update": "Kein Update verfügbar. Zuerst prüfen.",
-    "game_on_board": "Ein Spiel ist auf der Tafel. Update erst nach dem Spiel, wenn ein neues Spiel bereitsteht "
-                     "(Neues Spiel).",
+    "game_on_board": "Ein Spiel ist auf der Tafel. Update erst nach dem Spielende.",
     "already_running": "Ein Update läuft bereits.",
     "start_failed": "Der Update-Dienst konnte nicht gestartet werden.",
     "server_unreachable": "Der StadionUhr-Dienst antwortet nicht, ob die Spieluhr läuft. Update nicht gestartet "
@@ -329,6 +328,8 @@ def clock_running_via_http(port: int = 8080, timeout: float = 2.0) -> bool | Non
 
 def board_via_http(port: int = 8080, timeout: float = 2.0) -> dict | None:
     """Ask the local server about the board: ``{"clock_running": bool, "game_on_board": bool}`` from GET /api/state.
+    ``game_on_board`` here is the server's ``update_blocked`` (a finished game does not block an update), or for an older
+    server the old ``game_on_board`` field.
     ``None``: no answer, or an answer without both facts, so nobody can say. Callers fail closed on ``None``."""
     import urllib.request
     try:
@@ -337,7 +338,11 @@ def board_via_http(port: int = 8080, timeout: float = 2.0) -> dict | None:
     except (OSError, ValueError, RecursionError):
         return None
     clock = st.get("clock") if isinstance(st, dict) else None
-    on_board = st.get("game_on_board") if isinstance(st, dict) else None
+    on_board = None
+    if isinstance(st, dict):
+        on_board = st.get("update_blocked")
+        if not isinstance(on_board, bool):
+            on_board = st.get("game_on_board")   # an older server (v1.5) has only this field: the stricter answer
     if not isinstance(clock, dict) or not isinstance(clock.get("running"), bool) or not isinstance(on_board, bool):
         return None
     return {"clock_running": clock["running"], "game_on_board": on_board}

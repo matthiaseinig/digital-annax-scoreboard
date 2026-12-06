@@ -474,3 +474,150 @@ def test_the_status_poll_keeps_the_admin_session_alive_only_while_an_install_run
         now[0] += 15
         c.get("/api/system/update/status")
     assert c.get("/api/session").json()["role"] == "operator"
+
+
+def test_engine_game_blocks_update_only_until_the_game_is_final():
+    e = Engine(MockTransport(), Scoreboard())
+    assert not e.game_blocks_update() and not e.game_on_board()
+    e.board.begin_game()
+    e.board.home.score = 1
+    e.board.touch()
+    assert e.game_blocks_update() and e.game_on_board()
+    e.board.clock.start()
+    try:
+        assert e.game_blocks_update() and e.state()["update_blocked"] is True
+    finally:
+        e.board.clock.stop()
+    assert e.game_blocks_update()                    # paused, still a game in progress
+    e.board.end_game()
+    assert e.game_on_board() and not e.game_blocks_update()
+    assert e.state()["game_on_board"] is True and e.state()["update_blocked"] is False
+
+
+def test_engine_aborted_and_period_end_finals_do_not_block_update():
+    e = Engine(MockTransport(), Scoreboard())
+    e.board.begin_game()
+    e.board.home.score = 1
+    e.board.touch()
+    e.board.clock.start()
+    e.board.clock.stop()
+    e.board.abort_game()
+    assert e.board.final_reason == "aborted" and e.game_on_board() and not e.game_blocks_update()
+    e2 = Engine(MockTransport(), Scoreboard())
+    e2.board.begin_game()
+    e2.board.home.score = 1
+    e2.board.touch()
+    e2.board._finish("period_end")
+    assert e2.board.final_reason == "period_end" and e2.game_on_board() and not e2.game_blocks_update()
+
+
+def test_final_game_allows_the_update_endpoints(rig):
+    c, run, updater, engine = rig
+    unlock(c)
+    seed(updater)
+    engine.board.home.score = 1
+    engine.board.touch()
+    engine.board.end_game()
+    expect_start(run, updater)
+    r = c.post("/api/system/update/install")
+    run.done()
+    assert r.status_code == 202 and r.json()["target"]["ref"] == "v1.2"
+
+
+def test_state_view_of_a_final_game_is_not_blocking(rig):
+    c, run, updater, engine = rig
+    seed(updater)
+    run.expect(git(updater.repo, "merge-base", "--is-ancestor", SHA2, "HEAD"), rc=1)
+    run.expect(git(updater.repo, "rev-parse", "HEAD"), out=SHA1 + "\n")
+    engine.board.home.score = 1
+    engine.board.touch()
+    engine.board.end_game()
+    body = c.get("/api/system/update").json()
+    assert body["game_on_board"] is False and body["available"] is True
+
+
+def test_paused_game_still_blocks_the_update_endpoints(rig):
+    c, run, updater, engine = rig
+    unlock(c)
+    seed(updater)
+    engine.board.home.score = 1
+    engine.board.touch()
+    r = c.post("/api/system/update/install")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "game_on_board"
+    assert run.calls == [] and not updater.target_file.exists()
+
+
+def test_running_clock_blocks_the_update_endpoint(rig):
+    c, run, updater, engine = rig
+    unlock(c)
+    seed(updater)
+    engine.board.begin_game()
+    engine.board.clock.start()
+    try:
+        r = c.post("/api/system/update/install")
+    finally:
+        engine.board.clock.stop()
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "clock_running"
+    assert run.calls == [] and not updater.target_file.exists()
+
+
+def test_tied_period_end_final_still_blocks_update():
+    """Tied after a period end: overtime or a shootout may follow, so the game is not over yet."""
+    e = Engine(MockTransport(), Scoreboard())
+    e.board.begin_game()
+    e.board.home.score = e.board.guest.score = 1
+    e.board.touch()
+    e.board._finish("period_end")
+    assert e.board.decision_pending and e.game_on_board() and e.game_blocks_update()
+    assert e.state()["update_blocked"] is True
+    e.board.end_game()    # an explicit "Spiel beenden" decides the tie: a real end
+    assert e.board.final_reason == "end_game" and not e.board.decision_pending
+    assert e.game_on_board() and not e.game_blocks_update() and e.state()["update_blocked"] is False
+
+
+def test_end_game_on_a_tied_final_records_a_real_end_without_a_horn():
+    b = Scoreboard()
+    b.begin_game()
+    b.home.score = b.guest.score = 1
+    b._finish("period_end", now=1.0)
+    v = b.version
+    horns = []
+    b.horn = lambda *a, **kw: horns.append(a)
+    b.end_game()
+    assert b.phase == "final" and b.final_reason == "end_game" and not b.decision_pending
+    assert b.final_at > 1.0 and b.version != v and horns == []
+    with pytest.raises(ValueError):
+        b.start_overtime()                      # no overtime after an explicit end
+    r, at, ver = b.final_reason, b.final_at, b.version
+    b.end_game()                                # any other final keeps its state: a no-op
+    assert (b.final_reason, b.final_at, b.version) == (r, at, ver)
+    a = Scoreboard()
+    a.begin_game()
+    a.home.score = 2
+    a._finish("period_end")
+    a.end_game()
+    assert a.final_reason == "period_end"      # decided by the score: the reason stays
+
+
+@pytest.mark.parametrize("preset,blocks", [("DEB_SENIOR", True), ("DEB_U13", False), ("TRAINING", False)])
+def test_tied_final_blocks_only_in_a_mode_with_an_overtime(preset, blocks):
+    e = Engine(MockTransport(), Scoreboard(preset=preset))
+    e.board.begin_game()
+    e.board.home.score = e.board.guest.score = 1
+    e.board.touch()
+    e.board._finish("period_end")
+    assert e.board.decision_pending and e.game_on_board()
+    assert e.game_blocks_update() is blocks and e.state()["update_blocked"] is blocks
+
+
+def test_tied_final_with_a_null_overtime_does_not_crash_the_gate():
+    """A hand-edited custom mode may carry ``"overtime_minutes": null``: the gate treats it as no overtime."""
+    import dataclasses
+    e = Engine(MockTransport(), Scoreboard(preset="DEB_SENIOR"))
+    e.board.begin_game()
+    e.board.home.score = e.board.guest.score = 1
+    e.board.touch()
+    e.board._finish("period_end")
+    e.board.preset = dataclasses.replace(e.board.preset, overtime_minutes=None)
+    assert e.board.decision_pending
+    assert e.game_blocks_update() is False and e.state()["update_blocked"] is False

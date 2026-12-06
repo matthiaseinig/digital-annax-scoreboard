@@ -77,8 +77,8 @@ einem vorhandenen Checkout wechselt er auf das neueste Release-Tag und startet d
 
 **Wenn ein Update abgelehnt wird.**
 
-* Solange die **Spieluhr läuft** und solange ein **Spiel auf der Tafel steht**: Beende das Spiel und starte zuerst **Neues
-  Spiel**, damit ein Update nie ein Spiel wegnimmt. `stadionuhr update --force` übergeht ein Spiel auf der Tafel nicht; es
+* Solange die **Spieluhr läuft** und solange ein **Spiel auf der Tafel läuft**: Beende zuerst das Spiel, damit ein Update nie
+  ein Spiel wegnimmt. Ein beendetes Spiel (nach der Schlusssirene) blockiert nicht; ein Unentschieden, das noch auf Verlängerung oder Penaltyschießen wartet, blockiert in einem Modus mit Verlängerung (BEV, DEB-Senioren, Freundschaftsspiel, Hobby) bis **Spiel beenden**; der Wiederanlauf nach dem Update stellt es wieder her. `stadionuhr update --force` übergeht ein Spiel auf der Tafel nicht; es
   deckt nur den Fall ab, dass der Server gar nicht antwortet.
 * Nur ein Admin mit dem **per PIN entsperrten** Admin-Bereich darf die Installation starten; ein API-Token kann es nicht.
 * **Lokale Änderungen** in `~/StadionUhr` blockieren das Update, nichts wird überschrieben.

@@ -693,7 +693,8 @@ function updateCard() {
     else if (snap.available) { msg.textContent = t('update.available', {version: snap.latest.ref}); msg.classList.add('good'); }
     else msg.textContent = snap.latest ? t('update.upToDate') : '';
     const running = clockRunning();
-    const onBoard = !!snap.game_on_board;
+    // the live state stream's update_blocked (a finished game does not block); the stored answer for an older server
+    const onBoard = state && typeof state.update_blocked === 'boolean' ? state.update_blocked : !!snap.game_on_board;
     installBtn.disabled = installing || !snap.available || running || onBoard;
     checkBtn.disabled = installing;
     if (snap.available && running && !installing) msg.textContent += ' ' + t('update.clockRunning');

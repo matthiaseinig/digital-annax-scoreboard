@@ -45,7 +45,7 @@ def run_check(tmp_path: Path, body: str | None) -> tuple[int, str]:
 def state_body(clock_running: bool, on_board: bool | None) -> str:
     st = {"phase": "game", "clock": {"seconds": 1.0, "running": clock_running, "count_down": True}}
     if on_board is not None:
-        st["game_on_board"] = on_board
+        st["game_on_board"] = st["update_blocked"] = on_board
     return json.dumps(st)
 
 
@@ -54,7 +54,7 @@ def state_body(clock_running: bool, on_board: bool | None) -> str:
     (True, False, 0, "clock_running"),
     (False, True, 0, "game_on_board"),
     (True, True, 0, "clock_running"),
-    (False, None, 2, ""),                    # cannot say whether a game is on the board: never "free"
+    (False, None, 2, ""),                    # cannot say whether a game blocks the update: never "free"
 ])
 def test_board_check_reads_clock_and_game(tmp_path, clock, on_board, rc, busy):
     assert run_check(tmp_path, state_body(clock, on_board)) == (rc, busy)
@@ -77,3 +77,24 @@ def test_board_check_understands_the_real_state_of_the_engine(tmp_path):
         assert run_check(tmp_path, json.dumps(e.state())) == (0, "clock_running")
     finally:
         e.board.clock.stop()
+
+
+def test_board_check_old_server_falls_back_to_game_on_board(tmp_path):
+    """A v1.5 server has only game_on_board: that stricter answer decides; neither field: cannot say."""
+    assert run_check(tmp_path, '{"clock": {"running": false}, "game_on_board": false}') == (1, "")
+    assert run_check(tmp_path, '{"clock": {"running": false}, "game_on_board": true}') == (0, "game_on_board")
+    assert run_check(tmp_path, '{"clock": {"running": false}}') == (2, "")
+    # update_blocked wins over the old field
+    assert run_check(tmp_path, '{"clock": {"running": false}, "game_on_board": true, "update_blocked": false}') == (1, "")
+
+
+def test_board_check_finished_game_is_free(tmp_path):
+    """A finished game (phase final) leaves game_on_board true but does not block the update."""
+    e = Engine(MockTransport(), Scoreboard())
+    e.board.begin_game()
+    e.board.home.score = 1
+    e.board.touch()
+    e.board.end_game()
+    st = e.state()
+    assert st["game_on_board"] is True and st["update_blocked"] is False
+    assert run_check(tmp_path, json.dumps(st)) == (1, "")

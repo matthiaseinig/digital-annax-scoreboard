@@ -236,7 +236,7 @@ def create_system_router(engine: Engine, config: Config, auth: Auth, updater: Up
     def update_view(snap: dict) -> dict:
         err = snap.get("error")
         return {**snap, "error_text": ERROR_TEXT.get(err, err) if err else None,
-                "game_on_board": engine.game_on_board()}
+                "game_on_board": engine.game_blocks_update()}   # the update gate: a finished game does not block
 
     @router.get("/update", dependencies=op)
     def update_state():
@@ -252,7 +252,7 @@ def create_system_router(engine: Engine, config: Config, auth: Auth, updater: Up
             raise _fail(409, "shutting_down", POWER_TEXT[power["action"]]["shutting_down"])
         try:
             return updater.start_install(clock_running=engine.board.clock.running,
-                                         game_on_board=engine.game_on_board(),
+                                         game_on_board=engine.game_blocks_update(),
                                          prepare=resume.arm if resume is not None else None)
         except UpdateRefused as e:
             if e.code == "start_failed" and resume is not None:

@@ -265,7 +265,7 @@ health() {
 
 # What the running server says about the board (GET /api/state, the state the panel shows). 0: busy, the game clock
 # runs or a game is on the board (BUSY says which: clock_running, game_on_board); 1: free; 2: the server did not
-# answer, or its answer does not say whether a game is on the board (never treated as free).
+# answer, or its answer says neither "update_blocked" nor "game_on_board" (never treated as free).
 BUSY=""
 board_check() {
   local body
@@ -275,12 +275,16 @@ board_check() {
     BUSY=clock_running
     return 0
   fi
-  if grep -Eq '"game_on_board"[[:space:]]*:[[:space:]]*true' <<< "$body"; then
-    BUSY=game_on_board
-    return 0
-  fi
-  grep -Eq '"game_on_board"[[:space:]]*:[[:space:]]*false' <<< "$body" || return 2
-  return 1
+  # "update_blocked" (a finished game does not block); an older server has only "game_on_board" (stricter)
+  local f
+  for f in update_blocked game_on_board; do
+    if grep -Eq "\"$f\"[[:space:]]*:[[:space:]]*true" <<< "$body"; then
+      BUSY=game_on_board
+      return 0
+    fi
+    grep -Eq "\"$f\"[[:space:]]*:[[:space:]]*false" <<< "$body" && return 1
+  done
+  return 2
 }
 
 # The clock started, or a game began, since the start check? Only a definite "busy" counts. Unreachable now: go
@@ -413,7 +417,7 @@ install_target() {
   case $? in
     0)
       if [ "$BUSY" = game_on_board ]; then
-        echo "== A game is on the board (finish it, then Neues Spiel): postponed"
+        echo "== A game is in progress on the board (update after the game ends): postponed"
       else
         echo "== The game clock runs: postponed"
       fi

@@ -369,5 +369,5 @@ and **Licht aus** are on the same page. Setup once in Admin > Licht.
 sheet (**Notfall-Zugang**), upload the club logo and rotate the display (**System**), install an update (**System**),
 manage the sound library (**Sounds**). Lock it again with **Sperren**.
 
-**After the game.** **Spiel beenden** (or **Spiel abbrechen**), then **Start** > **Neues Spiel**. An update or a shutdown ([INSTALL.md](INSTALL.md#12-shutting-down-from-the-panel))
-is refused while a game is on the board.
+**After the game.** **Spiel beenden** (or **Spiel abbrechen**), then **Start** > **Neues Spiel**. An update is refused only while a game is in progress or a tie awaits overtime (see [UPDATING.md](UPDATING.md)); a finished game does not block it; a shutdown
+([INSTALL.md](INSTALL.md#12-shutting-down-from-the-panel)) is refused while any game is on the board.

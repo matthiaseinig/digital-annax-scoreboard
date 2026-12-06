@@ -394,7 +394,7 @@ on. A game that was on the board is resumed with **Fortsetzen** afterwards. Both
 | The board shows 0:00 instead of the time of day | The Pi has no battery clock: it needs network for NTP. Check `timedatectl` (`System clock synchronized: yes`) |
 | The board shows nothing | The original controller is still on the line, DP or DN is connected wrong, or "An die Tafel senden" is off (Admin > System). Check `journalctl -u stadionuhr -f` |
 | Clone fails | `git clone` needs a connection to GitHub. The repository is public and needs no login |
-| The update is refused | The game clock is running, a game is on the board (start **Neues Spiel**), the Pi cannot reach GitHub, or there are local changes in `~/StadionUhr`. See [UPDATING.md](UPDATING.md) |
+| The update is refused | The game clock is running, a game is in progress on the board or a tie awaits overtime (finish it first), the Pi cannot reach GitHub, or there are local changes in `~/StadionUhr`. See [UPDATING.md](UPDATING.md) |
 | No sound, panel says "Kein Audio-Player (mpv) installiert" | `sudo apt install mpv` (the installer does this), and check the USB audio adapter. See [SOUND.md](SOUND.md) |
 | Wi-Fi networks cannot be changed from the panel | `install.sh` installs the polkit rule that lets the service change Wi-Fi profiles (NetworkManager itself is part of Raspberry Pi OS); run it again |
 

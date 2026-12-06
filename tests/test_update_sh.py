@@ -8,7 +8,7 @@ a temp folder, named in a root-owned config below SU_DESTDIR (the tests' stand-i
   system PATH, so they never see this fake: any git call from the test PATH is a call into the pi-owned repository;
 * tee refuses to write into the app folder unless it runs as pi; pip refuses unless it runs as pi;
 * curl answers /api/state with a JSON body: the clock runs while the file CLOCK exists, a game is on the board while
-  the file GAME exists (``"game_on_board"``; the file NOGAMEFIELD drops the field, like a server that cannot say), and
+  the file GAME exists (``"update_blocked"``; the file NOGAMEFIELD drops the field, like a server that cannot say), and
   the health check fails while the file BROKEN exists in the app folder (a release that starts but never answers).
 
 Every refusal is also written to the call log as a line starting with "VIOLATION", and every test asserts there is
@@ -76,7 +76,7 @@ echo "curl $*" >> "{log}"
 [ -x "{tmp}/curl-hook" ] && "{tmp}/curl-hook"
 [ -e "{app}/BROKEN" ] && exit 22
 if [ -e "{tmp}/CLOCK" ]; then r=true; else r=false; fi
-if [ -e "{tmp}/GAME" ]; then g='"game_on_board":true,'; else g='"game_on_board":false,'; fi
+if [ -e "{tmp}/GAME" ]; then g='"game_on_board":true,"update_blocked":true,'; else g='"game_on_board":false,"update_blocked":false,'; fi
 [ -e "{tmp}/NOGAMEFIELD" ] && g=''
 printf '{{"phase":"x",%s"clock":{{"seconds":12.0,"running":%s,"count_down":true}},"home":{{"penalties":[{{"running":true}}]}}}}' "$g" "$r"
 ''',
@@ -405,7 +405,7 @@ def test_game_on_the_board_at_the_start_postpones_without_change(rig):
     (rig.tmp / "GAME").write_text("")
     r = rig.run(sha2)
     assert r.status["state"] == "postponed" and r.status["reason"] == "game_on_board" and r.head == rig.sha1
-    assert "A game is on the board" in r.update_log
+    assert "A game is in progress on the board" in r.update_log
     # the first board check itself stops it: no remote lookup, no fetch, no checkout (the re-check before the
     # restart would also postpone, so the end state alone cannot tell the two checks apart)
     assert "Ask the remote" not in r.update_log and "git fetch" not in r.update_log

@@ -410,7 +410,7 @@ weiter. Während ein Update installiert wird, wird beides abgelehnt.
 | Die Tafel zeigt 0:00 statt der Uhrzeit | Der Pi hat keine Batterieuhr: er braucht für NTP ein Netz. Prüfe `timedatectl` (`System clock synchronized: yes`) |
 | Die Tafel zeigt nichts | Das Original-Steuergerät hängt noch an der Leitung, DP oder DN ist falsch angeschlossen, oder "An die Tafel senden" ist aus (Admin > System). Prüfe `journalctl -u stadionuhr -f` |
 | Klonen schlägt fehl | `git clone` braucht eine Verbindung zu GitHub. Das Repository ist öffentlich und braucht keine Anmeldung |
-| Das Update wird abgelehnt | Die Spieluhr läuft, ein Spiel steht auf der Tafel (starte **Neues Spiel**), der Pi erreicht GitHub nicht, oder es gibt lokale Änderungen in `~/StadionUhr`. Siehe [UPDATING.de.md](UPDATING.de.md) |
+| Das Update wird abgelehnt | Die Spieluhr läuft, ein Spiel läuft auf der Tafel oder ein Unentschieden wartet auf Verlängerung (beende es zuerst), der Pi erreicht GitHub nicht, oder es gibt lokale Änderungen in `~/StadionUhr`. Siehe [UPDATING.de.md](UPDATING.de.md) |
 | Kein Ton, das Panel sagt "Kein Audio-Player (mpv) installiert" | `sudo apt install mpv` (der Installer tut das) und den USB-Audioadapter prüfen. Siehe [SOUND.de.md](SOUND.de.md) |
 | WLAN-Netze lassen sich vom Panel nicht ändern | `install.sh` installiert die polkit-Regel, mit der der Dienst WLAN-Profile ändern darf (NetworkManager selbst gehört zu Raspberry Pi OS); führe es erneut aus |
 

@@ -166,7 +166,7 @@ def cmd_update(a: argparse.Namespace) -> None:
                 raise UpdateRefused("server_unreachable")
             print("Server antwortet nicht, Update wird erzwungen (--force).")
             board = {"clock_running": False, "game_on_board": False}
-        # a game on the board is always refused, also with --force (issue #76): finish it, then "Neues Spiel"
+        # a game in progress is always refused, also with --force (issue #76): update after the game ends (a finished game does not block)
         u.start_install(clock_running=board["clock_running"], game_on_board=board["game_on_board"])
     except UpdateRefused as e:
         print(e)

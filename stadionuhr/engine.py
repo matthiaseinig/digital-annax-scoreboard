@@ -873,6 +873,18 @@ class Engine:
         """A game is running or paused on the board (the same test as the autosave's "worth saving")."""
         return not (self.board.is_pristine() and not self.board.pregame_touched())
 
+    def game_blocks_update(self) -> bool:
+        """A game is on the board that an update must not interrupt: ``game_on_board()`` but not a finished game (board
+        phase "final", whatever the reason, unless a tie still awaits overtime or a shootout in a mode that states an overtime). After the final horn nothing is left to lose, and the resume after the
+        update restores the finished game. Used only by the update gate; the autosave, the shutdown, the line test and
+        the music sync keep using ``game_on_board()``."""
+        if not self.game_on_board():
+            return False
+        b = self.board
+        # a tie after the last period blocks only where the mode states an overtime; in a mode without one (youth,
+        # training) an overtime or a shootout can still be started by hand, and the resume after the update keeps that
+        return b.phase != "final" or (b.decision_pending and (b.preset.overtime_minutes or 0) > 0)
+
     def discard_saved_if_stale(self) -> bool:
         """Discard the autosave when its last activity is more than SAVED_MAX_AGE_S ago. Never
         - while a game is on the board (a paused game with no change looks stale, but it is in use),
@@ -1053,6 +1065,9 @@ class Engine:
         # a game is running or paused on the board: the update refuses then (issue #76; read by "stadionuhr update"
         # and the root-owned deploy/update.sh from GET /api/state)
         s["game_on_board"] = self.game_on_board()
+        # the update gate: like game_on_board, but a finished game (phase "final") does not block (read by the same
+        # readers; a reader that finds this field missing fails closed)
+        s["update_blocked"] = self.game_blocks_update()
         s["god"] = {**self.god.state(), "rhythm": self.rhythm.state(self._publish_now if self._publish_now is not None
                                                                      else time.monotonic())}
         s["horn_hold"] = {"on": self._hold_on}
