@@ -13,7 +13,9 @@ Secret sections of config.json are exactly the top-level sections listed in ``SE
 API token hashes, paired devices with their token hashes, the password of the hall light's Shelly relay, the hash of its
 webhook secret, the private Eisplan feed address, the hockeydata API key ``hd_key`` (an older bundle's ``hockeydata_key``
 is restored as ``hd_key``), the hockey-online relay link with its pi token (``ho_relay``, stadionuhr/horelay), the
-hockey-online device enrollment with its device token (``ho_device``, stadionuhr/horelay/device.py), and names
+hockey-online device enrollment with its device token (``ho_device``, stadionuhr/horelay/device.py), the record of the
+offers that belongs to that link (``ho_offer``, stadionuhr/horelay/offer.py: the link id an offer made and the games not to
+offer again; it moves with ``ho_relay``), and names
 reserved for override codes; nothing else is
 secret, whatever its name or its values say (a preset named "Salt Lake Cup" is configuration). A section that holds a secret field must be listed
 here by name. They are exported only with ``secrets=1`` plus the confirmation, and
@@ -80,7 +82,7 @@ AUDIO_EXT = ("mp3", "ogg", "wav", "m4a", "flac")
 # the only secret sections of config.json (an allowlist: never guessed from field names or values)
 SECRET_TOP = frozenset({"pin", "api_tokens", "devices", "override", "eismeister_link", "override_code", "override_pin", "hd_key",
                         "hockeydata_key", "shelly_pass", "shelly_hook", "eisplan", "ho_relay",
-                        "ho_device"})
+                        "ho_device", "ho_offer"})
 SHELLY_SECRET = "shelly_pass"     # the hall light relay's password (lights/shelly.py SECRET_KEY)
 # not secret, but security relevant (the host of the pairing link): applied only by a restore from the admin area
 SESSION_TOP = frozenset({"public_url"})
@@ -482,6 +484,30 @@ def _config_model():
         base: str = Field(max_length=200, pattern=r"^https?://\S+$")
         enrolled_at: str = Field(max_length=40)
 
+    class HoOfferClosed(Strict):            # a game not to offer again by itself (stadionuhr/horelay/offer.py)
+        why: str = Field(max_length=16, pattern=r"^[a-z_]+$")
+        at: StrictFloat | StrictInt = Field(ge=0, le=1e12, allow_inf_nan=False)
+
+    class HoOfferWords(Strict):
+        home: str = Field("", max_length=120)
+        guest: str = Field("", max_length=120)
+        time: str = Field("", max_length=16)
+        league: str = Field("", max_length=120)
+
+    class HoOfferLink(Strict):              # the link an offer made (ends with a new game)
+        link_id: str = Field(pattern=r"^[A-Za-z0-9_-]{22}$")
+        uuid: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+        words: HoOfferWords
+        teams: Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=2)]
+        via: Literal["auto", "pick"] = "auto"
+        at: StrictFloat | StrictInt = Field(ge=0, le=1e12, allow_inf_nan=False)
+
+    class HoOfferRec(Strict):
+        closed: Annotated[dict[Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")],
+                               HoOfferClosed], Field(max_length=32)] = Field(default_factory=dict)
+        link: HoOfferLink = None                                                   # type: ignore[assignment]
+        read: str = Field(None, pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")  # type: ignore[assignment]
+
     class HoLeague(Strict):
         id: StrictInt = Field(ge=1, le=999_999_999)
         label: str = Field("", max_length=80)
@@ -518,6 +544,7 @@ def _config_model():
         eisplan: EisplanRec = None                                                 # type: ignore[assignment]
         ho_relay: HoRelayRec = None                                                # type: ignore[assignment]
         ho_device: HoDeviceRec = None                                              # type: ignore[assignment]
+        ho_offer: HoOfferRec = None                                                # type: ignore[assignment]
         mode_memory: Annotated[dict[Annotated[str, Field(pattern=modememory.KEY_PATTERN)], ModeMemoryRec],
                                Field(max_length=modememory.MAX_MODES)] = None          # type: ignore[assignment]
         ho_venue: HoVenueRec = None                                                # type: ignore[assignment]

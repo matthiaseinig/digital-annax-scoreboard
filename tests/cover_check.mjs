@@ -119,12 +119,19 @@ async function musik(browser, base, size, list) {
   await page.evaluate(() => document.querySelector('.tp-now .cover-lg').classList.add('has'));
   check(JSON.stringify(bare) === JSON.stringify(after), tag + 'the boxes are the same with the note and with the picture');
   check((await page.evaluate(() => window.__cls)) === 0, tag + 'no layout shift while the picture loads');
-  check(after.c.w >= (size.h < 600 ? 60 : 90) && Math.abs(after.c.w - after.c.h) < 1, tag + `the big cover is a square, large enough (${Math.round(after.c.w)} px)`);
-  check(after.c.r <= after.t.l + 1, tag + 'the cover is left of the text');
+  // #202: much larger than the 136 px / 82 px of before, title and artist below it
+  check(after.c.w >= (size.h < 600 ? 110 : 250) && Math.abs(after.c.w - after.c.h) < 1, tag + `the big cover is a square, much larger (${Math.round(after.c.w)} px)`);
+  const art = await rect(page, '.tp-now .tp-artist'), col = await rect(page, '.music-left');
+  check(after.c.b <= after.t.t + 1 && after.t.b <= art.t + 1 && art.b <= after.p.t + 1, tag + 'the title and the artist are below the cover, then the bar');
+  check(after.c.l >= col.l && after.c.r <= col.r, tag + 'the cover is inside its column');
   const imgSize = await page.evaluate(() => { const i = document.querySelector('.tp-now .cover-lg img'); return Math.max(i.naturalWidth, i.naturalHeight); });
   check(imgSize <= 512, tag + `the stored picture is at most 512 px (${imgSize})`);
   const sc = await page.evaluate(() => { const l = document.querySelector('.music-left'); return {sh: l.scrollHeight, ch: l.clientHeight}; });
   check(sc.sh <= sc.ch + 1, tag + `the controls column does not scroll with the cover (${sc.sh} of ${sc.ch})`);
+  await inject(page, playing(list, 1, LONG));       // a long title wraps to two lines below the cover: the column still does not scroll
+  await page.waitForTimeout(200);
+  const scLong = await page.evaluate(() => { const l = document.querySelector('.music-left'); return {sh: l.scrollHeight, ch: l.clientHeight}; });
+  check(scLong.sh <= scLong.ch + 1, tag + `the controls column does not scroll with a long title (${scLong.sh} of ${scLong.ch})`);
   delay = 0;
   await inject(page, playing(list, 2, 'Ohne Bild'));
   check(await until(() => page.locator('.tp-now .cover-lg:not(.has) svg').count().then(n => n === 1)), tag + 'the song without a picture shows the note again');

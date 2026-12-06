@@ -251,7 +251,7 @@ erreichbar, bleiben die Ergebnisse erhalten und werden erneut gesendet. Vollstä
 Relay-Verbindung wurde gegen das dokumentierte Protokoll entwickelt; vor einem echten Spiel mit einem Testspiel ausprobieren.
 
 **Die StadionUhr als hockey-online-Gerät anmelden (einmalig).** Bei Ligaspielen mit Sitz kann hockey-online die StadionUhr
-ohne Code pro Spiel verbinden (die Geräte-Angebote von hockey-online, D151; das Angebot selbst kommt in einer späteren Version).
+ohne Code pro Spiel verbinden (die Geräte-Angebote von hockey-online, D151, siehe unten).
 Dafür wird die StadionUhr einmal registriert: Der Betreiber von hockey-online führt ein Skript aus, das das Gerät an den Spielort
 dieser Halle bindet und einen einmaligen **Anmeldecode** ausgibt (16 Zeichen, 24 Stunden gültig, nur einmal verwendbar). In
 **Admin > System > HockeyOnline-Gerät** (PIN nötig) den Code eintippen und **Anmelden** antippen. Die Karte zeigt dann den
@@ -262,6 +262,37 @@ hockey-online das Gerät schon gesperrt, wird der Token hier ebenfalls gelöscht
 (keine Antwort, nachdem der Code gesendet wurde), ist der Code womöglich verbraucht: beim Betreiber einen neuen anfordern. Ist
 hockey-online beim Abmelden nicht erreichbar, bietet die Karte **Nur hier entfernen** an: Der Token verschwindet vom Pi, das Gerät bleibt bei hockey-online angemeldet, bis der Betreiber
 es sperrt. Ohne Anmeldung ändert sich nichts: Der Code pro Spiel funktioniert immer.
+
+**Verbindung ohne Code (Angebote).** Eine angemeldete StadionUhr bietet sich dem passenden hockey-online-Spiel selbst an; niemand
+tippt einen Code. Sie sucht das Spiel, wenn ein Eisplan-Eintrag übernommen oder in der Eisplan-Spalte der Startseite **Start**
+angetippt wird, wenn eine Modus-Kachel auf einen Spielmodus wechselt und wenn die Spiel-Vorbereitung (Pregame) aufgeht. Sie vergleicht die beiden Teams und die
+Startzeit mit den heutigen Spielen dieser Halle (der **Spielort** und die beobachteten Ligen in Admin > Datenquellen, dieselbe
+Liste wie **Heute in ...**) und braucht eine synchronisierte Uhr. Das zeigt die erste Spalte der Pregame-Seite:
+
+- **Ein starker Treffer:** Das Angebot geht sofort raus, die Karte zeigt **Angeboten: A gegen B, 19:30** mit **Anderes Spiel**
+  (nimmt das Angebot zurück und listet die anderen Spiele) und **Nicht anbieten** (nimmt es zurück; das Spiel wird nicht von
+  selbst wieder angeboten). Der Punktrichter nimmt in der hockey-online-App an (die App zeigt Gerätename und Spielort). Danach zeigt
+  die Karte **Verbunden mit dem Punktrichter**, und die StadionUhr ist genau so verbunden wie nach einem getippten Code (nichts von
+  vor der Verbindung wird gesendet). Früh anbieten: Die Verbindung trägt nur, was danach passiert.
+- **Ein schwacher Treffer oder mehrere Spiele:** Die Karte listet sie. Ein Tipp auf ein Spiel bietet es an; von selbst wird nichts angeboten.
+- **Gar kein Spiel oder eine Uhr ohne Synchronisation:** Die Karte bleibt weg. Der Code-Weg bleibt.
+- **Abgelehnt:** Die Karte nennt den Grund (der Spielort passt nicht zu diesem Gerät, das Spiel liegt nicht innerhalb von 90 Minuten vor
+  dem Beginn, hockey-online kann das Spiel nicht prüfen, heute zu viele Angebote, der Punktrichter hat abgelehnt, ein anderes Gerät
+  wurde verbunden). **Mit Code verbinden** bleibt möglich. **Spiel suchen** (auch im HockeyOnline-Blatt) listet die Spiele neu.
+
+Solange ein Angebot offen ist, fragt die StadionUhr alle 10 Sekunden bei hockey-online nach (ein Angebot gilt höchstens 2 Stunden);
+die Verbindung wird einmal übergeben. Geht diese Antwort verloren oder ist das Angebot weg, verschwindet die Karte still, und der
+Code-Weg funktioniert wie bisher. Ein Reset oder ein neues Spiel nimmt das Angebot zurück und beendet eine Verbindung, die aus einem Angebot entstand (wie **Stadionuhr trennen**; eine per Code gemachte bleibt unberührt); ein anderes Spiel aus dem Eisplan, ein Start-Tipp oder eine Modus-Kachel tut dasselbe, auch ohne Reset: Das alte Angebot wird
+zurückgenommen oder die alte Verbindung beendet, bevor das neue Spiel angeboten wird. Eine Verbindung, die erst nach Beginn eines
+neuen Spiels oder bei bestehender Code-Verbindung ankommt, wird sofort am Relay beendet, und das Koppeln per Code nimmt ein
+offenes Angebot zurück. Ist das Relay offline, wartet das Ende auf die Verbindung, und das neue Spiel
+wird angeboten, sobald es durch ist. Ein Spiel, das der Punktrichter abgelehnt hat oder dessen Verbindung endete oder verloren
+ging, wird nicht von selbst wieder angeboten; die StadionUhr merkt sich das und ihre Verbindung zwei Tage lang, auch über einen
+Neustart. Das Spiel wird zusätzlich über seine ID gelesen (Teams, Aufstellungen), wie **Verbinden** im Blatt, falls die Bedienung
+nicht schon ein Spiel verbunden hat (ein Tipp auf ein Spiel der Liste ersetzt es); ist das Spiel des Angebots vorbei, endet
+diese Lese-Verbindung mit. Nur Bedienung und Admin; ein Zuschauer oder ein
+Trainer-Handy löst nie ein Angebot aus. Test- und Übungsspiele werden nie angeboten. Nicht an Hardware und nicht gegen das echte
+hockey-online geprüft: getestet gegen einen lokalen Fake seiner Routen.
 
 ## 8. Eisplan (Eiszeiten)
 

@@ -7,7 +7,7 @@
 // P1: local rows are "nur lokal", hockey-online's rows are marked "HockeyOnline". Names come from the game copy's lineup.
 import {api, confirmDialog, h, mmss, openDialog, setState, state, t, teamName, toast} from './core.js';
 import {clockDialog, penaltyDialog} from './dialogs.js';
-import {penaltyEditDialog} from './penalties.js';
+import {endPeriodQuestion, nextPeriodQuestion, penaltyEditDialog} from './penalties.js';
 import {goalieButton} from './goalie.js';
 import {icon} from './icons.js';
 import {closeGoalPrompt, goalPrompt, scorerSheet} from './scorer.js';
@@ -116,8 +116,10 @@ function clockColumn() {
   const run = h('button.btn.startstop.vl-run', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : post('/api/clock/toggle'))}, h('span'));
   const period = h('button.btn.btn-blue.vl-period', {onclick: async () => {
     const s = state;
-    if (s.phase === 'intermission') post('/api/period/next');
-    else if (s.phase !== 'final' && await confirmDialog(t('game.endPeriodConfirm', {n: s.period}))) post('/api/period/end');
+    if (s.phase === 'intermission') {
+      const q = nextPeriodQuestion(s);        // a break in the middle of a period: "next" ends it early (#206)
+      if (q === null || await confirmDialog(q)) post('/api/period/next');
+    } else if (s.phase !== 'final' && await confirmDialog(endPeriodQuestion(s))) post('/api/period/end');
   }});
   const setClock = h('button.btn.vl-setclock', {onclick: () => { if (state && state.phase !== 'final') clockDialog(); }}, icon('stopwatch', 22), h('span', t('game.setClock')));
   const pens = penaltyRows();   // the slots go in each team's action column
@@ -174,7 +176,7 @@ export function verlaufView() {
     const ordered = newest ? [...shown].reverse() : shown;
     list.replaceChildren(...(ordered.length ? ordered.map(r => {
       if (r.kind === 'period' || r.kind === 'end') {
-        const txt = r.kind === 'end' ? t('vl.gameEnd') : r.type === 'period.start' ? t('vl.periodStart', {n: r.period}) : t('vl.periodEnd', {n: r.period});
+        const txt = r.kind === 'end' ? t(r.reason === 'aborted' ? 'vl.gameAborted' : 'vl.gameEnd') : r.type === 'period.start' ? t('vl.periodStart', {n: r.period}) : t('vl.periodEnd', {n: r.period});
         return h('div.vl-mark', {role: 'listitem'}, h('span', txt), h('span.muted', r.clock));
       }
       const local = r.source === 'local';

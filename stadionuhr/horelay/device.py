@@ -199,6 +199,14 @@ class HoDevice:
         rec = self.record()
         return rec["token"] if rec else None
 
+    def credentials(self) -> tuple[str, str] | None:
+        """``(base, token)`` for the offer routes (#196): the token and the base it was enrolled with (the configured one
+        or an allowed https origin, ``_target``), or None when not enrolled or the stored base is not allowed. The caller
+        sends the token to that base only and never logs it."""
+        rec = self.record()
+        base = self._target(rec) if rec else None
+        return (base, rec["token"]) if rec and base else None
+
     def status(self) -> dict:
         rec = self.record()
         if rec is None:

@@ -130,7 +130,8 @@ class EventDetector:
         elif prev["phase"] != "final" and cur["phase"] == "final":
             if cur["final_reason"] == "period_end":
                 out.append("period_end")
-            out.append("game_end")
+            if cur["final_reason"] != "aborted":   # an aborted game (#207) is no game end to celebrate: no end sound
+                out.append("game_end")
         if cur["inter"] and not prev["inter"]:
             out.append("intermission_start")
         if prev["running"] and not cur["running"]:

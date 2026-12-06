@@ -20,7 +20,7 @@ fs.writeFileSync(path.join(dir, 'game.js'), 'export const hornButton = () => ({}
 fs.writeFileSync(path.join(dir, 'goalie.js'), 'export const goalieButton = () => ({el: {}, update() {}});');
 fs.writeFileSync(path.join(dir, 'icons.js'), 'export const icon = () => ({});');
 fs.writeFileSync(path.join(dir, 'scorer.js'), 'export const goalPrompt = () => {}; export const closeGoalPrompt = () => {}; export const scorerSheet = () => {};');
-fs.writeFileSync(path.join(dir, 'penalties.js'), 'export const penaltyEditDialog = () => {};');
+fs.writeFileSync(path.join(dir, 'penalties.js'), 'export const penaltyEditDialog = () => {}; export const endPeriodQuestion = () => ""; export const nextPeriodQuestion = () => null;');
 fs.copyFileSync(path.join(panel, 'verlauf.js'), path.join(dir, 'verlauf.js'));
 const {penaltySlots} = await import(pathToFileURL(path.join(dir, 'verlauf.js')).href);
 const team = (short, pens) => ({short, penalties: pens});

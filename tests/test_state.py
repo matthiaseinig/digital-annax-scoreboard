@@ -313,8 +313,7 @@ def test_misconduct_goes_to_first_free_row_with_number_and_name():
 
 def test_two_plus_ten_waits_until_the_minor_of_that_player_ends():
     b = Scoreboard()
-    b.add_penalty("guest", 2, 17)
-    b.add_penalty("guest", 10, 17)
+    b.add_penalty("guest", 2, 17, misconduct=True)
     r = rows(b)
     assert r[0]["waiting"] and not r[0]["lamp"] and r[0]["remaining"] == 600
     assert not b.guest.ten_min
@@ -332,21 +331,20 @@ def test_two_plus_ten_of_another_player_does_not_wait():
     b = Scoreboard()
     b.add_penalty("guest", 2, 17)
     b.add_penalty("guest", 10, 9)
-    assert not rows(b)[0]["waiting"] and rows(b)[0]["lamp"]
+    r = next(x for x in rows(b) if x["number"] == 9)     # (#203: on the lamp of the row without a minor)
+    assert not r["waiting"] and r["lamp"]
 
 
 def test_waiting_misconduct_starts_when_the_minor_is_released_by_a_goal():
     b = Scoreboard()
-    b.add_penalty("guest", 2, 17)
-    b.add_penalty("guest", 10, 17)
+    b.add_penalty("guest", 2, 17, misconduct=True)
     b.goal("home")
     assert not rows(b)[0]["waiting"] and rows(b)[0]["lamp"]
 
 
 def test_waiting_misconduct_survives_save_and_restore():
     b = Scoreboard()
-    b.add_penalty("guest", 2, 17)
-    b.add_penalty("guest", 10, 17, name="Kowalski")
+    b.add_penalty("guest", 2, 17, name="Kowalski", misconduct=True)
     b2 = Scoreboard()
     b2.import_state(b.export_state())
     r = rows(b2)[0]
@@ -364,7 +362,7 @@ def test_edit_and_clear_misconduct_row():
     assert rows(b)[0]["remaining"] == 125 and rows(b)[0]["number"] == 5
     b.clear_misconduct("guest", 0)
     r = rows(b)
-    assert r[0]["remaining"] == 0 and r[0]["number"] is None and not r[0]["lamp"] and r[1]["lamp"]
+    assert r[1]["remaining"] == 0 and r[1]["number"] is None and not r[1]["lamp"] and r[0]["lamp"]   # the one left is on lamp 1 (#203: the lowest lamp)
 
 
 def test_misconduct_row_clears_itself_at_zero():
@@ -426,8 +424,7 @@ def test_powerplay_next_change_is_none_when_nothing_running_changes_it():
 
 def test_undo_release_after_ticks_restores_the_waiting_misconduct():
     b = Scoreboard()
-    b.add_penalty("guest", 2, 17)
-    b.add_penalty("guest", 10, 17)
+    b.add_penalty("guest", 2, 17, misconduct=True)
     b.goal("home")                                 # releases the minor, the 10 runs
     t = started(b)
     run(b, t, 20)
@@ -440,23 +437,38 @@ def test_undo_release_after_ticks_restores_the_waiting_misconduct():
     assert rows(b)[0]["remaining"] == left
 
 
-def test_minor_added_after_the_ten_for_the_same_player_chains_too():
+def test_a_10_counts_at_once_whatever_other_minors_of_the_player_run_or_come_later():
     b = Scoreboard()
-    b.add_penalty("guest", 10, 17)
-    assert rows(b)[0]["lamp"]
-    b.add_penalty("guest", 2, 17)
-    r = rows(b)[0]
-    assert r["waiting"] and not r["lamp"] and not b.guest.ten_min
     t = started(b)
-    run(b, t, 60)
-    assert rows(b)[0]["remaining"] == 600
-    run(b, t + 60, 61)
-    assert not rows(b)[0]["waiting"] and rows(b)[0]["lamp"]
-    b2 = Scoreboard()                              # a queued minor of that player counts as well
-    for n in (1, 2, 17):
-        b2.add_penalty("guest", 2, n)
+    b.add_penalty("guest", 2, 17)
+    t = run(b, t, 2)
+    b.add_penalty("guest", 10, 17)                  # another call (another game second): it does not wait (hockey-online, #203)
+    assert any(r["lamp"] for r in rows(b))
+    b2 = Scoreboard()
+    t = started(b2)
     b2.add_penalty("guest", 10, 17)
-    assert rows(b2)[0]["waiting"]
+    t = run(b2, t, 2)
+    b2.add_penalty("guest", 2, 17)                  # a minor after the 10 does not pause it either
+    assert any(r["lamp"] and not r["waiting"] for r in rows(b2)) and b2.guest.ten_min
+    b3 = Scoreboard()                               # a queued minor of that player does not matter
+    t = started(b3)
+    for n in (1, 2, 17):
+        b3.add_penalty("guest", 2, n)
+    t = run(b3, t, 2)
+    b3.add_penalty("guest", 10, 17)
+    assert any(r["lamp"] for r in rows(b3))
+
+
+def test_a_2_and_a_10_of_one_player_entered_in_the_same_game_second_are_one_call():
+    """hockey-online sameCall (team, offender, time): the 10 starts after that 2, whichever was entered first."""
+    for first in ("2", "10"):
+        b = Scoreboard()
+        for kind in ((2, 10) if first == "2" else (10, 2)):
+            b.add_penalty("guest", kind, 17)
+        assert any(r["waiting"] and r["number"] == 17 for r in rows(b)) and not b.guest.ten_min
+        t = started(b)
+        run(b, t, 121)
+        assert any(r["lamp"] and r["number"] == 17 for r in rows(b)) and b.guest.ten_min
 
 
 def test_minor_after_a_counting_misconduct_does_not_pause_it():
@@ -473,69 +485,55 @@ def test_minor_after_a_counting_misconduct_does_not_pause_it():
     assert rows(b)[0]["remaining"] == pytest.approx(left - 30, abs=1.0)
 
 
-def test_number_typo_fix_chains_before_the_ten_counts():
+def test_edits_of_the_minor_number_and_time_do_not_change_when_the_10_of_its_call_starts():
     b = Scoreboard()
-    b.add_penalty("guest", 2, 71)
-    b.add_penalty("guest", 10, 17)
-    assert rows(b)[0]["lamp"]                      # different numbers: the 10 is not waiting yet
-    b.edit_penalty("guest", 0, number=17, set_number=True)
-    assert rows(b)[0]["waiting"] and not b.guest.ten_min
-
-
-def test_minor_from_the_slot_time_dialog_and_from_set_penalty_chain():
-    b = Scoreboard()
-    b.add_penalty("guest", 10, 17)
-    b.edit_penalty("guest", 0, remaining=120, number=17, set_number=True)     # empty slot, time and number typed in
+    b.add_penalty("guest", 2, 17, misconduct=True)
+    b.edit_penalty("guest", 0, number=71, set_number=True)
+    b.set_penalty("guest", 0, 2, 5)                 # the slot keeps its chain: replacing the minor does not free its 10
     assert rows(b)[0]["waiting"]
-    b2 = Scoreboard()
-    b2.add_penalty("guest", 10, 17)
-    b2.set_penalty("guest", 1, 2, 17)
-    assert rows(b2)[0]["waiting"]
+    b.clear_penalty("guest", slot=0)
+    assert rows(b)[0]["lamp"]
 
 
 def test_ten_waits_until_both_minors_of_the_player_are_served():
     b = Scoreboard()
-    b.add_penalty("guest", 2, 17)
     b.add_penalty("guest", 2, 5)
-    b.add_penalty("guest", 2, 17)                  # queued (both slots busy)
-    b.add_penalty("guest", 10, 17)
-    assert rows(b)[0]["waiting"]
+    b.add_penalty("guest", 2, 6)
+    b.add_penalty("guest", 2, 17, misconduct=True)  # queued (both slots busy), its 10 waits with it
+    b.add_penalty("guest", 2, 17)                   # another call of #17: does not matter for that 10
+    assert any(r["waiting"] and r["number"] == 17 for r in rows(b))
     t = started(b)
-    t = run(b, t, 121)                             # first #17 minor and #5 end, the queued #17 minor moves up
-    assert rows(b)[0]["waiting"] and rows(b)[0]["remaining"] == 600
+    t = run(b, t, 121)                             # #5 and #6 end, the queued #17 minor moves up
+    assert any(r["waiting"] and r["number"] == 17 and r["remaining"] == 600 for r in rows(b))
     run(b, t, 120)
-    assert not rows(b)[0]["waiting"] and rows(b)[0]["lamp"]
+    assert any(r["lamp"] and r["number"] == 17 for r in rows(b))
 
 
-def test_renumbered_minor_releases_the_ten():
+def test_renumbered_minor_keeps_the_ten_of_its_call_waiting():
     b = Scoreboard()
-    b.add_penalty("guest", 2, 17)
-    b.add_penalty("guest", 10, 17)
+    b.add_penalty("guest", 2, 17, misconduct=True)
     assert rows(b)[0]["waiting"]
-    b.edit_penalty("guest", 0, number=71, set_number=True)
-    assert not rows(b)[0]["waiting"] and rows(b)[0]["lamp"]
+    b.edit_penalty("guest", 0, number=71, set_number=True)      # the call, not the number, ties them (hockey-online, #203)
+    assert rows(b)[0]["waiting"] and not b.guest.ten_min
 
 
 def test_held_minor_and_second_half_of_a_double_minor_keep_the_ten_waiting():
     b = Scoreboard()
-    b.add_penalty("guest", 2, 17, double=True)
-    b.add_penalty("guest", 10, 17)
+    b.add_penalty("guest", 2, 17, double=True, misconduct=True)
     t = started(b)
     t = run(b, t, 125)                             # first half over, the second half runs
     assert rows(b)[0]["waiting"]
     run(b, t, 120)
     assert not rows(b)[0]["waiting"]
     b2 = Scoreboard()
-    b2.add_penalty("guest", 2, 17)
+    b2.add_penalty("guest", 2, 17, misconduct=True)
     b2.edit_penalty("guest", 0, hold=True)
-    b2.add_penalty("guest", 10, 17)
     assert rows(b2)[0]["waiting"]
 
 
 def test_undo_release_after_ticks_waits_again_with_the_time_restored():
     b = Scoreboard()
-    b.add_penalty("guest", 2, 17)
-    b.add_penalty("guest", 10, 17)
+    b.add_penalty("guest", 2, 17, misconduct=True)
     b.goal("home")
     t = started(b)
     run(b, t, 20)
@@ -550,8 +548,7 @@ def test_undo_release_after_ticks_waits_again_with_the_time_restored():
 def test_export_import_round_trip_keeps_started_and_waiting(monkeypatch):
     fake_time(monkeypatch, 10.0)                    # the export reads the clock: the test's game time, not the real one
     b = Scoreboard()
-    b.add_penalty("guest", 2, 17)
-    b.add_penalty("guest", 10, 17)
+    b.add_penalty("guest", 2, 17, misconduct=True)
     b.add_penalty("guest", 10, 5)
     t = started(b)
     run(b, t, 10)
@@ -566,24 +563,28 @@ def test_export_import_round_trip_keeps_started_and_waiting(monkeypatch):
 
 def test_old_saves_map_to_started():
     b = Scoreboard()
-    b.add_penalty("guest", 2, 17)
-    b.add_penalty("guest", 10, 17)
-    b.add_penalty("guest", 10, 17)
+    b.add_penalty("guest", 2, 17, misconduct=True)
+    b.add_penalty("guest", 2, 17, misconduct=True)
     base = b.export_state()
+    ch = [p["chain"] for p in base["guest"]["penalties"]]
 
     def load(m0, m1, mis=(600.0, 600.0)):
+        m0, m1 = {**m0, "chain": ch[0]}, {**m1, "chain": ch[0]}      # (a saved 2+10 chain; old saves waited by number)
         d = {**base, "guest": {**base["guest"], "misconducts": list(mis), "mis_meta": [m0, m1]}}
         x = Scoreboard()
         x.import_state(d)
         return rows(x)
 
+    def started_flags(r):               # the lamps are in the order of the player's row (#203): compare what waits, not where
+        return sorted(x["waiting"] for x in r)
+
     r = load({"number": 17, "name": "", "length": 600.0, "wait": True}, {"number": 17, "name": "", "length": 600.0, "wait": False})
-    assert r[0]["waiting"] and not r[1]["waiting"]                              # started = not wait
+    assert started_flags(r) == [False, True]                                    # started = not wait
     r = load({"number": 17, "name": "", "length": 600.0, "link": 3, "started": False},
              {"number": 17, "name": "", "length": 600.0, "link": 9, "started": True})   # 2e9137c saves: link is ignored
-    assert r[0]["waiting"] and not r[1]["waiting"]
+    assert started_flags(r) == [False, True]
     r = load({"number": 17, "name": "", "length": 600.0, "link": 3}, {"number": 17, "name": "", "length": 600.0}, (600.0, 300.0))
-    assert r[0]["waiting"] and not r[1]["waiting"]                              # neither: started = remaining < length
+    assert started_flags(r) == [False, True]                                    # neither: started = remaining < length
 
 
 def test_undo_release_keeps_an_unnumbered_ten_entered_after_the_release():
@@ -591,9 +592,9 @@ def test_undo_release_keeps_an_unnumbered_ten_entered_after_the_release():
     b.add_penalty("guest", 2, 17)
     b.goal("home")
     b.add_penalty("guest", 10)                      # no number, entered during the stoppage
-    assert b.guest.misconducts[0] == 600
+    assert b.guest.misconduct_remaining == 600
     b.undo_release()
-    assert b.guest.misconducts[0] == 600 and b.snapshot()["guest"]["ten_min"]
+    assert b.guest.misconduct_remaining == 600 and b.snapshot()["guest"]["ten_min"]
 
 
 def test_undo_release_does_not_rewind_a_ten_that_was_counting_before():
@@ -604,10 +605,10 @@ def test_undo_release_does_not_rewind_a_ten_that_was_counting_before():
     b.add_penalty("guest", 2, 5)
     b.goal("home")                                  # releases #5
     run(b, t + 10, 60)
-    before = b.guest.misconducts[0]
+    before = b.guest.misconduct_remaining           # (#203: the lamp follows the rows, the time is what counts)
     assert before == pytest.approx(530, abs=1.0)
     b.undo_release()
-    assert b.guest.misconducts[0] == pytest.approx(before, abs=0.01)
+    assert b.guest.misconduct_remaining == pytest.approx(before, abs=0.01)
 
 
 def test_a_goal_that_releases_nothing_ends_the_undo_of_the_previous_release():
@@ -711,7 +712,7 @@ def test_penalties_added_apart_tick_in_the_same_ticks_as_the_clock():
     s.check()
     s.to(400.0, exact=[float(x) for x in range(100, 400, 7)])
     assert s.changes > 390
-    assert not b.home.queue and b.home.mis_meta[0]["started"]           # the queue moved up, the 10 started
+    assert not b.home.queue and next(m for m in b.home.mis_meta if m["number"] == 23)["started"]   # the queue moved up, the 10 started (on the lamp of its own row since #203)
     assert b.guest.misconducts[0] > 0 and b.guest.mis_meta[0]["number"] == 9
 
 
@@ -882,15 +883,21 @@ def test_manual_clock_set_while_running_moves_the_second_the_penalty_shows_now_b
     assert pen_second(b.home.penalties[0].remaining) == 90 and locked(b, b.home.penalties[0].remaining)
 
 
-def test_manual_period_end_while_running_keeps_the_second_the_penalty_shows_now(monkeypatch):
+def test_manual_period_end_while_running_runs_the_penalties_on_in_the_phase_of_the_clock(monkeypatch):
     ft = fake_time(monkeypatch)
     b = Scoreboard()
-    b.add_penalty("home", 2, 4)
+    b.clock.set_elapsed(700)
+    b._last_elapsed = 700.0
     started(b)
+    b.tick(now=33.37)
+    b.add_penalty("home", 10, 4)                      # at 12:13.37: 9:59.63 left, ends at 22:13 of the clock
     b.tick(now=33.98)
     ft.t = 34.01
-    b.end_period(now=34.01)
-    assert pen_second(b.home.penalties[0].remaining) == 86
+    b.end_period(now=34.01)                           # caught up to 12:14.01, then on to 20:00 (#206)
+    m = b.home.misconducts[0]
+    assert m == pytest.approx(133.0, abs=1e-6) and locked(b, m) and b.home.lamp(0)
+    b.next_period()
+    assert b.home.misconducts[0] == pytest.approx(133.0, abs=1e-6) and pen_second(b.home.misconducts[0]) == 133
 
 
 def test_loop_stall_over_a_minors_expiry_starts_the_chained_ten_at_the_expiry():

@@ -4,6 +4,7 @@
 import {api, h, hasKey, onState, openDialog, setState, state, t, toast, ui} from './core.js';
 import {badgeKey, dayMarks, offerPlan, shiftDay, timeLabel} from './eisplan-math.js';
 import {enterMode, isPristine, loadPresets, presetLabel} from './start.js';
+import {entryReference, offerCheck} from './ho-offer.js';
 import {soundCall} from './sound.js';
 import {confirmEndTest} from './testgame.js';
 
@@ -64,6 +65,7 @@ async function adopt(entry, closeAll, date) {
     closeAll();
     if (s.disco?.active && entry.mode_kind !== 'game') await enterMode(entry.mode_kind);    // opens the Eisdisco / Freier Lauf page
     else toast(t('eplan.adopted'));
+    if (!s.disco?.active) offerCheck('eisplan', entryReference(entry));      // a game mode: offer it to hockey-online (#196)
   } catch (e) { toast(errMsg(e), 'bad'); }
 }
 

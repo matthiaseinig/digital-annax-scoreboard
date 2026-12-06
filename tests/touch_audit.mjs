@@ -43,9 +43,12 @@ const freePort = () => new Promise((res, rej) => {
 // Whole views: Spiel, Start, Eisdisco, Freier Lauf, Eiskunstlauf and Training (transport, horn); on the trainer phone page the mode
 // buttons, transport, stop, volume and the hall light. On the Licht page only the master switch, the scene
 // tiles and "Licht aus"; on the penalty page the penalty rows.
+// #204: the Auszeit and goalie keys of the Spiel page (.g-tg) are half-height rows and only need the 55 px floor
 const CRITICAL = {
   start: ['*'],
   game: ['*'],
+  // the game keys at the small sizes (the clock and light keys are 55 px there by design, tests/layout_audit.mjs)
+  'game-small': ['.g-score-btn', '.g-pen', '.m-tile', '.btn-penalty', '.g-center-actions .btn', '.musik-stopp', '.startstop'],
   penalties: ['.p-row', '.p-hold', '.g-pen', '.p-min', '.p-plus', '.p-minus'],
   light: ['.master-switch', '.light-cue', '.light-btn', '.light-off'],
   disco: ['.disco-leave', '.g-horn', '.tp-btn', '.tp-play', '.cres', '.musik-stopp'],
@@ -75,6 +78,9 @@ const STEPS = [
   {id: 'game-scorer-pad', hash: '#game', crit: null, prep: p => post(p, '/api/pregame/begin'), open: async p => { await clickIf(p, '.g-home .g-score-plus'); await p.waitForSelector('.sc-dock', {timeout: 3000});
     // the penalty rows lie under the pad and cannot be touched while it is open: not part of this scene
     await p.evaluate(() => document.querySelectorAll('.g-pens > :not(.sc-dock)').forEach(e => { e.style.visibility = 'hidden'; })); }},
+  // #204: the goalie sheet, and a running timeout with an empty net (the Auszeit and goalie keys need 55 px, see CRITICAL)
+  {id: 'game-timeout-empty', hash: '#game', crit: 'game', noV: true, prep: async p => { await post(p, '/api/pregame/begin'); await post(p, '/api/goalie', {team: 'home', action: 'empty', elapsed: 5}); await post(p, '/api/timeout', {team: 'guest'}); }},
+  {id: 'game-goalie-sheet', hash: '#game', crit: null, prep: async p => { await post(p, '/api/timeout/cancel'); }, open: p => clickIf(p, '.g-gk'), dialog: true},
   {id: 'game-penalty-dialog', hash: '#game', crit: null, open: p => clickIf(p, '.g-penalty'), dialog: true},
   {id: 'game-clock-dialog', hash: '#game', crit: null, open: p => clickIf(p, '.tk-clock-btn'), dialog: true},
   {id: 'game-penalty-edit-dialog', hash: '#game', crit: null, dialog: true,
@@ -164,11 +170,11 @@ const COLLECT = ({critSel, dialogOnly, min, noVScroll, rootSel, green}) => {
     }
     const cs = getComputedStyle(target);
     if (cs.pointerEvents === 'none') continue;
-    if (phone && target.matches('.tk-clock-btn')) continue;   // phone only: the clock face is one big button under the light and Spiel/Verlauf buttons by design (layout_audit.mjs skips it too)
+    if ((phone || innerHeight <= 560) && target.matches('.tk-clock-btn')) continue;   // phone and 800x480 (#204): the clock face is one big button under the light and Spiel/Verlauf buttons by design (layout_audit.mjs skips it too)
     // EXCEPTION (owner decision 2026-11-27, issue #105): HUPE in the top bar is NOT game-critical (70 px); it has the bar's one button size like the volume
     // button next to it (at least MIN_OTHER, 55 px). Only that one button: the horn keys on the pages (.g-horn in #view) stay game-critical.
     const topHorn = target.matches('#tabbar .g-horn');
-    const critical = !topHorn && (!!critSel && critSel.some(s => s === '*' ? !!target.closest('#view') : target.matches(s) || !!target.closest(s)));
+    const critical = !topHorn && (!!critSel && critSel.some(s => s === '*' ? !!target.closest('#view') && !target.closest('.g-tg') : target.matches(s) || !!target.closest(s)));
     out.push({el: desc(target), x: r.left, y: r.top, w: r.width, h: r.height, critical, node: target, disabled: !!target.disabled});
   }
   // overlap and gap: bounding boxes of two tappables that are neither nested nor at least `gap` apart
@@ -341,6 +347,18 @@ async function main() {
       await post(pp, '/api/reset');   // the desktop pass left a game running: the pregame steps need a fresh one
       await runSteps(pp, PHONE_STEPS, `-${size.w}x${size.h}`);
       await pctx.close();
+    }
+    // #204: the Spiel page and the goalie sheet at the two small landscape sizes (800x480 kiosk, 740x360 phone)
+    for (const size of [{w: 800, h: 480}, {w: 740, h: 360}]) {
+      const sctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: size.w < 800});
+      await sctx.addInitScript(INIT);
+      const sp = await sctx.newPage();
+      sp.on('pageerror', e => errors.push(String(e)));
+      await sp.goto(`http://127.0.0.1:${port}/panel`);
+      await sp.waitForSelector('#app[data-role="operator"], #app[data-role="admin"]', {timeout: 15000}).catch(() => {});
+      await post(sp, '/api/reset');
+      await runSteps(sp, STEPS.filter(st => /^game$|^game-timeout-empty$|^game-goalie-sheet$/.test(st.id)).map(st => ({...st, crit: st.crit === 'game' ? 'game-small' : st.crit, noV: size.w < 800 ? false : st.noV})), `-${size.w}x${size.h}`);
+      await sctx.close();
     }
     // the trainer phone page (/trainer, issue #29) on a portrait phone and the 800x480 fallback; run as localhost, so as operator
     const TRAINER_STEPS = [

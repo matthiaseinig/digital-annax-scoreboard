@@ -210,20 +210,22 @@ def test_expiries_of_an_earlier_period_never_come_back():
 
 
 # ---- period end and settings ---------------------------------------------------------------------------------------
-def test_manual_end_of_the_last_period_undone_the_set_counts_from_where_the_penalties_stood():
+def test_manual_end_of_the_last_period_runs_the_penalties_on_and_undone_a_set_back_restores_them():
     b = Scoreboard()
     b.period = b.periods
     b.clock.set_elapsed(900)
     b._last_elapsed = 900.0
     b.add_penalty("home", 2, 4)
+    b.add_penalty("home", 5, 6)
     played(b, 33)                                           # 15:33
-    b.end_period()                                          # "Drittel beenden": clock at 20:00, penalty stays at 1:27
-    assert b.phase == "final" and pens(b) == [(4, 87), None]
+    b.end_period()                                          # "Drittel beenden" (#206): the penalties run on to 20:00
+    assert b.phase == "final" and pens(b) == [None, None]
     b.undo_period_end()
-    b.set_clock_display(933)                                # the time the period was ended at: nothing moves
-    assert pens(b) == [(4, 87), None]
+    b.set_clock_display(933)                                # the time the period was ended at: played again to it
+    assert pens(b) == [(4, 87), (6, 267)]
     b.set_clock_display(930)
-    assert pens(b) == [(4, 90), None]
+    assert pens(b) == [(4, 90), (6, 270)]
+    assert b._replay_matches()
 
 
 def test_end_by_the_clock_undone_a_set_back_gives_the_penalty_its_time_again():

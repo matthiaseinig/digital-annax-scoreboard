@@ -91,8 +91,12 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
 * Eigener Modus: periods, minutes, intermission, timeouts, timeout length, count direction, shift horn and
   interval, horns on/off. Can be saved under a name and appears as a tile.
 * No headline (the Home tab already names the page) and no now-playing card (the top bar has play/pause, the Musik page the
-  details; issue #106). The header row only holds what is needed: "Zurück zum Spiel", the Licht-Automatik switch while a
-  game runs, and on a narrow window the shutdown button.
+  details; issue #106). The page shows the mode tiles and the Eisplan column and nothing else (#202): no "Zurück zum Spiel" key and no
+  Licht-Automatik switch (the Spiel tab leads back to the game, the light automation lives on the Licht page and in the game). Only the red bar may
+  stand above them: while a game is on the board or a music mode runs it names it and its key just opens that page (nothing is reloaded);
+  "Spiel fortsetzen" with Fortsetzen and Verwerfen is for a saved game that is not on the board; on a narrow window the header row holds the shutdown button.
+* All tiles are equally tall (every row as tall as the tallest tile); the Eisplan column is not a tile: its own flat surface with a calendar
+  header, rows on a time rail, 55 px start keys.
 
 ### 3.1a Page headings and dialogs (issue #106)
 
@@ -109,7 +113,7 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
 
 Redesign of 2026-11-27 (issue #112), display only: the penalty model, the replay and the board are unchanged.
 
-Layout: team column (name, score keys, three penalty rows, Auszeit, Strafe) left and right, the centre column between them from top
+Layout: team column (name, score keys, three penalty rows, a half-height row with Auszeit and the goalie change (#204; 55 px, the touch floor, since half of 70 px is smaller), Strafe) left and right, the centre column between them from top
 to bottom: action row, control row (clock button left, light bulb right), the clock digits, the music strip, START/STOPP.
 
 * Huge start/stop in the center. Space bar works too when a keyboard is attached remotely.
@@ -170,8 +174,13 @@ and the light. The operator does the whole setup here, lets the music run and pl
 
 * The bar with "Zurück" and the automatic release switch is at the **top** (no frame around the back button); on a phone it sticks to the top edge.
 * Both teams side by side, three rows each, labelled **Slot 1, Slot 2, Reserve**. The 10-min tile sits next to the slot it belongs to
-  (misconduct 1 beside Slot 1, 2 beside Slot 2). The Reserve row shows the waiting penalty ("n wartet", from the snapshot's count).
-* Add penalty: number keypad for the player, then 2, 2+2, 5, 10, 5+SD (match). 2+2 enters two consecutive minors.
+  (lamp 1 beside Slot 1, lamp 2 beside Slot 2) and follows its player (#203, SPEC 4.3 "Where a 10 sits"): the running 10 of a player whose
+  minor runs in Slot 2 sits beside Slot 2; a running 10 without a minor of its own takes the lamp of a free slot, so the board never
+  hides it behind another player's 2; a waiting 10 sits beside its player's 2 unless a running 10 needs that lamp. The Reserve row
+  shows the first waiting penalty or 10 without a lamp (tag "10 Min", "wartet" for a 10 that waits for its call: its 2s, or the first
+  10 of the call; "n wartet" from the snapshot's count); a third 10 counts there with its running time until a lamp frees, instead of
+  overwriting a running one.
+* Add penalty (also from the Reserve row): number keypad for the player, then 2, 2+2, 2+10, 5, 10, 5+SD (match). 2+2 enters two consecutive minors.
 * Each slot: time with steppers, ±10 s, Halten, Freigeben.
 * Automatic release switch.
 

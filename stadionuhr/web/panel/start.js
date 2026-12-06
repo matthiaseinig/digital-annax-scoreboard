@@ -1,14 +1,16 @@
 // Start (after boot, after "Neues Spiel"): resume an autosaved game or pick a game mode (DESIGN-PANEL 3.1).
 // Also the "Eigener Modus" editor.
-import {api, confirmDialog, h, hasKey, lang, openDialog, setState, state, stepper, switchRow, t, toast, ui} from './core.js';
+import {api, confirmDialog, h, hasKey, lang, openDialog, setState, state, stepper, switchRow, t, teamName, toast, ui} from './core.js';
 import {icon} from './icons.js';
 import {modeHash} from './disco.js';
 import {soundCall} from './sound.js';
-import {masterSwitch} from './light.js';
 import {confirmEndTest, testKind} from './testgame.js';
 import {shutdownButton} from './shutdown.js';
 import {ownTimeDialog, QUICK_MINUTES} from './trainingmode.js';
 import {eisplanColumn} from './start-eisplan.js';
+import {markPregamePicked, pregameOpen} from './pregame-open.js';
+import {offerCheck} from './ho-offer.js';
+import {abortButton} from './abort-game.js';
 
 const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
 const FRIENDLY = ['FRIENDLY', 'FRIENDLY_SHORT'];
@@ -93,14 +95,16 @@ export async function loadPresets() {
 }
 
 /** Apply a preset (built-in or saved custom). Asks first if a game is running. */
-export async function applyPreset(p) {
+export async function applyPreset(p, referenceMs) {
   if (testKind(state)) { if (!await confirmEndTest()) return false; }
   else if (state && !isPristine(state) && !(await confirmDialog(t('start.resetConfirm', {mode: presetLabel(p)}), {danger: true, ok: t('start.resetOk')}))) return false;
   try {
     let s = await api('/api/preset', {key: p.key});
     if (p.horns) s = await api('/api/horns', p.horns);
+    markPregamePicked();
     setState(s);
     ui.navigate('#game');
+    offerCheck(referenceMs ? 'eisplan' : 'mode', referenceMs);     // a game mode: offer it to hockey-online (#196)
     return true;
   } catch { return false; }
 }
@@ -182,41 +186,71 @@ export default {
     const resume = h('div.resume-slot');
     const grid = h('div.tile-grid.tile-grid-start');
     let eis = null, gone = false;
-    // "Zurück zum Spiel", or "Zurück zu <Eisdisco ...>" while a music mode runs (Home leads here from a mode page)
-    let backTo = '#game';
-    const backText = h('span', t('start.backToGame'));
-    const back = h('button.btn.btn-large', {hidden: true, onclick: () => ui.navigate(backTo)}, icon('back'), backText);
-    const lightMaster = masterSwitch();
-    const lightBox = h('div.start-light', {hidden: true}, lightMaster.el);
     view.append(h('div.page.page-start',
-      h('header.page-head', shutdownButton(), back, lightBox),   // no headline (the Home tab names the page), no now-playing card (the top bar has Play/Pause, the Musik page the details)
+      h('header.page-head', shutdownButton()),   // no headline (the Home tab names the page), no now-playing card (the top bar has Play/Pause, the Musik page the details), no Back and no light switch (#202: the mode tiles and the Eisplan only; the Spiel tab leads back to the game)
       resume, h('div.start-body', grid)));
+
+    // the red bar (#202): while a game is on the board or a music mode runs, a card names it and its one key only opens that page (the board is
+    // not touched, nothing is reloaded from the autosave). The saved-game card (Fortsetzen / Verwerfen) is for a saved game that is NOT on the board.
+    let barTarget = '#game', saved = null, savedCard = null, latest = state;
+    const barTitle = h('strong'), barLine = h('span.resume-score'), barSub = h('span.muted'), barKey = h('span');
+    const barAbort = abortButton('.g-abort-bar');   // "Spiel abbrechen" (#207): only while a game runs, never for a music mode or the pregame
+    const bar = h('div.resume-card.resume-running', {hidden: true},
+      h('div.resume-info', barTitle, barLine, barSub),
+      h('div.resume-actions', barAbort.el, h('button.btn.btn-large.btn-primary', {onclick: () => ui.navigate(barTarget)}, icon('play'), barKey)));
+    resume.append(bar);
+    const sync = () => {
+      const s = latest;
+      const kind = s?.disco?.active ? s.disco.kind || 'disco' : null;
+      const prep = !!s?.pregame?.active;      // the pregame of a picked mode (or a started warm-up countdown): the same bar, named for what it is
+      const game = s && !kind && (!isPristine(s) || pregameOpen(s));
+      bar.hidden = !kind && !game;
+      if (kind) {
+        barTarget = modeHash(kind);
+        barTitle.textContent = t(kind + '.title');
+        barLine.textContent = t('start.modeRunning');
+        barSub.textContent = '';
+        barKey.textContent = t('start.openMode');
+      } else if (game) {
+        barTarget = '#game';
+        const score = `${teamName('home')} ${s.home.score}:${s.guest.score} ${teamName('guest')}`;
+        barTitle.textContent = t(prep ? 'start.pregame' : s.final_reason === 'aborted' ? 'abort.final' : 'start.gameRunning');
+        barLine.textContent = !prep || s.home.score || s.guest.score ? score : '';
+        barSub.textContent = prep ? '' : [t('start.savedPeriod', {n: s.period}), s.clock?.display].filter(Boolean).join(' · ');
+        barKey.textContent = t('start.openGame');
+      }
+      barAbort.update(kind ? null : s);
+      if (savedCard) savedCard.hidden = !bar.hidden || !!saved?.on_board;
+    };
+    sync();
 
     (async () => {
       try {
         const g = await api('/api/game/saved', undefined, {quiet: true, allow: [404]});
-        if (g) {
+        if (g && !gone) {
+          saved = g;
           const l = savedLines(g);
-          const card = h('div.resume-card',
+          const card = savedCard = h('div.resume-card',
             h('div.resume-info', h('strong', t('start.resume')), h('span.resume-score', l.score),
               h('span.muted', l.game), l.when ? h('span.muted', l.when) : null),
             h('div.resume-actions',
               h('button.btn.btn-large', {
                 onclick: async () => {
-                  const text = t(g.on_board ? 'start.discardConfirmLive' : 'start.discardConfirm');
+                  const text = t('start.discardConfirm');
                   if (!(await confirmDialog(text, {danger: true, ok: t('start.discardOk')}))) return;
                   try {
                     await api('/api/game/saved', undefined, {method: 'DELETE', allow: [404]});
                   } catch (e) {
                     if (e.status !== 404) return;      // a failure (network, role) keeps the card; 404 = already discarded
                   }
-                  card.remove();
+                  card.remove(); savedCard = null;
                 },
               }, h('span', t('start.discardBtn'))),
               h('button.btn.btn-large.btn-primary', {
                 onclick: () => api('/api/game/restore', {}).then(s => { if (s && s.clock) setState(s); ui.navigate('#game'); }).catch(() => {}),
               }, icon('play'), h('span', t('start.resumeBtn')))));
           resume.append(card);
+          sync();
         }
       } catch { /* no autosave support */ }
       const {builtIn, custom} = await loadPresets();
@@ -278,7 +312,7 @@ export default {
           onclick: () => ownTimeDialog({minutes: Math.round(tp.period_minutes), interval: tp.shift_interval_s, onStart: startTraining})}, icon('stopwatch', 30));
         const lines = presetLines(tp).map((l, i) => (i === 0 ? t('train.periodLine') : l));
         trainingCell = (h('div.tile-cell.training-cell',
-          tile('', t('start.tileTraining'), lineList(lines), () => startTraining(Math.round(tp.period_minutes))),
+          tile('', t('start.tileTraining'), lines.join(' · '), () => startTraining(Math.round(tp.period_minutes))),   // one wrapped line of facts: the card also holds the minute keys, and all tiles are as tall as the tallest (#202)
           h('div.training-minutes', {role: 'group', 'aria-label': t('train.quickMinutes')},
             ...QUICK_MINUTES.map(m => h('button.btn.training-min', {onclick: () => startTraining(m)}, t('train.pickMinutes', {minutes: m}))), own)));
       }
@@ -296,16 +330,7 @@ export default {
 
     return {
       destroy() { gone = true; if (eis) eis.destroy(); },
-      update(s) {
-        const kind = s.disco?.active ? s.disco.kind || 'disco' : null;
-        backTo = kind ? '#' + kind : '#game';
-        backText.textContent = kind ? t('start.backToMode', {mode: t(kind + '.title')}) : t('start.backToGame');
-        back.hidden = !kind && isPristine(s);
-        // Picking a mode starts a new game, which switches the light automation off (opt-in per game), so the
-        // switch is offered here only while a game runs ("Zurück zum Spiel"), never before the mode pick.
-        lightBox.hidden = !s.lights || isPristine(s);
-        if (s.lights && document.activeElement !== lightMaster.input) lightMaster.set(s.lights.auto);
-      },
+      update(s) { latest = s; sync(); },
     };
   },
 };

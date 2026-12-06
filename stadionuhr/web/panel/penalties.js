@@ -251,6 +251,31 @@ export function misconductTiles(team) {
   return {tiles: tiles.map(x => x.el), update(d) { const ls = lamps(d); tiles.forEach((x, i) => x.update(d, ls[i])); }};
 }
 
+/** An early period end skips the rest of the period, and every penalty runs on to the period's end as in hockey-online
+ * (#206): true when one of them (a running minor, a counting 10 on a lamp or in the reserve) expires in the skipped time. */
+export function penaltiesExpireInSkip(s) {
+  // the board shows whole seconds: a penalty that ends at the buzzer (to the shown second) expires, whatever the tenths say
+  const skip = Math.ceil(s.clock.period_length - 1e-6) - Math.floor(s.clock.elapsed + 1e-6);
+  if (!(skip > 0)) return false;
+  const ends = x => x.remaining > 0 && Math.ceil(x.remaining - 1e-6) <= skip;
+  return ['home', 'guest'].some(side => {
+    const d = s[side];
+    return d.penalties.some(ends) || d.misconduct_rows.some(r => !r.waiting && ends(r))
+      || (d.queued_penalties || []).some(p => p.misconduct && !p.waiting && ends(p));
+  });
+}
+
+/** The question before "Drittel beenden"; it says what happens to the penalties when one would expire (#206). */
+export function endPeriodQuestion(s) {
+  return t(penaltiesExpireInSkip(s) ? 'game.endPeriodConfirmPenalties' : 'game.endPeriodConfirm', {n: s.period});
+}
+
+/** "Nächstes Drittel": from a live period or a break in the middle of one it ends the period early, so it asks the same
+ * question as "Drittel beenden"; from the break after a natural period end it asks nothing (null). */
+export function nextPeriodQuestion(s) {
+  return s.phase === 'intermission' && !(s.intermission && s.intermission.resumes) ? null : endPeriodQuestion(s);
+}
+
 /** Tags of a waiting penalty's row: "wartet", and "+n" when n more wait behind it. */
 export function waitingTags(d) {
   const more = (d.queued || 0) - 1;
@@ -297,6 +322,7 @@ function slotCard(team, slot) {
       time.textContent = on ? mmss(p.remaining) + (p.follow > 0 ? ' + ' + mmss(p.follow) : '') : t('pen.free');
       const tg = on ? [...extra] : [];
       if (on && p.length && !extra.length) tg.push(t('pen.lengthMin', {m: Math.round(p.length / 60)}));   // waiting: its time is its length
+      if (on && p.misconduct) tg.splice(0, tg.length, p.waiting ? '10 · ' + t('pen.waiting') : t('board.tenMin'), ...extra.slice(1).map(x => x.replace(/^(\+\d+).*/, '$1')));   // a 10 in the reserve counts (#203): "10 Min"; "10 · wartet" for a 10 that waits for its call (its 2s, or the first 10 of the call); short "+n"
       if (isSd(team, p)) tg.push(t('pen.sd'));
       tags.textContent = tg.join(' · ');
       hold.disabled = release.disabled = !on;

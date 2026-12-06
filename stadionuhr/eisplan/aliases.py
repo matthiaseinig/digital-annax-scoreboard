@@ -79,6 +79,10 @@ class AliasTable:
                     idx[norm(a)] = name
         return idx
 
+    def index(self) -> dict[str, str]:
+        """``{normalised spelling: club name}`` of every club, the library's included (the HockeyOnline matcher's table)."""
+        return self._index()
+
     def home(self) -> tuple[frozenset[str], str]:
         """The home club, decided once: ``(names, display)``. The home club is ONE club: the library club whose name
         (preferred) or abbreviation is a built-in spelling of ESV Türkheim, the first by name when several match; else

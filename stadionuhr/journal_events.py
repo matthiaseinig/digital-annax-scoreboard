@@ -105,7 +105,7 @@ def _slots(board, team: object) -> list:
 
 def _queue(board, team: object) -> list:
     t = getattr(board, team, None) if team in ("home", "guest") else None
-    return list(t.queue) if t is not None else []
+    return [p for p in t.queue if not p.ten] if t is not None else []   # a waiting 10 is no penalty row for the relay (#203)
 
 
 def _objects(board, team: object) -> list:

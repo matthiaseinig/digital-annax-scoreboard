@@ -6,6 +6,7 @@
 import {api, confirmDialog, h, onState, openDialog, setState, state, t, teamName, toast} from './core.js';
 import {errText} from './light.js';
 import {relaySection} from './ho-relay-card.js';
+import {searchSection} from './ho-offer.js';
 import {boardMuteSwitch, confirmEndTest, endTestGame} from './testgame.js';
 
 const LEAGUE_KEY = 'stadionuhr.ho.league';
@@ -135,8 +136,10 @@ export function hoSheet() {
       const linkedBox = h('section.pg-sheet-sec.ho-linked');
       const mute = boardMuteSwitch();
       const relay = relaySection();
+      const search = searchSection(close);
       const paint = s => {
         relay.paint();
+        search.update(s);
         const ho = s.ho || {};
         connect.hidden = list.hidden = !!ho.linked;
         today.setLinked(!!ho.linked);
@@ -162,7 +165,7 @@ export function hoSheet() {
       };
       const list = scheduleSection(() => asTest.checked);
       const today = todaySection(() => asTest.checked);
-      el.append(linkedBox, today.el, connect, list, relay.el);
+      el.append(linkedBox, search.el, today.el, connect, list, relay.el);
       // "Schließen" is a footer of the sheet below its body: the body scrolls above it, nothing ever lies under it
       el.closest('.dialog').append(h('div.dialog-actions.ho-foot', h('button.btn.btn-large', {onclick: () => close()}, t('common.close'))));
       if (state) paint(state);

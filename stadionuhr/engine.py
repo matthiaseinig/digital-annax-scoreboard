@@ -572,6 +572,20 @@ class Engine:
         return (protocol.encode_time_stopped(int(secs) if tenths else shown, int(secs * 10) % 10, False, *marks,
                                              tenths_layout=tenths), "stopped", shown)
 
+    @staticmethod
+    def _board_rows(t) -> tuple[str, str]:
+        """The two row texts of the XD board (#203). Only the board shows a running 10 on a penalty row (a minute count
+        like a major, seconds in its last minute); the panel, the screens and the relay keep it a 10-min misconduct
+        (snapshot ``misconduct_rows``). A 10 shows its time on the row of its own lamp, so the digits and the lit lamp are
+        always on the same row; when a minor runs on that row the minor is shown and the 10 only by its lamp (minors come
+        first and are never pushed away), and the 10 is on the row again as soon as it is free. A 10 without a lamp is
+        not on the board."""
+        rows = [penalty_display(p.remaining) for p in t.penalties]
+        for i in range(2):
+            if t.lamp(i) and not t.penalties[i].active:
+                rows[i] = penalty_display(t.misconducts[i])
+        return rows[0], rows[1]
+
     def _pen_frames(self, blank: bool = False) -> tuple[bytes, ...]:
         """XD 280 g/h. Lamp 1: first 10-min row, or the indicator forced on while no second row is running; lamp 2: second row.
         ``blank``: the postgame board (no penalties after the game)."""
@@ -579,8 +593,7 @@ class Engine:
         if self.disco or blank:   # no penalties on the board in Eisdisco mode or after the game, whatever it holds
             return tuple(protocol.encode_penalties(n, "", "") for n in ("home", "guest"))
         for name, t in (("home", self.board.home), ("guest", self.board.guest)):
-            rows = (penalty_display(p.remaining) for p in t.penalties)
-            out.append(protocol.encode_penalties(name, *rows, t.lamp(0) or (t.ten_min_manual and not t.lamp(1)), t.lamp(1)))
+            out.append(protocol.encode_penalties(name, *self._board_rows(t), t.lamp(0) or (t.ten_min_manual and not t.lamp(1)), t.lamp(1)))
         return tuple(out)
 
     def _time_step(self, frame: bytes, kind: str, shown: int, period_end: bool) -> None:

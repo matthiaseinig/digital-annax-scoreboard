@@ -28,6 +28,7 @@ import {watchPairing} from './bluetooth.js';
 import {initOsk} from './osk.js';
 import {rememberPlaylist} from './player.js';
 import {gameOn} from './player-math.js';
+import {pregameOpen} from './pregame-open.js';
 import {mountRelayStatus} from './horelay.js';
 import {createTopbar} from './topbar.js';
 import {watchBuild} from './build-watch.js';
@@ -124,8 +125,7 @@ function parseHash() {
   return {name: 'game', param: null};
 }
 
-// Home button, far left: back to the start page. It never ends or resets the game (the start page offers "Zurück zum
-// Spiel"); it is locked while the game clock runs.
+// Home button, far left: back to the start page. It never ends or resets the game (the start page shows the red bar of a running game, and the Spiel tab leads back); it is locked while the game clock runs.
 const homeBtn = $('#tab-home');
 function syncHome() {
   const running = !!(state && state.clock && state.clock.running);
@@ -139,10 +139,12 @@ function syncHome() {
 function syncGameTab() {
   const tab = $('#tabbar .tab[data-tab="game"]');
   if (!tab) return;
-  const live = isOperator() && gameOn(state);
+  const on = gameOn(state), prep = !on && pregameOpen(state);      // the pregame of a picked mode lights the tab too (the Start page's red bar, #208)
+  const live = isOperator() && (on || prep);
+  const label = prep ? t('tab.gamePrep') : t('tab.gameRunning');
   tab.classList.toggle('live', live);
-  tab.title = live ? t('tab.gameRunning') : '';
-  tab.setAttribute('aria-label', live ? t('tab.gameRunning') : t('tab.game'));
+  tab.title = live ? label : '';
+  tab.setAttribute('aria-label', live ? label : t('tab.game'));
 }
 let routeName = 'game';
 const topbar = createTopbar({clockEl: $('#st-clock'), getRoute: () => routeName});

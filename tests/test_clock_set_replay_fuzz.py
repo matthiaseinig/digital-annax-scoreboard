@@ -2,7 +2,8 @@
 
 * fuzz_diff: events at game times, runs and clock sets; after every run or set the board must equal a board that just played
   the same events to that time ("set to T equals play to T"). ``back``: the set may also go below the events of the period
-  (the oracle then leaves out the events after T: they wait and happen when the game time reaches them).
+  (the oracle then leaves out the events after T: they wait and happen when the game time reaches them). An early end and
+  the next period (``end_next``) must equal playing on to the period's end and the next period (#206, ``_signature``).
 * fuzz_struct: long random sequences without a reference, with the replay self-check after every step.
 * p_typo, p_edit, p_revert, p_undo_free: the edits the undo log never captured, as scenarios against a played reference.
 """
@@ -163,6 +164,11 @@ def fuzz_diff(seed, steps, allow_above, frac, back, step=1.0):
         if r < 0.33 and periods_left > 0 and cur > 0 and cur >= hi - 1e-9:
             ev = (rng.choice(["end_next", "end_natural"]),)
             apply(b, ev)
+            if ev[0] == "end_next" and b.phase == "game":
+                # #206: an early end runs the penalties on to the period's end, so it equals playing on to the end
+                ref = build(plan + [(pi, cur, ("end_natural",))], pi + 1, 0.0, step)
+                if b._signature() != ref._signature():
+                    return ("end_next", seed, s, cur, b._signature(), ref._signature())
             plan.append((pi, cur, ev))
             cur = hi = 0.0
             pi += 1
@@ -508,8 +514,8 @@ def fuzz_struct(seed, steps):
         if b.phase != "game":
             return
         side = rng.choice(["home", "guest"])
-        op = rng.choices(["add", "goal", "undo", "run", "set", "end", "ot", "clear", "mis_edit"],
-                         [8, 5, 3, 5, 8, 0.4, 0.3, 0.5, 0.5])[0]
+        op = rng.choices(["add", "goal", "undo", "run", "set", "end", "ot", "clear", "mis_edit", "lamp_off"],
+                         [8, 5, 3, 5, 8, 0.4, 0.3, 0.5, 0.5, 0.4])[0]
         where = (seed, s, op)
         if op == "add":
             apply(b, ("add", side, rng.choice(["2", "22", "22", "2210", "210", "5", "10"]), num))
@@ -544,6 +550,8 @@ def fuzz_struct(seed, steps):
             b.clear_penalty(side, rng.choice([None, 0, 1]))
         elif op == "mis_edit":
             b.edit_misconduct(side, rng.choice([0, 1]), remaining=float(rng.choice([0, 60, 600])))
+        elif op == "lamp_off":
+            b.set_ten_min_lamp(side, False)             # a recorded penalty action: replayed after a set back (#206)
         b.drain_events()
         for sd in ("home", "guest"):
             t = b.team(sd)

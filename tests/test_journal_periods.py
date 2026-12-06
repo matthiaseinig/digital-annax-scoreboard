@@ -1,6 +1,7 @@
 """The journal is the one source of period events (relay protocol: the last period.end stamps the game end): a
 period.end for every way a live period ends (clock, "Drittel beenden", a sudden-death goal, "Spiel beenden" in the
-middle of a period, "Naechstes Drittel" from a running period, an intermission at an expired clock) and a period.start
+middle of a period, "Naechstes Drittel" from a running period, an intermission at an expired clock; an early end by
+"Drittel beenden" or "Naechstes Drittel" is stamped at the period's nominal end, #206) and a period.start
 for the first clock start of every period, also when the clock was set before the faceoff. Exactly once per period end;
 a reopened period ("Drittelende rueckgaengig", a sudden-death goal taken back) that ends again ends again."""
 from collections import Counter
@@ -92,7 +93,7 @@ def test_sudden_death_goal_ends_the_overtime_period(tmp_path):
     assert marks(j)[-3:] == [("period.start", 4, 3600), ("period.end", 4, 3642), ("game.end", 4, 3642)]
 
 
-def test_next_period_from_a_running_period_ends_it_with_its_own_time(tmp_path):
+def test_next_period_from_a_running_period_ends_it_at_the_nominal_period_end(tmp_path):
     b, j = rig(tmp_path)
     b.begin_game()
     b.start_clock()
@@ -100,7 +101,7 @@ def test_next_period_from_a_running_period_ends_it_with_its_own_time(tmp_path):
     b.next_period()                                 # POST /api/period/next while period 1 is on
     es = j.since()
     end = next(e for e in es if e["type"] == "period.end")
-    assert (end["period"], end["gs"], end["elapsed"], end["body"]) == (1, 500, 500.0, {"period": 1})
+    assert (end["period"], end["gs"], end["elapsed"], end["body"]) == (1, 1200, 1200.0, {"period": 1})   # (#206)
     assert [e["type"] for e in es][-2:] == ["period.end", "period.next"]
     b.start_clock()
     assert marks(j)[-1] == ("period.start", 2, 1200)
@@ -250,9 +251,9 @@ def test_next_period_from_a_mid_period_break_ends_it_and_the_start_starts_the_ne
     b, j = mid_break(tmp_path)
     b.next_period()                                 # "Naechstes Drittel" (verlauf.js) during the break
     b.start_clock()
-    assert marks(j) == [("period.start", 1, 0), ("period.end", 1, 754), ("period.start", 2, 1200)]
+    assert marks(j) == [("period.start", 1, 0), ("period.end", 1, 1200), ("period.start", 2, 1200)]   # (#206)
     end = next(e for e in j.since() if e["type"] == "period.end")
-    assert (end["period"], end["elapsed"]) == (1, 754.6)
+    assert (end["period"], end["elapsed"]) == (1, 1200.0)
 
 
 def test_resuming_a_mid_period_break_ends_nothing(tmp_path):

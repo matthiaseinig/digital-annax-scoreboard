@@ -244,7 +244,7 @@ are in [API.md](API.md). Not verified on hardware: the relay link was developed 
 test game before a real one.
 
 **Enrolling the StadionUhr as a hockey-online device (once).** For league games with a seat, hockey-online can link the
-StadionUhr without a code per game (hockey-online's device offers, D151; the offer itself comes in a later release). For
+StadionUhr without a code per game (hockey-online's device offers, D151, described below). For
 that the StadionUhr is registered once: the hockey-online operator runs a script that binds the device to this rink's venue
 and prints a one-time **enrollment code** (16 characters, valid 24 hours, single use). In **Admin > System >
 HockeyOnline-Gerät** (PIN required) type the code and tap **Anmelden**. The card then shows the name the operator gave the
@@ -254,6 +254,33 @@ and deletes the token here; if hockey-online already blocked the device, the tok
 **Anmelden** is lost (no answer after the code was sent), the code may be used up: ask the operator for a new one. If
 hockey-online cannot be reached when signing out, the card offers **Nur hier entfernen**: the token goes from the Pi, but the device stays enrolled at hockey-online
 until the operator blocks it. Without enrollment nothing changes: the code per game always works.
+
+**Link without a code (offers).** An enrolled StadionUhr offers itself to the matching hockey-online game; nobody types a
+code. It looks for the game when you adopt an Eisplan entry or tap **Start** in the Eisplan column of the Start page, when a
+mode tile switches to a game mode, and when the pregame page opens. It compares the two teams and the start time with
+today's games at this rink (the **Spielort** and the watched leagues in Admin > Datenquellen, the same list as **Heute in ...**)
+and needs a synchronised clock. What you see in the first column of the pregame page:
+
+- **One strong match:** the offer goes out at once and the card reads **Angeboten: A gegen B, 19:30**, with **Anderes Spiel**
+  (withdraws the offer and lists the other games) and **Nicht anbieten** (withdraws it; the game is not offered again by itself).
+  The scorekeeper accepts in the hockey-online app (the app shows the device name and the venue). Then the card reads
+  **Verbunden mit dem Punktrichter** and the StadionUhr is linked exactly as after a typed code (nothing from before the link is sent).
+  Offer early: the link only carries what happens after it.
+- **One weak match or several games:** the card lists them. One tap on a game offers it; nothing is offered by itself.
+- **No game at all, or a clock that is not synchronised:** the card stays away. Use the code path.
+- **Refused:** the card says why (the venue does not fit this device, the game is not within 90 minutes before its start, hockey-online
+  cannot verify the game, too many offers today, the scorekeeper declined, another device was linked). **Mit Code verbinden** stays possible.
+  **Spiel suchen** (also in the HockeyOnline sheet) lists the games again.
+
+While an offer is open the StadionUhr asks hockey-online every 10 seconds (an offer lives at most 2 hours); the link is handed over
+once. If that answer is lost, or the offer is gone, the card just disappears and the code path works as before. A reset or a new game
+withdraws the offer and ends a link that came from an offer (like **Stadionuhr trennen**; a link made by a code is left alone); setting up another game from the Eisplan, a Start tap or a mode tile does the same, also without a reset: the old offer is withdrawn,
+or the old link ended, before the new game is offered. A link that arrives just after a new game began, or while a code link is on, is ended at the relay right
+away, and pairing with a code withdraws an open offer. While the relay is offline the end waits for the connection, and the new game is offered once it went through. A game the scorekeeper declined, or whose link ended or got lost, is not offered again by itself; the StadionUhr remembers this and its link
+for two days, also across a restart. The game is also read (teams, lineups) by its id, like **Verbinden** in the sheet does, unless the
+operator linked a game already (a tap on a game in the list replaces it); when the offer's game is over, that read link goes too. Operators and admins only; a viewer or a
+trainer phone never triggers an offer. Test and practice games are never offered. Not verified on hardware or against the real
+hockey-online: tested against a local fake of its routes.
 
 ## 8. Eisplan (ice schedule)
 

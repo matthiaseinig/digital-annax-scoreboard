@@ -196,8 +196,8 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
   const artist = h('div.tp-artist');
   const time = h('div.tp-time');
   const bar = h('i');
-  const cov = coverThumb('lg');     // the cover of the song that plays, left of its text (docs/SOUND.md "Titelbilder")
-  const now = h('div.tp-now.cv-row', cov.el, h('div.cv-text', srcLabel, title, artist, h('div.tp-bar', bar), time));
+  const cov = coverThumb('lg');     // the cover of the song that plays: left of its text, above it on the Musik page (docs/SOUND.md "Titelbilder")
+  const now = h('div.tp-now.cv-row', h('div.cv-cell', cov.el), h('div.cv-text', srcLabel, title, artist, h('div.tp-bar', bar), time));
   const tb = (name, key, onclick) => h('button.btn.btn-large.tp-btn', {'aria-label': t(key), title: t(key), onclick}, icon(name, 32));
   const prev = tb('prev', 'player.prev', () => skip('prev'));
   const play = h('button.btn.btn-large.tp-btn.tp-play', {onclick: () => playerToggle({own})});

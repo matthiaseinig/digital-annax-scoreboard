@@ -239,7 +239,7 @@ def test_two_misconducts_light_both_lamps_on_the_xd_line():
         client.post("/api/pregame/begin")
         for _ in range(2):
             client.post("/api/penalty/add", json={"team": "home", "minutes": 10}).raise_for_status()
-        want = bytes.fromhex("67 3d 3d 3f 3f 3f 3f 3f 3f 3f 3f 03")
+        want = protocol.encode_penalties("home", "10", "10", True, True)     # both lamps, and the board rows count the 10s (#203)
         deadline = time.time() + 2
         while time.time() < deadline and want not in xd.sent:
             time.sleep(0.05)
@@ -351,16 +351,15 @@ def test_lifespans_leave_no_tx_threads_and_no_send_errors_at_shutdown(caplog):
 def test_misconduct_rows_api_and_waiting_lamp():
     engine, client = make()
     with client:
-        client.post("/api/penalty/add", json={"team": "guest", "minutes": 2, "number": 17}).raise_for_status()
-        minor_only = engine._pen_frames()[1]                               # the frame with the minor and no misconduct
-        s = client.post("/api/penalty/add", json={"team": "guest", "minutes": 10, "number": 17}).json()
+        minor_only = protocol.encode_penalties("guest", penalty_display(120), penalty_display(0), False, False)   # the minor and no lamp
+        s = client.post("/api/penalty/add", json={"team": "guest", "minutes": 2, "number": 17, "misconduct": True}).json()   # 2+10
         row = s["guest"]["misconduct_rows"][0]
         assert row["waiting"] and not row["lamp"] and s["guest"]["ten_min"] is False
         assert engine._pen_frames()[1] == minor_only                       # lamp off while waiting: same frame as without it
         lamp_off = engine._pen_frames()[1]
         client.post("/api/penalty/clear", json={"team": "guest", "slot": 0}).raise_for_status()   # minor ends, 10 starts
         off = penalty_display(0)
-        assert engine._pen_frames()[1] == protocol.encode_penalties("guest", off, off, True, False)
+        assert engine._pen_frames()[1] == protocol.encode_penalties("guest", "10", off, True, False)    # the 10 on the free row (#203)
         assert engine._pen_frames()[1] != minor_only
         client.post("/api/penalty/add", json={"team": "guest", "minutes": 2, "number": 17}).raise_for_status()
         lamp_off = engine._pen_frames()[1]
@@ -388,11 +387,11 @@ def test_manual_ten_min_switch_lights_lamp_1_when_row_2_only_holds_a_waiting_mis
     engine, client = make()
     with client:
         board = engine.board
-        board.add_penalty("guest", 2, 17)
-        board.add_penalty("guest", 10, 5)
-        board.add_penalty("guest", 10, 17)                              # row 2: waits for 17's minor, row 1 (number 5) runs
-        board.clear_misconduct("guest", 0)                              # row 1 empty, row 2 waiting
-        assert board.guest.misconducts[0] == 0 and board.guest.mis_waiting(1)
+        board.add_penalty("guest", 2, 17, misconduct=True)              # its 10 waits for the 2, beside it (#203)
+        board.add_penalty("guest", 10, 5)                               # 5's 10 runs
+        row5 = next(i for i, m in enumerate(board.guest.mis_meta) if m["number"] == 5)
+        board.clear_misconduct("guest", row5)                           # one lamp empty, the other waiting
+        assert board.guest.misconducts[row5] == 0 and board.guest.mis_waiting(1 - row5)
         before = engine._pen_frames()[1]
         board.guest.ten_min_manual = True
         after = engine._pen_frames()[1]
@@ -463,13 +462,13 @@ def test_dialog_refuses_a_misconduct_without_a_player_number(kind):
 
 
 @needs_node
-def test_minor_then_ten_entered_separately_in_the_dialog_chain_by_number():
+def test_minor_then_ten_entered_separately_in_the_same_game_second_are_one_call():
     calls = dialog("guest", "17", "2")["calls"] + dialog("guest", "17", "10")["calls"]
     assert [c["body"]["minutes"] for c in calls] == [2, 10]
     _, client = make()
     with client:
         s = post_all(client, calls)
-        assert s["guest"]["misconduct_rows"][0]["waiting"] and not s["guest"]["ten_min"]
+        assert s["guest"]["misconduct_rows"][0]["waiting"] and not s["guest"]["ten_min"]      # hockey-online sameCall: one call
 
 
 def test_minor_and_numberless_ten_in_two_calls_cannot_chain_which_is_why_the_dialog_needs_the_number():

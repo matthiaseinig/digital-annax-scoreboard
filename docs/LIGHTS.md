@@ -36,7 +36,7 @@ Background: the protocol analysis of the Daslight Remote, the rink lighting rule
      typo in its name is not a default). A scene finds its button by uuid, else by its show name (only if exactly
      one button has it). "Licht aus" is always there.
    * **Regeln und Zeiten**, **Spielmodi**: see below.
-4. Operator (no PIN): the master switch "Licht-Automatik" (also on the start page while a game runs, same state; before the mode pick it is hidden there, because picking a mode starts a new game and switches it off), the side flip
+4. Operator (no PIN): the master switch "Licht-Automatik" (only on the Licht page and in the game; not on the start page, because picking a mode starts a new game and switches it off), the side flip
    "Heim spielt im 1. Drittel links/rechts" per game, the rink picture, the Einlauf buttons, "Licht aus" and the
    full list of the show's buttons. The switch is **opt-in per game**: off on a fresh
    install, and switched off again by every new game (below), so it is switched on for each game.

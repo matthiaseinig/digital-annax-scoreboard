@@ -6,7 +6,8 @@
 import {api, h, onState, openDialog, setState, state, stepper, t, teamName, toast, ui} from './core.js';
 import {clockFace} from './clockface.js';
 import {eisplanCard} from './eisplan.js';
-import {hoBegin, hoCard, paintBegin} from './ho.js';
+import {hoBegin, hoCard, hoSheet, paintBegin} from './ho.js';
+import {offerCard, offerCheck} from './ho-offer.js';
 import {icon} from './icons.js';
 import {connText, errText, hallSet, hallText, masterSwitch, press, rememberScene, sceneButton, sceneOfferButton} from './light.js';
 import {pushHall} from './hall.js';
@@ -260,6 +261,7 @@ export function pregamePage() {
 
   // centre: setup row and "Spiel beginnen"
   const ho = hoCard();
+  const offer = offerCard({openSheet: hoSheet});     // the offer to hockey-online (issue #196): hidden until there is something to say
   const setup = h('div.pg-setup.pg-setup-ho', h('strong', t('pre.setup.title')),
     h('button.btn.pg-ho', {onclick: setupSheet}, icon('edit', 24), h('span', t('pre.setup.connect'))), ho.el);
   const begin = h('button.btn.btn-large.pg-begin', {onclick: () => hoBegin(post)}, t('pre.begin'));
@@ -268,9 +270,11 @@ export function pregamePage() {
   // the middle (teams to Eisplan) scrolls when the screen is short; the setup row and "Spiel beginnen" keep their place below it
   const mid = h('div.pg-mid', h('div.pg-teams', home.el, score, guest.el), clash.el, clockCard, actions, eis.el);
   const centre = h('section.pg-centre', mid, setup, beginBox);
+  music.el.prepend(offer.el);      // the music column scrolls on small screens; the centre column has no room (clock, setup row, Spiel beginnen)
   const el = h('div.page.page-pregame', {hidden: true}, music.el, centre, light.el);
   music.reload();
 
+  let wasOn = false;
   return {
     el,
     destroy() { light.setActive(false); },
@@ -278,9 +282,11 @@ export function pregamePage() {
       const pg = s.pregame;
       const on = !!pg?.active && !el.hidden;
       light.setActive(on);
+      if (on && !wasOn) offerCheck('pregame');       // the pregame page opened: match the game and offer it
+      wasOn = on;
       if (!pg?.active) return;
       music.update(s); light.update(s); eis.update();
-      home.update(s); guest.update(s); clash.update(s); ho.update(s); paintBegin(begin, s);
+      home.update(s); guest.update(s); clash.update(s); ho.update(s); offer.update(s); paintBegin(begin, s);
       score.textContent = `${s.home.score}:${s.guest.score}`;
       for (const [k, b] of Object.entries(segs)) { b.classList.toggle('selected', pg.mode === k); b.setAttribute('aria-pressed', String(pg.mode === k)); }
       const st = pg.countdown.state, running = st === 'running';

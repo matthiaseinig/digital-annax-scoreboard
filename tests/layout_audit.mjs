@@ -372,7 +372,8 @@ const CRIT_FULL = ({sels, min}) => {
   return {bad, metrics};
 };
 const CRIT_PG = ['.pg-team', '.pg-seg', '.pg-setup .btn', '.pg-begin'];
-const CRIT_GAME = ['.g-score-btn', '.g-pen', '.m-tile', '.g-timeout', '.btn-penalty', '.g-center-actions .btn', '.musik-stopp', '.startstop'];
+// #204: .g-timeout and the goalie key are half-height (55 px floor), so they are not in this 70 px list
+const CRIT_GAME = ['.g-score-btn', '.g-pen', '.m-tile', '.btn-penalty', '.g-center-actions .btn', '.musik-stopp', '.startstop'];
 // the tabs of the top bar keep their room: no label or icon cut or overlapping (a tab never scrolls inside), the bar and the page do not
 // scroll sideways, every tab and the status area lie inside the window
 const TABS = () => {
@@ -428,6 +429,9 @@ const DESK = [
   // MUSIK STOPP, the goal, penalty and timeout keys and START whole at 70 px, at 800x480 too
   {id: 'game running penalties', prep: async p => { await begin(p); await PENS(p); await post(p, '/api/clock/start'); }, hash: '#game', crit: CRIT_GAME},
   {id: 'game timeout', prep: async p => { await begin(p); await PENS(p); await post(p, '/api/timeout', {team: 'home'}); }, hash: '#game', crit: CRIT_GAME},
+  // #204: a running timeout and an empty net: the Auszeit and goalie keys are whole, 55 px at least, their labels fit; the goalie sheet
+  {id: 'game timeout empty net', prep: async p => { await begin(p); await PENS(p); await post(p, '/api/goalie', {team: 'home', action: 'empty', elapsed: 5}); await post(p, '/api/timeout', {team: 'guest'}); }, hash: '#game', crit: CRIT_GAME, fit: ['.g-timeout', '.g-gk'], sizes: {'.g-tg .btn': MIN_OTHER}},
+  {id: 'goalie sheet', prep: begin, hash: '#game', after: async p => { await p.locator('.g-gk').first().click(); await p.waitForSelector('#dialog-root .dialog'); await p.waitForTimeout(400); }, root: '#dialog-root .scrim:last-of-type .dialog'},
   {id: 'game practice band', prep: practiceGame, hash: '#game', ...BAND},
   {id: 'game testspiel band', prep: practiceGame, hash: '#game', after: TESTSPIEL, ...BAND},
   {id: 'verlauf', prep: verlaufGame, hash: '#game', ...VERLAUF},
@@ -601,6 +605,9 @@ const PHONE_SCENES = [
   {id: 'game running', prep: async p => { await begin(p); await post(p, '/api/clock/toggle'); }, hash: '#game', sizes: PH_CRIT, must: ['.startstop']},
   // two running minors, a waiting one and a running 10-min penalty per team: the numbers and times of the rows and tiles are whole (issue #111 review: the 10-min number was cut off)
   {id: 'game penalties', prep: async p => { await begin(p); await PENS(p); }, hash: '#game', sizes: PH_CRIT, must: ['.startstop'], fit: ['.g-pen', '.g-pen-reserve', '.m-tile', '.m-num', '.m-time', '.g-center-actions .btn']},
+  // (at 740x360 the sticky START of a running timeout covers the clock digits, as it does on main: that size runs the empty net without the timeout; tests/gameview_check.mjs has the running timeout there)
+  {id: 'game timeout empty net', prep: async p => { await begin(p); await PENS(p); await post(p, '/api/goalie', {team: 'home', action: 'empty', elapsed: 5}); if (p.viewportSize().height > 360) await post(p, '/api/timeout', {team: 'guest'}); }, hash: '#game', sizes: {...PH_CRIT, '.g-tg .btn': MIN_OTHER}, must: ['.startstop'], fit: ['.g-timeout', '.g-gk']},
+  {id: 'goalie sheet', prep: begin, hash: '#game', after: async p => { await p.locator('.g-gk').first().click(); await p.waitForSelector('#dialog-root .dialog'); await p.waitForTimeout(400); }, root: '#dialog-root .scrim:last-of-type .dialog'},
   {id: 'penalties', prep: begin, hash: '#penalties', sizes: {'.p-add': MIN_CRIT, '.p-foot .btn': MIN_OTHER}, stickyTop: ['.page-pen .p-foot']},
   // the Strafen dialog: the running text of a dialog is held to the same 16 px rule as the pages
   {id: 'penalty dialog', prep: begin, hash: '#game', after: async p => { await p.locator('.g-penalty').first().click(); await p.waitForSelector('#dialog-root .dialog'); await p.waitForTimeout(300); }, root: '#dialog-root .scrim:last-of-type .dialog'},
@@ -662,6 +669,7 @@ async function main() {
   let lastRelay = false;
   let wsDown = false;                                   // the scenes with the "Keine Verbindung" chip: the live WebSocket is closed at once
   const run = async (page, tag, sc) => {
+    for (let i = 0; i < 5 && await page.$('#dialog-root .scrim'); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(100); }   // a dialog of the scene before (a hash-only goto keeps the page)
     await sc.prep(page);
     await page.unroute('**/api/ho/relay/status');
     await page.unroute('**/api/session');
@@ -771,7 +779,7 @@ async function main() {
     if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, `layout-${sc.id.replace(/ /g, '-')}-${tag}.png`)}); }
     const bad = [
       ...m.overlaps.map(o => `overlap ${o.px}: ${o.a} / ${o.b}`),
-      ...m.digitsCovered.map(d => `clock digits covered ${d.px} by ${d.el}`),
+      ...(sc.skipDigits ? [] : m.digitsCovered.map(d => `clock digits covered ${d.px} by ${d.el}`)),   // skipDigits: 740x360, where the sticky START covers the digits on every Spiel scene (not part of #204)
       ...m.gaps.map(g => `gap ${g.gap}px: ${g.a} / ${g.b}`),
       ...m.cut.map(c => typeof c === 'string' ? c : `cut off by ${c.by}: ${c.el}`),
       ...m.small.map(s => `size ${s.w}x${s.h} (need ${s.need}): ${s.el}`),
@@ -865,6 +873,18 @@ async function main() {
         await page.waitForSelector('#app[data-role]'); await page.waitForTimeout(900);
         await post(page, '/api/admin/unlock', {pin: '0000'});
         for (const sc of PHONE_SCENES) await run(page, `${size.w}x${size.h}`, {...sc, phone: true, id: 'phone ' + sc.id, fresh: true});
+        await reset(page);
+        await ctx.close();
+      }
+      // #204: the Auszeit / goalie keys and the goalie sheet on the 740x360 landscape phone too (the other phone pages are not held to it there)
+      {
+        const ctx = await browser.newContext({viewport: {width: 740, height: 360}, colorScheme: 'dark', hasTouch: true, isMobile: true});
+        await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
+        const page = await ctx.newPage();
+        await page.goto(`${base}/panel#game`);
+        await page.waitForSelector('#app[data-role]'); await page.waitForTimeout(900);
+        await post(page, '/api/admin/unlock', {pin: '0000'});
+        for (const sc of PHONE_SCENES.filter(x => /^(game timeout empty net|goalie sheet)$/.test(x.id))) await run(page, '740x360', {...sc, phone: true, skipDigits: true, id: 'phone ' + sc.id, fresh: true});
         await reset(page);
         await ctx.close();
       }

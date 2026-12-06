@@ -69,6 +69,7 @@ async function seed(base) {
 
 const inject = (page, sound) => page.evaluate(async x => {
   const c = await import(new URL('core.js', document.querySelector('script[type=module][src]').src).href);
+  for (let i = 0; i < 100 && !c.state?.clock; i++) await new Promise(r => setTimeout(r, 50));      // the first websocket snapshot is in before the sound state is merged into it
   c.setState({...c.state, sound: {...c.state.sound, ...x}});
 }, sound);
 const playing = (list, tile) => ({available: true, locked: false, music: {playing: true, paused: false, held: false, user_paused: false, tile_id: tile, name: 'x', pos_ms: 4000, dur_ms: 60000},
@@ -259,6 +260,11 @@ async function tagsCheck(browser, base, size) {
   const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true});
   await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
   const page = await ctx.newPage();
+  await page.routeWebSocket(/\/ws$/, ws => {      // the first snapshot only: the injected sound state is not overwritten by a later one (the race of #208)
+    const server = ws.connectToServer();
+    let first = true;
+    server.onMessage(m => { if (first) { first = false; ws.send(m); } });
+  });
   let usb = USB_TAGGED;
   await page.route('**/api/sound/playlists', route => (route.request().method() === 'GET'
     ? route.fulfill({json: [{id: TL, name: TL, tracks: TRACKS, bound: [], shuffle: false, repeat: true}]}) : route.continue()));
@@ -357,23 +363,26 @@ async function tagsMore(browser, base, size) {
   // pregame: the artist line wraps (no ellipsis, nothing cut)
   {
     const {ctx, page} = await mk();
+    await fetch(base + '/api/reset', {method: 'POST'});      // before the page loads: its first (and only) snapshot already is the pregame
     await page.goto(`${base}/panel#game`);
-    await page.evaluate(() => fetch('/api/reset', {method: 'POST'}));
     await page.waitForSelector('.pg-now');
-    await stateWith(page, {name: 'Thunderstruck', artist: 'Kapelle ' + LONG});
-    await until(async () => (await page.locator('.pg-now-artist').textContent()).startsWith('Kapelle'));
-    const a = await page.evaluate(() => {
-      const e = document.querySelector('.pg-now-artist'), p = document.querySelector('.pg-now').getBoundingClientRect(), r = e.getBoundingClientRect(), lh = parseFloat(getComputedStyle(e).lineHeight) || 16;
-      return {wrap: getComputedStyle(e).whiteSpace, cut: e.scrollWidth > e.clientWidth, lines: Math.round(r.height / lh), inside: r.right <= p.right + 1 && r.left >= p.left - 1};
-    });
+    let a = null;
+    for (let attempt = 0; attempt < 3 && !(a && a.lines > 0); attempt++) {      // a websocket that reconnected would replace the injected state: inject again
+      await stateWith(page, {name: 'Thunderstruck', artist: 'Kapelle ' + LONG});
+      await until(async () => (await page.locator('.pg-now-artist').textContent()).startsWith('Kapelle'));
+      a = await page.evaluate(() => {
+        const e = document.querySelector('.pg-now-artist'), p = document.querySelector('.pg-now').getBoundingClientRect(), r = e.getBoundingClientRect(), lh = parseFloat(getComputedStyle(e).lineHeight) || 16;
+        return {wrap: getComputedStyle(e).whiteSpace, cut: e.scrollWidth > e.clientWidth, lines: Math.round(r.height / lh), inside: r.right <= p.right + 1 && r.left >= p.left - 1};
+      });
+    }
     check(a.wrap === 'normal' && !a.cut && a.lines >= 2 && a.inside, tag + `pregame: a long artist wraps inside the card (${JSON.stringify(a)})`);
     await ctx.close();
   }
   // the Spiel strip: a labelled tile (no artist in the snapshot) shows only its label, a tagged song "Artist - Title"
   {
     const {ctx, page} = await mk();
+    await fetch(base + '/api/reset', {method: 'POST'}); await fetch(base + '/api/pregame/begin', {method: 'POST'});      // before the page loads: its first (and only) snapshot already is the game
     await page.goto(`${base}/panel#game`);
-    await page.evaluate(async () => { await fetch('/api/reset', {method: 'POST'}); await fetch('/api/pregame/begin', {method: 'POST'}); });
     await page.waitForSelector('.sound-strip .ss-text');
     const strip = () => page.locator('.sound-strip .ss-text').first().textContent();
     await stateWith(page, {name: 'Torhorn', artist: ''});
@@ -413,10 +422,46 @@ async function discoIcons(browser, base, size) {
   await page.waitForFunction(async () => (await import(new URL('core.js', document.querySelector('script[type=module][src]').src).href)).state?.disco?.active);   // the page's state has the mode before it is opened
   await page.goto(`${base}/panel#disco`);
   await page.waitForSelector('.disco-cols .pl-head .btn');
-  const boxes = await page.evaluate(() => [...document.querySelectorAll('.disco-cols .pl-head > .btn, .disco-cols .src-connect')].filter(b => b.offsetParent).map(b => { const i = b.querySelector('.icon svg'); const r = i ? i.getBoundingClientRect() : {width: 0, height: 0}; return {label: b.getAttribute('aria-label') || b.textContent, w: r.width, h: r.height}; }));
-  check(boxes.length >= 3 && boxes.every(b => b.w >= 16 && b.h >= 16), tag + `the list header and Bluetooth keys show their icons (${boxes.map(b => b.label + ':' + Math.round(b.w)).join(', ')})`);
+  const measure = () => page.evaluate(() => [...document.querySelectorAll('.disco-cols .pl-head > .btn, .disco-cols .src-connect')].filter(b => b.offsetParent).map(b => { const i = b.querySelector('.icon svg'); const r = i ? i.getBoundingClientRect() : {width: 0, height: 0}; return {label: b.getAttribute('aria-label') || b.textContent, w: r.width, h: r.height}; }));
+  let boxes = await measure();
+  for (let n = 0; n < 40 && boxes.length < 3; n++) { await page.waitForTimeout(100); boxes = await measure(); }      // the keys are laid out a moment after the list header appears
+  const dbg = boxes.length >= 3 ? '' : JSON.stringify(await page.evaluate(() => ({hash: location.hash, cols: !!document.querySelector('.disco-cols'), btns: [...document.querySelectorAll('.disco-cols .pl-head > .btn, .disco-cols .src-connect')].map(b => [b.className, !!b.offsetParent, b.getBoundingClientRect().width])})));
+  check(boxes.length >= 3 && boxes.every(b => b.w >= 16 && b.h >= 16), tag + `the list header and Bluetooth keys show their icons ${dbg} (${boxes.map(b => b.label + ':' + Math.round(b.w)).join(', ')})`);
   // leave the mode again
   await page.evaluate(async () => { await fetch('/api/disco', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({active: false})}); });
+  await ctx.close();
+}
+
+// #202: a song with an artist and the music lock banner on: every key stays inside the window, the cover gives way (the column does not scroll)
+async function lockedKeys(browser, base, size, list) {
+  const tag = `${size.w}x${size.h} lock: `;
+  const phone = size.w < 760;
+  const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: phone});
+  await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
+  const page = await ctx.newPage();
+  await page.routeWebSocket(/\/ws$/, ws => { const server = ws.connectToServer(); let first = true; server.onMessage(m => { if (first) { first = false; ws.send(m); } }); });
+  await page.goto(`${base}/panel#sound`);
+  await page.waitForSelector('.music-cols .pl-picker');
+  const tile = list.tiles[1];
+  const song = {...playing(list, tile).music, name: 'Ein Titel mit Kuenstlerin', artist: 'Die Kuenstlerin'};
+  for (let attempt = 0; attempt < 5; attempt++) {      // a later snapshot of the sound state would replace the injected one: inject again until the banner stands
+    await inject(page, {...playing(list, tile), music: song});
+    await inject(page, {locked: true, music: {...song, playing: false, held: true}});
+    if (await page.waitForSelector('.sound-locked-banner:not([hidden])', {timeout: 1500}).then(() => true, () => false)) break;
+  }
+  await page.waitForSelector('.sound-locked-banner:not([hidden])', {timeout: 3000});
+  await page.waitForTimeout(300);
+  for (const sel of ['.transport', '.tp-title', '.tp-artist', '.tp-bar', '.tp-btn:nth-child(1)', '.tp-play', '.tp-btn:nth-child(3)', '.tp-btn:nth-child(4)', '.tp-btn:nth-child(5)', '.vol-btn', '.sound-locked-banner']) {
+    const r = await rect(page, '.music-left ' + sel);
+    check(!!r && r.l >= -0.5 && r.r <= size.w + 0.5 && r.t >= 0 && r.b <= size.h + 0.5, tag + `${sel} is inside the window${r ? ` (${Math.round(r.t)}..${Math.round(r.b)} of ${size.h})` : ' (missing)'}`);
+  }
+  if (!phone) {
+    const sc = await page.evaluate(() => { const l = document.querySelector('.music-left'); return {sh: l.scrollHeight, ch: l.clientHeight}; });
+    check(sc.sh <= sc.ch + 1, tag + `the controls column does not scroll (${sc.sh} of ${sc.ch})`);
+  }
+  if (SHOTS) await page.screenshot({path: path.join(SHOTS, `musik-lock-${size.w}x${size.h}.png`)});
+  const cv = await rect(page, '.music-left .cover-lg');
+  check(!!cv && cv.w >= 0 && Math.abs(cv.w - cv.h) < 1, tag + `the cover is a square that gave way (${cv && Math.round(cv.w)} px)`);
   await ctx.close();
 }
 
@@ -435,7 +480,8 @@ async function main() {
   try {
     if (SHOTS) fs.mkdirSync(SHOTS, {recursive: true});
     const list = await seed(base);
-    for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}, {w: 390, h: 844}]) { await run(browser, base, size, list); await extras(browser, base, size, list); await tagsCheck(browser, base, size); await tagsMore(browser, base, size); if (size.w === 800) await discoIcons(browser, base, size); }
+    if (!process.argv.includes('--only-lock')) for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}, {w: 390, h: 844}]) { await run(browser, base, size, list); await extras(browser, base, size, list); await tagsCheck(browser, base, size); await tagsMore(browser, base, size); if (size.w === 800) await discoIcons(browser, base, size); }
+    for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}, {w: 360, h: 740}, {w: 844, h: 390}, {w: 390, h: 844}]) await lockedKeys(browser, base, size, list);
   } catch (e) {
     failures.push(String(e && e.stack || e));
     console.error(e);

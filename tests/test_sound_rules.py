@@ -672,3 +672,12 @@ def test_manual_intermission_mid_period_is_no_period_end_but_a_period_end_is():
     assert "period_start" not in d.feed(b.snapshot())
     b.end_period()
     assert "period_end" in d.feed(b.snapshot())
+
+
+def test_an_aborted_game_plays_no_game_end_sound(tmp_path):
+    svc, g = setup(tmp_path, [("pe", "a", {"kind": "effect"}), ("ge", "c", {"kind": "effect"})],
+                   [("p1", ["pe"], "cycle"), ("p3", ["ge"], "cycle")], {"period_end": ("p1", True), "game_end": ("p3", True)})
+    g.do(g.b.start_clock)
+    g.do(g.b.abort_game)
+    assert g.b.final_reason == "aborted"
+    assert started_tiles(svc) == []

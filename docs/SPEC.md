@@ -176,21 +176,68 @@ Intermission 15 min unless stated. All values can be changed in the UI.
   seconds, never above its full length. A restore of the autosave also forgets what waits for its game time (a
   penalty hidden by a set back is not in the save, whose format is unchanged); a game mode or period length change
   keeps it. Not in the intermission after a
-  period end (the clock is made ready for the next period) and not for a period length change. After a manual period
-  end ("Drittel beenden" at 15:33) the penalties stand at 15:33, so a set after "undo period end" counts from there.
+  period end (the clock is made ready for the next period) and not for a period length change.
+* An early period end ("Drittel beenden" at 15:33, or "Nächstes Drittel" from a period that is on or from a break in the
+  middle of it) skips the rest of the period, and the penalties run on to the period's nominal end as in hockey-online
+  (#206): what expires in the skipped time ends, what starts there (a queued penalty, a 2+2 second minor, a 10 whose
+  minor ended, a reserve 10 that gets a lamp) starts and runs there, and only the true remainder carries into the next
+  period (also into an overtime). It is the same as playing on to the end. "Undo period end" and a set back to 15:33 play
+  the penalties again to 15:33. The confirm question of an early end says so when a penalty would expire: "Drittel jetzt
+  beenden? Die restliche Zeit wird übersprungen. Strafen laufen bis zum Drittelende weiter, abgelaufene Strafen enden."
+  A natural end (the clock runs out) and a sudden-death goal are unchanged: the penalties stand where the game time stood.
+  Both buttons write the same journal entry: `period.end` at the nominal end of the period (gs = the period's end on
+  hockey-online's period grid, elapsed = the period length), wherever the clock stood.
+* The "10 Min" lamp switch off (`POST /api/tenmin`) clears both 10-min rows; a 10 of the reserve list takes a freed lamp,
+  and a 10 that begins to count because of it (its call's first 10 was on a cleared lamp) begins at that game time, so it
+  ranks after the 10s that ran before it. The clearing is a recorded penalty action: a clock set back to after it keeps
+  the rows cleared, one to before it shows them until the game time reaches it again (the manual lamp is not replayed).
+* Running 10s rank by the period and game time they began (a 10 that began in period 1 ranks ahead of one that began
+  in period 2); a save keeps both, an older save works them out from the time left.
 * Two running penalties per team, more wait in a queue and move up when a slot frees.
 * A power-play goal ends the shortest running minor of the team that conceded.
 * 10-min misconduct runs on game time and lights the "10 Min" indicator.
-* 2+10 chaining (hockey rule: the misconduct starts after all of the player's time penalties): a 10-min row waits
-  (no lamp, no countdown) while it has not started and any running or queued minor of the same player number exists,
-  including the second half of a 2+2 and a held minor. This is derived from the numbers each time, so it holds in
-  any entry order and when a number is corrected. A row is "started" from the first tick in which it counts down;
-  from then on a new minor for that number is served by a substitute and does not pause it, and changing the
-  number keeps it started. The only way back is undoing a goal release: that restores the minor and the 10 waits
-  again with the time it had at the release.
-* 2+10 entered in one action (the "2+10" kind, `POST /api/penalty/add` with `misconduct: true`) always chains: the
-  10 also waits for exactly that minor by an internal chain id, even without a number. The panel requires a player
-  number for every kind with a 10 (2+10, 10): a misconduct without a number is not valid on the scoresheet.
+* 10-min rules as in hockey-online (`penalty-model.ts` `takesSlot`, `disciplinary.ts` `disciplinaryStart`, `servesBefore`,
+  `sameCall`; #203): a 10 never takes a penalty slot and always counts in the state. A **call** is every penalty of one
+  player of one team entered in the same game second of the same period (a penalty carried from period 1 at 19:59 and
+  one entered at 19:59 of period 2 are two calls), in any order, as separate actions or as one "2+10" (`POST
+  /api/penalty/add` with `misconduct: true`). The members of a call with a 10 share an internal chain id (a later
+  member of the call joins it; chains of the call merge; a minor of the call that a goal released belongs to it too, so
+  an undo of that release makes its 10s wait for it again). A 10 alone starts at once. A 10 of a call with time penalties
+  starts when the **last** of them ends (2+5+10: after the 5; 2+10 and another 2 of that second: after both 2s; both
+  halves of a 2+2; a held 2; also while a 2 waits in the reserve). A second 10 of one call starts when the first ends
+  (`servesBefore`: the one that has begun, then the shorter, then the order of entry; a save keeps that order and each
+  penalty's game second and period, so a member entered after a restore in the same second still joins its call; a save
+  from before has neither, so nothing joins its penalties). A 2+10
+  without a number is one call by its chain only. Minors of the same player from other calls (another second) neither
+  delay nor pause it; renumbering a minor changes nothing. A waiting 10 counts nothing and keeps its whole time; a 10
+  that has to wait because a member of its call joins it in the same second waits with its whole time, and a time the
+  operator typed for it is kept. Once a 10 counts ("started") it never waits again. The only way back is undoing a goal
+  release: the minor and each 10 of that minor's call come back and wait again with the time it had at the release (by
+  its id; 10s of other calls are not touched). Saves from before this load as they are (a 10 that waited by number only
+  counts from the load on). The panel requires a player number for every kind with a 10 (2+10, 10): a misconduct
+  without a number is not valid on the scoresheet.
+* Where a 10 sits (#203, `Team.arrange`, run after every change: add, tick, release, undo, edit, clear, number edit, 10 min
+  off, load; a pure function of the penalties, so a replay agrees): the two 10-min lamps are beside the two penalty rows
+  (lamp i beside row i). A 10 is never hidden behind another player's 2 while a row is free. In this order:
+  (a) a running 10 of a player with a minor on row r takes lamp r (one per row, that player's 10 that began first);
+  (b) the other lamps go to the running 10s by the game time they began (never their time left, so a time edit changes
+  nothing). A running 10 without a minor of its own takes a lamp whose row has no minor first (its time shows there on
+  the board), then one whose row a waiting 10 of that row's player does not need, then the lowest free lamp;
+  (c) a lamp still free goes to a waiting 10: the one beside its player's minor first, else by entry (a row without a
+  minor first, then the lowest). So a waiting 10 takes the lamp beside its player's minor only if no running 10 needs
+  it, and no running 10 is without a lamp while a lamp holds a waiting one. A 10 without a lamp counts in the reserve
+  list (a `queued_penalties` entry with `misconduct: true`, `waiting` false for a running one, its running time, tag
+  "10 Min"; it is edited and deleted by `pid` like a minor; running ones first in the order they began, waiting ones
+  behind them) and takes a lamp when one frees (expiry, hand release, edit to 0, undo, 10 min off: it clears both lamps,
+  then the 10s of the reserve take them). A goal releases only minors. The relay journal does not list 10s in the reserve
+  as penalty rows, and the screens count only waiting minors as "wartend".
+* Board rows (only the XD board, `Engine._board_rows`): a 10 on a running lamp also shows its time on the penalty row of
+  its own lamp, as a minute count like a major ("10", "9", ... and seconds in its last minute: the row has two digits), so
+  the digits and the lit lamp are always on the same row. When a minor runs on that row, the minor is shown and the 10 only
+  by its lamp; minors are never pushed into the reserve, and the 10 is on its row again as soon as it is free. A 10
+  without a lamp is not on the board. The lamp stays lit while the 10 runs. The panel, the screens and the relay keep
+  the 10 a misconduct (`misconduct_rows`, the reserve entry), never a row of the snapshot's `penalties`, and it is never a
+  strength penalty.
 * 5+SD (match penalty or game misconduct, "Spieldauer"): the board runs the 5 minutes in a penalty row; "SD" is a
   mark on the panel device only. There is no separate 20-minute game-misconduct kind and no 10-min lamp for it.
 * Manual control per penalty slot, for cases the automatic rule gets wrong (for example coincidental
@@ -260,6 +307,12 @@ hardware).
 * After the last period (phase "final") the operator may start an overtime (`POST /api/game/overtime`, minutes
   default from the preset: 5 for DEB senior and BEV, 0 = none stated so 5 is used unless the operator sets it)
   or a shootout (`POST /api/game/shootout`), or end the game (`POST /api/game/end`).
+* **Abort** (#207, `POST /api/game/abort`, operator, same origin): a running game (past the faceoff: a period, a break, a
+  timeout or the shootout; 409 in the pregame and when final) ends at once with `final_reason` "aborted": clock, break and
+  timeout stopped, score and history kept, no end horn, never reopened (no undo: end game has none either). Every other
+  effect is that of "Spiel beenden" (the board shows the final score, then the postgame clock). The journal writes `period.end`
+  (a live period) and `game.end` `{reason: "aborted"}`; hockey-online gets the period end (the relay has no reason field and
+  takes no `game.end`). The final screen, the Start bar and the Verlauf say "Abgebrochen".
 * Overtime is one more period (period digit +1, max 9) with its own length, clock stopped. With sudden death a goal
   ends the game at once (clock stops, phase "final", end horn). Expiry ends it like a period end.
 * Shootout (phase "shootout"): attempts per team (`/api/shootout/attempt`, `/undo`), `/api/shootout/finish` gives the
@@ -549,7 +602,7 @@ hardware).
   usual after "Spiel beginnen" or the first clock start.
 * **"Spiel beginnen"** (`POST /api/pregame/begin`) only ends the pregame: it never starts the game clock, the operator
   starts it manually as usual.
-* **Postgame** = phase "final" (clock expiry of the last period, "Spiel beenden" `POST /api/game/end`, a sudden-death
+* **Postgame** = phase "final" (clock expiry of the last period, "Spiel beenden" `POST /api/game/end`, "Spiel abbrechen" `POST /api/game/abort`, a sudden-death
   goal, the shootout). The existing final sequence runs first unchanged (a running clock's period-end sequence: `e`,
   stop, dark repeat; a manual end keeps its stopped time). The final time then stays for `postgame_clock_delay_s`
   (config, admin, 0 to 600, default 60), after which the clock digits show the time of day (2 telegrams per minute as

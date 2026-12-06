@@ -85,6 +85,68 @@ const FIT = page => page.evaluate(sels => {
   return bad;
 }, ['.g-center-actions .btn', '.g-pen', '.g-pen-reserve', '.m-tile', '.m-num', '.m-time', '.g-pen-num', '.g-pen-time', '.sound-strip .ss-status']);
 
+// ---- #204: the Auszeit and goalie keys on the Spiel page, in every state, de and en ----------------------------------------------
+const KEYS = '.page-game .g-actions .g-timeout, .page-game .g-actions .g-gk';
+const keyFacts = page => page.evaluate(sel => {
+  const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const rgb = str => { const m = str.trim(); if (m.startsWith('#')) { const h = m.length === 4 ? m.slice(1).replace(/./g, x => x + x) : m.slice(1); return [0, 2, 4].map(k => parseInt(h.slice(k, k + 2), 16)); } return (m.match(/[\d.]+/g) || []).slice(0, 3).map(Number); };
+  const blueLine = getComputedStyle(document.documentElement).getPropertyValue('--blue-line');
+  return [...document.querySelectorAll(sel)].filter(e => e.getClientRects().length).map(e => {
+    const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    const spans = [...e.querySelectorAll(':scope > span:not(.icon)')].filter(x => x.getClientRects().length && getComputedStyle(x).display !== 'none');
+    const cut = spans.some(x => { const sr = x.getBoundingClientRect(); return x.scrollWidth > x.clientWidth + 1 || sr.left < r.left - 0.5 || sr.right > r.right + 0.5 || (getComputedStyle(x).textOverflow === 'ellipsis' && x.scrollWidth > x.clientWidth); });
+    const mid = spans.some(x => x.getBoundingClientRect().height > parseFloat(getComputedStyle(x).lineHeight === 'normal' ? parseFloat(cs.fontSize) * 1.4 : getComputedStyle(x).lineHeight) * 1.5);
+    const fg = rgb(cs.color), bg = rgb(blueLine), L = [lum(fg), lum(bg)].sort((p, q) => q - p);
+    const pen = e.closest('.g-actions').querySelector('.g-penalty').getBoundingClientRect();
+    return {rel: pen.top - r.top, cls: e.classList.contains('g-timeout') ? 'timeout' : 'goalie', l: r.left, t: r.top, w: r.width, h: r.height, b: r.bottom, text: spans.map(x => x.textContent).join('|'), cut, mid, aria: e.getAttribute('aria-label') || '', blue: e.classList.contains('btn-blue'), dis: e.disabled, contrast: (L[0] + 0.05) / (L[1] + 0.05)};
+  });
+}, KEYS);
+async function keyChecks(page, tag, phone, states) {
+  const entries = [];
+  let base = null;
+  for (const lang of ['de', 'en']) {
+    if (states.length > 1) await fullGame(page);
+    await post(page, '/api/config', {language: lang});
+    await page.reload(); await page.waitForSelector('#app[data-role]'); await settle(page, 700);
+    for (const state of states) {
+      const name = `${lang} ${tag} 204 ${state}`;
+      if (state === 'timeout') { await post(page, '/api/timeout', {team: 'guest'}); await settle(page, 700); }
+      if (state === 'used') { await post(page, '/api/timeout/cancel'); await settle(page, 500); }
+      if (state === 'empty') { const r = await page.evaluate(() => fetch('/api/goalie', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({team: 'home', action: 'empty', elapsed: 10})}).then(x => x.json())); entries.push(r.entry_id); await settle(page, 500); }
+      if (state === 'number') { const r = await page.evaluate(() => fetch('/api/goalie', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({team: 'home', action: 'in', number: 30, elapsed: 20})}).then(x => x.json())); entries.push(r.entry_id); await settle(page, 500); }
+      if (state === 'intermission') { await post(page, '/api/period/end'); await settle(page, 700); }
+      const ks = await keyFacts(page);
+      check(ks.length === 4, `${name}: two timeout and two goalie keys (${ks.length})`);
+      check(ks.every(k => k.w >= 54.5 && k.h >= 54.5), `${name}: every key is at least 55x55 (${ks.map(k => Math.round(k.w) + 'x' + Math.round(k.h)).join(', ')})`);
+      check(ks.every(k => Math.abs(k.h - 55) <= 1), `${name}: the keys have the fixed 55 px height (${ks.map(k => Math.round(k.h)).join(', ')})`);
+      check(ks.every(k => !k.cut && !k.mid), `${name}: no label is cut or broken (${ks.filter(k => k.cut || k.mid).map(k => `${k.cls} "${k.text}"`).join('; ')})`);
+      check(ks.every(k => k.aria.length > 2), `${name}: every key has an aria-label (${ks.map(k => k.aria).join(' / ')})`);
+      const to = ks.filter(k => k.cls === 'timeout'), gk = ks.filter(k => k.cls === 'goalie');
+      check(to.length === 2 && gk.length === 2 && to.every((k, i) => Math.abs(k.t - gk[i].t) <= 1 && gk[i].l >= k.l + k.w + 7.5), `${name}: timeout and goalie are in one row with an 8 px gap`);
+      if (state === 'normal') base = ks;
+      else if (base) check(ks.every((k, i) => Math.abs(k.rel - base[i].rel) <= 1 && Math.abs(k.h - base[i].h) <= 0.5), `${name}: no key changes height or its place against the Strafe key (${ks.map((k, i) => `${Math.round(k.rel - base[i].rel)}/${Math.round(k.h - base[i].h)}`).join(', ')})`);
+      if (state === 'timeout') check(to[1].blue && to[1].contrast >= 4.5 && (/^\d+:\d\d$/.test(to[1].text) || to[1].text === ''), `${name}: the running (guest) timeout key is blue, high contrast (${to[1].contrast.toFixed(1)}), shows its countdown ("${to[1].text}"; ${to.map(k => k.blue + ':' + k.text + ':' + k.dis).join(' ')})`);
+      if (state === 'empty') check(gk[0].blue && gk[0].contrast >= 4.5 && !gk[1].blue && (gk[0].text === '' || /Tor leer|Empty net/.test(gk[0].text)), `${name}: the home goalie key is blue "${gk[0].text}", the guest key is not`);
+      if (state === 'number') check(gk[0].text === '' || gk[0].text === '#30', `${name}: a known goalie number shows "#30" ("${gk[0].text}")`);
+      if (state === 'used') check(to[0].text === '' || /Auszeit|Timeout/.test(to[0].text), `${name}: idle timeout label is short ("${to[0].text}")`);
+      if (state === 'intermission') check(gk.every(k => k.dis), `${name}: the goalie keys are disabled outside the game phase`);
+      if (!phone && state !== 'intermission') {
+        const pens = await rects(page, '.page-game .g-actions .g-penalty'), ss = await rects(page, '.page-game .startstop');
+        const bs = pens.concat(ss).map(b => b.b);
+        check(bs.length >= 3 && Math.max(...bs) - Math.min(...bs) <= 1, `${name}: the bottom edges stay aligned with START/STOP (${bs.map(Math.round).join(', ')})`);
+        check(to.every((k, i) => k.b <= pens[i].b + 1), `${name}: timeout and goalie keys end on or above the Strafe line`);
+      }
+      if (lang === 'de' && (state === 'empty' || state === 'timeout') && phone) { await page.evaluate(() => document.querySelector('.page-game .g-actions .g-tg').scrollIntoView({block: 'center'})); await settle(page, 200); }
+      if (lang === 'de' && state === 'empty') await shot(page, `spiel-leer-${tag}`);
+      if (lang === 'de' && state === 'timeout') await shot(page, `spiel-timeout-leer-${tag}`);
+    }
+    for (const id of entries.splice(0)) await page.evaluate(i => fetch(`/api/history/${encodeURIComponent(i)}/delete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}), id);
+    if (states.includes('timeout')) await post(page, '/api/timeout/cancel');
+  }
+  await post(page, '/api/config', {language: 'de'});
+  if (!states.includes('intermission')) { await page.reload(); await page.waitForSelector('#app[data-role]'); await settle(page, 700); }
+}
+
 async function run(browser, base, size) {
   const tag = `${size.w}x${size.h}`;
   const phone = size.w < 800 || size.h < 430;
@@ -112,7 +174,17 @@ async function run(browser, base, size) {
   if (!phone) {
     const tops = new Set(acts.map(a => Math.round(a.t)));
     check(tops.size === 1, `${tag} 5: the action keys are in one row (tops ${[...tops]})`);
+    // #202: START/STOP and the penalty keys (Strafe, Auszeit, both teams) end on one line, and nothing is below a 55 px target
+    const bottoms = [...await rects(page, '.page-game .startstop'), ...await rects(page, '.page-game .g-actions .g-penalty')];
+    check(bottoms.length >= 3 && Math.max(...bottoms.map(b => b.b)) - Math.min(...bottoms.map(b => b.b)) <= 1, `${tag} 202: START/STOP and the Strafe keys have the same bottom edge (${bottoms.map(b => Math.round(b.b)).join(', ')})`);
+    check(bottoms.every(b => b.h >= 55), `${tag} 202: START/STOP and the keys beside it keep 55 px (${bottoms.map(b => Math.round(b.h)).join(', ')})`);
+    // the same during a timeout: AUSZEIT BEENDEN ends on the line of the Strafe keys (#208)
+    await post(page, '/api/timeout', {team: 'home'}); await settle(page, 600);
+    const tb = [...await rects(page, '.page-game .startstop.timeout'), ...await rects(page, '.page-game .g-actions .g-penalty')];
+    check(tb.length >= 3 && Math.max(...tb.map(b => b.b)) - Math.min(...tb.map(b => b.b)) <= 1 && tb.every(b => b.h >= 55), `${tag} 208: during a timeout AUSZEIT BEENDEN and the Strafe keys have the same bottom edge (${tb.map(b => Math.round(b.b)).join(', ')})`);
+    await post(page, '/api/timeout/cancel'); await settle(page, 300);
   }
+  await keyChecks(page, tag, phone, ['normal', 'empty', 'timeout', 'used', 'number']);
   check((await FIT(page)).length === 0, `${tag} 1/5: no text of the action keys, penalty rows and tiles is cut (${(await FIT(page)).join('; ')})`);
   const before = await relRects(page, row);
 
@@ -281,7 +353,7 @@ async function run(browser, base, size) {
   await post(page, '/api/reset'); await post(page, '/api/pregame/begin'); await settle(page, 600);
   const free = await rects(page, '.page-game .g-home .g-pen-reserve');
   if (kiosk800) check(free.length === 0 && (await rects(page, '.page-game .g-pen-badge')).length === 0, `${tag} 8: without a waiting penalty there is no badge on the Strafe key`);
-  else check(free.length === 1 && free[0].text === '\u2014' && !/wartet/.test(free[0].text), `${tag} 8: without a waiting penalty the reserve row is a free row like row 1 ("${free[0] && free[0].text}")`);
+  else check(free.length === 1 && free[0].text === '-' && !/wartet/.test(free[0].text), `${tag} 8: without a waiting penalty the reserve row is a free row like row 1 ("${free[0] && free[0].text}")`);
 
   // ---- 10: the docked scorer pad after a goal: every key stays whole inside the window (and the Strafe key inside its team column) ----
   await post(page, '/api/reset'); await post(page, '/api/pregame/begin'); await goView(page, 'spiel');
@@ -303,6 +375,7 @@ async function run(browser, base, size) {
     check(pad.strafeInCol && pad.strafeUnderPad, `${tag} 10: the Strafe key stays inside its team column and clear of the pad`);
   }
   await shot(page, `pad-${tag}`);
+  await keyChecks(page, tag, phone, ['intermission']);
   await ctx.close();
 }
 

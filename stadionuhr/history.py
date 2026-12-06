@@ -69,7 +69,7 @@ def local_rows(entries: list[dict], period_s: float) -> list[dict]:
             kind = ROW_TYPES[t]
             row = {"id": e["id"], "source": "local", "kind": kind, "type": t, "side": b.get("team"),
                    "period": e["period"], "gs": e["gs"], "elapsed": e["elapsed"], "n": b.get("number"),
-                   "minutes": b.get("minutes"), "action": b.get("action"), "assists": [], "status": "local",
+                   "minutes": b.get("minutes"), "action": b.get("action"), "reason": b.get("reason"), "assists": [], "status": "local",
                    "seq": e["seq"]}
             rows[e["id"]] = row
             order.append(e["id"])

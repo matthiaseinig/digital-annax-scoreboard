@@ -10,7 +10,7 @@ export function phaseText(s) {
   if (s.timeout.active) return t('phase.timeout', {team: teamName(s.timeout.team), sec: s.timeout.remaining});
   if (s.phase === 'shootout') return t('phase.shootout');
   if (s.phase === 'intermission') return s.intermission.active ? t('phase.intermissionLeft', {time: s.intermission.display}) : t('phase.intermission');
-  if (s.phase === 'final') return t('phase.final');
+  if (s.phase === 'final') return t(s.final_reason === 'aborted' ? 'abort.final' : 'phase.final');
   if (s.overtime?.active) return t('phase.overtime');
   if (s.periods === 1) return '';   // a single-period game (youth 1×24..32): no period code, the strength chip stands alone
   return t('phase.period', {n: s.period});
@@ -107,7 +107,8 @@ export function createBoard() {
         p.pens[i].children[0].textContent = on && pen.number != null ? '#' + pen.number : '';
         p.pens[i].children[1].textContent = on ? mmss(pen.remaining) : '';
       });
-      p.queued.textContent = d.queued ? t('board.queued', {n: d.queued}) : '';
+      const waiting = (d.queued_penalties || []).filter(q => !q.misconduct).length;   // only minors wait; a 10 in the reserve counts (#203)
+      p.queued.textContent = waiting ? t('board.queued', {n: waiting}) : '';
     }
   }
   return {el, update};

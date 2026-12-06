@@ -7,13 +7,17 @@ import {icon} from './icons.js';
 const HOLD_MS = 1500;
 
 /** Press and hold: onDone() after HOLD_MS; letting go earlier starts over. The fill shows the progress. */
-function holdButton({label, ic, cls, onDone}) {
+export function holdButton({label, ic, cls, onDone}) {
   const fill = h('span.hold-fill', {'aria-hidden': 'true'});
   const hint = h('small.hold-hint', t('shutdown.hold'));
   const btn = h('button.btn.btn-large.hold-btn.' + cls, {type: 'button'}, fill, icon(ic, 34), h('span.hold-text', label, hint));
   let timer = null;
+  // another touch anywhere else (a second finger, the scrim) ends the hold; a dialog closed meanwhile (Escape, the cross, the scrim,
+  // a cancel key) takes the button off the page, and a hold never completes on a button that is not on the page
+  const elsewhere = e => { if (!btn.contains(e.target)) stop(); };
   const stop = () => {
     clearTimeout(timer); timer = null;
+    document.removeEventListener('pointerdown', elsewhere, true);
     btn.classList.remove('holding');
     hint.textContent = t('shutdown.hold');
   };
@@ -21,7 +25,8 @@ function holdButton({label, ic, cls, onDone}) {
     if (timer || btn.disabled) return;
     btn.classList.add('holding');
     hint.textContent = t('shutdown.holding');
-    timer = setTimeout(() => { stop(); onDone(); }, HOLD_MS);
+    document.addEventListener('pointerdown', elsewhere, true);
+    timer = setTimeout(() => { const live = btn.isConnected; stop(); if (live) onDone(); }, HOLD_MS);
   };
   btn.addEventListener('pointerdown', e => { e.preventDefault(); start(); });
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) btn.addEventListener(ev, stop);

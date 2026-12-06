@@ -32,7 +32,7 @@ let listener = null;
 fs.writeFileSync(path.join(dir, 'core.js'), `${hSrc}
 export let state = null;
 export const api = async p => { (globalThis.__calls ||= []).push(p); return p === '/api/ho/relay/status' ? (globalThis.__relay || {}) : {}; }; export const confirmDialog = async () => true; export const setState = () => {};
-export const t = k => k; export const toast = () => {}; export const ui = {navigate() {}}; export const teamName = s => s;
+export const isOperator = () => true; export const t = k => k; export const toast = () => {}; export const ui = {navigate() {}}; export const teamName = s => s;
 export const onState = fn => { globalThis.__paint = fn; return () => {}; };
 export const openDialog = ({body}) => { const el = document.createElement('div'); globalThis.__sheet = el; body(el, () => {}); };
 export function switchRow(label, checked, onChange, hint) {
@@ -41,7 +41,7 @@ export function switchRow(label, checked, onChange, hint) {
 }`);
 fs.writeFileSync(path.join(dir, 'light.js'), 'export const errText = e => String(e);');
 fs.writeFileSync(path.join(dir, 'icons.js'), "export const icon = () => document.createElement('span');");   // testgame.js draws a stop icon (#48)
-for (const f of ['ho.js', 'testgame.js', 'ho-relay-card.js']) fs.copyFileSync(path.join(panel, f), path.join(dir, f));
+for (const f of ['ho.js', 'testgame.js', 'ho-relay-card.js', 'ho-offer.js']) fs.copyFileSync(path.join(panel, f), path.join(dir, f));
 const ho = await import(pathToFileURL(path.join(dir, 'ho.js')).href);
 
 const team = {name: 'EV Nordstadt', crest: true, players: 18, goalies: 2};

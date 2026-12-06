@@ -77,15 +77,25 @@ class Ulid:
         return "".join(_B32[(n >> (5 * i)) & 31] for i in range(25, -1, -1))
 
 
+def _period_base(board) -> float:
+    """Game seconds before the current period: periods x regular length, overtime after that."""
+    reg = board._regular_length or board.clock.period_length
+    if board.overtime_active or board.period > board.periods:
+        return board.periods * reg + max(0, board.period - board.periods - 1) * board.clock.period_length
+    return (board.period - 1) * board.clock.period_length
+
+
 def game_seconds(board) -> tuple[int, float]:
     """(gs, elapsed) of the board now: whole game seconds over all periods, overtime after periods x regular length."""
     elapsed = board.clock.elapsed()
-    reg = board._regular_length or board.clock.period_length
-    if board.overtime_active or board.period > board.periods:
-        base = board.periods * reg + max(0, board.period - board.periods - 1) * board.clock.period_length
-    else:
-        base = (board.period - 1) * board.clock.period_length
-    return int(base + elapsed + 1e-6), round(elapsed, 1)
+    return int(_period_base(board) + elapsed + 1e-6), round(elapsed, 1)
+
+
+def period_end_at(board) -> dict:
+    """``{"period", "gs", "elapsed"}`` of the nominal end of the current period (hockey-online's period grid): an early
+    end skips the rest of the period, its penalties run on to it (#206)."""
+    length = board.clock.period_length
+    return {"period": board.period, "gs": int(_period_base(board) + length + 1e-6), "elapsed": round(length, 1)}
 
 
 class Journal:
@@ -386,7 +396,7 @@ def _probe(board) -> dict:
     gs, elapsed = game_seconds(board)
     return {"version": board.version, "phase": board.phase, "period": board.period, "running": board.clock.running,
             "elapsed": board.clock.elapsed(), "pregame": board.pregame_active, "resumes": board.intermission_resumes,
-            "at": {"period": board.period, "gs": gs, "elapsed": elapsed},
+            "at": {"period": board.period, "gs": gs, "elapsed": elapsed}, "end": period_end_at(board),
             "final": board.phase == "final" and not board.decision_pending, "pens": penalty_rows(board)}
 
 
@@ -419,7 +429,7 @@ SIMPLE = {
     "undo_attempt": "shootout.undo", "finish_shootout": "shootout.finish", "end_game": "game.end",
     "change_preset": "preset.change", "change_preset_midgame": "preset.change", "next_period": "period.next",
 }
-SPECIAL = ("start_clock", "stop_clock", "end_period", "goal")
+SPECIAL = ("start_clock", "stop_clock", "end_period", "goal", "abort_game")
 
 
 def _live(p: dict) -> bool:
@@ -447,8 +457,9 @@ def _entries(name: str, before: dict, after: dict, args: dict, journal: Journal)
     out: list[tuple[str, dict, dict | None]] = []
     ended = _period_ended(name, before, after)
     if ended:
-        # the period's own last moment: now, or when the action moved on to the next period, the moment before it
-        at = before["at"] if after["period"] != before["period"] else None
+        # the period's nominal end (#206): now (the board stands at it), or when the action moved on to the next period
+        # ("Naechstes Drittel" from a live period), the end of the period it left, the same entry as "Drittel beenden"
+        at = before["end"] if after["period"] != before["period"] else None
         out.append(("period.end", {"period": before["period"]}, at))
     if name == "start_clock":
         if not before["running"] and after["running"]:
@@ -464,12 +475,14 @@ def _entries(name: str, before: dict, after: dict, args: dict, journal: Journal)
         pass                                                # the request ended the game (last period): no intermission
     elif name == "next_period" and after["period"] == before["period"]:
         pass                                                # the request ended the last period's game: no next period
+    elif name == "abort_game":
+        pass                                                # its game.end (with the reason) is the one below
     elif name == "goal":
         out.insert(0, ("goal.mark" if args.get("delta", 1) > 0 else "goal.revoke", {"team": args.get("team")}, None))
     else:
         out.append((SIMPLE[name], args, None))
     if name not in ("end_game",) and after["final"] and not before["final"]:
-        out.append(("game.end", {}, None))
+        out.append(("game.end", {"reason": "aborted"} if name == "abort_game" else {}, None))
     return out
 
 

@@ -25,6 +25,8 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, S
 from starlette.concurrency import run_in_threadpool
 
 from . import crests, hdindex, hdkey, modememory, protocol, teams
+from .ho import parse as ho_parse
+from .ho import venue as hovenue
 from .display_power import DisplayPower
 from .display_rotation import ALLOWED as ALLOWED_ROTATIONS, DisplayRotation, check_rotation
 from .auth import ADMIN_COOKIE, OP_COOKIE, OVERRIDE_PAIR_WINDOW_S, Auth, Identity, device_name, install_log_redaction, lan_ip
@@ -428,7 +430,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                trusted_hosts: set[str] | frozenset[str] | None = None, sound=None,
                crest_fetch: Callable[[str], bytes] | None = None, hd_http: Callable | None = None,
                hd_key: str | None = None, lights=None, ho_relay_kw: dict | None = None,
-               ho_device_kw: dict | None = None,
+               ho_device_kw: dict | None = None, ho_offer_kw: dict | None = None,
                ho_http: Callable | None = None, network=None, display: DisplayPower | None = None,
                rotation: DisplayRotation | None = None) -> FastAPI:
     """``pin``: initial admin PIN, used only if the config has none yet (default 0000).
@@ -447,6 +449,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     paired.
     ``ho_device_kw``: keyword arguments of the hockey-online device enrollment (stadionuhr/horelay/device.py, HoDevice:
     base, send, limits; tests point it at a fake). It touches the network only on an enroll or a revoke.
+    ``ho_offer_kw``: keyword arguments of the offers to hockey-online (stadionuhr/horelay/offer.py, HoOffers: poll_s, wall,
+    mono; tests shorten the 10 s poll). They go through the enrolled device's transport (``ho_device_kw``).
     ``ho_http``: transport of the hockey-online reads (stadionuhr/ho/client.py; tests pass tests/ho_fakes.FakeHo).
     ``network``: a NetPin for the static IP address (stadionuhr/netpin.py); default: the root helper on Linux, a
     simulation elsewhere (``serve --mock`` passes the simulation).
@@ -525,8 +529,12 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     from .journal import attach as attach_journal
     journal = Journal(data_dir, wall_ok=lambda: bool(engine.wallclock.synced()))
 
+    ho_offers = None                               # the offers to hockey-online, made below (stadionuhr/horelay/offer.py)
+
     def journal_new_game() -> None:
         engine.board_mute = journal.board_mute     # a new game ends "Tafel nicht ansteuern"
+        if ho_offers is not None:
+            ho_offers.on_new_game()                # an open offer is withdrawn (never waits for the network)
     attach_journal(board, journal, on_new_game=journal_new_game)
     ho_relay.attach_journal(journal)       # period start and end go to hockey-online while paired (stadionuhr/horelay)
     app_journal = journal
@@ -610,6 +618,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         rot_stop.set()
         task.cancel()
         await asyncio.to_thread(ho_relay.close, 2.0)
+        if ho_offers is not None:
+            await asyncio.to_thread(ho_offers.close, 2.0)
         resume.on_shutdown()       # the update's restart: the marker with the latest state (otherwise nothing)
         engine.autosave(force=True)
         await asyncio.to_thread(eisplan_service.close, 2.0)     # after the state is saved, never on the event loop
@@ -956,6 +966,11 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         board.end_game()
         return state()
 
+    @op.post("/api/game/abort", dependencies=[Depends(auth.require_same_origin)])
+    def game_abort():
+        """"Spiel abbrechen" (#207): the running game ends at once as final_reason "aborted" (409 when none runs or it is over)."""
+        return refuse_409(board.abort_game)
+
     # ---- pregame and postgame (docs/SPEC.md 4.11) -------------------------
     @op.post("/api/pregame")
     def pregame_set(body: PregameSet):
@@ -1272,12 +1287,9 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     @op.post("/api/tenmin")
     def tenmin(body: TenMin):
         with board.lock:
-            t = team_or_400(body.team)
+            team_or_400(body.team)
             no_pregame("ten-minute lamp")
-            t.ten_min_manual = body.on
-            if not body.on:
-                t.misconduct_remaining = 0.0
-            board.touch()
+            board.set_ten_min_lamp(body.team, body.on)
             journal.append(board, "misconduct.lamp", {"team": body.team, "on": body.on})
         return state()
 
@@ -2988,8 +3000,9 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             return
         keep = {t.get("crest") for t in (copy.get("teams") or {}).values() if isinstance(t, dict) and t.get("crest")}
         end_test_game(reset=True, keep_crests=keep)
+    todays = hovenue.TodayGames(ho_service.client)         # one schedule cache for the connect sheet and the offers
     install_ho(app, ho_service, auth, state=state, library=library,
-               before_link=ho_before_link, on_read=ho_read_done, config=config)
+               before_link=ho_before_link, on_read=ho_read_done, config=config, todays=todays)
     # "Tafel nicht ansteuern": game-scoped (kept with the game's journal across a restart, a new game ends it), never
     # the TX setting (TX is always on); engine.board_mute holds back every telegram and horn frame
     engine.board_mute = journal.board_mute
@@ -3118,6 +3131,51 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     ho_device = HoDevice(config, **(ho_device_kw or {}))
     install_ho_device(app, ho_device, auth)        # Admin > System, "HockeyOnline-Gerät" (issue #194)
     app.state.ho_device = ho_device
+    from .horelay.offer import HoOffers, local_team
+    from .horelay.offer_api import install as install_ho_offers
+
+    def offer_games() -> list:
+        cfg = hovenue.read(config)
+        return todays.games(hovenue.names(cfg["venue"]), [x["id"] for x in cfg["leagues"]])["games"]
+
+    def offer_read_link(uuid: str, *, force: bool = False, mine: str | None = None) -> bool:
+        """The read side by the offered uuid (what POST /api/ho/game does). A game linked already stays, unless the
+        operator picked this one (``force``: a pick, also after "Anderes Spiel") or the linked one is the uuid the offers
+        linked before (``mine``). True when the read side is on ``uuid`` now."""
+        cur = ho_service.ref
+        if cur is not None:
+            now = str(cur.get("uuid") or "").lower()
+            if now == uuid.lower():
+                return True
+            if not (force or (mine and now == mine.lower())):
+                return False
+        ho_before_link(False)
+        ho_service.link(ho_parse.parse_ref(uuid), before_apply=lambda copy: ho_read_done(False, copy))
+        return True
+
+    def offer_read_unlink(uuid: str) -> bool:
+        """The offers' game is over: the read link they made goes, only while the read side is still on that uuid (a game
+        the operator linked by hand, or a test link, stays)."""
+        cur = ho_service.ref
+        if cur is None or ho_service.test or str(cur.get("uuid") or "").lower() != uuid.lower():
+            return False
+        ho_service.unlink()
+        return True
+
+    def offer_changed() -> None:
+        with board.lock:
+            board.touch()
+
+    ho_offers = HoOffers(ho_device, ho_relay, games=offer_games, synced=lambda: bool(engine.wallclock.synced()),
+                         teams=lambda: (local_team(team_cfg("home"), library), local_team(team_cfg("guest"), library)),
+                         allowed=lambda: not journal.test and not engine.disco,
+                         clubs=lambda: eisplan_service.aliases.index(), link_read=offer_read_link, unlink_read=offer_read_unlink,
+                         on_change=offer_changed, config=config, **(ho_offer_kw or {}))
+    install_ho_offers(app, ho_offers, auth)        # the pregame card: offer, collect, hand to the relay (issue #196)
+    app.state.ho_offers = ho_offers
+    ho_relay.on_pair.append(ho_offers.on_code_link)     # a code pairing withdraws the open offer
+    _state_before_offers = engine.state
+    engine.state = lambda: {**_state_before_offers(), "ho_offer": ho_offers.status()}
     from .api_netpin import install as install_netpin
     from .netpin import NetPin
     install_netpin(app, network or NetPin.for_platform(), auth, clock_running=lambda: board.clock.running)

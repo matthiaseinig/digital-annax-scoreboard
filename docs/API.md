@@ -196,6 +196,13 @@ All game routes of the panel take the token too, for example `GET /api/state` (p
 `/api/clock/stop`, `/api/score` `{team: "home"|"guest", delta}`, `/api/penalty/add`, `/api/preset` `{key}`,
 `/api/period/next`, `/api/reset`. See `/openapi.json` for bodies.
 
+`POST /api/game/abort` ("Spiel abbrechen", #207; operator or token, same origin) ends the running game at once as aborted:
+`final_reason` `aborted` in `/api/state` (phase `final`), the clock stopped, the score kept, no horn. 409 when no game runs
+(pregame, or a mode without a game) or the game is already over. An aborted game cannot be reopened (`/api/period/undo-end`
+answers 409). The journal writes the `period.end` of a live period and a `game.end` with `{reason: "aborted"}`; the Verlauf row
+of `/api/history` carries `reason`. hockey-online gets what a normal end sends (the period end): the relay protocol has no
+reason field and takes no `game.end`.
+
 `/api/penalty/edit` and `/api/penalty/clear` name the penalty by `slot` (0, 1: the board's rows) or by `pid` (#121): the
 stable id `[a, b]` of a penalty from the state's `home.queued_penalties[].pid` (the waiting penalties in queue order, the
 panel's third row "Reserve", which the board does not show). Give one of them, not both (400; `/api/penalty/clear` with
@@ -312,6 +319,31 @@ code or the token.
 | GET | `/api/ho/device` | admin (a token may read it) | `{enrolled, label, venue: [..], enrolled_at}`: the owner's label and the venue names from hockey-online's answer. Never the token or the device id |
 | POST | `/api/ho/device/enroll` | admin session (PIN; 403 for an API token), same origin | `{code}` (16 characters, `XXXX-XXXX-XXXX-XXXX`, at most 1 KB of JSON; the Pi sends no label, hockey-online keeps the owner's); answers the status. 422 `bad_code`/`bad_body`, 404 `code_unknown` (hockey-online's one answer for a wrong, used, expired or revoked code), 409 `already_enrolled`, 429 `rate_limited` (hockey-online's budgets, or 5 attempts a minute and 20 an hour on this Pi; `Retry-After`), 502 `bad_answer` (a 201 that does not fit), 503 `maybe_used` (sent, no answer: a lost 201 cannot be repeated, ask for a new code), `unreachable` (never sent), `offers_off`, `unavailable` |
 | POST | `/api/ho/device/revoke` | admin session (PIN; 403 for an API token), same origin | "Gerät abmelden": no body, or `{"local_only": true}` to drop the token here without asking hockey-online. The status plus `revoked`: `server` (204), `already` (401 `unauthorized`: unknown or revoked there already, final), `local`, or null (nothing enrolled). Any other failure keeps the token: 503 `unreachable`/`offers_off`/`unavailable`/`base_not_allowed`, 429 `rate_limited` |
+
+### hockey-online offers (stadionuhr/horelay/offer.py, issue #196)
+
+An enrolled StadionUhr offers itself to the hockey-online game that matches the game on the board (hockey-online tk-relay-protocol
+section 9, D151): `POST /api/tk/v1/offers` with the device token, a poll of `GET /api/tk/v1/offers/<id>` every 10 s while the offer is open
+(at most 2 hours), and `DELETE` to withdraw. When the scorekeeper accepts, the collected link (once) goes to the relay like the answer of a
+typed code. The matcher is `stadionuhr/ho/match.py`. The status is also `state.ho_offer`: `{enrolled, phase, decision, offer, candidates, refused,
+linked}`; `phase` is `off`, `idle`, `propose`, `choose`, `offered`, `waiting`, `linked` or `refused`. It carries the candidate games (public
+schedule data) and never a token. Failures answer `{"detail": {"code", "message"}}`.
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/ho/offer` | operator (a token may read it) | the status |
+| POST | `/api/ho/offer/check` | operator login (403 for an API token), same origin | `{trigger: "eisplan" \| "mode" \| "pregame" \| "search", reference_ms?}`: match the game and, on one strong match, offer it (`search` only lists); `reference_ms` is the Eisplan faceoff or start. Answers the status. Nothing happens, and nothing is sent, while not enrolled, in a test or practice game, in a disco mode, while a link exists, or for 10 minutes after hockey-online answered `offers-off` |
+| POST | `/api/ho/offer/pick` | operator login (403 for an API token), same origin | `{uuid}` of a candidate of the status; 409 `not_candidate`, 409 `busy` |
+| POST | `/api/ho/offer/another` | operator login (403 for an API token), same origin | "Anderes Spiel": withdraws the open offer (that game is not offered by itself again) and lists the candidates |
+| POST | `/api/ho/offer/dismiss` | operator login (403 for an API token), same origin | "Nicht anbieten": withdraws the open offer (not offered by itself again) or hides the list |
+
+A reset or a new game withdraws the offer and ends a link an offer made (no route needed). Every trigger is sent in every phase: a
+`check` whose game is not the offered or linked one (an Eisplan adopt, a Start tap or a mode tile; the match, else the board's teams)
+withdraws that offer or ends that link first, and the read link the offers made for that game goes too (one linked by hand
+stays); while that end waits for the relay, the trigger runs once it went through. A code pairing (`/api/ho/relay/pair`)
+withdraws the open offer; a link collected but not taken (already paired, a failed write) is ended at the relay. The link an
+offer made, its read link and the games not to offer again by themselves are kept in the config section `ho_offer` (at most 32 games, two days; a
+backup secret like `ho_relay`).
 
 ### hockeydata key (stadionuhr/api_hdkey.py)
 

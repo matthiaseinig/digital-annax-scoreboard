@@ -51,7 +51,7 @@ DEFAULT_PREGAME_MINUTES = 20   # warm-up countdown (pregame), 1 to 60 minutes
 PREGAME_MODES = ("clock", "countdown")
 # Why the game is in phase "final". Only "period_end" (clock expiry, or a manual end of the last period or of an
 # overtime) can be undone with undo_period_end(); "sudden_death" reopens only when exactly that goal is taken back.
-FINAL_REASONS = ("period_end", "sudden_death", "end_game", "shootout")
+FINAL_REASONS = ("period_end", "sudden_death", "end_game", "shootout", "aborted")
 
 
 @dataclass
@@ -62,7 +62,15 @@ class Penalty:
     hold: bool = False          # never released by a goal (coincidental penalties, shared bench time)
     follow: float = 0.0         # second penalty in the same row (2+2), starts when this one ends
     name: str = ""              # optional player name, state and UI only, never sent to the board
-    chain: int | None = None    # a 2+10 entered in one action: the 10-min row with this chain waits for this penalty
+    chain: int | None = None    # the call (#203): every 10 with this chain waits for every time penalty with it
+    ten: bool = False           # a 10-min misconduct without a board lamp, in the reserve list (#203); never in a slot
+    started: bool = False       # (ten only) it has counted down: a minor of its call that comes back no longer pauses it
+    t0: float | None = None     # (ten only) the game time it began to count: the lamps show the 10s that began first
+    t0_period: int | None = None  # (ten only) the period of ``t0``: 10s rank by (start period, start time)
+    at: int | None = None       # the game second it was entered at: the penalties of one player entered in the same
+                                # second of the same period are one call (hockey-online ``sameCall``), linked by one chain
+    period: int | None = None   # the period it was entered in (the call key with ``at``: a penalty carried from period 1
+                                # at 19:59 and one entered at 19:59 of period 2 are two calls)
     # Public, stable id (#71): the same penalty keeps it through a clock set (checkpoint restore and replay copy the
     # object, the pid stays), a queue move and a 2+2 second minor; None only on a free row. The 10-min rows have the same
     # in mis_meta[i]["mid"]. Consumers that follow a penalty (the relay journal) use it instead of object identity.
@@ -75,7 +83,8 @@ class Penalty:
 
     def clear(self) -> None:
         self.number, self.remaining, self.length, self.hold, self.follow = None, 0.0, 0.0, False, 0.0
-        self.name, self.chain, self.pid = "", None, None
+        self.name, self.chain, self.pid, self.ten, self.started = "", None, None, False, False
+        self.t0 = self.t0_period = self.at = self.period = None
 
     def end(self) -> None:
         """End the running penalty. A follow-up penalty in the same row (2+2) takes over, as on the ANNAX XD."""
@@ -106,16 +115,18 @@ class Team:
     timeouts_used: int = 0
     penalties: list[Penalty] = field(default_factory=lambda: [Penalty(), Penalty()])
     queue: list[Penalty] = field(default_factory=list)
-    # per 10-min row: who it is for, its length and "started" = it has counted down. A 10 that has not started waits
-    # while any minor of the same player number is running or queued (derived each time, so number fixes and every way
-    # of entering a minor chain); once it counts, a new minor is served by a substitute and does not pause it.
-    # "chain": a 2+10 entered in one action also waits for its own minor (same chain), with or without a number.
+    # per 10-min row (a board lamp): who it is for, its length and "started" = it has counted down. A 10 counts at once
+    # (hockey-online, #203) unless its call (the same "chain": one player, one game second, or one 2+10 action) has time
+    # penalties still to serve, or a 10 that serves before it (``_ten_waits``), derived each time. Minors of the same
+    # player from other calls do not pause it. More than two 10s count too: the ones without a lamp are in ``queue``
+    # (``Penalty.ten``) and take a lamp when one frees (``arrange``).
     mis_meta: list[dict] = field(default_factory=lambda: [Team.blank_meta(), Team.blank_meta()])
     color: str = DEFAULT_TEAM_COLORS["home"]
 
     @staticmethod
     def blank_meta() -> dict:
-        return {"number": None, "name": "", "length": 0.0, "started": False, "chain": None, "mid": None}
+        return {"number": None, "name": "", "length": 0.0, "started": False, "chain": None, "mid": None, "t0": None, "t0_period": None,
+                "at": None, "period": None}
 
     @property
     def misconduct_remaining(self) -> float:
@@ -127,13 +138,13 @@ class Team:
         if seconds <= 0:
             self.misconducts = [0.0, 0.0]
             self.mis_meta = [Team.blank_meta(), Team.blank_meta()]
+            self.arrange()          # a 10 of the reserve list takes a lamp that is free
             return
         self.put_misconduct(seconds)
 
     def put_misconduct(self, seconds: float, number: int | None = None, name: str = "", chain: int | None = None) -> int:
-        """Start a 10-min row (first free, else the shorter one). With a player number whose minor is still running
-        or queued, or the chain of its minor (2+10 in one action), the misconduct waits for that minor to end (2+10,
-        as hockey-online chains the rows of one call)."""
+        """Start a 10-min row (first free, else the shorter one). With the ``chain`` of a call it waits while that call
+        has time to serve (``_ten_waits``); a number alone links nothing (the call is made in ``_join_call``)."""
         i = min(range(2), key=lambda k: round(self.misconducts[k] * 1000))   # (ms: no tie decided by float noise)
         self.misconducts[i] = float(seconds)
         self.mis_meta[i] = {**Team.blank_meta(), "number": number, "name": name, "length": float(seconds), "chain": chain}
@@ -145,9 +156,111 @@ class Team:
 
     def mis_blocked(self, i: int) -> bool:
         m = self.mis_meta[i]
-        n, c = m["number"], m.get("chain")
-        return not m["started"] and any(p.active and ((n is not None and p.number == n) or (c is not None and p.chain == c))
-                                        for p in [*self.penalties, *self.queue])
+        return self._ten_waits(bool(m["started"]), m.get("chain"), float(m["length"] or 0.0), m.get("mid"))
+
+    def chain_open(self, chain: int | None) -> bool:
+        """A time penalty of the call ``chain`` is still running or waiting."""
+        return chain is not None and any(p.active and not p.ten and p.chain == chain for p in [*self.penalties, *self.queue])
+
+    def ten_blocked(self, p: Penalty) -> bool:
+        """A 10 in the reserve list that waits for its call (its time penalties, or a 10 of it that serves first)."""
+        return self._ten_waits(p.started, p.chain, p.length, p.pid)
+
+    @staticmethod
+    def _serve_key(started: bool, length: float, pid: tuple | None) -> tuple:
+        """The serving order of the 10s of one call (hockey-online ``servesBefore``): the one that has begun, then the
+        shorter, then the order of entry (the id). Two without an id are not ordered (neither waits for the other)."""
+        return (not started, round(length * 1000), pid if pid is not None else (math.inf,))
+
+    def _ten_waits(self, started: bool, chain: int | None, length: float, pid: tuple | None) -> bool:
+        """A 10 of the call ``chain`` that has not begun waits while a time penalty of the call runs or waits, and while
+        a 10 of the call that serves before it has time left (#203, hockey-online ``disciplinaryStart``)."""
+        if started or chain is None:
+            return False
+        if self.chain_open(chain):
+            return True
+        mine = self._serve_key(False, length, pid)
+        others = [(bool(m["started"]), float(m["length"] or 0.0), m.get("mid")) for i, m in enumerate(self.mis_meta)
+                  if self.misconducts[i] > 0 and m.get("chain") == chain]
+        others += [(q.started, q.length, q.pid) for q in self.queue if q.ten and q.active and q.chain == chain]
+        return any(self._serve_key(*o) < mine for o in others if o[2] is None or o[2] != pid)
+
+    @staticmethod
+    def _same(number: int | None, chain: int | None, other_number: int | None, other_chain: int | None) -> bool:
+        return (number is not None and number == other_number) or (chain is not None and chain == other_chain)
+
+    def own_row(self, number: int | None, chain: int | None) -> int | None:
+        """The slot of the running minor of this player (number or 2+10 chain), else None."""
+        return next((i for i, p in enumerate(self.penalties) if p.active and self._same(number, chain, p.number, p.chain)), None)
+
+    def _lamp_ten(self, i: int) -> Penalty:
+        """The 10 on lamp ``i`` as a reserve-list record (a copy)."""
+        m = self.mis_meta[i]
+        return Penalty(m["number"], self.misconducts[i], m["length"], name=m["name"], chain=m.get("chain"), pid=m.get("mid"),
+                       ten=True, started=bool(m["started"]), t0=m.get("t0"), t0_period=m.get("t0_period"), at=m.get("at"),
+                       period=m.get("period"))
+
+    def arrange(self) -> None:
+        """Place every 10 of the team, on a lamp or in the reserve list (#203); a pure function of the minors and the
+        10s (not of what happened before), so a replay of the actions gives the same lamps. Running 10s are ranked by
+        the game time they began (the period and ``t0`` in it, then the period and game second of entry, then the order of
+        entry: a 10 that began in period 1 ranks ahead of one that began in period 2), waiting ones by entry.
+        a) A running 10 of a player with a minor on row r takes lamp r (one per row, the first of that player's).
+        b) The other lamps go to the running 10s by rank. A 10 takes a free lamp whose row has no minor first (its time
+           shows there on the board; it is never hidden behind another player's 2 while a row is free), then one whose
+           row a waiting 10 of that row's player does not need, then the lowest.
+        c) A lamp still free goes to a waiting 10: first the one of the player whose minor is on that row, then by rank
+           (a row without a minor first, then the lowest). So a waiting 10 never holds a lamp a running one needs.
+        What has no lamp counts in the reserve list: running ones in the order they began, the waiting ones behind
+        them. The times are not touched."""
+        recs: list[tuple[Penalty, int | None]] = [(self._lamp_ten(i), i) for i in range(2) if self.misconducts[i] > 0]
+        recs += [(q, None) for q in self.queue if q.ten and q.active]
+
+        def rank(rc: tuple[Penalty, int | None]) -> tuple:
+            p = rc[0]
+            blocked = self.ten_blocked(p)
+            began = (0, 0.0) if blocked or p.t0 is None else (-1 if p.t0_period is None else p.t0_period, p.t0)
+            entered = (-1 if p.period is None else p.period, -1 if p.at is None else p.at)
+            return (blocked, began, entered, p.pid or (0, 0))
+
+        recs.sort(key=rank)
+        running = [k for k, rc in enumerate(recs) if not self.ten_blocked(rc[0])]
+        waiting = [k for k, rc in enumerate(recs) if self.ten_blocked(rc[0])]
+        lamps: list[int | None] = [None, None]          # per lamp: the index into ``recs``
+
+        def beside(k: int, r: int) -> bool:
+            s, p = self.penalties[r], recs[k][0]
+            return s.active and self._same(p.number, p.chain, s.number, s.chain)
+
+        def seat(ks: list[int], pick) -> None:
+            for k in ks:
+                free = [i for i in range(2) if lamps[i] is None]
+                if k not in lamps and free:
+                    lamps[min(free, key=pick)] = k
+
+        for r in range(2):                                                    # a)
+            lamps[r] = next((k for k in running if k not in lamps and beside(k, r)), None)
+        first = {k: next((r for r in range(2) if beside(k, r)), None) for k in waiting}
+        claimed = [any(first[k] == r for k in waiting) for r in range(2)]     # (the first row of a waiting 10's player)
+        seat(running, lambda i: (self.penalties[i].active, claimed[i], i))   # b)
+        for r in range(2):                                                    # c)
+            if lamps[r] is None:
+                lamps[r] = next((k for k in waiting if k not in lamps and beside(k, r)), None)
+        seat(waiting, lambda i: (self.penalties[i].active, i))
+        for i in range(2):
+            k = lamps[i]
+            if k is None:
+                if self.misconducts[i] > 0:
+                    self.clear_misconduct(i)
+            elif recs[k][1] != i:
+                p = recs[k][0]
+                self.misconducts[i] = float(p.remaining)
+                self.mis_meta[i] = {**Team.blank_meta(), "number": p.number, "name": p.name, "length": float(p.length),
+                                    "chain": p.chain, "mid": p.pid, "started": p.started, "t0": p.t0,
+                                    "t0_period": p.t0_period, "at": p.at,
+                                    "period": p.period}
+        # the reserve list: the 10s first (running ones in the order they began), then the minors in their order
+        self.queue = [rc[0] for k, rc in enumerate(recs) if k not in lamps] + [q for q in self.queue if not q.ten]
 
     def mis_waiting(self, i: int) -> bool:
         return self.misconducts[i] > 0 and self.mis_blocked(i)
@@ -411,7 +524,6 @@ class Scoreboard:
         self._pen_actions: list[_Act] = []
         self._applied = 0              # _pen_actions[:_applied] have happened (their game time is reached)
         self._replaying = False        # an action is being applied again: it records and announces nothing
-        self._pen_at: float | None = None   # game time the penalties stand at while the clock shows another one
         self._aid_seq = 0              # last action id; the ids of what an action creates are (action id, n)
         self._aid, self._k = 0, 0
         self._base_seq = 0
@@ -738,7 +850,6 @@ class Scoreboard:
         if abs(after - before) <= EPS:           # the same game time (a count direction switch): nothing moves
             pass
         elif correction and self._penalties_follow_clock():
-            self._pen_at = None
             if after > base + EPS:
                 self._play(base, after)
             elif after < base - EPS:
@@ -756,8 +867,8 @@ class Scoreboard:
 
     # ---- penalties as a function of game time (#71) --------------------------------------------------------------------
     def _pen_time(self) -> float:
-        """The game time the penalties stand at."""
-        return self._last_elapsed if self._pen_at is None else self._pen_at
+        """The game time the penalties stand at (an early period end runs them on to the period's end, #206)."""
+        return self._last_elapsed
 
     @staticmethod
     def _copy_team(t: Team) -> tuple:
@@ -772,7 +883,19 @@ class Scoreboard:
     def _rebase(self, keep: tuple | list = ()) -> None:
         """A new checkpoint at the game time the penalties stand at now (new period, overtime, reset, restore, game mode
         or length change): a clock set back never reaches behind it. ``keep``: actions still to happen after it."""
-        self._pen_at = None
+        self._give_ids()
+        r = self.last_release        # a release from before the checkpoint stays undoable after a replay (by ids)
+        release = None if r is None else {
+            "team": r["team"], "slot": r["slot"], "penalty": dataclasses.replace(r["penalty"]),
+            "mis": [dict(m) for m in r["mis"]], "obj": r["penalty"].pid, "goal": r.get("goal"),
+            "pulled": [p.pid for p in r.get("pulled", [])]}
+        self._pen_base = {"t": self._last_elapsed, "chain": self._chain_seq, "release": release,
+                          "teams": [self._copy_team(t) for t in (self.home, self.guest)]}
+        self._pen_actions, self._applied = list(keep), 0
+
+    def _give_ids(self) -> None:
+        """An id for every penalty and 10 without one (loaded from a save): in the order of the slots, the reserve list
+        and the lamps, so the serving order of two 10s of one call that wait follows the save."""
         for t in (self.home, self.guest):
             for p in [*t.penalties, *t.queue]:
                 if p.active and p.pid is None:
@@ -782,14 +905,6 @@ class Scoreboard:
                 if t.misconducts[i] > 0 and t.mis_meta[i].get("mid") is None:
                     self._base_seq += 1
                     t.mis_meta[i]["mid"] = (0, self._base_seq)
-        r = self.last_release        # a release from before the checkpoint stays undoable after a replay (by ids)
-        release = None if r is None else {
-            "team": r["team"], "slot": r["slot"], "penalty": dataclasses.replace(r["penalty"]),
-            "mis": [dict(m) for m in r["mis"]], "obj": r["penalty"].pid, "goal": r.get("goal"),
-            "pulled": [p.pid for p in r.get("pulled", [])]}
-        self._pen_base = {"t": self._last_elapsed, "chain": self._chain_seq, "release": release,
-                          "teams": [self._copy_team(t) for t in (self.home, self.guest)]}
-        self._pen_actions, self._applied = list(keep), 0
 
     def _new_id(self) -> tuple:
         """The id of a penalty or 10-min row the current action creates: the same in every replay of that action."""
@@ -889,6 +1004,7 @@ class Scoreboard:
         else:
             p.remaining = self._align(seconds)
             t.penalties[free] = p
+        self._seat_tens(t)
         return True
 
     def _play(self, start: float, end: float) -> None:
@@ -925,6 +1041,8 @@ class Scoreboard:
         ends = [at + self._align(p.remaining, at) for t in (self.home, self.guest) for p in t.penalties if p.active]
         ends += [at + self._align(t.misconducts[i], at) for t in (self.home, self.guest) for i in range(2)
                  if t.misconducts[i] > 0 and not t.mis_waiting(i)]
+        ends += [at + self._align(q.remaining, at) for t in (self.home, self.guest) for q in t.queue
+                 if q.ten and q.active and not t.ten_blocked(q)]
         return min(ends, default=math.inf)
 
     def _penalties_follow_clock(self) -> bool:
@@ -987,6 +1105,9 @@ class Scoreboard:
                 m = t.misconducts[i]
                 if m > 0 and not t.mis_waiting(i):
                     t.misconducts[i] = self._capped(m + d, t.mis_meta[i]["length"], m)
+            for q in t.queue:
+                if q.ten and q.active and not t.ten_blocked(q):
+                    q.remaining = self._capped(q.remaining + d, q.length, q.remaining)
         return self._pen_actions[self._applied:]
 
     @staticmethod
@@ -1000,7 +1121,7 @@ class Scoreboard:
             return math.ceil(x - EPS) if x > 0 else 0
 
         def pen(p: Penalty) -> tuple:
-            return (p.number, sec(p.remaining), sec(p.follow), sec(p.length), p.hold, p.name, p.chain)
+            return (p.number, sec(p.remaining), sec(p.follow), sec(p.length), p.hold, p.name, p.chain, p.ten)
 
         return tuple((tuple(pen(p) if p.active else None for p in t.penalties), tuple(pen(p) for p in t.queue),
                       tuple((m["number"], m["name"], sec(t.misconducts[i]), t.mis_waiting(i), m["started"], m["chain"])
@@ -1057,6 +1178,9 @@ class Scoreboard:
             for i in range(2):
                 if t.misconducts[i] > 0 and not t.mis_waiting(i):
                     t.misconducts[i] = self._align(t.misconducts[i])
+            for q in t.queue:
+                if q.ten and q.active and not t.ten_blocked(q):
+                    q.remaining = self._align(q.remaining)
 
     def _refuse_if_final(self, what: str) -> None:
         """Phase "final" is terminal. Its only exits are the explicit ones (undo_period_end, start_overtime and
@@ -1152,6 +1276,10 @@ class Scoreboard:
                 if self.phase == "intermission":      # never a period beyond the last: that intermission is the end
                     self.end_period()
                 return
+            if self._penalties_follow_clock():      # leaving a live period (or a break in it) early (#206)
+                if self.clock.running:
+                    self._catch_up()
+                self._run_out_period()
             self.intermission.cancel()
             self.intermission_resumes = False
             self.period = min(9, self.period + 1)
@@ -1170,17 +1298,20 @@ class Scoreboard:
         with self.lock:
             if self.phase in ("shootout", "final"):   # final is terminal: a repeated end keeps the reason as it is
                 return
-            was_running = self.clock.running
+            was_running, live = self.clock.running, self._penalties_follow_clock()
             if was_running:
                 self._catch_up(now)     # a manual end: the penalties are from the last tick (a no-op in tick's own call)
-            stood = self._pen_time()
             self.clock.stop(now)
             self.clock.set_elapsed(self.clock.period_length, now)
-            self._last_elapsed = self.clock.period_length
-            if stood < self.clock.period_length - EPS:
-                self._pen_at = stood    # a manual end: the penalties stand where the period was ended (#71)
+            if live:
+                self._run_out_period()
+            elif abs(self._last_elapsed - self.clock.period_length) > EPS:
+                # not a live period (a tap in the break after its end, the clock made ready there): the penalties are
+                # not on this game time, nothing runs; a new checkpoint at the end, what waits still waits
+                self._last_elapsed = self.clock.period_length
+                self._rebase(self._pen_actions[self._applied:])
             self.intermission_resumes = False
-            self._rephase()          # a manual end at 15:33.4: the penalties keep their seconds, phase of 20:00
+            self._rephase()          # (the penalties are in the phase of the period end already)
             if self.period >= self.periods:
                 self.intermission.cancel()      # the game is over: no countdown, no intermission_end horn after it
                 self._finish("period_end", overtime=self.overtime_active, now=now)
@@ -1193,6 +1324,18 @@ class Scoreboard:
             # stopped one does not: that manual end needs its own automatic horn, so the board sounds once.
             self._end_horn("period_end" if was_running else "period_end_manual")
             self.touch()
+
+    def _run_out_period(self) -> None:
+        """An early end of a live period (#206, as hockey-online): the penalties run on from the game time they stand at to
+        the period's nominal end with the code a tick and a clock set use (_play). What expires in the skipped time ends,
+        what starts there (the queue, a 2+2 second minor, a 10 whose call is served, a reserve 10 that gets a lamp) starts
+        and runs there, recorded actions that wait for a game time in it (after a clock set back) happen at their time, and
+        only the true remainder carries into the next period. Undo of the period end plus a clock set back plays the
+        checkpoint again to the time set (_replay_to). No horn: the end horn is the period's own."""
+        end = self.clock.period_length
+        if self._last_elapsed < end - EPS:
+            self._play(self._last_elapsed, end)
+        self._last_elapsed = end
 
     def undo_period_end(self) -> None:
         """Reopen a period that ended by the clock or by "end period" (video review: the end came too early).
@@ -1208,6 +1351,7 @@ class Scoreboard:
                                     "to resume the overtime.",
                     "end_game": "The game was ended with \"End game\" and cannot be reopened.",
                     "shootout": "The shootout decided the game; it cannot be reopened.",
+                    "aborted": "The game was aborted and cannot be reopened.",
                 }.get(reason, "It is not known how this game ended (older save), so the period end cannot be undone."))
             overtime = self._final_overtime
             self.clock.stop()
@@ -1323,6 +1467,27 @@ class Scoreboard:
             self.overtime_active = False
             self.shootout_active = False
             self._finish("end_game")
+            self.touch()
+
+    def game_running(self) -> bool:
+        """A game is on: past the faceoff (a period, a break or the shootout), not final. Pregame has nothing to abort."""
+        return self.phase in ("game", "intermission", "shootout") and not self.pregame_active
+
+    def abort_game(self) -> None:
+        """Final at once as aborted (#207): clock stopped, score and history kept, no horn. Refused when no game is
+        running or it is already over. Like end_game it cannot be reopened."""
+        with self.lock:
+            if self.phase == "final":
+                raise ValueError("The game is already over.")
+            if not self.game_running():
+                raise ValueError("No game is running.")
+            self.clock.stop()
+            self.intermission.cancel()
+            self.timeout.cancel()
+            self.timeout_team = None
+            self.overtime_active = False
+            self.shootout_active = False
+            self._finish("aborted")
             self.touch()
 
     def set_score(self, team: str, value: int) -> None:
@@ -1453,8 +1618,11 @@ class Scoreboard:
         """A power-play goal ends the minor in slot ``i`` of the team that conceded; what that moves up is kept for undo."""
         p = o.penalties[i]
         saved = dataclasses.replace(p)
-        mis = [{"number": o.mis_meta[k]["number"], "chain": o.mis_meta[k].get("chain"),
-                "waiting": o.mis_waiting(k), "remaining": o.misconducts[k]} for k in range(2)]
+        mis = [{"chain": o.mis_meta[k].get("chain"), "waiting": o.mis_waiting(k), "remaining": o.misconducts[k],
+                "mid": o.mis_meta[k].get("mid")}
+               for k in range(2) if saved.chain is not None and o.mis_meta[k].get("chain") == saved.chain]
+        mis += [{"chain": q.chain, "waiting": o.ten_blocked(q), "remaining": q.remaining, "mid": q.pid} for q in o.queue
+                if q.ten and saved.chain is not None and q.chain == saved.chain]       # only the 10s of its own call
         self._end(p)
         self.last_release = {"team": self._key(o), "slot": i, "penalty": saved, "mis": mis, "obj": p,
                              "pulled": [o.penalties[k] for k in self._pull_queue(o)]}
@@ -1499,10 +1667,24 @@ class Scoreboard:
             r["penalty"].remaining = self._align(r["penalty"].remaining)   # its time, in the clock's current phase
             # a 10 that began counting because of the release goes back to what it was: waiting, with its time
             # (only rows that were waiting at the release and have counted since; never a row added or running before)
-            for i, m in enumerate(r.get("mis", [])):
-                if (m["waiting"] and t.misconducts[i] > 0 and t.mis_meta[i]["number"] == m["number"]
-                        and t.mis_meta[i].get("chain") == m["chain"] and t.mis_meta[i]["started"]):
-                    t.mis_meta[i]["started"], t.misconducts[i] = False, m["remaining"]
+            # (each 10 by its id: a call can have two 10s with their own times; by the call only without an id)
+            for m in r.get("mis", []):
+                if not m["waiting"] or m["chain"] is None:
+                    continue
+
+                def same(chain: int | None, mid: tuple | None) -> bool:
+                    return mid == m["mid"] if m.get("mid") is not None else chain == m["chain"]
+
+                for i in range(2):
+                    if t.misconducts[i] > 0 and same(t.mis_meta[i].get("chain"), t.mis_meta[i].get("mid")) and t.mis_meta[i]["started"]:
+                        t.mis_meta[i]["started"], t.misconducts[i], t.mis_meta[i]["t0"] = False, m["remaining"], None
+                        t.mis_meta[i]["t0_period"] = None
+                for q in t.queue:
+                    if q.ten and same(q.chain, q.pid) and q.started:
+                        q.started, q.remaining, q.t0, q.t0_period = False, m["remaining"], None, None
+            # the minors are back: a minor that went back to the queue moves up into a row that freed since the release
+            # (none waits while a row is free), then a 10 follows its player, a waiting one gives up its lamp
+            self._pull_queue(t)
             self.last_release = None
             self._record("undo_release", {}, ("goal", r.get("goal")) if r.get("goal") is not None else None)
             self.touch()
@@ -1566,6 +1748,9 @@ class Scoreboard:
                 if name is not None:
                     p.name = name
                 self._edit_waiting(t, qi, remaining, adjust)
+                if p.ten and p.active and not t.ten_blocked(p):
+                    p.remaining = self._align(p.remaining)      # a 10 in the reserve counts: the clock's phase
+                self._seat_tens(t)
                 self._record("edit_penalty", kw, guard)
                 self.touch()
                 return
@@ -1590,6 +1775,7 @@ class Scoreboard:
                 p.name = name
             if not p.active:
                 self._pull_queue(t)
+            self._seat_tens(t)               # a new number or a typed minor changes whose 10 sits beside it
             self._record("edit_penalty", kw, guard)
             self.touch()
 
@@ -1620,7 +1806,30 @@ class Scoreboard:
                     t.mis_meta[row]["number"] = number
                 if name is not None:
                     t.mis_meta[row]["name"] = name
+            self._seat_tens(t)           # a lamp that was freed by hand goes to the first waiting 10
             self._record("edit_misconduct", kw, guard)
+            self.touch()
+
+    def set_ten_min_lamp(self, team: str, on: bool) -> None:
+        """The operator's "10 Min" lamp switch (POST /api/tenmin). On forces the indicator on. Off also clears both 10-min
+        rows; the 10s of the reserve list take the freed lamps, and a 10 that begins to count now (its call's first 10
+        was on a cleared lamp) gets its start time here (_seat_tens), so it ranks after the 10s that ran before it."""
+        with self.lock:
+            self.team(team).ten_min_manual = bool(on)
+            if not on:
+                self.clear_ten_lamps(team)
+            self.touch()
+
+    def clear_ten_lamps(self, team: str) -> None:
+        """Both 10-min rows of ``team`` cleared (the lamp switch off). A recorded penalty action (#71): a clock set back
+        to after it keeps them cleared, one to before it shows them until the game time reaches it again. The manual
+        indicator is not part of it (a replay never switches it)."""
+        with self.lock:
+            t = self.team(team)
+            self._begin()
+            t.misconduct_remaining = 0.0
+            self._seat_tens(t)
+            self._record("clear_ten_lamps", {"team": team})
             self.touch()
 
     def clear_misconduct(self, team: str, row: int) -> None:
@@ -1629,8 +1838,70 @@ class Scoreboard:
             self._begin()
             guard = self._row_guard(t, row)
             t.clear_misconduct(row)
+            self._seat_tens(t)
             self._record("clear_misconduct", {"team": team, "row": row}, guard)
             self.touch()
+
+    def _join_call(self, t: Team, new: Penalty, now_s: int) -> None:
+        """hockey-online ``sameCall`` (#203): the penalties of one player entered in the same game second (in any order,
+        as separate actions or as one 2+10) are one call. A call with a 10 gets one chain id on every member (chains of
+        earlier joins of it merge into the oldest), so each 10 of it waits until every time penalty of it has ended and
+        a second 10 until the first has ended (``Team._ten_waits``). A 10 that has to wait now (it ran so far in this
+        second) waits with its whole time, an operator's edit of that time kept. ``new`` may already be on the board."""
+        if new.number is None:
+            return
+        per = self.period                           # the call key: team, player, period and game second
+
+        def same(at: int | None, period: int | None) -> bool:
+            return at == now_s and period == per
+
+        minors = [p for p in [*t.penalties, *t.queue] if p is not new and p.active and not p.ten
+                  and p.number == new.number and same(p.at, p.period)]
+        rows = [i for i in range(2) if t.misconducts[i] > 0 and t.mis_meta[i]["number"] == new.number
+                and same(t.mis_meta[i].get("at"), t.mis_meta[i].get("period"))]
+        queued = [q for q in t.queue if q is not new and q.ten and q.active and q.number == new.number
+                  and same(q.at, q.period)]
+        r = self.last_release                       # a minor of the call a goal released: an undo brings it back
+        gone = r["penalty"] if (r is not None and r["team"] == self._key(t) and r["penalty"].number == new.number
+                                and same(r["penalty"].at, r["penalty"].period)) else None
+        if not (minors or rows or queued or gone) or not (new.ten or rows or queued):
+            return                                  # alone, or a call without a 10: nothing waits
+        chains = sorted({c for c in [new.chain, *(p.chain for p in minors), *(q.chain for q in queued),
+                                     *(t.mis_meta[i].get("chain") for i in rows), gone.chain if gone else None] if c is not None})
+        if not chains:
+            self._chain_seq += 1
+            chains = [self._chain_seq]
+        target, merged = chains[0], set(chains[1:])
+        before = {i: t.mis_waiting(i) for i in rows}
+        before_q = {id(q): t.ten_blocked(q) for q in queued}
+        for p in [*t.penalties, *t.queue, *minors, new]:
+            if p.active and (p.chain in merged or p is new or any(p is x for x in minors)):
+                p.chain = target
+        for q in queued:
+            q.chain = target
+        for i in range(2):
+            if t.misconducts[i] > 0 and (i in rows or t.mis_meta[i].get("chain") in merged):
+                t.mis_meta[i]["chain"] = target
+        if gone is not None:                        # an undo brings the released minor back into the call
+            gone.chain = target
+        if r is not None and r["team"] == self._key(t) and merged:
+            if r["penalty"].chain in merged:
+                r["penalty"].chain = target
+            for m in r.get("mis", []):
+                if m["chain"] in merged:
+                    m["chain"] = target
+
+        def whole(seconds: float) -> float:
+            return float(math.ceil(seconds - EPS))
+
+        for i in rows:
+            m = t.mis_meta[i]
+            if not before[i] and t._ten_waits(False, target, float(m["length"] or 0.0), m.get("mid")):
+                m["started"], m["t0"], m["t0_period"] = False, None, None
+                t.misconducts[i] = whole(t.misconducts[i])
+        for q in [*queued, *([new] if new.ten else [])]:
+            if not before_q.get(id(q), False) and t._ten_waits(False, target, q.length, q.pid):
+                q.started, q.t0, q.t0_period, q.remaining = False, None, None, whole(q.remaining)
 
     def add_penalty(self, team: str, minutes: float, number: int | None = None, double: bool = False,
                     name: str = "", misconduct: bool = False) -> None:
@@ -1642,18 +1913,22 @@ class Scoreboard:
             if misconduct and minutes >= 10:
                 raise ValueError("2+10: the misconduct goes with a penalty under 10 minutes")
             self._begin()
+            now = self._last_elapsed if self._replaying else self._pen_time()    # (a replay is at the action's own time)
+            now_s = math.floor(now + EPS)                    # the game second of the call (hockey-online: whole seconds)
             if minutes >= 10:
-                i = t.put_misconduct(minutes * 60, number, name)
-                t.mis_meta[i]["mid"] = self._new_id()
-                if not t.mis_waiting(i):
-                    t.misconducts[i] = self._align(t.misconducts[i])
+                # a 10 counts at once; it never overwrites one: a free lamp, else it counts in the reserve list (#203)
+                ten = Penalty(number, self._align(minutes * 60), minutes * 60, name=name, pid=self._new_id(), ten=True,
+                              t0=now, t0_period=self.period, at=now_s, period=self.period)
+                self._join_call(t, ten, now_s)
+                t.queue.append(ten)
+                self._seat_tens(t)
             else:
                 chain = None
                 if misconduct:
                     self._chain_seq += 1
                     chain = self._chain_seq
                 p = Penalty(number, minutes * 60, minutes * 60, follow=minutes * 60 if double else 0.0, name=name,
-                            chain=chain, pid=self._new_id())
+                            chain=chain, pid=self._new_id(), at=now_s, period=self.period)
                 free = next((i for i, s in enumerate(t.penalties) if not s.active), None)
                 if free is None:
                     t.queue.append(p)
@@ -1661,8 +1936,13 @@ class Scoreboard:
                     p.remaining = self._align(p.remaining)
                     t.penalties[free] = p
                 if misconduct:
-                    i = t.put_misconduct(10 * 60, number, name, chain=chain)
-                    t.mis_meta[i]["mid"] = self._new_id()
+                    ten = Penalty(number, 10 * 60, 10 * 60, name=name, chain=chain, pid=self._new_id(), ten=True, at=now_s,
+                                  period=self.period)
+                    self._join_call(t, ten, now_s)          # its 2 is in the call; other members of the call join it
+                    t.queue.append(ten)
+                else:
+                    self._join_call(t, p, now_s)
+                self._seat_tens(t)           # (a 10 of a call waits whole until the time penalties of its call end)
             self._record("add_penalty", {"team": team, "minutes": minutes, "number": number, "double": double,
                                          "name": name, "misconduct": misconduct})
             self.touch()
@@ -1705,8 +1985,22 @@ class Scoreboard:
                 # the slot keeps its chain: replacing a numberless 2+10 minor must not free its 10
                 t.penalties[slot] = Penalty(number, self._align(minutes * 60), minutes * 60,
                                             chain=old.chain if old.active else None, pid=self._new_id())
+            self._seat_tens(t)
             self._record("set_penalty", {"team": team, "slot": slot, "minutes": minutes, "number": number}, guard)
             self.touch()
+
+    def _seat_tens(self, t: Team) -> None:
+        """Place the 10s of ``t`` (Team.arrange) after any change that can free or block one or move a minor. A running
+        10 that has no start time yet (it was freed by hand, or loaded from a save) began now, or that long ago."""
+        now = self._last_elapsed if self._replaying else self._pen_time()
+        for i in range(2):
+            m = t.mis_meta[i]
+            if t.misconducts[i] > 0 and m.get("t0") is None and not t.mis_waiting(i):
+                m["t0"], m["t0_period"] = now - max(0.0, m["length"] - t.misconducts[i]), self.period
+        for q in t.queue:
+            if q.ten and q.active and q.t0 is None and not t.ten_blocked(q):
+                q.t0, q.t0_period = now - max(0.0, q.length - q.remaining), self.period
+        t.arrange()
 
     def _pull_queue(self, t: Team, over: dict[int, float] | None = None) -> list[int]:
         """Move queued penalties into free slots, each starting now with the clock's phase. Returns the slots filled.
@@ -1715,12 +2009,14 @@ class Scoreboard:
         expiry, so it has that much less left."""
         moved = []
         for i, s in enumerate(t.penalties):
-            if not s.active and t.queue:
-                p = t.penalties[i] = t.queue.pop(0)
+            j = next((k for k, q in enumerate(t.queue) if not q.ten), None) if not s.active else None
+            if j is not None:
+                p = t.penalties[i] = t.queue.pop(j)
                 o = (over or {}).get(i, 0.0)
                 p.remaining = max(self._align(p.remaining, self._last_elapsed + o) + o,
                                   self._to_next_second())    # (a stall longer than the penalty: its last second)
                 moved.append(i)
+        self._seat_tens(t)           # the lamps that freed
         return moved
 
     # ---- autosave -------------------------------------------------------
@@ -1736,14 +2032,24 @@ class Scoreboard:
 
     def export_state(self) -> dict:
         """Everything needed to resume the game after a restart. A running clock is saved as stopped."""
-        def pen(p: Penalty) -> dict:
+        def seqs(t: Team) -> dict:
+            """The order of entry of the team's 10s (ids are not saved): a load keeps which 10 of a call serves first."""
+            ids = [t.mis_meta[i].get("mid") for i in range(2) if t.misconducts[i] > 0]
+            ids += [q.pid for q in t.queue if q.ten and q.active]
+            return {pid: k for k, pid in enumerate(sorted(x for x in ids if x is not None))}
+
+        def pen(p: Penalty, order: dict) -> dict:
             return {"number": p.number, "remaining": p.remaining, "length": p.length, "hold": p.hold,
-                    "follow": p.follow, "name": p.name, "chain": p.chain}
+                    "follow": p.follow, "name": p.name, "chain": p.chain, "at": p.at, "period": p.period,
+                    **({"ten": True, "started": p.started, "seq": order.get(p.pid), "t0": p.t0, "t0_period": p.t0_period}
+                       if p.ten else {})}
 
         def team(t: Team) -> dict:
-            return {"score": t.score, "misconducts": list(t.misconducts), "mis_meta": [{k: v for k, v in m.items() if k != "mid"} for m in t.mis_meta],
+            order = seqs(t)
+            return {"score": t.score, "misconducts": list(t.misconducts),
+                    "mis_meta": [{**{k: v for k, v in m.items() if k != "mid"}, "seq": order.get(m.get("mid"))} for m in t.mis_meta],
                     "ten_min_manual": t.ten_min_manual, "timeouts_used": t.timeouts_used, "color": t.color,
-                    "penalties": [pen(p) for p in t.penalties], "queue": [pen(p) for p in t.queue]}
+                    "penalties": [pen(p, order) for p in t.penalties], "queue": [pen(p, order) for p in t.queue]}
 
         with self.lock:
             now = time.monotonic()
@@ -1780,12 +2086,23 @@ class Scoreboard:
 
     def import_state(self, d: dict) -> None:
         """Load a dict from export_state. The clock comes back stopped."""
-        def chain(v: object) -> int | None:
+        def whole(v: object) -> int | None:      # a chain id, a game second or a period (an int; else None)
             return v if isinstance(v, int) and not isinstance(v, bool) else None
 
+        def began(x: dict) -> tuple[float | None, int | None]:
+            """A 10's saved start (game time, period); (None, None) for an older save: _seat_tens works it out."""
+            t0, per = x.get("t0"), whole(x.get("t0_period"))
+            ok = isinstance(t0, (int, float)) and not isinstance(t0, bool) and math.isfinite(t0) and per is not None
+            return (float(t0), per) if ok else (None, None)
+
         def pen(x: dict) -> Penalty:
+            per = whole(x.get("period"))
+            if per is None and x.get("ten"):    # an older save without the period of a reserve 10's entry: the save's period,
+                per = int(d["period"])          # so it never ranks ahead of a lamp 10 (a missing period would sort first)
             return Penalty(x.get("number"), float(x["remaining"]), float(x["length"]), bool(x.get("hold", False)),
-                           float(x.get("follow", 0.0)), str(x.get("name", "")), chain(x.get("chain")))
+                           float(x.get("follow", 0.0)), str(x.get("name", "")), whole(x.get("chain")),
+                           ten=bool(x.get("ten", False)), started=bool(x.get("started", False)), at=whole(x.get("at")),
+                           period=per, t0=began(x)[0], t0_period=began(x)[1])
 
         def team(x: dict, side: str) -> Team:
             try:
@@ -1803,14 +2120,28 @@ class Scoreboard:
                      [Team.blank_meta(), Team.blank_meta()], color)
             for i, m in enumerate(raw):
                 meta = {k: m[k] for k in ("number", "name", "length") if k in m}
-                t.mis_meta[i] = {**Team.blank_meta(), **meta, "chain": chain(m.get("chain"))}
+                t.mis_meta[i] = {**Team.blank_meta(), **meta, "chain": whole(m.get("chain")), "at": whole(m.get("at")),
+                                 "period": whole(m.get("period")), "t0": began(m)[0], "t0_period": began(m)[1]}
                 if "started" in m:
                     t.mis_meta[i]["started"] = bool(m["started"])
                 elif "wait" in m:                               # save from before 2+10 chaining had "started"
                     t.mis_meta[i]["started"] = not m["wait"]
                 else:
                     t.mis_meta[i]["started"] = 0 < mis[i] < float(t.mis_meta[i]["length"] or 0)
+            # the 10s get their ids in their saved order of entry (two 10s of one call serve in that order, #203)
+            tens: list[tuple[int, int, int | Penalty]] = [
+                (seq(raw[i].get("seq"), 1000 + i), 0, i) for i in range(2) if mis[i] > 0]
+            tens += [(seq(xq.get("seq"), 2000 + k), 1, q) for k, (xq, q) in enumerate(zip(x.get("queue", []), t.queue)) if q.ten]
+            for _, _, ref in sorted(tens, key=lambda e: e[:2]):
+                self._base_seq += 1
+                if isinstance(ref, int):
+                    t.mis_meta[ref]["mid"] = (0, self._base_seq)
+                else:
+                    ref.pid = (0, self._base_seq)
             return t
+
+        def seq(v: object, default: int) -> int:
+            return v if isinstance(v, int) and not isinstance(v, bool) else default
 
         with self.lock:
             s = d["settings"]
@@ -1856,6 +2187,9 @@ class Scoreboard:
             chains += [m["chain"] for t in (self.home, self.guest) for m in t.mis_meta if m["chain"] is not None]
             self._chain_seq = max([self._chain_seq, *chains])
             self._rephase()
+            self._give_ids()            # (before the 10s are placed: two waiting 10s of one call keep their order)
+            for t in (self.home, self.guest):
+                self._seat_tens(t)      # (a save keeps the lamps as they were; this only puts the 10s in the one order)
             self._rebase()              # the saved state is the checkpoint (the autosave format is unchanged)
             self.touch()
 
@@ -1937,8 +2271,9 @@ class Scoreboard:
         for team in (self.home, self.guest):
             changed = False
             blocked = [team.mis_blocked(i) for i in range(2)]
+            blocked_q = [q.ten and team.ten_blocked(q) for q in team.queue]
             over: dict[int, float] = {}                # slot -> game seconds the tick ran past its expiry (<= 0)
-            ended: list[tuple[int | None, int | None, float]] = []     # (number, chain, overshoot) of minors done
+            ended: list[tuple[int | None, int | None, float]] = []     # (number, chain, overshoot) of what ended
             for k, p in enumerate(team.penalties):
                 if p.active:
                     left = self._snap(self._align(p.remaining, prev) - dt, elapsed)
@@ -1959,25 +2294,65 @@ class Scoreboard:
                     else:
                         over[k] = min(left, 0.0)
                         ended.append((number, chain, over[k]))
+            # the 10s: first the ones that counted in this tick (one that ends frees the next 10 of its call), then the
+            # ones that waited and are free now: they begin at the expiry of the last penalty of their call that ended
+            begin: list[tuple[int | None, Penalty | None]] = []
             for i in range(2):
                 m = team.misconducts[i]
-                if m <= 0 or team.mis_waiting(i):
+                if m <= 0:
                     continue
-                if not team.mis_meta[i]["started"] and blocked[i]:
-                    # its minor ended in this tick: it starts at that expiry (a clock instant, whole time shown) and
-                    # has run on since, like the follow-up of a 2+2
-                    n, c = team.mis_meta[i]["number"], team.mis_meta[i].get("chain")
-                    o = max((v for (en, ec, v) in ended if (n is not None and en == n) or (c is not None and ec == c)),
-                            default=0.0)
-                    left = self._snap(self._align(m, elapsed + o) + o, elapsed)
-                else:
-                    left = self._snap(self._align(m, prev) - dt, elapsed)
-                team.mis_meta[i]["started"] = True
+                meta = team.mis_meta[i]
+                if blocked[i]:
+                    begin.append((i, None))
+                    continue
+                meta["started"] = True
+                left = self._snap(self._align(m, prev) - dt, elapsed)
                 if left > EPS:
                     team.misconducts[i] = left
                 else:
+                    ended.append((meta["number"], meta.get("chain"), min(left, 0.0)))
                     team.clear_misconduct(i)
                     changed = True
+            kept = []
+            for q, was_blocked in zip(list(team.queue), blocked_q):
+                if q.ten and q.active:
+                    if was_blocked:
+                        begin.append((None, q))
+                    else:
+                        q.started = True
+                        left = self._snap(self._align(q.remaining, prev) - dt, elapsed)
+                        if left <= EPS:
+                            ended.append((q.number, q.chain, min(left, 0.0)))
+                            changed = True
+                            continue
+                        q.remaining = left
+                kept.append(q)
+            team.queue = kept
+            gone: list[Penalty] = []
+            for i, q in begin:
+                if (q is None and team.mis_waiting(i)) or (q is not None and team.ten_blocked(q)):
+                    continue                                         # its call still has time to serve
+                chain = team.mis_meta[i].get("chain") if q is None else q.chain
+                o = max((v for (_, ec, v) in ended if chain is not None and ec == chain), default=0.0)
+                m = team.misconducts[i] if q is None else q.remaining
+                left = self._snap(self._align(m, elapsed + o) + o, elapsed)
+                if q is None:
+                    team.mis_meta[i]["started"], team.mis_meta[i]["t0"] = True, elapsed + o
+                    team.mis_meta[i]["t0_period"] = self.period
+                    if left > EPS:
+                        team.misconducts[i] = left
+                    else:
+                        team.clear_misconduct(i)
+                        changed = True
+                else:
+                    q.started, q.t0, q.t0_period = True, elapsed + o, self.period
+                    if left > EPS:
+                        q.remaining = left
+                    else:
+                        gone.append(q)
+                        changed = True
+            if gone:
+                team.queue = [q for q in team.queue if not any(q is g for g in gone)]
             if changed:
                 self._pull_queue(team, over)
                 self.touch()
@@ -2072,7 +2447,7 @@ class Scoreboard:
     def _strength_change_in(team: Team) -> float | None:
         """Seconds until the skater count of ``team`` first differs from now, played forward on game time."""
         slots = [[p.remaining, p.follow, p.hold] for p in team.penalties]          # [left, follow, hold]; left 0 = free
-        queue = [[p.remaining, p.follow, p.hold] for p in team.queue]
+        queue = [[p.remaining, p.follow, p.hold] for p in team.queue if not p.ten]
         counting = lambda: sum(1 for r, _, h in slots if r > 0 and not h)
         now_count, t = counting(), 0.0
         while any(r > 0 for r, _, _ in slots):
@@ -2107,7 +2482,8 @@ class Scoreboard:
             "queued": len(team.queue),
             # read-only, derived from team.queue in queue order (#121): the waiting penalties for the reserve row
             "queued_penalties": [{"number": p.number, "remaining": tenth_up(p.remaining), "length": p.length,
-                                  "follow": p.follow, "hold": p.hold, "name": p.name,
+                                  "follow": p.follow, "hold": p.hold, "name": p.name, "misconduct": p.ten,
+                                  "waiting": team.ten_blocked(p) if p.ten else True,
                                   "pid": list(p.pid) if p.pid is not None else None} for p in team.queue],
             "penalties": [{"number": p.number, "remaining": tenth_up(p.remaining), "length": p.length,
                            "hold": p.hold, "follow": p.follow, "name": p.name,

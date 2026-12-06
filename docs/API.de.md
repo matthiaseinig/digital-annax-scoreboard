@@ -196,6 +196,13 @@ Alle Spiel-Routen des Panels nehmen auch den Token an, zum Beispiel `GET /api/st
 `/api/clock/stop`, `/api/score` `{team: "home"|"guest", delta}`, `/api/penalty/add`, `/api/preset` `{key}`,
 `/api/period/next`, `/api/reset`. Die Bodies stehen in `/openapi.json`.
 
+`POST /api/game/abort` ("Spiel abbrechen", #207; Operator oder Token, gleiche Origin) beendet das laufende Spiel sofort als
+abgebrochen: `final_reason` `aborted` in `/api/state` (Phase `final`), die Uhr steht, der Stand bleibt, keine Hupe. 409, wenn kein
+Spiel läuft (Pregame oder ein Modus ohne Spiel) oder das Spiel schon beendet ist. Ein abgebrochenes Spiel lässt sich nicht
+wieder öffnen (`/api/period/undo-end` antwortet 409). Das Journal schreibt das `period.end` eines laufenden Drittels und ein
+`game.end` mit `{reason: "aborted"}`; die Verlauf-Zeile von `/api/history` trägt `reason`. hockey-online bekommt, was ein normales
+Ende sendet (das Drittelende): das Relay-Protokoll hat kein Grundfeld und nimmt kein `game.end`.
+
 `/api/penalty/edit` und `/api/penalty/clear` benennen die Strafe über `slot` (0, 1: die Zeilen der Anzeigetafel) oder über `pid` (#121): die
 stabile ID `[a, b]` einer Strafe aus `home.queued_penalties[].pid` des Spielstands (die wartenden Strafen in Warteschlangen-Reihenfolge,
 die dritte Panel-Zeile "Reserve", die die Anzeigetafel nicht zeigt). Eines davon angeben, nicht beide (400; `/api/penalty/clear` ohne
@@ -311,6 +318,33 @@ Texten, die nie den Code oder den Token enthalten.
 | GET | `/api/ho/device` | admin (ein Token darf lesen) | `{enrolled, label, venue: [..], enrolled_at}`: der Name des Betreibers und die Spielorte aus der Antwort von hockey-online. Nie der Token oder die Geräte-ID |
 | POST | `/api/ho/device/enroll` | Admin-Sitzung (PIN; 403 für einen API-Token), gleiche Origin | `{code}` (16 Zeichen, `XXXX-XXXX-XXXX-XXXX`, höchstens 1 KB JSON; der Pi sendet keinen Namen, hockey-online behält den des Betreibers); antwortet mit dem Status. 422 `bad_code`/`bad_body`, 404 `code_unknown` (die eine Antwort von hockey-online für einen falschen, benutzten, abgelaufenen oder gesperrten Code), 409 `already_enrolled`, 429 `rate_limited` (die Budgets von hockey-online, oder 5 Versuche pro Minute und 20 pro Stunde auf diesem Pi; `Retry-After`), 502 `bad_answer` (ein 201, der nicht passt), 503 `maybe_used` (gesendet, keine Antwort: ein verlorenes 201 lässt sich nicht wiederholen, neuen Code anfordern), `unreachable` (nie gesendet), `offers_off`, `unavailable` |
 | POST | `/api/ho/device/revoke` | Admin-Sitzung (PIN; 403 für einen API-Token), gleiche Origin | "Gerät abmelden": ohne Body, oder `{"local_only": true}`, um den Token hier zu löschen, ohne hockey-online zu fragen. Der Status plus `revoked`: `server` (204), `already` (401 `unauthorized`: dort unbekannt oder schon gesperrt, endgültig), `local`, oder null (nichts angemeldet). Jeder andere Fehler behält den Token: 503 `unreachable`/`offers_off`/`unavailable`/`base_not_allowed`, 429 `rate_limited` |
+
+### hockey-online-Angebote (stadionuhr/horelay/offer.py, Issue #196)
+
+Eine angemeldete StadionUhr bietet sich dem hockey-online-Spiel an, das zum Spiel auf der Tafel passt (hockey-online tk-relay-protocol
+Abschnitt 9, D151): `POST /api/tk/v1/offers` mit dem Geräte-Token, alle 10 s eine Abfrage von `GET /api/tk/v1/offers/<id>`, solange das Angebot
+offen ist (höchstens 2 Stunden), und `DELETE` zum Zurücknehmen. Nimmt der Punktrichter an, geht die abgeholte Verbindung (einmal) wie die Antwort
+eines getippten Codes an das Relay. Der Abgleich ist `stadionuhr/ho/match.py`. Der Status ist auch `state.ho_offer`: `{enrolled, phase, decision,
+offer, candidates, refused, linked}`; `phase` ist `off`, `idle`, `propose`, `choose`, `offered`, `waiting`, `linked` oder `refused`. Er enthält die
+Kandidaten-Spiele (öffentliche Spielplandaten) und nie einen Token. Fehler antworten `{"detail": {"code", "message"}}`.
+
+| Methode | Pfad | Rolle | Hinweise |
+|---|---|---|---|
+| GET | `/api/ho/offer` | operator (ein Token darf lesen) | der Status |
+| POST | `/api/ho/offer/check` | Operator-Login (403 für einen API-Token), gleiche Origin | `{trigger: "eisplan" \| "mode" \| "pregame" \| "search", reference_ms?}`: das Spiel abgleichen und bei einem starken Treffer anbieten (`search` listet nur); `reference_ms` ist Anpfiff oder Beginn aus dem Eisplan. Antwortet mit dem Status. Nichts passiert und nichts wird gesendet, solange nicht angemeldet, in einem Test- oder Übungsspiel, in einem Disco-Modus, bei bestehender Verbindung oder 10 Minuten nach `offers-off` von hockey-online |
+| POST | `/api/ho/offer/pick` | Operator-Login (403 für einen API-Token), gleiche Origin | `{uuid}` eines Kandidaten des Status; 409 `not_candidate`, 409 `busy` |
+| POST | `/api/ho/offer/another` | Operator-Login (403 für einen API-Token), gleiche Origin | "Anderes Spiel": nimmt das offene Angebot zurück (das Spiel wird nicht von selbst wieder angeboten) und listet die Kandidaten |
+| POST | `/api/ho/offer/dismiss` | Operator-Login (403 für einen API-Token), gleiche Origin | "Nicht anbieten": nimmt das offene Angebot zurück (nicht von selbst wieder angeboten) oder blendet die Liste aus |
+
+Ein Reset oder ein neues Spiel nimmt das Angebot zurück und beendet eine Verbindung, die ein Angebot gemacht hat (keine Route nötig).
+Jeder Auslöser wird in jeder Phase gesendet: Ein `check`, dessen Spiel nicht das angebotene oder verbundene ist (Eisplan-Übernahme,
+Start-Tipp oder Modus-Kachel; der Abgleich, sonst die Teams auf der Tafel), nimmt dieses Angebot zuerst zurück oder beendet diese
+Verbindung, und die Lese-Verbindung, die die Angebote für dieses Spiel gemacht haben, endet mit (eine von Hand gemachte bleibt);
+wartet das Ende auf das Relay, läuft der Auslöser, sobald es durch ist. Ein Koppeln per Code (`/api/ho/relay/pair`) nimmt das
+offene Angebot zurück; eine abgeholte, aber nicht übernommene Verbindung (schon gekoppelt, ein fehlgeschlagenes Schreiben) wird am
+Relay beendet. Die Verbindung aus einem Angebot, ihre Lese-Verbindung und die Spiele,
+die nicht von selbst wieder angeboten werden, stehen im Konfigurationsabschnitt `ho_offer` (höchstens 32 Spiele, zwei Tage; ein
+Backup-Geheimnis wie `ho_relay`).
 
 ### hockeydata-Schlüssel (stadionuhr/api_hdkey.py)
 

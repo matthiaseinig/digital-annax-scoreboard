@@ -36,7 +36,7 @@ Hintergrund: die Protokollanalyse der Daslight Remote, die Lichtregeln der Halle
      Tippfehler im Namen ist kein Standard). Eine Szene findet ihre Taste über die UUID, sonst über ihren Show-Namen (nur wenn genau
      eine Taste ihn trägt). "Licht aus" ist immer dabei.
    * **Regeln und Zeiten**, **Spielmodi**: siehe unten.
-4. Bediener (ohne PIN): der Hauptschalter "Licht-Automatik" (auch auf der Startseite, solange ein Spiel läuft, gleicher Zustand; vor der Modus-Wahl ist er dort ausgeblendet, weil die Wahl eines Modus ein neues Spiel startet und ihn ausschaltet), der Seitenwechsel
+4. Bediener (ohne PIN): der Hauptschalter "Licht-Automatik" (nur auf der Licht-Seite und im Spiel; nicht auf der Startseite, weil die Wahl eines Modus ein neues Spiel startet und ihn ausschaltet), der Seitenwechsel
    "Heim spielt im 1. Drittel links/rechts" pro Spiel, das Eisfeld-Bild, die Einlauf-Tasten, "Licht aus" und die
    vollständige Liste der Tasten der Show. Der Schalter ist **Opt-in pro Spiel**: Auf einer frischen
    Installation aus, und bei jedem neuen Spiel (unten) wieder ausgeschaltet, er wird also für jedes Spiel neu eingeschaltet.

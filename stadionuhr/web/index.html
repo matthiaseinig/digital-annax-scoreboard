@@ -307,7 +307,8 @@ function render(s) {
     const active = s[t].penalties.filter(p => p.remaining > 0)
       .map(p => `Nr. ${p.number ?? '?'}: ${Math.floor(p.remaining / 60)}:${String(Math.ceil(p.remaining % 60) % 60).padStart(2, '0')}`);
     if (s[t].misconduct_remaining > 0) active.push(`10 min: ${Math.floor(s[t].misconduct_remaining / 60)}:${String(Math.ceil(s[t].misconduct_remaining % 60) % 60).padStart(2, '0')}`);
-    if (s[t].queued) active.push(`${s[t].queued} wartend`);
+    const waitingMinors = (s[t].queued_penalties || []).filter(p => !p.misconduct).length;   // a 10 in the reserve counts (#203), it does not wait
+    if (waitingMinors) active.push(`${waitingMinors} wartend`);
     $(`[data-team=${t}] [data-pen-list]`).textContent = active.length ? 'Strafen: ' + active.join(' · ') : '';
     const left = s.timeout.per_team - s[t].timeouts_used;
     $(`[data-team=${t}] [data-to-left]`).textContent = s.timeout.per_team ? `(Auszeit ${left > 0 ? 'offen' : 'genommen'})` : '';
@@ -424,8 +425,20 @@ $$('[data-adjust]').forEach(b => b.onclick = () =>
 $('#countdown').onchange = e => api('/api/clock', {count_down: e.target.checked}).then(render);
 $$('[data-period]').forEach(b => b.onclick = () =>
   api('/api/period', {value: Math.max(0, Math.min(9, state.period + Number(b.dataset.period)))}).then(render));
-$('#end-period').onclick = () => confirm('Drittel jetzt beenden?') && api('/api/period/end', {}).then(render);
-$('#next-period').onclick = () => api('/api/period/next', {}).then(render);
+// Ending a live period early skips its rest and the penalties run on to the period's end (#206): same question as the panel
+function endPeriodQuestion(s) {
+  const skip = Math.ceil(s.clock.period_length - 1e-6) - Math.floor(s.clock.elapsed + 1e-6);
+  const ends = x => x.remaining > 0 && Math.ceil(x.remaining - 1e-6) <= skip;
+  const expire = skip > 0 && ['home', 'guest'].some(side => s[side].penalties.some(ends)
+    || s[side].misconduct_rows.some(r => !r.waiting && ends(r))
+    || (s[side].queued_penalties || []).some(p => p.misconduct && !p.waiting && ends(p)));
+  return 'Drittel ' + s.period + ' jetzt beenden?' + (expire
+    ? ' Die restliche Zeit wird übersprungen. Strafen laufen bis zum Drittelende weiter, abgelaufene Strafen enden.' : '');
+}
+$('#end-period').onclick = () => confirm(endPeriodQuestion(state)) && api('/api/period/end', {}).then(render);
+// "Nächstes Drittel" from a live period or a break in the middle of one ends it early: the same question; after a natural end none
+$('#next-period').onclick = () => (state.phase === 'intermission' && !(state.intermission && state.intermission.resumes)
+  || confirm(endPeriodQuestion(state))) && api('/api/period/next', {}).then(render);
 $('#horn-btn').onclick = () => api('/api/horn', {pattern: 'long'});
 $('#preset').onchange = e => confirm('Spielmodus wechseln? Das setzt das Spiel zurück.')
   ? api('/api/preset', {key: e.target.value}).then(s => { settingsDirty = false; render(s); })

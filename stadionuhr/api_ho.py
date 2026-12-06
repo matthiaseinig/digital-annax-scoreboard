@@ -67,7 +67,7 @@ def ho_problem(err: HoError) -> HTTPException:
 
 
 def install(app: FastAPI, svc: HoService, auth: Auth, *, state, library=None, on_test_link=None,
-            before_link=None, on_read=None, config=None) -> None:
+            before_link=None, on_read=None, config=None, todays=None) -> None:
     """``before_link(test)``: before any read (may refuse with an HTTPException); ``on_read(test, copy)``: once the read
     worked and before the link is applied (a real game ends a running test game there; may refuse too)."""
     deps = [Depends(auth.require_operator)]
@@ -107,7 +107,7 @@ def install(app: FastAPI, svc: HoService, auth: Auth, *, state, library=None, on
             raise ho_problem(e) from e
         return state()
 
-    todays = hovenue.TodayGames(svc.client)
+    todays = todays or hovenue.TodayGames(svc.client)
 
     @app.get("/api/ho/venue", dependencies=deps)
     def venue_get():

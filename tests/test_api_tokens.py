@@ -313,6 +313,8 @@ TOKEN_FORBIDDEN = {("POST", "/api/admin/pin"), ("POST", "/api/admin/tokens"), ("
                    ("POST", "/api/ho/venue"),                                       # Spielort and the watched leagues
                    ("POST", "/api/ho/relay/pair"), ("POST", "/api/ho/relay/unpair"),   # the relay link and its token
                    ("POST", "/api/ho/device/enroll"), ("POST", "/api/ho/device/revoke"),   # the device token (#194)
+                   ("POST", "/api/ho/offer/check"), ("POST", "/api/ho/offer/pick"),   # the offers to hockey-online (#196)
+                   ("POST", "/api/ho/offer/another"), ("POST", "/api/ho/offer/dismiss"),
                    ("POST", "/api/system/net/static"), ("POST", "/api/system/net/dhcp"),   # the Pi's address
                    ("POST", "/api/system/net/revert"), ("POST", "/api/system/net/reset"),
                    ("POST", "/api/light/hall/webhook"), ("DELETE", "/api/light/hall/webhook"),   # the Shelly webhook secret

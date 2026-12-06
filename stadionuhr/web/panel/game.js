@@ -5,9 +5,12 @@ import {holdSender, hornHold} from './horn-hold.js';
 import {clockDialog, isSd, penaltyDialog} from './dialogs.js';
 import {phaseText, powerplayChip} from './board.js';
 import {clockFace} from './clockface.js';
-import {RESERVE, misconductTiles, penOf, penaltyEditDialog, reserveRef, waitingTags} from './penalties.js';
+import {RESERVE, endPeriodQuestion, misconductTiles, nextPeriodQuestion, penOf, penaltyEditDialog, reserveRef, waitingTags} from './penalties.js';
 import {fitName} from './fitname.js';
 import {icon} from './icons.js';
+import {goalieButton} from './goalie.js';
+import {abortButton} from './abort-game.js';
+import {watchKey} from './keyfit.js';
 import {soundStrip} from './sound.js';
 import {lightQuick} from './light.js';
 import {applyTeamColor} from './teamcolor.js';
@@ -67,6 +70,9 @@ function teamColumn(side) {
   const toBtn = h('button.btn.btn-large.g-timeout');
   const toIcon = icon('timeout', 26), toLabel = h('span');
   toBtn.append(toIcon, toLabel);
+  const fitTimeout = watchKey(toBtn, toIcon, toLabel);
+  const gk = goalieButton(side, {short: true});   // #204: the goalie change beside the timeout (blue "Tor leer" while the net is empty)
+  gk.el.classList.add('g-gk');
   const nameEl = h('span.g-name', teamName(side));
   const nameRoom = el => { const slab = el.closest('.g-slab'); return slab.clientHeight - 12 - (el.nextElementSibling ? el.nextElementSibling.offsetHeight + 4 : 0); };
   const penLabel = h('span', t('game.penaltyFor', {team: teamName(side)}));
@@ -88,7 +94,7 @@ function teamColumn(side) {
     h('div.g-pens', ...pens.map((row, i) => h('div.g-pen-row', row, ms.tiles[i])),
       h('div.g-pen-row.g-pen-row-reserve', reserve, h('span.g-tile-gap', {'aria-hidden': 'true'}))),
     h('div.g-actions',
-      toBtn,
+      h('div.g-tg', toBtn, gk.el),
       h('button.btn.btn-large.btn-penalty.g-penalty', {onclick: () => penaltyDialog(side)}, icon('penalty', 30), penLabel, badge)));
 
   function update(s) {
@@ -107,6 +113,7 @@ function teamColumn(side) {
       const tags = on ? [...extra] : [];
       if (on && p.follow > 0) tags.push('+' + mmss(p.follow));
       if (on && p.hold) tags.push(t('pen.held'));
+      if (on && p.misconduct) tags.splice(0, tags.length, p.waiting ? '10 · ' + t('pen.waiting') : t('board.tenMin'));   // a 10 in the reserve counts (#203): "10 Min"; "10 · wartet" for a 10 that waits for its call (its 2s, or the first 10 of the call) (no room here for "+n")
       if (isSd(side, p)) tags.push(t('pen.sd'));
       q('.g-pen-tags').textContent = tags.join(' · ');
       q('.g-pen-bar i').style.width = on ? Math.round(pct(p) * 100) + '%' : '0';
@@ -126,8 +133,13 @@ function teamColumn(side) {
     const logo = d.logo_url || null;
     if ((crest.getAttribute('src') || null) !== logo) { if (logo) crest.src = logo; else crest.removeAttribute('src'); }
     crest.hidden = !logo;
-    toLabel.textContent = mine ? t('game.timeoutEnd', {sec: s.timeout.remaining})
+    // the key shows its icon and "Auszeit" (a running one: the countdown, "0:27"); the long wording is the aria-label (#204)
+    const toFull = mine ? t('game.timeoutEnd', {sec: s.timeout.remaining})
       : per ? t('game.timeoutFor', {team: teamName(side)}) : t('game.noTimeouts');
+    toLabel.textContent = mine ? mmss(s.timeout.remaining) : t('game.timeoutFor', {team: teamName(side)});
+    toBtn.setAttribute('aria-label', mine || !per ? toFull : `${toFull} ${teamName(side)}`);
+    fitTimeout();
+    gk.update(s);
     toBtn.disabled = !mine && (!per || left <= 0 || s.timeout.active);
     toBtn.classList.toggle('btn-blue', mine);
   }
@@ -188,13 +200,15 @@ function postgamePanel() {
   const sub = h('small.g-post-sub');
   const clockBtn = h('button.btn.btn-large.g-post-clock', {onclick: () => post('/api/postgame/clock')}, icon('clock', 26), h('span.g-post-btn', h('span', t('post.clockNow')), sub));
   const newGame = h('button.btn.btn-large.btn-primary.g-post-new', {onclick: () => ui.navigate('#start')}, icon('start', 26), h('span', t('game.newGame')));
-  const head = h('div.g-post-head', h('span.g-post-label', t('post.final')), score, status);
+  const label = h('span.g-post-label', t('post.final'));
+  const head = h('div.g-post-head', label, score, status);
   const el = h('div.g-post', head, h('div.g-post-row', clockBtn, newGame));
   return {
     el,
     update(s) {
       const pg = s.postgame || {};
       score.textContent = `${s.home.score}:${s.guest.score}`;
+      label.textContent = t(s.final_reason === 'aborted' ? 'abort.final' : 'post.final');
       const ic = s.idle_clock || {};
       status.textContent = sub.textContent = pg.pending ? t('post.pending') : pg.board
         ? (pg.time ? t('post.boardTime', {time: pg.time}) : ic.synced ? t('post.noClock') : t('post.unsynced'))
@@ -329,8 +343,10 @@ export default {
     periodBtn.addEventListener('click', async () => {
       const s = state;
       if (s.phase === 'final') ui.navigate('#start');
-      else if (s.phase === 'intermission') post('/api/period/next');
-      else if (await confirmDialog(t('game.endPeriodConfirm', {n: s.period}))) post('/api/period/end');
+      else if (s.phase === 'intermission') {
+        const q = nextPeriodQuestion(s);      // a break in the middle of a period: "next" ends it early (#206)
+        if (q === null || await confirmDialog(q)) post('/api/period/next');
+      } else if (await confirmDialog(endPeriodQuestion(s))) post('/api/period/end');
     });
     const fin = finalPanel();
     const pre = pregamePage();   // the setup hub replaces the whole Spiel page until the game begins (pregame.js)
@@ -339,6 +355,7 @@ export default {
     // pregame and postgame: the strip's music key is the plain Play/Pause, never MUSIK STOPP (docs/SPEC.md 4.11)
     const strip = soundStrip({plainWhen: s => s.phase === 'final' || !!s.pregame?.active});
     const lq = lightQuick();
+    const ab = abortButton();
     const gm = gameModeButton();
     const tr = trainingButton();
     const vl = verlaufView();   // the Verlauf sub view (verlauf.js), opened by its button in the action row, left by its back bar
@@ -354,7 +371,7 @@ export default {
           h('button.btn.btn-large.g-all-pens', {onclick: () => ui.navigate('#penalties')}, icon('penalty', 22), h('span', t('game.allPenalties'))),
           verlaufBtn,
           gm.el, tr.el),
-        h('div.tk-clock-card', h('div.tk-ctl', setClock, lq.el), h('div.tk-head', phase, pp.el), clockBtn, sub),
+        h('div.tk-clock-card', h('div.tk-ctl', setClock, ab.el, lq.el), h('div.tk-head', phase, pp.el), clockBtn, sub),
         strip.el,
         run, postg.el, fin.el),
       guest.el);
@@ -385,6 +402,7 @@ export default {
         lq.update(s);
         gm.update(s);
         tr.update(s);
+        ab.update(s);
         if (!tr.el.hidden && !isPristine(s)) gm.el.hidden = true;   // mid-game the centre row has room for one of the two: in a training "Dauer und Hupe" takes "Spielmodus ändern" (Modus page still changes the mode); the untouched game keeps "Zurück ins Pregame"
         home.update(s); guest.update(s); banner.update(s);
         const fn = s.phase === 'final';

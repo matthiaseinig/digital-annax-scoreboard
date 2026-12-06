@@ -1,9 +1,10 @@
-// Torhüterwechsel: one button per team; blue "Tor leer" while the net is empty.
+// Torhüterwechsel (wording as hockey-online's GoalieDialog): one button per team, on the Spiel page beside the timeout and in the Verlauf; blue "Tor leer" while the net is empty.
 // The game second is taken at the tap. The sheet: "Tor leer" (big) or, while the net is empty, "Torhüter zurück: #30
 // Müller" first; the team's goalies from the lineup (the one in net marked); a number field when there is no lineup;
 // ±1 s. Recorded locally in the journal (POST /api/goalie); an undo banner stays 10 s. Works without hockey-online.
 import {api, h, openDialog, setState, state, t, teamName, toast} from './core.js';
 import {icon} from './icons.js';
+import {watchKey} from './keyfit.js';
 
 const UNDO_MS = 10000;
 
@@ -44,6 +45,7 @@ export function goalieSheet(side) {
         h('div.gk-time', when,
           h('button.btn', {onclick: () => { at = Math.max(0, at - 1); paintWhen(); }}, '-1 s'),
           h('button.btn', {onclick: () => { at = Math.min(s0.clock.period_length || 3600, at + 1); paintWhen(); }}, '+1 s')),
+        g.empty ? h('p.gk-ice', t('gk.empty')) : g.number != null ? h('p.gk-ice', t('gk.onIce', {n: g.number})) : null,
         g.empty ? null : h('button.btn.btn-large.btn-blue.gk-empty', {onclick: () => send('empty')}, t('gk.empty')),
         list,
         h('div.gk-numrow', num, h('button.btn', {onclick: () => num.value !== '' && send('in', Math.max(0, Math.min(999, parseInt(num.value, 10) || 0)))}, t('gk.in'))),
@@ -61,14 +63,20 @@ export function goalieSheet(side) {
 }
 
 /** The per-team button ("Torhüter"; blue "Tor leer" while the net is empty). */
-export function goalieButton(side) {
+export function goalieButton(side, {short = false} = {}) {
   const label = h('span');
-  const el = h('button.btn.vl-act.gk-btn', {onclick: () => goalieSheet(side)}, icon('goalie', 22), label);
+  const ic = icon('goalie', 22);
+  const el = h('button.btn.vl-act.gk-btn', {onclick: () => goalieSheet(side)}, ic, label);
+  const fit = short ? watchKey(el, ic, label) : null;
   return {
     el,
     update(s) {
-      const empty = !!s.goalies?.[side]?.empty;
-      label.textContent = empty ? t('gk.emptyNow') : t('gk.button');
+      const g = s.goalies?.[side] || {};
+      const empty = !!g.empty;
+      // on the Spiel page (short): "Tor leer", or the number of the goalie in net, else "Torhüter"; the aria-label says it in full
+      label.textContent = empty ? t('gk.emptyNow') : short && g.number != null ? `#${g.number}` : t('gk.button');
+      el.setAttribute('aria-label', `${t('gk.button')} ${teamName(side)}: ${empty ? t('gk.emptyNow') : g.number != null ? `#${g.number}` : t('gk.inNet')}`);
+      fit?.();
       el.classList.toggle('btn-blue', empty);
       el.disabled = !!s.pregame?.active || s.phase !== 'game';
     },

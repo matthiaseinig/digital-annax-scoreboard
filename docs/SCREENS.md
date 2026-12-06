@@ -60,7 +60,7 @@ A slot that suggests a mode has a **Start** button: one tap starts that mode (fo
 the board the same question appears first and nothing is replaced silently. Slots that suggest no mode (training, rentals) show without a button.
 Without an Eisplan the column says where to set it up (**Admin** > **System** > **Eisplan**). Only paired operator devices see the start page. At the top: the Shelly hall light
 button (here "Shelly nicht eingerichtet", not set up), **HUPE**, the music status with **ABSPIELEN** (play), and the volume.
-While a game is on the board the start page offers **Zurück zum Spiel** (back to the game) and **Neues Spiel** (new game).
+Above the tiles the start page shows only a red bar: while a game is on the board or a music mode runs it names it and its key opens that page; a saved game that is not on the board is offered as **Spiel fortsetzen** (resume) or **Verwerfen** (discard). The **Spiel** tab also leads back to the running game.
 
 **Training mit Wechselhupe** has buttons for 20, 27, 30 and 45 minutes. The button with the stopwatch next to them is for any other
 time: choose the duration (1 to 90 minutes) and how often the shift horn sounds, then **Training starten** (start practice).
@@ -96,6 +96,7 @@ the middle.
 | **Uhr stellen** (set clock) | corrects the game time |
 | **Spielmodus ändern** | opens the [Mode](#mode) page |
 | **Auszeit** (timeout, one per team) | starts the team's timeout; the button becomes **Auszeit beenden (30 s)** while it runs. The team header shows **Auszeit: 1** (timeouts left) |
+| **Torhüter** (goalie, next to Auszeit, half-height row) | opens the goalie change (**Goalie-Wechsel**: goalie on the ice, **Leeres Tor**, the team's goalies from the lineup, a number field); the button turns blue and reads **Tor leer** while the net is empty. Also available in the Verlauf |
 | **Strafe** (penalty, one per team) | opens the penalty dialog ([Penalties](#penalties)); the penalty lines above show **#12 2:00** and so on |
 | **Alle Strafen** (all penalties) | opens the [penalties page](#penalties) |
 | **HUPE** | the horn on the board: it sounds as long as you hold the button (a quick tap gives a short blast; after 10 s of continuous sound it pauses) |
@@ -351,6 +352,12 @@ brings the period back with the clock stopped at the end: correct the time, then
 period the app asks **Unentschieden: Verlängerung oder Penaltyschießen?** (overtime with minutes or **Sudden Death**, or shootout);
 **Spiel beenden** (end game) closes the game.
 
+**Abort the game.** **Spiel abbrechen** (beside the clock key on the Spiel page, and on the red "Spiel läuft" bar on Start) asks "Spiel
+abbrechen? Das Spiel endet sofort als abgebrochen. Stand und Verlauf bleiben gespeichert." and needs a press and hold on the second key
+(**Weiterspielen** declines). The game ends at once: the clock stops, no horn, the score and the Verlauf stay, the final screen and the
+Verlauf say **Abgebrochen**, hockey-online gets the end like a normal one. The board shows the final score as after any game end. The configured game-end sound is not played. An
+aborted game cannot be reopened; then **Neues Spiel**.
+
 **Music.** Before and between periods: the **Musik** tab, pick a playlist, play. Entrance, goal and horn sounds follow the event rules.
 The music is muted while the clock runs and returns when it stops; **MUSIK STOPP** silences everything immediately. A phone can
 play through the Pi with **Bluetooth / Handy** ([CONNECTING.md](CONNECTING.md#5-bluetooth-the-pi-as-a-speaker)).
@@ -362,5 +369,5 @@ and **Licht aus** are on the same page. Setup once in Admin > Licht.
 sheet (**Notfall-Zugang**), upload the club logo and rotate the display (**System**), install an update (**System**),
 manage the sound library (**Sounds**). Lock it again with **Sperren**.
 
-**After the game.** **Spiel beenden**, then **Start** > **Neues Spiel**. An update or a shutdown ([INSTALL.md](INSTALL.md#12-shutting-down-from-the-panel))
+**After the game.** **Spiel beenden** (or **Spiel abbrechen**), then **Start** > **Neues Spiel**. An update or a shutdown ([INSTALL.md](INSTALL.md#12-shutting-down-from-the-panel))
 is refused while a game is on the board.

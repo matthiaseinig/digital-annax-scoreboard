@@ -54,6 +54,8 @@ from ..hdindex import DEFAULT_HO_BASE
 log = logging.getLogger(__name__)
 
 SECTION = "ho_relay"
+STRAY_TRIES = 20                      # connects to end a link that was not taken (end_stray)
+STRAY_SESSION_S = 15.0                # one such session: welcome, end, ended
 DEFAULT_BASE = DEFAULT_HO_BASE                    # STADIONUHR_HO_BASE overrides it
 ALLOWED_HOSTS = frozenset({urlsplit(DEFAULT_HO_BASE).hostname})   # the host the P1 client (stadionuhr/ho) talks to
 REDEEM_PATH = "/api/tk/v1/redeem"
@@ -219,6 +221,7 @@ class HoRelay:
         self._journal = None                  # the P1 journal: period start and end and the epoch; the tracker's are dropped
         self._sample_now: asyncio.Event | None = None
         self._wrong_links = 0                 # welcomes in a row that named another link
+        self.on_pair: list[Callable[[], None]] = []   # called after a code pairing went through (the offers, #196)
         self._st: dict[str, Any] = self._blank_status()
 
     @staticmethod
@@ -587,7 +590,10 @@ class HoRelay:
 
     def _finish(self, reason: str) -> None:
         """The link is over (ended by either side, unknown at the relay, token refused): the token goes."""
-        self.config.delete(SECTION)
+        try:
+            self.config.delete(SECTION)
+        except OSError as e:     # the card refuses the write: the link is over all the same, only the record stays
+            log.error("ho relay link record not removed (%s)", type(e).__name__)
         self._tracker = None
         self._set(conn="ended", ended={"reason": reason, "at": _now_iso()}, peer=None, retry_in_s=None)
         log.info("ho relay link ended (%s)", reason)
@@ -598,26 +604,118 @@ class HoRelay:
         if normalized is None:
             raise RelayError("bad_code", "Der Code hat 8 Zeichen (Buchstaben und Ziffern), z. B. 7KQ2-M9XD.", 422)
         with self._pair_lock:
-            cur = self.link()
-            if cur is not None and self._st.get("conn") != "wrong_link":
-                if cur.get("ending"):
-                    raise RelayError("ending", "Die alte Verbindung wird noch getrennt. Bitte kurz warten.", 409)
-                raise RelayError("already_paired", "Die Stadionuhr ist schon verbunden. Erst trennen.", 409)
-            answer = self._redeem(normalized)
-            gen = secrets.token_hex(4)          # tells this link from the one before (a session, the tracker)
-            with self._board_lock():            # no journal entry between the mark and the link record
-                self.outbox.reset()
-                if self._journal is not None:   # what the journal holds now (also waiting for the card) happened
-                    self.outbox.set_journal_mark(*self._journal.mark())   # before the link: never sent
-                self._tracker, self._anchor, self._wrong_links = None, None, 0
-                self.config.set(SECTION, {"link_id": answer["linkId"], "token": answer["piToken"], "base": self.base,
-                                          "paired_at": _now_iso(), "gen": gen})
-            with self._lock:
-                self._st = self._blank_status()
-            log.info("ho relay paired (link %s...)", answer["linkId"][:4])
+            self._require_free()
+            self._adopt(self._redeem(normalized), self.base)
+        if self._started:
+            self._ensure_thread()
+        for fn in list(self.on_pair):
+            try:
+                fn()
+            except Exception as e:   # noqa: BLE001 - a listener never undoes the pairing
+                log.warning("ho relay: pair listener failed (%s)", type(e).__name__)
+        return self.status()
+
+    def adopt_link(self, answer: object, base: str | None = None, *, still: Callable[[], bool] | None = None) -> dict:
+        """The tail of ``pair`` for a link that came by hockey-online's device offer (issue #196, protocol 9.6): the
+        collected answer ``{linkId, piToken, wsPath, serverNow}`` is the answer of the redeem, so it is checked and
+        taken exactly like one. ``base``: the hockey-online origin the offer was made at (default: this relay's).
+        ``still``: asked under the board lock right before the record is written (no journal entry, no reset between the
+        answer and the write); False means the game this link was made for is over: the record is written as ending, so
+        the relay ends the link for both sides as soon as it is reached (the end of ``unpair``), the token is not dropped
+        unseen."""
+        checked = self._check_answer(answer)
+        with self._pair_lock:
+            self._require_free()
+            self._adopt(checked, base or self.base, still)
         if self._started:
             self._ensure_thread()
         return self.status()
+
+    def end_stray(self, answer: object, base: str | None = None) -> bool:
+        """A link handed to this Pi that it does not take (another link is on, the card refused the record): it is ended
+        at the relay for the host too, over a short session of its own (welcome, ``end``, ``ended``), retried with the
+        backoff while the relay cannot be reached (at most STRAY_TRIES connects). Its token stays in memory only and is
+        never logged. False when the answer is malformed or its base is not allowed (nothing to end)."""
+        try:
+            checked = self._check_answer(answer)
+        except RelayError:
+            return False
+        rec = {"link_id": checked["linkId"], "token": checked["piToken"], "base": base or self.base}
+        url = self._ws_url(rec)
+        if url is None:
+            return False
+        threading.Thread(target=lambda: asyncio.run(self._end_stray(url, rec)), name="ho-relay-stray",
+                         daemon=True).start()
+        return True
+
+    async def _end_stray(self, url: str, rec: dict) -> None:
+        for attempt in range(STRAY_TRIES):
+            if self._stop.is_set():
+                return
+            try:
+                conn = await self.ws_connect(url, rec["token"])
+            except Exception:   # noqa: BLE001 - offline, refused, a proxy: the next try (like the link loop)
+                conn = None
+            if conn is not None:
+                try:
+                    out = await asyncio.wait_for(self._stray_session(conn, rec["link_id"]), STRAY_SESSION_S)
+                except Exception:   # noqa: BLE001 - a broken or slow socket: the next try
+                    out = None
+                finally:
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(conn.close(), 2.0)
+                if out is not None:
+                    log.info("ho relay: a link not taken is over (%s)", out)
+                    return
+            await asyncio.sleep(self.backoff[min(attempt, len(self.backoff) - 1)])
+        log.warning("ho relay: a link not taken could not be ended (it dies by retention)")
+
+    @staticmethod
+    async def _stray_session(conn: Any, link_id: str) -> str | None:
+        """"ended" once the relay confirmed the end (``ended``, the error ``ended``, close 4000 or 4029), "gone" or
+        "refused" when there is nothing (more) to end (4404, 4401); None: try again."""
+        try:
+            async for raw in conn:
+                try:
+                    m = json.loads(raw)
+                except (TypeError, ValueError):
+                    continue
+                t = m.get("t") if isinstance(m, dict) else None
+                if t == "welcome":
+                    if m.get("linkId") != link_id:
+                        return None
+                    await conn.send(p.dumps({"t": "end"}))
+                elif t == "ended" or (t == "error" and m.get("code") == "ended"):
+                    return "ended"
+        except Exception:   # noqa: BLE001 - the close is read below
+            pass
+        rcvd = getattr(conn, "close_rcvd", None)
+        code = getattr(rcvd, "code", None) if rcvd is not None else getattr(conn, "close_code", None)
+        return {p.CLOSE_ENDED: "ended", p.CLOSE_BUDGET: "ended", p.CLOSE_GONE: "gone",
+                p.CLOSE_BAD_TOKEN: "refused"}.get(code)
+
+    def _require_free(self) -> None:
+        cur = self.link()
+        if cur is not None and self._st.get("conn") != "wrong_link":
+            if cur.get("ending"):
+                raise RelayError("ending", "Die alte Verbindung wird noch getrennt. Bitte kurz warten.", 409)
+            raise RelayError("already_paired", "Die Stadionuhr ist schon verbunden. Erst trennen.", 409)
+
+    def _adopt(self, answer: dict, base: str, still: Callable[[], bool] | None = None) -> None:
+        """Called with the pair lock held: marks the journal and writes the link record of a redeemed link."""
+        gen = secrets.token_hex(4)          # tells this link from the one before (a session, the tracker)
+        with self._board_lock():            # no journal entry between the mark and the link record
+            ending = still is not None and not still()
+            self.outbox.reset()
+            if self._journal is not None:   # what the journal holds now (also waiting for the card) happened
+                self.outbox.set_journal_mark(*self._journal.mark())   # before the link: never sent
+            self._tracker, self._anchor, self._wrong_links = None, None, 0
+            rec = {"link_id": answer["linkId"], "token": answer["piToken"], "base": base, "paired_at": _now_iso(),
+                   "gen": gen}
+            self.config.set(SECTION, {**rec, "ending": True} if ending else rec)
+        with self._lock:
+            self._st = self._blank_status()
+        log.info("ho relay paired (link %s...)", answer["linkId"][:4])
 
     def _redeem(self, code: str) -> dict:
         body = json.dumps({"v": 1, "code": code}).encode()

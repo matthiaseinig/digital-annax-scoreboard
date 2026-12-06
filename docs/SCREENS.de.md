@@ -59,8 +59,8 @@ Die Spalte **Eisplan** listet, was heute noch kommt, und die Termine von morgen,
 Ein Termin, der einen Modus vorschlägt, hat einen Button **Start**: ein Tipp startet diesen Modus (zum Beispiel U13 bei einem U13-Spiel), genau wie seine Kachel.
 Ist ein Spiel auf der Tafel, kommt dieselbe Rückfrage zuerst, nichts wird stillschweigend ersetzt. Termine ohne Modusvorschlag (Training, Vermietung) erscheinen ohne Button.
 Ohne Eisplan sagt die Spalte, wo er eingerichtet wird (**Admin** > **System** > **Eisplan**). Die Startseite sehen nur gekoppelte Bediengeräte. Oben: der Button für das Shelly-Hallenlicht (hier "Shelly nicht eingerichtet"),
-**HUPE**, der Musikstatus mit **ABSPIELEN** und die Lautstärke. Solange ein Spiel auf der Tafel ist, bietet die Startseite **Zurück
-zum Spiel** und **Neues Spiel** an.
+**HUPE**, der Musikstatus mit **ABSPIELEN** und die Lautstärke. Über den Kacheln steht nur die rote Leiste: Solange ein Spiel auf der Tafel ist oder ein Musik-Modus läuft, nennt sie es, und ihre Taste öffnet nur diese Seite;
+ein gespeichertes Spiel, das nicht auf der Tafel ist, wird als **Spiel fortsetzen** oder **Verwerfen** angeboten. Der Tab **Spiel** führt ebenfalls zurück zum laufenden Spiel.
 
 **Training mit Wechselhupe** hat Buttons für 20, 27, 30 und 45 Minuten. Der Button mit der Stoppuhr daneben ist für jede andere
 Zeit: Dauer (1 bis 90 Minuten) und Abstand der Wechselhupe wählen, dann **Training starten**.
@@ -95,6 +95,7 @@ Die Seite, auf der der Zeitnehmer lebt, der Tab **Spiel**. Layout: die Heimmanns
 | **Uhr stellen** | korrigiert die Spielzeit |
 | **Spielmodus ändern** | öffnet die Seite [Modus](#modus) |
 | **Auszeit** (eine pro Mannschaft) | startet die Auszeit der Mannschaft; der Button wird zu **Auszeit beenden (30 s)**, solange sie läuft. Der Mannschaftskopf zeigt **Auszeit: 1** (verbleibende Auszeiten) |
+| **Torhüter** (neben Auszeit, Zeile in halber Höhe) | öffnet den Torhüterwechsel (**Goalie-Wechsel**: Torhüter auf dem Eis, **Leeres Tor**, die Torhüter der Aufstellung, ein Nummernfeld); der Button wird blau und zeigt **Tor leer**, solange das Tor leer ist. Auch im Verlauf erreichbar |
 | **Strafe** (eine pro Mannschaft) | öffnet den Strafendialog ([Strafen](#strafen)); die Strafenzeilen darüber zeigen **#12 2:00** und so weiter |
 | **Alle Strafen** | öffnet die [Strafenseite](#strafen) |
 | **HUPE** | die Hupe an der Tafel: Sie ertönt, solange der Button gehalten wird (ein kurzes Tippen gibt einen kurzen Stoß; nach 10 s Dauerton pausiert sie) |
@@ -350,6 +351,12 @@ rückgängig** bringt das Drittel zurück, die Uhr steht am Ende: die Zeit korri
 unentschieden, fragt die App **Unentschieden: Verlängerung oder Penaltyschießen?** (Verlängerung mit Minuten oder **Sudden Death**,
 oder Penaltyschießen); **Spiel beenden** schließt das Spiel ab.
 
+**Spiel abbrechen.** **Spiel abbrechen** (neben der Uhr-Taste auf der Seite Spiel und auf der roten Leiste "Spiel läuft" auf Start) fragt
+"Spiel abbrechen? Das Spiel endet sofort als abgebrochen. Stand und Verlauf bleiben gespeichert." und braucht auf der zweiten Taste
+Drücken und Halten (**Weiterspielen** lehnt ab). Das Spiel endet sofort: die Uhr stoppt, keine Hupe, Stand und Verlauf bleiben, der
+Endstand-Bildschirm und der Verlauf zeigen **Abgebrochen**, hockey-online bekommt das Ende wie bei einem normalen. Die Tafel zeigt den
+Endstand wie nach jedem Spielende. Der eingestellte Spielende-Sound spielt nicht. Ein abgebrochenes Spiel lässt sich nicht wieder öffnen; danach **Neues Spiel**.
+
 **Musik.** Vor und zwischen den Dritteln: der Tab **Musik**, eine Playlist wählen, abspielen. Einlauf-, Tor- und Hupentöne folgen den
 Ereignisregeln. Die Musik ist stumm, solange die Uhr läuft, und kommt zurück, wenn sie stoppt; **MUSIK STOPP** schaltet sofort alles
 stumm. Ein Handy kann mit **Bluetooth / Handy** über den Pi spielen ([CONNECTING.de.md](CONNECTING.de.md#5-bluetooth-der-pi-als-lautsprecher)).
@@ -361,5 +368,5 @@ und **Licht aus** sind auf derselben Seite. Einmalige Einrichtung in Admin > Lic
 Notfall-Blatt drucken (**Notfall-Zugang**), das Vereinslogo hochladen und das Display drehen (**System**), ein Update installieren
 (**System**), die Soundbibliothek pflegen (**Sounds**). Mit **Sperren** wieder sperren.
 
-**Nach dem Spiel.** **Spiel beenden**, dann **Start** > **Neues Spiel**. Ein Update oder ein Herunterfahren ([INSTALL.de.md](INSTALL.de.md#12-herunterfahren-vom-panel))
+**Nach dem Spiel.** **Spiel beenden** (oder **Spiel abbrechen**), dann **Start** > **Neues Spiel**. Ein Update oder ein Herunterfahren ([INSTALL.de.md](INSTALL.de.md#12-herunterfahren-vom-panel))
 wird abgelehnt, solange ein Spiel auf der Tafel ist.
