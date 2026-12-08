@@ -16,6 +16,7 @@ import {soundCall} from './sound.js';
 import {coverThumb} from './cover.js';
 import {devicePairButton} from './trainer-pair.js';
 import {confirmEndTest, testKind} from './testgame.js';
+import {markTestLocked} from './testmode.js';
 
 const KINDS = ['free', 'figure', 'training', 'disco'];
 
@@ -91,7 +92,7 @@ export default {
     const master = masterSwitch();
     const offer = sceneOfferButton();
     const lightCard = h('section.card.eis-light', {hidden: true}, master.el, offer.el);
-    const modeBtn = (cls, ic, key, onclick) => h('button.btn.btn-large.eis-btn.' + cls, {onclick}, icon(ic, 34), h('span', t(key)));
+    const modeBtn = (cls, ic, key, onclick) => markTestLocked(h('button.btn.btn-large.eis-btn.' + cls, {onclick}, icon(ic, 34), h('span', t(key))));   // Testmodus (#223): a start sends the idle clock
     const free = modeBtn('eis-free', 'clock', 'eis.startFree', () => startMode('free'));
     const figure = modeBtn('eis-figure', 'music', 'eis.startFigure', () => startMode('figure'));
     const training = modeBtn('eis-training', 'music', 'eis.startTraining', () => startMode('training'));

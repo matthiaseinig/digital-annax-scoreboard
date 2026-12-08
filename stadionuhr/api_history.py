@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from . import history
 from .auth import Auth
 from .journal import game_seconds
+from .state import Refused
 
 CORRECTABLE = ("goal.mark", "penalty.start", "timeout", "goalie.change")
 
@@ -74,6 +75,13 @@ def install(app: FastAPI, *, board, journal, ho, auth: Auth, state) -> None:
         game = ho.game()
         return {"head": head, "rows": history.build(entries, game, plen), "linked": game is not None}
 
+    def multi_gate(what: str) -> None:
+        """Multi-field mode (#217): history edits belong to the Spielbericht. 409 {"code": "multi_field", "message"}."""
+        try:
+            board.refuse_game_events(what)
+        except Refused as e:
+            raise HTTPException(409, {"code": e.code, "message": str(e)}) from e
+
     def row_entry(entry_id: str) -> dict:
         e = journal.get(entry_id)
         if e is None or e["type"] not in CORRECTABLE:
@@ -88,6 +96,7 @@ def install(app: FastAPI, *, board, journal, ho, auth: Auth, state) -> None:
     def history_correct(entry_id: str, body: CorrectBody):
         fields = body.model_fields_set
         with board.lock:
+            multi_gate("history")
             e = row_entry(entry_id)
             rows = {r["id"]: r for r in history.local_rows(journal.entries(), board.clock.period_length)}
             cur = rows.get(entry_id)
@@ -119,6 +128,7 @@ def install(app: FastAPI, *, board, journal, ho, auth: Auth, state) -> None:
         of the tap (P1: local only; P2 sends it as goalie/change). Refused before the game, in a break, at the period
         end (00:00) and after the game. Answer: the state plus the new entry's id (the panel's 10 s undo deletes it)."""
         with board.lock:
+            multi_gate("history")
             if board.pregame_active or board.phase != "game" or board.clock.expired():
                 raise HTTPException(409, {"code": "goalie_not_now", "message": "Torhüterwechsel nur während eines "
                                           "Drittels (nicht vor dem Spiel, in der Pause, bei 00:00 oder danach)."})
@@ -138,6 +148,7 @@ def install(app: FastAPI, *, board, journal, ho, auth: Auth, state) -> None:
         """Scorer and assists of a goal by number: one journal entry, the board is not touched. The
         goal is looked up among the current local goal rows (a revoked or deleted goal is gone). Answer: ``view()``."""
         with board.lock:
+            multi_gate("history")
             plen = board._regular_length or board.clock.period_length
             goals = [r for r in history.local_rows(journal.entries(), plen) if r["kind"] == "goal"]
             if body.goal_id is not None:
@@ -155,6 +166,7 @@ def install(app: FastAPI, *, board, journal, ho, auth: Auth, state) -> None:
     @app.post("/api/history/{entry_id}/delete", dependencies=deps)
     def history_delete(entry_id: str):
         with board.lock:
+            multi_gate("history")
             e = row_entry(entry_id)
             journal.append(board, "row.delete", {}, target=e["id"])
             board.touch()

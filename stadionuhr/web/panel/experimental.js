@@ -2,6 +2,7 @@
 import {api, h, onMessage, state, t, toast} from './core.js';
 import {icon} from './icons.js';
 import {adminOnly, subHead} from './admin.js';
+import {markTestLocked} from './testmode.js';
 
 const QUICK = [
   'XP T15 Start/Stop', 'XP T13 Ergebnis Heim', 'XP T14 Ergebnis Gast', 'XP SHIFT+T13 Heim -1', 'XP SHIFT+T14 Gast -1',
@@ -19,9 +20,9 @@ export const experimentalPage = adminOnly({
     // effects
     const effects = h('div.button-wrap');
     api('/api/effects', undefined, {quiet: true}).then(e => {
-      effects.replaceChildren(...e.available.map(name => h('button.btn', {
+      effects.replaceChildren(...e.available.map(name => markTestLocked(h('button.btn', {
         onclick: () => api('/api/effects/play', {name, max_duration_s: name === 'nibble_sweep' ? 40 : 30}).catch(() => {}),
-      }, name)), h('button.btn.btn-danger', {onclick: () => api('/api/effects/stop', {}).catch(() => {})}, t('exp.effectStop')));
+      }, name))), h('button.btn.btn-danger', {onclick: () => api('/api/effects/stop', {}).catch(() => {})}, t('exp.effectStop')));
     }).catch(() => effects.replaceChildren(h('p.muted', t('exp.loadFailed'))));
 
     // raw send

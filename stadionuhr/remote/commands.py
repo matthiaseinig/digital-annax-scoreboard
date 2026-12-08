@@ -17,6 +17,7 @@ import time
 from typing import Any, Callable
 
 from ..engine import Engine
+from ..state import Refused
 
 PROTO = 1
 MAX_MESSAGE_BYTES = 4096
@@ -24,7 +25,9 @@ POSITION_EVERY_S = 1.0     # a sound position that moved, and nothing else, goes
 
 
 class CommandError(Exception):
-    """A refused command; the text goes back in the ack."""
+    """A refused command; the text goes back in the ack (``code`` too, when the refusal has one)."""
+
+    code: str | None = None
 
 
 def parse_mmss(value: Any) -> float:
@@ -57,6 +60,9 @@ def _num(args: dict, key: str, lo: float, hi: float, default: Any = None, intege
     return int(v) if integer else v
 
 
+GAME_EVENT_COMMANDS = frozenset({"goal", "penalty_add", "penalty_edit", "penalty_clear"})   # gated in multi-field mode
+
+
 class Dispatcher:
     def __init__(self, engine: Engine):
         self.engine = engine
@@ -82,9 +88,17 @@ class Dispatcher:
         if not isinstance(args, dict):
             raise CommandError("args must be an object")
         try:
-            fn(args)
+            if cmd in GAME_EVENT_COMMANDS:   # the multi_field check and the mutation in one hold of the board lock (#217)
+                with self.board.lock:
+                    fn(args)
+            else:
+                fn(args)
         except CommandError:
             raise
+        except Refused as e:    # multi-field mode (#217): the same code the 409 answers carry
+            err = CommandError(str(e))
+            err.code = e.code
+            raise err from e
         except (ValueError, IndexError, PermissionError) as e:  # board refusals, same cases the endpoints map to 4xx
             raise CommandError(str(e)) from e
 
@@ -119,6 +133,7 @@ class Dispatcher:
 
     def _goal(self, args: dict) -> None:
         team = self.team(args)
+        self.board.refuse_game_events("goal")
         self.board.refuse_in_pregame("goal")
         value = _num(args, "value", 0, 99, integer=True)
         delta = _num(args, "delta", -99, 99, integer=True)
@@ -131,6 +146,7 @@ class Dispatcher:
 
     def _penalty_add(self, args: dict) -> None:
         team = self.team(args)
+        self.board.refuse_game_events("penalty")
         self.board.refuse_in_pregame("penalty")
         minutes = _num(args, "minutes", 0.01, 10, default=2)
         number = _num(args, "number", 0, 99, integer=True)
@@ -160,6 +176,7 @@ class Dispatcher:
         """End a penalty: the one in ``slot``, the running or waiting one with ``pid``, else the one with the least
         time (as POST /api/penalty/clear)."""
         team = self.team(args)
+        self.board.refuse_game_events("penalty")
         slot, pid = self._target(args, required=False)
         if pid is None:
             self.board.clear_penalty(team, slot)
@@ -168,6 +185,7 @@ class Dispatcher:
 
     def _penalty_edit(self, args: dict) -> None:
         team = self.team(args)
+        self.board.refuse_game_events("penalty")
         slot, pid = self._target(args, required=True)
         remaining = args.get("remaining")
         if remaining is not None:
@@ -257,6 +275,8 @@ class Session:
                 ack["ok"] = True
             except CommandError as e:
                 ack.update(ok=False, error=str(e))
+                if e.code:
+                    ack["code"] = e.code
             self._reply(ack)
             self.push_state()
         else:

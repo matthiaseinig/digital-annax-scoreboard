@@ -44,6 +44,7 @@ from .capture import JsonlWriter
 from .config import atomic_write_json
 from .effects import EffectPlayer
 from .linetest import LineTest
+from .testmode import TestModeActive
 from .state import Scoreboard, fmt_clock, penalty_display
 from .transport import Transport, TxBlocked, TxQueue
 from .wallclock import WallClock
@@ -133,6 +134,17 @@ class HornLeases:
                 self._spend(hid)
             return len(mine)
 
+    def release_all(self) -> int:
+        """End every lease at once, the minimum blast of a press included (the test mode, issue #223). Their ids are
+        spent. Returns how many ended."""
+        with self._lock:
+            ids = list(self._leases)
+            for hid in ids:
+                self._spend(hid)
+            self._leases.clear()
+            self._min_until = -math.inf
+            return len(ids)
+
     def wanted(self) -> bool:
         """Should the horn sound now? Ends expired and capped leases on the way."""
         with self._lock:
@@ -197,10 +209,18 @@ class Engine:
         # Line test (linetest.py, issue #185): while on, the normal sending is paused; the test sends its fixed telegrams itself
         self.line_test_on = False
         self.line_test = LineTest(self)
+        # Test mode (testmode.py, issue #223): while on, nothing automatic reaches the board; the only serial writes are
+        # the explicit test sends (testmode.TestMode, wired as ``test_mode`` by create_app). Persisted in config.json.
+        self.test_mode_on = False
+        self.test_mode: Any = None
         # Idle clock: time of day while no game runs. No wallclock = off (engine tests); create_app wires the real one.
         self.wallclock = wallclock
         self.idle_clock = True              # operator setting (config "idle_clock")
         self.disco = False                  # Eisdisco mode: time of day on the board, whatever the game state, until left
+        # multi-field mode (#217): only the time on the board. Follows the game-event gate by default, so the key gate, the
+        # darkness and state().multi_field.on cannot diverge; a test or the wiring may set its own predicate.
+        self.score_dark: Callable[[], bool] = lambda: self.board.game_events_locked()
+        self.multi_field_count: Callable[[], int] = lambda: 1  # fields set up (state(): multi_field.count)
         self.disco_kind = "disco"           # which one: "disco" (Eisdisco), "free", "figure" or "training" (same mechanism); only while disco
         # Gott-Modus (docs/SPEC.md 4.10): free digits, templates, animations. Not kept over a restart.
         self.god = godmode.GodPlayer()
@@ -227,7 +247,7 @@ class Engine:
         self._loop: asyncio.AbstractEventLoop | None = None
         # "Tafel nicht ansteuern" is the last gate of every queue: a frame queued before the mute never goes out after it
         self._tx = {name: TxQueue(line, lambda data, name=name: self._sent(data, name), self._send_failed, f"tx-{name}",
-                                  blocked=lambda: self.board_mute or self.line_test_on)
+                                  blocked=lambda: self.board_mute or self.line_test_on or self.test_mode_on)
                     for name, line in self.lines.items()}
         self._last: dict[str, Any] = {}    # last queued frame(s) per kind: "time", "score", "pen"
         self._time_kind: str | None = None  # kind of the last queued time telegram
@@ -272,6 +292,8 @@ class Engine:
     def close(self) -> None:
         """Stop the TX threads (call before the lines are closed, so nothing is sent into a closed port)."""
         self.line_test.stop("shutdown")
+        if self.test_mode is not None:
+            self.test_mode.stop()            # a repeating test pattern ends before the lines close
         for q in self._tx.values():
             q.stop()
 
@@ -319,7 +341,10 @@ class Engine:
 
     def refuse_if_muted(self) -> None:
         """An explicit board telegram ("Tafel leeren", lab sends, effects, commands) while "Tafel nicht ansteuern" is on
-        is refused with an error; the automatic ones are held back silently by the queues' gate."""
+        is refused with an error; the automatic ones are held back silently by the queues' gate. In test mode
+        (issue #223) TestModeActive: only the test page sends."""
+        if self.test_mode_on:
+            raise TestModeActive()
         if self.board_mute:
             raise TxBlocked("Tafel nicht ansteuern ist an: die Tafel bekommt nichts (erst ausschalten).")
         if self.line_test_on:
@@ -350,7 +375,8 @@ class Engine:
 
     def send_score(self, wait: bool = False) -> bytes:
         with self.board.lock:
-            frame = protocol.encode_score(self.board.home.score, self.board.guest.score, self.board.period)
+            frame = (protocol.encode_score_blank() if self.score_dark() else
+                     protocol.encode_score(self.board.home.score, self.board.guest.score, self.board.period))
         self.send(frame, wait=wait)
         self._last["score"] = frame
         return frame
@@ -417,7 +443,11 @@ class Engine:
     def horn_press(self, hid: str, owner: object | None = None) -> str | None:
         """As horn_hold, with the reason of a refusal ("ended", "cooldown", "busy", "rhythm"); None when the lease
         is alive. A held horn and a god mode rhythm exclude each other: whichever sounds first wins, so a press
-        while a rhythm plays is refused ("rhythm", the id is spent) and the rhythm plays on."""
+        while a rhythm plays is refused ("rhythm", the id is spent) and the rhythm plays on. In test mode every press
+        is refused ("test_mode", the id is spent)."""
+        if self.test_mode_on:
+            self.horn_leases.release(hid)
+            return "test_mode"
         with self._rhythm_lock:
             if self.rhythm.playing(time.monotonic()):
                 self.horn_leases.release(hid)
@@ -431,10 +461,27 @@ class Engine:
         return self.horn_leases.release_owner(owner)
 
     def _sending(self) -> bool:
-        return self.auto_send and self.transport.tx_enabled and not self.board_mute and not self.line_test_on
+        return (self.auto_send and self.transport.tx_enabled and not self.board_mute and not self.line_test_on
+                and not self.test_mode_on)
 
     def _hold_sending(self) -> bool:
         return self._sending()
+
+    def quiet_lines(self, timeout_s: float) -> bool:
+        """The test mode is entered (issue #223; ``test_mode_on`` is already set, so every queue's gate is closed): end
+        every horn (the leases, the manual horn chain, a rhythm) and wait, at most ``timeout_s``, until no line is in
+        the middle of a write. On a real port a long horn stream is cut between two of its pieces (Transport.pieces,
+        protocol.horn_chunks). True when
+        every line is idle: from then on nothing reaches a line (a line that writes a frame whole is waited for)."""
+        self.horn_leases.release_all()
+        with self._horn_lock:
+            self._horn_queue.clear()
+            job = self._horn_job
+        if job is not None:
+            self._tx["xp"].cancel(job)   # outside _horn_lock: its on_done (_horn_done) takes that lock
+        self.god_rhythm_stop()
+        end = time.monotonic() + timeout_s
+        return all([q.wait_idle(end - time.monotonic()) for q in self._tx.values()])
 
     def _hold_pump(self) -> None:
         """Hand the next chunk of "f" telegrams to the XP TX thread if the horn is wanted and none is in flight.
@@ -545,7 +592,8 @@ class Engine:
         post = self.postgame_hhmm(now)
         if post is not None:
             return protocol.encode_time_of_day(*post), "post", 0
-        marks = (b.home.timeouts_used > 0, b.guest.timeouts_used > 0)
+        lit = not self.score_dark()      # multi-field mode: only the time, no timeout-used lamps either
+        marks = (b.home.timeouts_used > 0 and lit, b.guest.timeouts_used > 0 and lit)
         secs = c.display_seconds(now)
         shown = min(c.shown(secs), MAX_CLOCK_S)
         cd = b.pregame_cd
@@ -590,7 +638,7 @@ class Engine:
         """XD 280 g/h. Lamp 1: first 10-min row, or the indicator forced on while no second row is running; lamp 2: second row.
         ``blank``: the postgame board (no penalties after the game)."""
         out = []
-        if self.disco or blank:   # no penalties on the board in Eisdisco mode or after the game, whatever it holds
+        if self.disco or blank or self.score_dark():   # no penalties on the board in Eisdisco mode, after the game or in multi-field mode, whatever it holds
             return tuple(protocol.encode_penalties(n, "", "") for n in ("home", "guest"))
         for name, t in (("home", self.board.home), ("guest", self.board.guest)):
             out.append(protocol.encode_penalties(name, *self._board_rows(t), t.lamp(0) or (t.ten_min_manual and not t.lamp(1)), t.lamp(1)))
@@ -660,6 +708,8 @@ class Engine:
         lock: god_stop and a clock start cannot slip in between."""
         with self.board.lock, self._rhythm_lock:
             refused = self.god_refusal()
+            if self.test_mode_on:
+                refused = godmode.GodRefused("test_mode", TestModeActive().args[0])
             if refused is None and not self.god.active:
                 refused = godmode.GodRefused("not_god", "Gott-Modus is not on: show a template or an animation first.")
             if refused is None and (self.horn_leases.wanted() or self._hold_busy):
@@ -955,7 +1005,7 @@ class Engine:
                 time_frame = self._time_frame(now)
                 idle = time_frame[1] == "idle"
                 dark = time_frame[1] in ("idle", "post") and self.idle_dark()
-                score = protocol.encode_score_blank() if self.disco else protocol.encode_score(b.home.score, b.guest.score, b.period)
+                score = protocol.encode_score_blank() if self.disco or self.score_dark() else protocol.encode_score(b.home.score, b.guest.score, b.period)
                 pens = self._pen_frames(self.postgame_board(now)) if xd is not None and xd.tx_enabled else None
         was_running, self._clock_running = self._clock_running, running
         if self._loop is None:
@@ -1061,6 +1111,7 @@ class Engine:
         s["idle_clock"] = {"active": hhmm is not None, "time": f"{hhmm[0]:02d}:{hhmm[1]:02d}" if hhmm else None,
                            "synced": self.wallclock.synced() if self.wallclock else False,
                            "dark": self.idle_dark()}
+        s["multi_field"] = {"on": bool(self.board.game_events_locked()), "count": int(self.multi_field_count())}
         s["disco"] = {"active": self.disco, "kind": self.disco_kind if self.disco else None}
         # a game is running or paused on the board: the update refuses then (issue #76; read by "stadionuhr update"
         # and the root-owned deploy/update.sh from GET /api/state)
@@ -1071,6 +1122,7 @@ class Engine:
         s["god"] = {**self.god.state(), "rhythm": self.rhythm.state(self._publish_now if self._publish_now is not None
                                                                      else time.monotonic())}
         s["horn_hold"] = {"on": self._hold_on}
+        s["test_mode"] = {"active": bool(self.test_mode_on)}   # every screen shows the test mode banner (issue #223)
         s["shutdown"] = self.shutdown
         s["shutdown_action"] = self.shutdown_action
         s["resume"] = self.notice if self.notice is not None and time.monotonic() < self._notice_until else None
@@ -1084,5 +1136,6 @@ class Engine:
                          "clock_in": math.ceil(left),
                          "time": f"{post_hhmm[0]:02d}:{post_hhmm[1]:02d}" if post_hhmm else None}
         s["link"] = {"tx_enabled": self.transport.tx_enabled, "auto_send": self.auto_send, "board_mute": self.board_mute, "line_test": self.line_test_on,
+                     "test_mode": bool(self.test_mode_on),
                      "transport": type(self.transport).__name__, "lines": sorted(self.lines)}
         return s

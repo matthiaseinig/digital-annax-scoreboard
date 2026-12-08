@@ -6,6 +6,7 @@ import {colorDialog} from './teamcolor.js';
 import {teamPicker} from './teamlib.js';
 import {loadPresets, presetLabel, presetSummary} from './start.js';
 import {confirmEndTest, testKind} from './testgame.js';
+import {markTestLocked} from './testmode.js';
 
 /** Name and crest of one team (stored locally on the Pi, in the snapshot as home.name and home.logo_url). */
 function teamRow(side) {
@@ -123,9 +124,9 @@ export default {
             h('button.btn.btn-large.btn-danger', {onclick: async () => {
               if (await (testKind(state) ? confirmEndTest() : confirmDialog(t('mode.resetConfirm'), {danger: true, ok: t('mode.reset')}))) api('/api/reset', {}).then(setState).catch(() => {});
             }}, t('mode.reset')),
-            h('button.btn.btn-large', {onclick: async () => {
+            markTestLocked(h('button.btn.btn-large', {onclick: async () => {
               if (await confirmDialog(t('mode.clearConfirm'), {ok: t('mode.clear')})) api('/api/board/clear', {}).catch(() => {});
-            }}, t('mode.clear')))),
+            }}, t('mode.clear'))))),
       h('section.card.teams-card', h('h2', t('mode.teams')), h('div.teams-grid', teams.home.el, teams.guest.el),
         h('p.muted.small.mt-s', t('mode.teamsHint'), ' ', t('mode.teamLogoHint'))))));
 

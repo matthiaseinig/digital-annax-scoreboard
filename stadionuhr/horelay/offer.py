@@ -316,10 +316,20 @@ class HoOffers:
         with self._mu:
             if not self.device.enrolled or self.relay.paired or self.mono() < self._off_until:
                 return False
+        return self._allowed_now()
+
+    def _allowed_now(self) -> bool:
+        """``allowed`` (no test or practice game, one field): a failing predicate counts as not allowed."""
         try:
             return bool(self._allowed())
         except Exception:       # noqa: BLE001
             return False
+
+    def link_or_offer_active(self) -> bool:
+        """An offer is open, a link of an offer is taken right now, or one is held. Lock-free (attribute reads, asked under
+        the fields' pairing lock). The order follows the life of an offer (``_offer``, then ``_adopting``, then
+        ``_offer_link``; ``_offer`` is cleared last), so no read in between misses all three."""
+        return self._offer is not None or self._adopting is not None or self._offer_link is not None
 
     def _match(self, ref_ms: int):
         try:
@@ -395,6 +405,8 @@ class HoOffers:
         return self.status()
 
     def _post(self, uuid: str, via: str, gen: int) -> None:
+        if not self._ready():                   # the field count may have risen during the schedule fetch
+            return
         teams = self._team_key()
         try:
             ans = self.client.post(uuid)
@@ -413,9 +425,13 @@ class HoOffers:
                                "expires": min(exp, now + OFFER_TTL_S), "expires_iso": ans["expiresAt"],
                                "words": _words(cand.game) if cand else {"uuid": uuid}, "accepted_at": None,
                                "teams": teams}
-                self._decision = None
-                self._start_poller()
-        if stale:                               # a new game began while the post was on its way
+                if self._allowed_now():         # stored first, checked after: HoFields.set_count writes first and checks
+                    self._decision = None       # after, so one of the two always sees the other
+                    self._start_poller()
+                else:                           # more fields were set up meanwhile
+                    self._offer = None
+                    stale = True
+        if stale:                               # a new game or more fields while the post was on its way
             self._delete_async(ans["offerId"])
             return
         log.info("ho offer posted (%s)", via)
@@ -550,17 +566,30 @@ class HoOffers:
         decided: list[bool] = []
         with self._mu:
             stale = gen != self._gen
-            if stale and self._offer is not None and self._offer["id"] == offer["id"]:
-                self._offer = None
             if not stale:
                 self._offer_link = entry
-            self._adopting = lid
+            self._adopting = lid                        # marked first, checked after (see _post)
+            refused = not stale and not self._allowed_now()     # more fields set up since the offer
+            if refused:
+                self._offer_link = self._adopting = None
+            if (stale or refused) and self._offer is not None and self._offer["id"] == offer["id"]:
+                self._offer = None
             self._close(offer["uuid"], "accepted")      # the host holds a link for this game: not by itself again
         self._save()
+        if refused:                                     # no link on field A any more: it ends at the relay, never dropped
+            log.info("ho offer: more fields are set up, the link is not taken and ends at the relay")
+            creds = self.device.credentials()
+            try:
+                self.relay.end_stray(link, creds[0] if creds else None)
+            except Exception as e:   # noqa: BLE001
+                log.warning("ho offer: link not taken not ended (%s)", type(e).__name__)
+            self._changed()
+            return
 
         def still() -> bool:                            # under the board lock: no reset can come in between
             with self._mu:
-                ok = not stale and gen == self._gen and self._offer_link is entry   # no new game, no other game
+                ok = (not stale and gen == self._gen and self._offer_link is entry   # no new game, no other game
+                      and self._allowed_now())                                        # and still one field
                 if not ok:
                     self._ending = lid
                 decided.append(ok)
@@ -742,6 +771,14 @@ class HoOffers:
                 self._drop_read(read)
             threading.Thread(target=run, name="ho-offer-new-game", daemon=True).start()
         self._changed()
+
+    def on_restore(self) -> None:
+        """A restore set up more fields while an offer is open or field A holds an offer's link: both end as a new game
+        would end them (``on_new_game``). Logs no token."""
+        if self._allowed_now() or not self.link_or_offer_active():
+            return
+        log.warning("ho offer: a restore set up more fields, the offer and its link on field A end")
+        self.on_new_game()
 
     def on_code_link(self) -> None:
         """A code pairing went through (``HoRelay.pair``): the open offer is withdrawn (the scorekeeper cannot accept it

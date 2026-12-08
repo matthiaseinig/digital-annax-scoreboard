@@ -1,5 +1,5 @@
 // Start page of the panel (issue #193) in a real browser against `serve --mock` on a private port: two columns of mode tiles in the
-// owner's order, Freundschaftsspiel under the Varianten of BEV Standard, the Eisplan as a third column with one-tap start by age group
+// owner's order, Freundschaftsspiel under the Varianten of Celtics, the Eisplan as a third column with one-tap start by age group
 // (the same confirmation as the mode tiles: nothing is replaced silently while a game is on the board), the Eisplan tab after Licht, and
 // Mehr as an icon-only button that still fits the bar at 800x480. The Eisplan is a stub of today plus tomorrow (page.route), the
 // server's own feed is not touched.
@@ -38,7 +38,7 @@ const setState = (page, patch) => page.evaluate(async patch => {
   core.setState({...core.state, ...patch});
 }, patch);
 
-const ORDER = ['BEV Standard', 'Nachwuchs', 'Freier Lauf', 'Eisdisco', 'Eiskunstlauf', 'Hobby 2×30', 'Training', 'Training mit Wechselhupe', 'Eigener Modus'];
+const ORDER = ['Celtics', 'Young Celtics', 'Freier Lauf', 'Eisdisco', 'Eiskunstlauf', 'Hobby 2×30', 'Training', 'Training mit Wechselhupe', 'Eigener Modus'];
 const berlin = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Berlin'});
 const berlinIso = ms => {
   const d = new Date(ms);
@@ -111,7 +111,7 @@ async function layout(browser, base, size) {
     check(new Set(cols).size === 2, tag + `two columns of tiles (${[...new Set(cols)].join(', ')})`);
     check(tiles.every((x, i) => Math.round(x.l) === (i === 8 ? cols[0] : cols[i % 2])), tag + 'the tiles read row by row, Eigener Modus last on the left');
     const t = tiles.map(x => Math.round(x.t));
-    check(t[0] === t[1] && t[2] === t[3] && t[4] === t[5] && t[6] === t[7] && t[0] < t[2] && t[2] < t[4] && t[4] < t[6] && t[6] < t[8], tag + 'rows: BEV|Nachwuchs, Freier Lauf|Eisdisco, Eiskunstlauf|Hobby, Training|Wechselhupe, Eigener Modus');
+    check(t[0] === t[1] && t[2] === t[3] && t[4] === t[5] && t[6] === t[7] && t[0] < t[2] && t[2] < t[4] && t[4] < t[6] && t[6] < t[8], tag + 'rows: Celtics|Young Celtics, Freier Lauf|Eisdisco, Eiskunstlauf|Hobby, Training|Wechselhupe, Eigener Modus');
     const vis = tiles.filter(x => x.t < size.h).length;
     if (size.h >= 800) check(vis >= 6, tag + `the first screen shows at least 6 tiles (${vis})`);
     if (size.h >= 800) check(await page.evaluate(h => [...document.querySelectorAll('.tile-grid-start > *')].filter(e => e.getBoundingClientRect().bottom <= h).length, size.h) >= 6, tag + 'six whole tiles fit the first screen');
@@ -170,7 +170,7 @@ async function layout(browser, base, size) {
   await ctx.close();
 }
 
-/** Variants of BEV Standard hold both friendlies, with their rules. */
+/** Variants of Celtics hold both friendlies, with their rules. */
 /** #202, #208: the start page shows the mode tiles and the Eisplan only: no "Zurück zum Spiel" key, no light switch. A game on the board or a running music
  * mode shows the red bar whose key only opens that page (no reload from the autosave: a goal entered just before the tap stays). The saved-game card
  * with Fortsetzen and Verwerfen is for a saved game that is not on the board. */
@@ -222,7 +222,7 @@ async function pregameBar(browser, base) {
   const tag = '1280x800 pregame: ';
   const fresh = await view();
   check(fresh.bar === '' && !fresh.live, tag + `a fresh board shows no bar and no lit Spiel tab (${JSON.stringify(fresh)})`);
-  await page.locator('.tile-grid-start .tile', {hasText: 'BEV Standard'}).first().click();       // picks the mode: the pregame page opens
+  await page.locator('.tile-grid-start .tile', {hasText: 'Celtics'}).first().click();       // picks the mode: the pregame page opens
   check(await until(() => page.evaluate(() => location.hash === '#game')), tag + 'picking a mode opens the Spiel page (its pregame)');
   await page.evaluate(() => { location.hash = '#start'; });
   await page.waitForSelector('.tile-grid-start .tile-title');

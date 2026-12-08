@@ -7,6 +7,7 @@ import {fitName} from './fitname.js';
 import {icon} from './icons.js';
 import {applyTeamColor} from './teamcolor.js';
 import {oskEnabled} from './osk.js';
+import {markGameKey, unlessLocked} from './multifield.js';
 
 /** Time adjust steps of the edit dialogs, in seconds. */
 const ADJ_STEPS = [-60, -10, -1, 1, 10, 60];
@@ -287,16 +288,16 @@ function slotCard(team, slot) {
   const reserve = slot === RESERVE;
   const ref = () => (reserve ? reserveRef(team) : slot);
   const cur = () => { const r = ref(); const p = r == null ? null : penOf(team, r); return p && p.remaining > 0 ? p : null; };
-  const num = h('button.btn.p-num', {onclick: () => { const p = cur(); if (p) numberDialog(team, ref(), p.number); }});
-  const time = h('button.btn.btn-quiet.p-time', {onclick: () => {
+  const num = markGameKey(h('button.btn.p-num', {onclick: () => { const p = cur(); if (p) numberDialog(team, ref(), p.number); }}));
+  const time = markGameKey(h('button.btn.btn-quiet.p-time', {onclick: () => {
     const p = cur();
     if (p) penaltyTimeDialog(team, ref(), p.remaining);
     else if (reserve) penaltyDialog(team);        // nothing waits: a new penalty (it waits only when both slots are taken)
     else penaltyTimeDialog(team, slot, 120);
-  }});
+  }}));
   const tags = h('span.p-tags');
-  const hold = h('button.btn.p-hold', {onclick: () => { const p = cur(); if (p) post('/api/penalty/edit', {team, ...penTarget(ref()), hold: !p.hold}); }}, t('pen.hold'));
-  const release = h('button.btn.p-release', {
+  const hold = markGameKey(h('button.btn.p-hold', {onclick: () => { const p = cur(); if (p) post('/api/penalty/edit', {team, ...penTarget(ref()), hold: !p.hold}); }}, t('pen.hold')));
+  const release = markGameKey(h('button.btn.p-release', {
     onclick: async () => {
       const p = cur(), r = ref();
       if (!p) return;
@@ -304,9 +305,9 @@ function slotCard(team, slot) {
         post('/api/penalty/clear', {team, ...penTarget(r)});
       }
     },
-  }, t('pen.release'));
-  const adj = [-60, -10, 10, 60].map(d => repeatOnHold(h('button.btn.p-adj', {'aria-label': t('pen.adjust', {d})}, t(d < 0 ? 'pen.minus' : 'pen.plus', {v: Math.abs(d) >= 60 ? '1:00' : Math.abs(d) + ' s'})),
-    () => { const r = ref(); if (r != null && cur()) post('/api/penalty/edit', {team, ...penTarget(r), adjust: d}); }));
+  }, t('pen.release')));
+  const adj = [-60, -10, 10, 60].map(d => repeatOnHold(markGameKey(h('button.btn.p-adj', {'aria-label': t('pen.adjust', {d})}, t(d < 0 ? 'pen.minus' : 'pen.plus', {v: Math.abs(d) >= 60 ? '1:00' : Math.abs(d) + ' s'}))),
+    unlessLocked(() => { const r = ref(); if (r != null && cur()) post('/api/penalty/edit', {team, ...penTarget(r), adjust: d}); })));
   const el = h('div.p-slot' + (reserve ? '.p-slot-reserve' : ''),
     h('div.p-row', h('span.p-slot-label', reserve ? t('pen.reserve') : t('pen.slot', {n: slot + 1})), num, time, tags, hold, release),
     h('div.p-row.p-adjs', ...adj));
@@ -344,7 +345,7 @@ function teamCol(team) {
     h('div.p-head', pName, ten),
     ...slots.map((s, i) => h('div.p-slot-row', s.el, ms.tiles[i])),
     h('div.p-slot-row.p-slot-row-reserve', reserve.el, h('span.p-tile-gap', {'aria-hidden': 'true'})),
-    h('button.btn.btn-penalty.p-add', {onclick: () => penaltyDialog(team)}, icon('penalty', 26), h('span', t('pen.add'))));
+    markGameKey(h('button.btn.btn-penalty.p-add', {onclick: () => penaltyDialog(team)}, icon('penalty', 26), h('span', t('pen.add')))));
   return {
     el,
     update(s) {

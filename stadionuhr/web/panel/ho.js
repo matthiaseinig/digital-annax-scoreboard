@@ -6,6 +6,7 @@
 import {api, confirmDialog, h, onState, openDialog, setState, state, t, teamName, toast} from './core.js';
 import {errText} from './light.js';
 import {relaySection} from './ho-relay-card.js';
+import {fieldsSection} from './ho-fields-card.js';
 import {searchSection} from './ho-offer.js';
 import {boardMuteSwitch, confirmEndTest, endTestGame} from './testgame.js';
 
@@ -136,15 +137,28 @@ export function hoSheet() {
       const linkedBox = h('section.pg-sheet-sec.ho-linked');
       const mute = boardMuteSwitch();
       const relay = relaySection();
+      // more than one field (#217): the sheet shows the fields only; the single game (code, test game, list, linked game) and the
+      // single relay section are for count 1
+      let multi = false, lastState = null;
+      const fields = fieldsSection({onCount: n => {
+        if ((n > 1) === multi) return;
+        multi = n > 1;
+        relay.el.hidden = multi;
+        if (lastState) paint(lastState);
+      }});
       const search = searchSection(close);
       const paint = s => {
-        relay.paint();
+        lastState = s;
+        if (s.multi_field && !fields.known()) { multi = s.multi_field.count > 1; relay.el.hidden = multi; }     // the state knows the count before the first read; after it the read is newer
+        fields.paint(s);
+        if (!multi) relay.paint();
         search.update(s);
         const ho = s.ho || {};
-        connect.hidden = list.hidden = !!ho.linked;
-        today.setLinked(!!ho.linked);
-        linkedBox.hidden = !ho.linked;
-        if (!ho.linked) return;
+        connect.hidden = list.hidden = !!ho.linked || multi;
+        today.setLinked(!!ho.linked || multi);          // "linked" keeps the day's games from being fetched
+        linkedBox.hidden = !ho.linked || multi;
+        if (multi) search.el.hidden = true;
+        if (!ho.linked || multi) return;
         const [cls, txt] = hoStatus(ho);
         const missing = ['home', 'guest'].filter(sd => !ho.teams[sd].crest).map(sd => ho.teams[sd].name || teamName(sd));
         linkedBox.replaceChildren(...[         // replaceChildren turns null into the text "null": only nodes
@@ -165,7 +179,7 @@ export function hoSheet() {
       };
       const list = scheduleSection(() => asTest.checked);
       const today = todaySection(() => asTest.checked);
-      el.append(linkedBox, search.el, today.el, connect, list, relay.el);
+      el.append(linkedBox, search.el, today.el, connect, list, fields.el, relay.el);
       // "Schließen" is a footer of the sheet below its body: the body scrolls above it, nothing ever lies under it
       el.closest('.dialog').append(h('div.dialog-actions.ho-foot', h('button.btn.btn-large', {onclick: () => close()}, t('common.close'))));
       if (state) paint(state);

@@ -265,6 +265,9 @@ def test_every_protected_route_accepts_a_token_and_refuses_without(tmp_path):
     viewer = TestClient(app, client=REMOTE)
     routes = sorted({(m, path) for methods, path in all_routes(app) for m in methods - {"HEAD"}})
     assert len(routes) > 150 and ("POST", "/api/sound/play") in routes and ("GET", "/api/lab/plans") in routes
+    # the test mode (#223) is admin like the line test: a token may use it, a viewer never
+    assert {("GET", "/api/test")} | {("POST", f"/api/test/{p}") for p in ("enter", "leave", "settings", "send", "stop")} \
+        <= set(routes)
 
     # 1. without credentials: every route is refused with 401, except the public ones (an explicit list)
     public = set()
@@ -312,6 +315,10 @@ TOKEN_FORBIDDEN = {("POST", "/api/admin/pin"), ("POST", "/api/admin/tokens"), ("
                    ("POST", "/api/hd/key"), ("POST", "/api/hd/key/test"),         # the hockeydata key
                    ("POST", "/api/ho/venue"),                                       # Spielort and the watched leagues
                    ("POST", "/api/ho/relay/pair"), ("POST", "/api/ho/relay/unpair"),   # the relay link and its token
+                   # multi-field mode (#217): the same operator login as the relay pair/unpair (horelay/api.py
+                   # operator_login); a field count that falls unpairs the fields beyond it
+                   ("POST", "/api/ho/fields/count"), ("POST", "/api/ho/fields/{field}/pair"),
+                   ("POST", "/api/ho/fields/{field}/unpair"),
                    ("POST", "/api/ho/device/enroll"), ("POST", "/api/ho/device/revoke"),   # the device token (#194)
                    ("POST", "/api/ho/offer/check"), ("POST", "/api/ho/offer/pick"),   # the offers to hockey-online (#196)
                    ("POST", "/api/ho/offer/another"), ("POST", "/api/ho/offer/dismiss"),

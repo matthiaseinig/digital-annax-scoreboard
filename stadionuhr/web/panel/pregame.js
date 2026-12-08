@@ -7,6 +7,7 @@ import {api, h, onState, openDialog, setState, state, stepper, t, teamName, toas
 import {clockFace} from './clockface.js';
 import {eisplanCard} from './eisplan.js';
 import {hoBegin, hoCard, hoSheet, paintBegin} from './ho.js';
+import {markTestLocked} from './testmode.js';
 import {offerCard, offerCheck} from './ho-offer.js';
 import {icon} from './icons.js';
 import {connText, errText, hallSet, hallText, masterSwitch, press, rememberScene, sceneButton, sceneOfferButton} from './light.js';
@@ -228,7 +229,7 @@ export function pregamePage() {
   const segs = {clock: seg('clock'), countdown: seg('countdown')};
   const hint = h('p.pg-hint', {role: 'status'});
   const step = stepper({value: 20, min: 1, max: 60, label: t('pre.minutes'), fmt: v => v + ' Min', onChange: v => post('/api/pregame', {minutes: v})});
-  const go = h('button.btn.btn-blue.pg-cd-go', {onclick: () => post(state?.pregame?.countdown?.state === 'running' ? '/api/pregame/pause' : '/api/pregame/start')});
+  const go = markTestLocked(h('button.btn.btn-blue.pg-cd-go', {onclick: () => post(state?.pregame?.countdown?.state === 'running' ? '/api/pregame/pause' : '/api/pregame/start')}));
   const reset = h('button.btn.pg-cd-reset', {onclick: () => post('/api/pregame/reset')}, icon('repeat', 22), h('span', t('pre.reset')));
   const cdHint = h('span.pg-cd-hint');
   const cd = h('div.pg-cd', h('h3', t('pre.countdown'), cdHint), h('div.pg-cd-row', step.el, go, reset));
@@ -264,7 +265,7 @@ export function pregamePage() {
   const offer = offerCard({openSheet: hoSheet});     // the offer to hockey-online (issue #196): hidden until there is something to say
   const setup = h('div.pg-setup.pg-setup-ho', h('strong', t('pre.setup.title')),
     h('button.btn.pg-ho', {onclick: setupSheet}, icon('edit', 24), h('span', t('pre.setup.connect'))), ho.el);
-  const begin = h('button.btn.btn-large.pg-begin', {onclick: () => hoBegin(post)}, t('pre.begin'));
+  const begin = h('button.btn.btn-large.pg-begin', {onclick: () => hoBegin(post)}, t('pre.begin'));      // only opens the game, the clock does not start: not locked in the Testmodus (#223)
   const beginBox = h('div.pg-begin-box', begin, h('p.pg-begin-hint', t('pre.begin.hint')));
 
   // the middle (teams to Eisplan) scrolls when the screen is short; the setup row and "Spiel beginnen" keep their place below it

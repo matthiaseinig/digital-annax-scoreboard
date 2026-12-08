@@ -22,6 +22,8 @@ import {pregamePage} from './pregame.js';
 import {gameView, setGameView, verlaufView} from './verlauf.js';
 import {testBand} from './testgame.js';
 import {goalPrompt} from './scorer.js';
+import {markGameKey} from './multifield.js';
+import {markTestLocked, testBlocks} from './testmode.js';
 
 const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
 
@@ -56,18 +58,18 @@ function teamColumn(side) {
   const timeouts = h('span.g-timeouts');
   // rows 1 and 2 (the board's slots) and the third row, the first waiting penalty (reserve, #121): one component, the same
   // taps (the edit dialog; a free row enters a penalty). The reserve is named by its pid and is not on the board.
-  const penRow = slot => h('button.g-pen' + (slot === RESERVE ? '.g-pen-reserve' : ''), {onclick: () => {
+  const penRow = slot => markGameKey(h('button.g-pen' + (slot === RESERVE ? '.g-pen-reserve' : ''), {onclick: () => {
     const ref = slot === RESERVE ? reserveRef(side) : slot;
     const p = ref == null ? null : penOf(side, ref);
     if (p && p.remaining > 0) penaltyEditDialog(side, ref); else penaltyDialog(side);
   }},
     h('span.g-pen-id', h('span.g-pen-line', h('span.g-pen-num'), h('span.g-pen-tags')), h('span.g-pen-name')),
     h('span.g-pen-right', h('span.g-pen-time')),
-    h('span.g-pen-bar', h('i')));
+    h('span.g-pen-bar', h('i'))));
   const pens = [0, 1].map(penRow);
   const reserve = penRow(RESERVE);
   const ms = misconductTiles(side);   // the 10-min tiles sit at the right end of penalty rows 1 and 2
-  const toBtn = h('button.btn.btn-large.g-timeout');
+  const toBtn = markGameKey(h('button.btn.btn-large.g-timeout'));
   const toIcon = icon('timeout', 26), toLabel = h('span');
   toBtn.append(toIcon, toLabel);
   const fitTimeout = watchKey(toBtn, toIcon, toLabel);
@@ -88,14 +90,14 @@ function teamColumn(side) {
       onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); teamEditDialog(side); } }},
       crest, h('span.g-name-wrap', nameEl, timeouts)),
     h('div.g-score-row',
-      h('button.btn.g-score-btn', {'aria-label': t('game.goalMinus', {team: teamName(side)}), onclick: () => post('/api/score', {team: side, delta: -1})}, icon('minus', 40)),
+      markGameKey(h('button.btn.g-score-btn', {'aria-label': t('game.goalMinus', {team: teamName(side)}), onclick: () => post('/api/score', {team: side, delta: -1})}, icon('minus', 40))),
       score,
-      h('button.btn.g-score-btn.g-score-plus', {'aria-label': t('game.goalPlus', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(s => { setState(s); goalPrompt(side, s.goal_id, () => el.querySelector('.g-pens')); }).catch(() => {})}, icon('plus', 40))),
+      markGameKey(h('button.btn.g-score-btn.g-score-plus', {'aria-label': t('game.goalPlus', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(s => { setState(s); goalPrompt(side, s.goal_id, () => el.querySelector('.g-pens')); }).catch(() => {})}, icon('plus', 40)))),
     h('div.g-pens', ...pens.map((row, i) => h('div.g-pen-row', row, ms.tiles[i])),
       h('div.g-pen-row.g-pen-row-reserve', reserve, h('span.g-tile-gap', {'aria-hidden': 'true'}))),
     h('div.g-actions',
       h('div.g-tg', toBtn, gk.el),
-      h('button.btn.btn-large.btn-penalty.g-penalty', {onclick: () => penaltyDialog(side)}, icon('penalty', 30), penLabel, badge)));
+      markGameKey(h('button.btn.btn-large.btn-penalty.g-penalty', {onclick: () => penaltyDialog(side)}, icon('penalty', 30), penLabel, badge))));
 
   function update(s) {
     const d = s[side];
@@ -164,6 +166,7 @@ const sendHold = holdSender({wsSend, post: (path, body) => api(path, body, {quie
 export function hornButton({compact = false} = {}) {
   const btn = h('button.btn.g-horn' + (compact ? '.g-horn-top' : '.btn-large'), {'aria-label': t('game.horn')}, icon('horn', compact ? 30 : 40), h('span', t('game.horn')));
   btn.style.touchAction = 'none';
+  markTestLocked(btn);      // Testmodus (#223): no horn but the one on the test page
   const hold = hornHold({send: sendHold, alive: () => btn.isConnected});
   const cancel = () => { hold.cancel(); sync(); };
   const onEnded = id => { hold.ended(id); sync(); };
@@ -198,7 +201,7 @@ function postgamePanel() {
   const score = h('output.g-post-score');
   const status = h('span.g-post-status', {role: 'status'});
   const sub = h('small.g-post-sub');
-  const clockBtn = h('button.btn.btn-large.g-post-clock', {onclick: () => post('/api/postgame/clock')}, icon('clock', 26), h('span.g-post-btn', h('span', t('post.clockNow')), sub));
+  const clockBtn = markTestLocked(h('button.btn.btn-large.g-post-clock', {onclick: () => post('/api/postgame/clock')}, icon('clock', 26), h('span.g-post-btn', h('span', t('post.clockNow')), sub)));   // Testmodus (#223): sends the idle clock
   const newGame = h('button.btn.btn-large.btn-primary.g-post-new', {onclick: () => ui.navigate('#start')}, icon('start', 26), h('span', t('game.newGame')));
   const label = h('span.g-post-label', t('post.final'));
   const head = h('div.g-post-head', label, score, status);
@@ -337,8 +340,8 @@ export default {
     const pp = powerplayChip('g-pp');
     const clockBtn = h('button.tk-clock-btn', {onclick: () => { if (state && state.phase !== 'final' && !state.pregame?.active) clockDialog(); }, 'aria-label': t('game.setClock')}, face.el);
     const sub = h('span.tk-sub');
-    const run = h('button.btn.startstop', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : post('/api/clock/toggle'))},
-      h('span.startstop-label'));
+    const run = markTestLocked(h('button.btn.startstop', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : post('/api/clock/toggle'))},
+      h('span.startstop-label')));
     const periodBtn = h('button.btn.btn-large.btn-blue.g-period');
     periodBtn.addEventListener('click', async () => {
       const s = state;
@@ -383,6 +386,7 @@ export default {
       if (e.code !== 'Space' || dialogOpen() || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (state && (state.phase === 'final' || state.phase === 'shootout' || state.pregame?.active)) return;   // pregame: the card's buttons, never a blind start
       e.preventDefault();
+      if (testBlocks()) return;
       if (!e.repeat) post('/api/clock/toggle');
     };
     document.addEventListener('keydown', onKey);

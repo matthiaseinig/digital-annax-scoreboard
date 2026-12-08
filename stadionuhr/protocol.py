@@ -313,6 +313,19 @@ def encode_horn(seconds: float) -> bytes:
     return HORN * n
 
 
+HORN_CHUNK_S = 0.05     # a horn stream leaves the TX queue in pieces of this length (24 telegrams, as a held-horn chunk)
+
+
+def horn_chunks(frame: bytes) -> list[bytes]:
+    """``frame`` as the TX queue writes it: a horn stream longer than HORN_CHUNK_S in pieces of whole "f" telegrams
+    (the queue's gate is checked between two pieces, so a closed gate cuts a long blast within HORN_CHUNK_S), any other
+    frame whole. The pieces joined are ``frame``."""
+    size = len(encode_horn(HORN_CHUNK_S))
+    if len(frame) <= size or frame != HORN * (len(frame) // len(HORN)):
+        return [frame]
+    return [frame[i:i + size] for i in range(0, len(frame), size)]
+
+
 MAX_SCORE = 99   # the board has two digits per team, no hundreds
 
 

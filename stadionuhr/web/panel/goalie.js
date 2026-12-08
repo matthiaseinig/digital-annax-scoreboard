@@ -5,6 +5,7 @@
 import {api, h, openDialog, setState, state, t, teamName, toast} from './core.js';
 import {icon} from './icons.js';
 import {watchKey} from './keyfit.js';
+import {markGameKey} from './multifield.js';
 
 const UNDO_MS = 10000;
 
@@ -66,7 +67,7 @@ export function goalieSheet(side) {
 export function goalieButton(side, {short = false} = {}) {
   const label = h('span');
   const ic = icon('goalie', 22);
-  const el = h('button.btn.vl-act.gk-btn', {onclick: () => goalieSheet(side)}, ic, label);
+  const el = markGameKey(h('button.btn.vl-act.gk-btn', {onclick: () => goalieSheet(side)}, ic, label));
   const fit = short ? watchKey(el, ic, label) : null;
   return {
     el,

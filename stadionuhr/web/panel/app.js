@@ -10,7 +10,7 @@ import more, {applyTheme} from './more.js';
 import {initScreensaver} from './screensaver.js';
 import {watchShutdown} from './shutdown.js';
 import start, {customPage, isPristine} from './start.js';
-import {adminHome, apiPage, networkPage, remotePage, systemPage} from './admin.js';
+import {adminHome, apiPage, networkPage, remotePage, systemPage, testmodePage} from './admin.js';
 import {overridePage} from './override.js';
 import {soundsAdminPage} from './admin-sound.js';
 import sound from './sound.js';
@@ -31,6 +31,7 @@ import {gameOn} from './player-math.js';
 import {pregameOpen} from './pregame-open.js';
 import {mountRelayStatus} from './horelay.js';
 import {createTopbar} from './topbar.js';
+import {mountTestBanner} from './testmode.js';
 import {watchBuild} from './build-watch.js';
 
 // nothing above fetches at import time, so the mock can still patch fetch and WebSocket before boot()
@@ -112,6 +113,7 @@ const ROUTES = {
   'admin/god': {page: godPage, tab: 'more'},   // hidden: 7 taps on the version (Admin, System)
   'admin/light': {page: lightAdminPage, tab: 'more'},
   'admin/sounds': {page: soundsAdminPage, tab: 'more'},
+  'admin/test': {page: testmodePage, tab: 'more'},   // Testmodus (#223)
   'admin/system': {page: systemPage, tab: 'more', param: true},   // #admin/system/update lands on the update card (#183)
   'admin/network': {page: networkPage, tab: 'more', param: true},   // #admin/network/update: the old place of the update card, goes on to System
 };
@@ -218,6 +220,7 @@ window.addEventListener('hashchange', render);
 let updateInfo = null;
 const bannerEl = h('div.update-banner', {role: 'status', hidden: true});
 $('#view').before(bannerEl);
+mountTestBanner();           // the Testmodus banner (#223) sits right under the top bar
 const bannerKey = 'update-dismissed';
 const dismissedFor = () => { try { return localStorage.getItem('su.' + bannerKey); } catch { return null; } };
 // A paired phone (operator on a narrow screen: the Pi panel and laptops are wider) is offered the Eismeister page once.

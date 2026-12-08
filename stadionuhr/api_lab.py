@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .commands import CommandStore
 from .recorder import BadRequest, Conflict, NotFound, Recorder, build_readme
+from .testmode import TestModeActive
 from .upload import read_form
 
 PHOTO_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
@@ -68,6 +69,8 @@ def _http(e: Exception) -> HTTPException:
         return HTTPException(404, str(e.args[0]) if e.args else "not found")
     if isinstance(e, Conflict):
         return HTTPException(409, str(e))
+    if isinstance(e, TestModeActive):    # test mode (issue #223): only the test page sends
+        return HTTPException(409, {"code": e.code, "message": str(e)})
     if isinstance(e, PermissionError):
         return HTTPException(409, str(e))
     if isinstance(e, (BadRequest, KeyError, ValueError)):

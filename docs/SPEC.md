@@ -298,9 +298,11 @@ last-seen time), never on the event loop. The engine publishes `{"type": "horn_h
 sends back-to-back "f" ETX in 50 ms chunks (24 telegrams), the next chunk handed to the TX thread when the previous
 one has left the line, so a release stops the board horn within one chunk; time and score telegrams queued meanwhile
 go out between two chunks. Routes only change the lease; nothing waits for the serial line. On a line that switches
-a driver-enable pin (`--de-pin`; the deployed setup has none) every frame, a horn chunk too, raises DE, waits the drain
-time after the flush and drops DE, so a held horn there has short gaps between its 50 ms chunks (not tested on
-hardware).
+a driver-enable pin (`--de-pin`; the deployed setup has none) every frame, a horn frame too, raises DE, waits the drain
+time after the flush and drops DE, so there a horn frame is written whole (no gaps in the horn; not tested on
+hardware). Without a DE pin the TX queue also writes any horn stream longer than 50 ms (`protocol.HORN_CHUNK_S`) in
+pieces of whole "f" telegrams, back to back, and checks its gate between two pieces: entering the test mode (#223)
+then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 s) until the write on the wire has ended.
 
 ### 4.6 Overtime and shootout
 

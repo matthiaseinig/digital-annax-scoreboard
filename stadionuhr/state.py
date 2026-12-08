@@ -42,6 +42,7 @@ class Refused(ValueError):
         super().__init__(message)
         self.code = code
 
+MULTI_FIELD_TEXT = "Bei mehreren Feldern am Spielbericht erfassen"
 EPS = 1e-9            # tolerance of every "whole second shown" (clock and penalties alike, so they change together)
 MANUAL_JUMP_S = 5.0   # a longer step between two ticks is a loop stall: penalties catch up, no shift horn
 MINOR_S = 120
@@ -464,6 +465,9 @@ class Scoreboard:
     def __init__(self, period_length: float | None = None, count_down: bool | None = None,
                  preset: str = DEFAULT_PRESET, preset_lookup: Callable[[str], Preset | None] | None = None):
         self.lock = threading.RLock()
+        # Multi-field mode (#217): while this returns True the game events (goal, penalty, timeout, ten-minute lamp, history
+        # edits) are entered on the Spielbericht, not here. HoFields wires the real predicate; the default is off.
+        self.game_events_locked: Callable[[], bool] = lambda: False
         # Custom presets live in the config store; the server wires this lookup in.
         self.preset_lookup = preset_lookup
         self.preset: Preset = self.find_preset(preset) or PRESETS[DEFAULT_PRESET]
@@ -581,6 +585,12 @@ class Scoreboard:
         routes and the remote commands."""
         if self.pregame_active:
             raise ValueError(f"Pregame: no {what} before the game begins. Press Spiel beginnen first.")
+
+    def refuse_game_events(self, what: str) -> None:
+        """Multi-field mode (#217): with more than one field paired, goals, penalties, timeouts and the history belong to the
+        Spielbericht; the clock, horn and music stay here. One check for the HTTP routes and the remote commands."""
+        if self.game_events_locked():
+            raise Refused("multi_field", MULTI_FIELD_TEXT)
 
     def pregame_touched(self) -> bool:
         """The warm-up countdown was started (worth an autosave even on an otherwise pristine game)."""

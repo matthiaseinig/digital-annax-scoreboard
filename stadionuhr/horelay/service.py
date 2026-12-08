@@ -22,12 +22,19 @@ paired, the thread does not run: no sampling, no network, no file writes.
 
 The link record (link id, pi token, ws path, base) lives in config.json section ``ho_relay`` (mode 0600 like every
 config write; a secret section of backup.py, exported only with secrets). The token is never logged and never returned.
+
+Multi-field mode (issue #217, stadionuhr/horelay/fields.py): one HoRelay per field. Field A is this module's defaults
+(section ``ho_relay``, ``ho-relay/outbox.json``, the journal's own entry ids); fields B and C have their own section, outbox
+and entry ids (``field_entry_id``). ``multi`` (more than one field paired) keeps everything but period start and end off
+the wire; with ``shared_games`` (more than one field set up) the Pi's new game opens no relay epoch: each field's host
+opens its next game itself and the outbox tells the games apart by the entries' journal epochs (``Outbox.on_host_mode``).
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import ipaddress
 import json
 import logging
@@ -68,6 +75,18 @@ WRONG_LINK_TEXT = "falscher Link, bitte neu koppeln"
 CLOCK_TYPES = frozenset({"period.start", "period.end", "period.set", "period.next", "clock.run", "clock.set",
                          "intermission.start", "overtime.start", "period.reopen"})   # the clock anchor may differ after these
 STABLE_S = 60.0                 # a link must stay up this long before the reconnect backoff starts over
+
+
+def field_entry_id(field: str, journal_id: str) -> str:
+    """The entry id of journal entry ``journal_id`` on field ``field``: field A keeps the journal's id (a v1.5.1 outbox
+    dedups by it); another field gets ``suj_`` plus the id's 10 time characters plus 16 Crockford characters of
+    sha256(field + id). Deterministic, so a replay after a restart rebuilds the same id; never the same on two links."""
+    if field == "A":
+        return journal_id
+    v = int.from_bytes(hashlib.sha256((field + journal_id).encode()).digest()[:10], "big")
+    tail = "".join(p.CROCKFORD[(v >> (5 * k)) & 31] for k in range(15, -1, -1))
+    return "suj_" + journal_id[4:14] + tail
+
 
 STATE_LABELS = {"queued": "lokal", "held": "lokal", "stored": "gesendet", "waiting": "wartet", "applied": "übernommen",
                 "merged": "zusammengeführt", "rejected": "abgelehnt", "superseded": "ersetzt", "refused": "abgelehnt"}
@@ -197,15 +216,24 @@ class HoRelay:
                  ws_connect: Callable[[str, str], Any] = default_connect,
                  sample_s: float = 0.1, backoff: tuple[float, ...] = p.BACKOFF_S, ping_first_s: float = 1.0,
                  ping_every_s: float = 30.0, ack_timeout_s: float = 10.0, mono: Callable[[], float] = time.monotonic,
-                 stable_s: float = STABLE_S):
+                 stable_s: float = STABLE_S, field: str = "A", section: str = SECTION, outbox: str = "outbox.json",
+                 multi: Callable[[], bool] | None = None, shared_games: Callable[[], bool] | None = None,
+                 link_taken: Callable[[str], bool] | None = None, anchor_hold: Callable[[], bool] | None = None):
         self.config, self.board, self.wallclock = config, board, wallclock
+        self.field, self.section = field, section
+        self._multi = multi or (lambda: False)                  # wire filter: only period start and end (spec 2.1a)
+        self._shared_games = shared_games or (lambda: False)    # a new Pi game opens no relay epoch
+        self._link_taken = link_taken or (lambda _lid: False)   # another field holds this link
+        # after a restart with a stored game that is not resumed yet: the fresh board is no game, no anchor of it goes
+        # out (the clock is not even sampled) until the game is resumed or a new one starts (server.py AnchorHold)
+        self._anchor_hold = anchor_hold or (lambda: False)
         self.base = check_base(base or os.environ.get("STADIONUHR_HO_BASE") or DEFAULT_BASE)
         self.ws_base = check_base(ws_base) if ws_base else self.base
         self.http_post, self.ws_connect = http_post, ws_connect
         self.sample_s, self.backoff = sample_s, tuple(backoff)
         self.ping_first_s, self.ping_every_s, self.ack_timeout_s = ping_first_s, ping_every_s, ack_timeout_s
         self.mono, self.stable_s = mono, stable_s
-        self.outbox = Outbox(Path(data_dir) / "ho-relay" / "outbox.json" if data_dir is not None else None)
+        self.outbox = Outbox(Path(data_dir) / "ho-relay" / outbox if data_dir is not None else None)
         self.estimator = OffsetEstimator()
         self._lock = threading.RLock()        # status fields, thread handle
         self._pair_lock = threading.Lock()    # one pair or unpair at a time
@@ -222,6 +250,7 @@ class HoRelay:
         self._sample_now: asyncio.Event | None = None
         self._wrong_links = 0                 # welcomes in a row that named another link
         self.on_pair: list[Callable[[], None]] = []   # called after a code pairing went through (the offers, #196)
+        self.on_change: list[Callable[[], None]] = []  # called after the link record was written or dropped (fields.py)
         self._st: dict[str, Any] = self._blank_status()
 
     @staticmethod
@@ -232,7 +261,7 @@ class HoRelay:
 
     # ---- link record (config section, secret) -------------------------------------------------------------------
     def link(self) -> dict | None:
-        rec = self.config.get(SECTION)
+        rec = self.config.get(self.section)
         if not isinstance(rec, dict):
             return None
         if not (isinstance(rec.get("link_id"), str) and p.LINK_ID_RE.fullmatch(rec["link_id"])
@@ -280,7 +309,8 @@ class HoRelay:
                 self._poke()
                 return
             self._stop.clear()
-            self._thread = threading.Thread(target=self._thread_main, name="ho-relay", daemon=True)
+            name = "ho-relay" if self.field == "A" else f"ho-relay-{self.field}"
+            self._thread = threading.Thread(target=self._thread_main, name=name, daemon=True)
             self._thread.start()
 
     def _poke(self, anchor_changed: bool = False) -> None:
@@ -349,7 +379,7 @@ class HoRelay:
 
     def _sample_once(self) -> None:
         rec = self.link()
-        if self.board is None or rec is None or rec.get("ending"):
+        if self.board is None or rec is None or rec.get("ending") or self._anchor_hold():
             return
         s = read_clock(self.board)
         if self._tracker is None or self._gen != rec.get("gen"):
@@ -364,7 +394,8 @@ class HoRelay:
                 if self._journal is not None:
                     continue               # the journal's entries and epoch go out, never a guess from the clock
                 if isinstance(ev, NewGame):
-                    self.outbox.new_epoch()
+                    if not self._shared_games():
+                        self.outbox.new_epoch()
                 else:
                     self._append(ev.type, p.period_body(ev.period, ev.gs, self._wall_clock()))
             elif isinstance(ev, AnchorEvent):
@@ -385,7 +416,7 @@ class HoRelay:
     # ---- entries ------------------------------------------------------------------------------------------------
     def enqueue(self, type_: str, body: dict, entry_id: str | None = None) -> dict | None:
         """One entry for hockey-online (P2a allow-list). Not paired: nothing happens (None). ValueError when malformed."""
-        if not self.paired:
+        if not self.paired or (self._multi() and type_ not in p.V1_TYPES):
             return None
         return self._append(type_, body, entry_id)
 
@@ -425,6 +456,16 @@ class HoRelay:
             self._wake_sampler()
         self._take(e)
 
+    def _own_ids(self, frame: dict) -> dict:
+        """The frame with this field's entry ids (its own and the ones its body names)."""
+        if self.field == "A":
+            return frame
+        body = dict(frame["body"])
+        for k in ("target", "ends"):
+            if isinstance(body.get(k), str):
+                body[k] = field_entry_id(self.field, body[k])
+        return {**frame, "id": field_entry_id(self.field, frame["id"]), "body": body}
+
     def _resolve(self, frame: dict) -> dict | None:
         """A v2 frame that names another entry names one this link carries: a correction, an end or a revoke whose
         target never went to the relay (it happened before the link) is not sent; a goal's ``ends`` that the relay
@@ -444,22 +485,51 @@ class HoRelay:
         from ..journal import relay_entry
         frame = relay_entry(e)
         if frame is not None:
-            frame = self._resolve(frame)
+            frame = self._resolve(self._own_ids(frame))
         if frame is None:
             return
         mark = self.outbox.get("journal")
         if mark is not None and e["epoch"] == mark["epoch"] and e["seq"] <= mark["seq"]:
             return                          # taken before (a replay at startup)
-        if self.outbox.entry(e["id"]) is not None:
+        if self.outbox.entry(frame["id"]) is not None:
             return
-        if mark is not None and e["epoch"] != mark["epoch"]:
-            self.outbox.new_epoch()
+        if mark is not None and e["epoch"] != mark["epoch"] and not self._shared_games():
+            self.outbox.new_epoch()         # more than one field: each host opens its next game (Outbox.on_host_mode)
+        if self._multi() and frame["type"] not in p.V1_TYPES:
+            self.outbox.set_journal_mark(e["epoch"], e["seq"])   # never sent, not even after a restart (spec 2.1a)
+            return
         try:
             self.outbox.append(frame["id"], frame["type"], frame["body"], journal=(e["epoch"], e["seq"]))
         except ValueError as err:           # a full outbox, a body the relay would refuse
             log.warning("ho relay: journal entry not queued (%s)", err)
             return
         self._poke()
+
+    def _on_host_mode(self, mode: object) -> bool:
+        """The host's mode (the session's welcome or ``mode`` frame) to the outbox, with the Pi's current game read from
+        the journal (read only at a next game or a first pregame). Under the scoreboard lock: no journal entry is
+        written or taken meanwhile, so every one the journal holds has been offered to the outbox and the next one goes
+        in after the next game opened."""
+        with self._board_lock():
+            return self.outbox.on_host_mode(mode, self._multi(), self._pi_game)
+
+    def _pi_game(self) -> tuple[int, list[dict]] | None:
+        """(the journal's epoch, its ``period.start`` and ``period.end`` frames with this field's ids, in order): the Pi
+        game a next game may carry on (Outbox._next_game); None without a journal."""
+        from ..journal import relay_entry
+        j = self._journal
+        if j is None:
+            return None
+        epoch, out = j.epoch, []
+        for e in j.since(0):
+            frame = relay_entry(e) if e.get("epoch") == epoch else None
+            if frame is not None and frame["type"] in p.V1_TYPES:
+                out.append(self._own_ids(frame))
+        return epoch, out
+
+    def resample(self) -> None:
+        """Sample the clock at once (the anchor hold ended): never blocks, a no-op while the thread is not running."""
+        self._wake_sampler()
 
     def _wake_sampler(self) -> None:
         loop, ev = self._loop, self._sample_now
@@ -544,11 +614,11 @@ class HoRelay:
             # an HTTP 401 at the handshake (a proxy, a captive portal, a relay hiccup) does not end the link: only the
             # relay's own close 4401 or 4404 does (Session). It is shown as http-401 and retried with backoff.
             return SessionEnd(False, None, "unreachable", False)
-        session = Session(conn, self.outbox, self.estimator, anchor=lambda: self._anchor,
+        session = Session(conn, self.outbox, self.estimator, anchor=lambda: None if self._anchor_hold() else self._anchor,
                           last_stop=lambda: self.outbox.get("last_stop"), status=self._on_status,
                           ending=lambda: bool((self.link() or {}).get("ending")), ping_first_s=self.ping_first_s,
                           ping_every_s=self.ping_every_s, ack_timeout_s=self.ack_timeout_s, mono=self.mono,
-                          link_id=rec["link_id"])
+                          link_id=rec["link_id"], multi=self._multi, host_mode=self._on_host_mode)
         self._session = session
         self.estimator.reset()
         watcher = asyncio.create_task(self._watch_link(session, rec))
@@ -591,12 +661,20 @@ class HoRelay:
     def _finish(self, reason: str) -> None:
         """The link is over (ended by either side, unknown at the relay, token refused): the token goes."""
         try:
-            self.config.delete(SECTION)
+            self.config.delete(self.section)
         except OSError as e:     # the card refuses the write: the link is over all the same, only the record stays
             log.error("ho relay link record not removed (%s)", type(e).__name__)
         self._tracker = None
         self._set(conn="ended", ended={"reason": reason, "at": _now_iso()}, peer=None, retry_in_s=None)
-        log.info("ho relay link ended (%s)", reason)
+        log.info("ho relay link ended (%s, field %s)", reason, self.field)
+        self._changed()
+
+    def _changed(self) -> None:
+        for fn in list(self.on_change):
+            try:
+                fn()
+            except Exception as e:   # noqa: BLE001 - a listener never breaks the link
+                log.warning("ho relay: change listener failed (%s)", type(e).__name__)
 
     # ---- pairing ------------------------------------------------------------------------------------------------
     def pair(self, code: object) -> dict:
@@ -703,19 +781,24 @@ class HoRelay:
 
     def _adopt(self, answer: dict, base: str, still: Callable[[], bool] | None = None) -> None:
         """Called with the pair lock held: marks the journal and writes the link record of a redeemed link."""
+        if self._link_taken(answer["linkId"]):
+            # the link of another field: never written twice (two sockets of one token would replace each other)
+            raise RelayError("link_in_use", "Diese Verbindung gehört schon zu einem anderen Feld.", 409)
         gen = secrets.token_hex(4)          # tells this link from the one before (a session, the tracker)
         with self._board_lock():            # no journal entry between the mark and the link record
             ending = still is not None and not still()
             self.outbox.reset()
             if self._journal is not None:   # what the journal holds now (also waiting for the card) happened
                 self.outbox.set_journal_mark(*self._journal.mark())   # before the link: never sent
+                self.outbox.set_game_journal(self._journal.epoch)     # the host's game is this Pi game (or later)
             self._tracker, self._anchor, self._wrong_links = None, None, 0
             rec = {"link_id": answer["linkId"], "token": answer["piToken"], "base": base, "paired_at": _now_iso(),
                    "gen": gen}
-            self.config.set(SECTION, {**rec, "ending": True} if ending else rec)
+            self.config.set(self.section, {**rec, "ending": True} if ending else rec)
         with self._lock:
             self._st = self._blank_status()
-        log.info("ho relay paired (link %s...)", answer["linkId"][:4])
+        log.info("ho relay paired (field %s, link %s...)", self.field, answer["linkId"][:4])
+        self._changed()
 
     def _redeem(self, code: str) -> dict:
         body = json.dumps({"v": 1, "code": code}).encode()
@@ -766,8 +849,11 @@ class HoRelay:
                 # send, the token is dropped here and the link dies at the relay by retention
                 self._finish("unpaired-local")
                 return {**self.status(), "end_confirmed": False, "end_pending": False}
-            if not cur.get("ending"):
-                self.config.set(SECTION, {**cur, "ending": True})
+            starts_end = not cur.get("ending")
+            if starts_end:
+                self.config.set(self.section, {**cur, "ending": True})
+        if starts_end:
+            self._changed()                   # an ending link no longer counts as paired (fields.py)
         if self._started:
             self._ensure_thread()
         self._poke()

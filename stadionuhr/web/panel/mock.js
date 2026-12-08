@@ -224,6 +224,9 @@ function augment(s) {
   const o = structuredClone(s);
   for (const k of ['home', 'guest']) o[k].penalties.forEach(p => { if (p.remaining > 0 && NAMES[p.number]) p.name = NAMES[p.number]; });
   if (soundMock) o.sound = soundMock.snapshot();
+  if (mf.clockRunning) o.clock = {...o.clock, running: true};     // dev/test: a running clock without a game
+  o.multi_field = {on: mf.count > 1 && mfPaired() > 1, count: mf.count};
+  if (!tmReal) o.test_mode = {active: tm.active};     // realtest=1: the real server's own
   o.overtime = {...sim.ot};
   o.shootout = {active: sim.so.active, home: soArr('home'), guest: soArr('guest'), winner: sim.so.winner};
   if (sim.so.active) o.phase = 'shootout';
@@ -231,6 +234,86 @@ function augment(s) {
   o.tied = o.phase === 'final' && !sim.so.winner && o.home.score === o.guest.score;
   return o;
 }
+// ---- Testmodus (issue #223; contract: claude-notes/testmode-223-plan.md "API") ----
+// URL: testmode=1 (already active), tmfail=1 (the next send answers an entry with ok false, HTTP 200), realtest=1 (no /api/test mock
+// and no test_mode in the mocked state: the panel talks to the real backend). state().test_mode = {active}. Refusals are
+// {"detail": {"code", "message"}}; a new send or a settings change ends a repeat; only the first repeat send is logged.
+// GET /api/test, POST /api/test/{enter|leave|settings|send|stop}. enter refuses 409 clock_running while the clock runs; a send while
+// inactive answers 409 test_mode_off; horn needs {"confirm": true} (400 confirm); the log is newest first, at most 50.
+const tmReal = params.get('realtest') === '1';
+const tm = {active: params.get('testmode') === '1', since: params.get('testmode') === '1' ? new Date().toISOString() : null, line: 'XP', baud: 19200, parity: 'N', repeating: false, log: [], fail: params.get('tmfail') === '1'};
+const TM_BAUDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200], TM_PARITIES = ['N', 'E', 'O'];
+const tmState = () => ({active: tm.active, since: tm.since, line: tm.line, baud: tm.baud, parity: tm.parity, bauds: TM_BAUDS, parities: TM_PARITIES, lines: ['XP', 'XD'], repeating: tm.repeating, log: tm.log.slice(0, 50)});
+const tmFail = (status, code, message) => S(status, {detail: {code, message}});
+const tmEntry = (kind, hex, decoded) => {
+  const bad = tm.fail;
+  tm.fail = false;
+  const e = {t: new Date().toISOString(), kind, line: tm.line, baud: tm.baud, parity: tm.parity, hex, decoded: decoded ?? null, ok: !bad, error: bad ? 'Schreibfehler: /dev/ttyUSB0 nicht erreichbar' : null};
+  tm.log.unshift(e);
+  tm.log.length = Math.min(tm.log.length, 50);
+  return e;
+};
+window.__panelMock.tm = tm;
+if (!tmReal) ROUTES.unshift(
+  ['GET', /^\/api\/test$/, () => (db.role === 'admin' ? tmState() : S(401, {detail: 'admin only'}))],
+  ['POST', /^\/api\/test\/enter$/, () => {
+    if (db.role !== 'admin') return S(401, {detail: 'admin only'});
+    if (mf.clockRunning || liveState?.clock?.running) return tmFail(409, 'clock_running', 'Die Uhr läuft.');
+    if (!tm.active) Object.assign(tm, {active: true, since: new Date().toISOString(), repeating: false});
+    return tmState();
+  }],
+  ['POST', /^\/api\/test\/leave$/, (m, b) => {
+    if (db.role !== 'admin') return S(401, {detail: 'admin only'});
+    if (b.confirm !== true) return tmFail(400, 'confirm', 'Bitte bestätigen.');
+    Object.assign(tm, {active: false, since: null, repeating: false});
+    return tmState();
+  }],
+  ['POST', /^\/api\/test\/settings$/, (m, b) => {
+    if (!tm.active) return tmFail(409, 'test_mode_off', 'Der Testmodus ist aus.');
+    if (b.line !== undefined && !['XP', 'XD'].includes(b.line)) return tmFail(400, 'bad_line', 'Unbekannte Leitung.');
+    if (b.baud !== undefined && !TM_BAUDS.includes(b.baud)) return tmFail(400, 'bad_baud', 'Diese Baudrate gibt es nicht.');
+    if (b.parity !== undefined && !TM_PARITIES.includes(b.parity)) return tmFail(400, 'bad_parity', 'Parität: N, E oder O.');
+    tm.repeating = false;
+    for (const k of ['line', 'baud', 'parity']) if (b[k] !== undefined) tm[k] = b[k];
+    return tmState();
+  }],
+  ['POST', /^\/api\/test\/send$/, (m, b) => {
+    if (!tm.active) return tmFail(409, 'test_mode_off', 'Der Testmodus ist aus.');
+    let entry;
+    tm.repeating = false;
+    switch (b.kind) {
+      case 'pattern': tm.repeating = b.repeat === true; entry = tmEntry('pattern', '02 31 38 38 38 38 03', 'Leitungstest-Muster'); break;
+      case 'digits': if (typeof b.time !== 'string' || !/^\d\d:[0-5]\d$/.test(b.time)) return tmFail(400, 'bad_time', 'Zeit als MM:SS.'); entry = tmEntry('digits', '02 31 32 33 34 03', b.time); break;
+      case 'segments': entry = tmEntry('segments', '02 38 38 38 38 03', '88:88'); break;
+      case 'blank': entry = tmEntry('blank', '02 20 20 20 20 03', 'leer'); break;
+      case 'score': if (![b.home, b.away].every(v => Number.isInteger(v) && v >= 0 && v <= 99)) return tmFail(400, 'bad_score', 'Stand 0 bis 99.'); entry = tmEntry('score', '02 53 03', `${b.home}:${b.away}`); break;
+      case 'penalty': entry = tmEntry('penalty', '02 50 03', 'Strafzeit-Paar'); break;
+      case 'hex': if (typeof b.hex !== 'string' || !/^(?:[0-9a-fA-F]{2}[\s,:-]*){1,64}$/.test(b.hex)) return tmFail(400, 'bad_hex', 'Ungültiges Hex.'); entry = tmEntry('hex', b.hex.toUpperCase(), null); break;
+      case 'horn': if (b.confirm !== true) return tmFail(400, 'confirm', 'Bitte bestätigen.'); entry = tmEntry('horn', '02 48 03 02 68 03', 'Hupe kurz'); break;
+      default: return tmFail(400, 'bad_kind', 'Unbekannte Art.');
+    }
+    return {entry, state: tmState()};
+  }],
+  ['POST', /^\/api\/test\/stop$/, () => { tm.repeating = false; return tmState(); }],
+);
+
+// ---- several fields (issue #217; contract: claude-notes/mf217-plan.md "Interface contract") ----
+// URL: fields=1|2|3 (count), paired=AB (fields already paired). GET /api/ho/fields, POST /api/ho/fields/count and
+// /{A|B|C}/pair|unpair; state().multi_field = {on: more than one field paired, count}. Codes are 8 Crockford characters.
+const mfIso = (offsetS = 0) => new Date(Date.now() + offsetS * 1000).toISOString().replace(/\.\d+Z$/, '+00:00');   // the Pi's "since": ISO text, UTC, whole seconds
+const mf = {count: Math.min(3, Math.max(1, Number(params.get('fields')) || 1)), max: 3, fields: ['A', 'B', 'C'].map(f => ({field: f, paired: false, state: 'unpaired', since: null, peer_mode: null, open_entries: 0, free: false}))};
+for (const f of (params.get('paired') || '').toUpperCase()) {
+  const row = mf.fields.find(x => x.field === f);
+  if (row) Object.assign(row, {paired: true, state: 'online', since: mfIso(-600), peer_mode: 'pregame', free: false});
+}
+const mfLink = f => ({paired: f.paired, state: f.state, link: f.paired ? 'mock' : null, since: f.since, peer: f.paired ? true : null, peer_offline: false, mode: f.peer_mode, error: null,
+  retry_in_s: null, ended: false, clock_sync: f.paired ? 'ok' : null, rtt_ms: null, anchor_rev: null, pending: 0, entries: []});   // HoRelay.status(), what the pair and unpair routes answer
+const mfPaired = () => mf.fields.filter(f => f.paired).length;
+const mfAnswer = () => ({count: mf.count, max: mf.max, multi: mfPaired() > 1, fields: mf.fields.slice(0, mf.count).map(f => ({...f}))});
+const mfFail = (status, code, message) => S(status, {detail: {code, message}});
+const mfField = m => mf.fields.find(f => f.field === m[1]);
+window.__panelMock.mf = mf;
+window.__panelMock.calls = [];
 const realState = async () => augment(await (await realFetch('/api/state')).json());
 window.__panelMock.sim = sim;
 window.__panelMock.snd = soundMock;
@@ -244,6 +327,27 @@ window.WebSocket = class extends RealWS {
   get onmessage() { return super.onmessage; }
 };
 ROUTES.unshift(
+  ['GET', /^\/api\/ho\/fields$/, () => mfAnswer()],
+  ['POST', /^\/api\/ho\/fields\/count$/, (m, b) => {
+    if (!Number.isInteger(b.count) || b.count < 1 || b.count > mf.max) return mfFail(422, 'bad_count', `Anzahl Felder: 1 bis ${mf.max}.`);
+    if (b.count !== mf.count && (mf.clockRunning || liveState?.clock?.running)) return mfFail(409, 'clock_running', 'Die Anzahl Felder lässt sich nur bei gestoppter Uhr ändern.');
+    mf.count = b.count;
+    mf.fields.forEach((f, i) => { if (i >= b.count) Object.assign(f, {paired: false, state: 'unpaired', since: null, peer_mode: null, open_entries: 0, free: false}); });
+    return mfAnswer();
+  }],
+  ['POST', /^\/api\/ho\/fields\/([ABC])\/pair$/, (m, b) => {
+    const f = mfField(m);
+    if (m[1] > 'ABC'[mf.count - 1]) return mfFail(409, 'field_off', `Feld ${m[1]} ist nicht eingestellt. Erst die Anzahl Felder erhöhen.`);
+    if (typeof b.code !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{8}$/.test(b.code)) return mfFail(422, 'bad_code', 'Der Code hat 8 Zeichen (Buchstaben und Ziffern), z. B. 7KQ2-M9XD.');
+    if (f.paired) return mfFail(409, 'already_paired', 'Die Stadionuhr ist schon verbunden. Erst trennen.');
+    Object.assign(f, {paired: true, state: 'online', since: mfIso(), peer_mode: 'preparation', free: false});
+    return mfLink(f);
+  }],
+  ['POST', /^\/api\/ho\/fields\/([ABC])\/unpair$/, m => {
+    const f = mfField(m);
+    Object.assign(f, {paired: false, state: 'unpaired', since: null, peer_mode: null, open_entries: 0, free: false});
+    return {...mfLink(f), end_confirmed: false, end_pending: false};
+  }],
   ['POST', /^\/api\/game\/overtime$/, async (m, b) => {
     sim.ot = {...sim.ot, active: true, minutes: b.minutes, sudden_death: !!b.sudden_death};
     await realJson('/api/clock', {display: String(b.minutes).padStart(2, '0') + ':00', count_down: true}).catch(() => {});
@@ -272,6 +376,7 @@ window.fetch = async (input, init = {}) => {
       let body = {};
       if (init.body instanceof FormData) body = init.body;
       else if (typeof init.body === 'string') { try { body = JSON.parse(init.body); } catch { body = {}; } }
+      if (method !== 'GET') window.__panelMock.calls.push(`${url.pathname} ${typeof body === 'object' && !(body instanceof FormData) ? JSON.stringify(body) : ''}`.trim());   // tests read what the panel sent
       let r = await fn(match, body);
       if (r === undefined) break;
       if (r && r.clock && r.home) r = augment(r);

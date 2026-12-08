@@ -47,6 +47,8 @@
   tr.tx td { color: #9cc3ff; } tr.mark td { color: var(--warn); }
   .scroll { max-height: 420px; overflow: auto; }
   .hidden { display: none; }
+  .tm-locked { opacity: 0.38; filter: grayscale(1); }
+  #testmode-banner { background: #f2a516; color: #1d1300; font-weight: 800; text-align: center; padding: 6px 12px; }
   .slot { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line); }
   .slot .lbl { color: var(--muted); font-size: 13px; min-width: 52px; }
   .slot input[data-s-time] { width: 72px; font-family: ui-monospace, monospace; }
@@ -57,6 +59,7 @@
 </style>
 </head>
 <body>
+<div id="testmode-banner" class="hidden" role="status">TESTMODUS: Das Gerät sendet nichts von selbst</div>
 <header>
   <h1>StadionUhr</h1>
   <span id="link" class="pill">offline</span>
@@ -234,7 +237,7 @@ async function api(path, body) {
     const pin = prompt('PIN für die Bedienung:');
     if (pin) { setPin(pin); return api(path, body); }
   }
-  if (!res.ok) { alert(data.detail ? JSON.stringify(data.detail) : res.statusText); throw new Error(res.statusText); }
+  if (!res.ok) { alert((data.detail && typeof data.detail === 'object' ? data.detail.message : data.detail) || res.statusText); throw new Error(res.statusText); }
   return data;
 }
 
@@ -260,8 +263,19 @@ function playHorn(pattern) {
 document.addEventListener('pointerdown', () => { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); });
 const hornNames = {shift: 'Wechsel', period_end: 'Drittelende', intermission_end: 'Pausenende', timeout_end: 'Auszeitende', manual: 'manuell'};
 
+// Test mode (#223): the keys that would send stay in place, greyed (aria-disabled); a tap says why
+const TM_KEYS = ['#startstop', '#horn-btn', '#send-score'];
+const tmBlocked = () => {
+  if (!(state && state.test_mode && state.test_mode.active)) return false;
+  alert('Testmodus aktiv: senden nur auf der Testseite');
+  return true;
+};
+
 function render(s) {
   state = s;
+  const testOn = !!(s.test_mode && s.test_mode.active);
+  $('#testmode-banner').classList.toggle('hidden', !testOn);
+  TM_KEYS.forEach(id => { const k = $(id); k.classList.toggle('tm-locked', testOn); if (testOn) k.setAttribute('aria-disabled', 'true'); else k.removeAttribute('aria-disabled'); });   // test mode (#223): nothing is sent from here
   $('#clock').textContent = s.clock.display;
   const ss = $('#startstop');
   ss.textContent = s.clock.running ? 'Stop' : 'Start';
@@ -418,7 +432,7 @@ $('#undo-release').onclick = () => api('/api/penalty/undo-release', {}).then(ren
 // game controls
 let settingsDirty = false;
 ['#set-periods', '#set-minutes', '#set-inter', '#set-to'].forEach(id => $(id).oninput = () => settingsDirty = true);
-$('#startstop').onclick = () => api('/api/clock/toggle', {}).then(render);
+$('#startstop').onclick = () => tmBlocked() || api('/api/clock/toggle', {}).then(render);
 $('#clock-set-btn').onclick = () => api('/api/clock', {display: $('#clock-set').value}).then(render);
 $$('[data-adjust]').forEach(b => b.onclick = () =>
   api('/api/clock', {seconds: Math.max(0, state.clock.seconds + Number(b.dataset.adjust))}).then(render));
@@ -439,7 +453,7 @@ $('#end-period').onclick = () => confirm(endPeriodQuestion(state)) && api('/api/
 // "Nächstes Drittel" from a live period or a break in the middle of one ends it early: the same question; after a natural end none
 $('#next-period').onclick = () => (state.phase === 'intermission' && !(state.intermission && state.intermission.resumes)
   || confirm(endPeriodQuestion(state))) && api('/api/period/next', {}).then(render);
-$('#horn-btn').onclick = () => api('/api/horn', {pattern: 'long'});
+$('#horn-btn').onclick = () => tmBlocked() || api('/api/horn', {pattern: 'long'});
 $('#preset').onchange = e => confirm('Spielmodus wechseln? Das setzt das Spiel zurück.')
   ? api('/api/preset', {key: e.target.value}).then(s => { settingsDirty = false; render(s); })
   : (e.target.value = state.preset);
@@ -467,13 +481,13 @@ $$('[data-team]').forEach(card => {
   $('[data-pen-clear]', card).onclick = () => api('/api/penalty/clear', {team}).then(render);
 });
 $('#reset').onclick = () => confirm('Spiel zurücksetzen?') && api('/api/reset', {}).then(render);
-$('#send-score').onclick = () => api('/api/send/score', {});
+$('#send-score').onclick = () => tmBlocked() || api('/api/send/score', {});
 
 api('/api/effects').then(e => {
   const box = $('#effects');
   e.available.forEach(name => {
     const b = document.createElement('button'); b.textContent = name;
-    b.onclick = () => api('/api/effects/play', {name, max_duration_s: name === 'nibble_sweep' ? 40 : 30});
+    b.onclick = () => tmBlocked() || api('/api/effects/play', {name, max_duration_s: name === 'nibble_sweep' ? 40 : 30});
     box.appendChild(b);
   });
   const stop = document.createElement('button'); stop.textContent = 'Stop'; stop.className = 'halt';

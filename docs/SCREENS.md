@@ -224,7 +224,21 @@ game), **Übungsmodus** (practice mode: a practice game step by step, without ho
 | **WLAN** | Wi-Fi, fixed address |
 | **Licht** | Daslight laptop, roles, entrance buttons, Shelly |
 | **Sounds** | playlists, events, output, library, more tools |
+| **Testmodus** (test mode) | send single signals to the board, to check the line on site |
 | **System** | sending, PIN, version, new versions (update), logo, Eisplan |
+
+### Testmodus (test mode)
+
+Tile **Testmodus** (admin unlocked): **Testmodus starten** asks once and then stops everything the device would otherwise send by itself.
+On **every** page a yellow bar under the top bar reads **TESTMODUS: Das Gerät sendet nichts von selbst**; **HUPE** and **START** are
+greyed and answer with the hint that sending is only possible on the test page. The clock must not be running when you start.
+
+The test page has: **Leitung** (line, XP or XD), **Baudrate** (baud rate) and **Parität** (parity), which apply to that line only and only
+in test mode, then the send buttons, each sending exactly once: **Leitungstest-Muster** (with the switch **Alle 2 s wiederholen**), **Zeit
+senden** (MM:SS), **Alle Segmente an**, **Tafel leer**, **Stand senden**, **Strafzeit-Paar**, **Hex senden** (at most 64 bytes) and **Hupe
+(kurz)** (after a confirmation). **Alles stoppen** ends the repeat. The **Protokoll** (log) shows per send the time, line, hex, what the
+board should show and OK or the error (yellow). **Testmodus beenden** asks first; afterwards the device sends normally again. Polarity is
+A/B at the plug; switch the board's fuse off before replugging.
 
 ### System
 

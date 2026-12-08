@@ -222,7 +222,21 @@ Minuten selbst (**Sperrt in 9:58**); **Sperren** sperrt sofort. Die Kacheln:
 | **WLAN** | WLAN, feste Adresse |
 | **Licht** | Daslight-Laptop, Rollen, Einlauf-Buttons, Shelly |
 | **Sounds** | Playlists, Ereignisse, Ausgabe, Bibliothek, weitere Werkzeuge |
+| **Testmodus** | Signale einzeln an die Tafel senden, zur Leitungsprüfung vor Ort |
 | **System** | Senden, PIN, Version, neue Versionen (Update), Logo, Eisplan |
+
+### Testmodus
+
+Kachel **Testmodus** (Admin entsperrt): **Testmodus starten** fragt einmal nach und stoppt dann alles, was das Gerät sonst von selbst sendet.
+Auf **jeder** Seite zeigt eine gelbe Leiste unter der Kopfleiste **TESTMODUS: Das Gerät sendet nichts von selbst**; **HUPE** und **START**
+sind grau und antworten mit dem Hinweis, dass nur auf der Testseite gesendet wird. Die Uhr darf beim Start nicht laufen.
+
+Die Testseite hat: **Leitung** (XP oder XD), **Baudrate** und **Parität** (gelten nur auf dieser Leitung und nur im Testmodus), dann die
+Sendeknöpfe, jeder sendet genau einmal: **Leitungstest-Muster** (mit Schalter **Alle 2 s wiederholen**), **Zeit senden** (MM:SS), **Alle
+Segmente an**, **Tafel leer**, **Stand senden**, **Strafzeit-Paar**, **Hex senden** (höchstens 64 Bytes) und **Hupe (kurz)** (erst nach einer
+Rückfrage). **Alles stoppen** beendet die Wiederholung. Das **Protokoll** zeigt je Sendung Zeit, Leitung, Hex, was die Tafel zeigen soll und
+OK oder den Fehler (gelb). **Testmodus beenden** fragt nach; danach sendet das Gerät wieder normal. Die Polarität ist A/B am Stecker, vor dem
+Umstecken die Sicherung der Tafel ausschalten.
 
 ### System
 

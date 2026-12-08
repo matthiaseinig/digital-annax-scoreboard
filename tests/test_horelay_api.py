@@ -120,10 +120,19 @@ def test_panel_status_line_strings_and_mount():
     web = Path(__file__).parent.parent / "stadionuhr" / "web"
     js = (web / "panel" / "horelay.js").read_text("utf-8")
     used = set(re.findall(r"t\('(horelay\.[A-Za-z.]+?)'", js))
-    used |= {f"horelay.state.{s}" for s in ("connecting", "online", "offline", "ending", "ended", "wrong_link")}
+    # Dynamic keys ('horelay.state.' + x, 'horelay.card.' + connKey) are scanned as bare prefixes ending in '.'; a prefix
+    # is only skipped because the full key set it can produce is checked here (states of the relay, connKey of fieldRow).
+    dynamic = {
+        "horelay.state.": ("connecting", "online", "offline", "ending", "ended", "wrong_link"),
+        "horelay.card.": ("connecting", "offline", "ending", "wrong_link", "off"),
+    }
+    prefixes = {k for k in used if k.endswith(".")}
+    assert prefixes <= set(dynamic), sorted(prefixes - set(dynamic))
+    used -= prefixes
+    used |= {p + s for p, ss in dynamic.items() for s in ss}
     for lang in ("de", "en"):
         d = json.loads((web / "i18n" / f"{lang}.json").read_text("utf-8"))
-        assert used - {"horelay.state."} <= set(d), (lang, sorted(used - set(d)))
+        assert used <= set(d), (lang, sorted(used - set(d)))
     assert "mountRelayStatus()" in (web / "panel" / "app.js").read_text("utf-8")
     node = shutil.which("node")
     if node:

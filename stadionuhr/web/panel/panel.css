@@ -250,6 +250,8 @@ label.check input { width: 26px; height: 26px; }
 .toast { position: fixed; left: 50%; bottom: calc(var(--tabbar) + 12px); transform: translateX(-50%); z-index: 100; max-width: 90vw;
   padding: 12px 20px; border-radius: var(--radius-button); background: var(--puck); color: var(--ice); box-shadow: var(--shadow-3); font-weight: 700; }
 :root[data-theme="dark"] .toast { background: var(--ice); color: var(--puck); }
+.toast { pointer-events: none; }           /* a toast never swallows a tap (it is only text) */
+.toast.mf-hint { bottom: auto; top: calc(var(--tabbar) + 8px); }     /* multi-field hint (#217): at the top, never over START / PAUSE */
 .toast-bad { background: var(--boards-yellow); color: var(--on-boards-yellow); }
 .scrim { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 2vmin 2vmin calc(2vmin + var(--osk-h)); background: var(--scrim); }
 .dialog { width: min(720px, 96vw); max-height: calc(96vh - var(--osk-h)); display: flex; flex-direction: column; background: var(--surface); border-radius: var(--radius-rink); box-shadow: var(--shadow-3); overflow: hidden; }
@@ -2953,3 +2955,72 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 }
 .gk-sheet .dialog-body { display: grid; gap: var(--tap-gap); }
 .gk-list:empty { display: none; }
+
+/* several fields (issue #217): "Anzahl Felder" and one row per field in the HockeyOnline sheet (ho-fields-card.js); game-event
+   keys greyed while the match report keeps the events (multifield.js) */
+.hof-count-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.hof-count-label { font-weight: 700; }
+.hof-counts { display: flex; gap: var(--tap-gap); }
+.hof-count { min-width: 64px; min-height: 56px; font-weight: 800; }
+.hof-hint { margin: 0; }
+.hof-rows { display: grid; gap: var(--tap-gap); }
+.hof-block { display: grid; gap: 6px; }
+.hof-row { display: grid; grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr) auto; grid-template-areas: "name conn act" "name meta act";
+  column-gap: 12px; row-gap: 2px; align-items: center; min-height: 64px; padding: 6px 10px; border-radius: 12px; background: color-mix(in srgb, var(--ink-muted) 14%, transparent); }
+.hof-name { grid-area: name; font-size: 1.15rem; }
+.hof-conn { grid-area: conn; display: flex; gap: 8px; align-items: center; min-width: 0; font-weight: 600; }
+.hof-conn > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hof-meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0; color: var(--ink-muted); }
+.hof-free { color: var(--ok, #1f9d55); font-weight: 700; }
+.hof-act { grid-area: act; min-width: 120px; min-height: 56px; }
+.hof-input { font: 700 1.6rem / 1 var(--font-mono, monospace); letter-spacing: 0.12em; text-transform: uppercase; min-height: 60px; }
+.hof-form .ho-code-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+.hof-msg { margin: 0; min-height: 1.2em; }
+.mf-key.mf-locked, .mf-key.mf-locked:disabled { opacity: 0.38; filter: grayscale(1); }
+/* the relay chip with several fields: "A ● B ● C ●", always visible (also at 800x480), a tap opens the HockeyOnline sheet */
+.horelay-status { cursor: pointer; }
+.horelay-fields { display: none; gap: 8px; align-items: center; }
+.horelay-multi .horelay-fields { display: inline-flex; }
+.horelay-status.horelay-multi > .ho-dot, .horelay-status.horelay-multi > .horelay-text, .horelay-status.horelay-multi > .horelay-short { display: none; }
+.horelay-f { display: inline-flex; gap: 4px; align-items: center; }
+.horelay-f .ho-dot { width: 12px; height: 12px; }
+.horelay-status.horelay-multi { max-width: none; min-width: 0; flex-shrink: 0; }
+/* Start tiles hint at scrolling: the tiles are a little lower, and start.js sets --tile-row so that the last whole row is followed by a clearly
+   cut-off next row (about 40 percent of a tile). The row is never lower than the tallest tile's content (1fr), so nothing is cut inside a tile. */
+.start-body > .tile-grid-start { grid-auto-rows: minmax(var(--tile-row, 0px), 1fr); }
+.start-body > .tile-grid-start .tile { min-height: 0; }
+@media (min-height: 561px) {
+  .start-body > .tile-grid-start .tile { padding: clamp(10px, 1.5vh, 16px) clamp(12px, 2vh, 20px); gap: 4px; }
+  .start-body .tile-title { font-size: clamp(1.3rem, 3.8vh, 2rem); }
+  .start-body .tile-kicker { font-size: clamp(0.85rem, 2.1vh, 1rem); }
+  .start-body .tile-desc, .start-body .tile-sub { font-size: clamp(0.85rem, 2vh, 1rem); line-height: 1.2; }
+}
+/* the key that makes a variant the default of the Celtics tile (admin only); the current default is marked green */
+.tile-default.is-default { background: var(--start-green); color: var(--on-start-green); border-color: var(--on-start-green); }
+
+/* ---- Testmodus (#223): banner under the top bar on every screen, locked HUPE / START, the test page (admin-testmode.js) ---- */
+.app[data-testmode="true"]:not([data-bare="true"]):not([data-role="loading"]) { grid-template-rows: var(--tabbar) auto minmax(0, 1fr); }
+.app[data-testmode="true"][data-banner="true"]:not([data-bare="true"]):not([data-role="loading"]) { grid-template-rows: var(--tabbar) auto auto minmax(0, 1fr); }
+.app[data-bare="true"] .tm-banner, .app[data-role="loading"] .tm-banner { display: none; }
+/* a phone in portrait: the top bar row sizes to its content (two or three rows of controls), as in the phone rule above */
+@media (max-width: 700px) and (orientation: portrait) {
+  .app[data-testmode="true"]:not([data-bare="true"]):not([data-role="loading"]) { grid-template-rows: auto auto minmax(0, 1fr); }
+  .app[data-testmode="true"][data-banner="true"]:not([data-bare="true"]):not([data-role="loading"]) { grid-template-rows: auto auto auto minmax(0, 1fr); }
+}
+.tm-banner { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 4px 16px; background: var(--boards-yellow); color: var(--on-boards-yellow); font-weight: 800; text-align: center; }
+.tm-locked, .tm-locked:disabled { opacity: 0.38; filter: grayscale(1); }
+.page-testmode .tm-stop-row { display: flex; align-items: center; gap: var(--gap); margin-bottom: var(--gap); }
+.page-testmode .tm-stop { flex: 0 0 auto; min-width: 220px; min-height: 72px; font-size: 1.4rem; }
+.page-testmode .tm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--gap); }
+.page-testmode .tm-group { display: grid; gap: 8px; align-content: start; }
+.page-testmode .tm-score { display: grid; gap: 8px; }
+.page-testmode .tm-time, .page-testmode .tm-hex { font-family: "DejaVu Sans Mono", ui-monospace, monospace; }
+.page-testmode .tm-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.page-testmode .tm-entry { display: grid; gap: 2px; padding: 8px 10px; border-radius: var(--radius-button); background: var(--surface-sunk); }
+.page-testmode .tm-entry-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.page-testmode .tm-entry-state { margin-left: auto; font-weight: 800; color: var(--ok); }
+.page-testmode .tm-entry-hex, .page-testmode .tm-entry-decoded, .page-testmode .tm-entry-error { overflow-wrap: anywhere; word-break: break-word; }   /* telegrams joined with " | ", horn "66 03 (x240)" */
+.page-testmode .tm-entry-hex { word-break: break-all; }
+.page-testmode .tm-bad { background: var(--boards-yellow); color: var(--on-boards-yellow); }
+.page-testmode .tm-bad .tm-entry-state { color: inherit; }
+.page-testmode .tm-entry-error { font-weight: 700; }

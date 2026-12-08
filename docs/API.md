@@ -306,6 +306,27 @@ While paired it sends the P1 journal's period start and end entries (with the jo
 | POST | `/api/ho/relay/unpair` | operator login (403 for an API token), same origin | "Stadionuhr trennen": the status plus `end_confirmed` / `end_pending` (offline: sent once reachable); a link the relay never answered, or one parked as `wrong_link`, is dropped locally (both false) |
 | GET | `/api/ho/relay/status` | operator | `state` (unpaired, connecting, online, offline, ending, ended, wrong_link: three welcomes named another link, no more connects until paired again or unpaired; the token stays), `pending` (entries not delivered yet), scorekeeper online, mode, clock sync, entries with their state. Never the token |
 
+#### Multi-field mode (stadionuhr/horelay/fields.py, issue #217)
+
+One StadionUhr can feed up to three hockey-online scoresheets at once, one link per field (A, B, C). Field A is the link
+above: `/api/ho/relay/*`, the device offers and config section `ho_relay` all mean field A, so with one field (the default,
+`ho_fields` missing in config.json) nothing changes. Fields B and C have sections `ho_relay_b` and `ho_relay_c` (backup
+secrets) and outboxes of their own. Every paired field gets every period start and end, each with ids of its own.
+
+While more than one field is paired, `/api/state` shows `multi_field: {"on": true, "count": n}`: the game-event keys
+(goals, penalties, timeouts, the Verlauf, goalkeepers, shootout) answer 409 `{"code": "multi_field", "message": "Bei
+mehreren Feldern am Spielbericht erfassen"}` (also the remote commands), the board shows only the time (score, period and
+penalties dark), and only period start and end go to hockey-online. The gate turns on at once and off only while the clock
+is stopped. With more than one field set up, "Neues Spiel" opens no relay epoch (each scoresheet opens its next game) and
+the device offers stay off (offers are field A only). `count` is the number of fields set up.
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/ho/fields` | operator | `{count, max, multi, fields: [{field, paired, state, since, peer_mode, open_entries, free}]}` for the fields set up (and any field whose link is still ending). Never a token |
+| POST | `/api/ho/fields/count` | operator login (403 for an API token), same origin | `{count}` (1 to 3), "Anzahl Felder"; answers the fields status. 409 `clock_running` (only with the clock stopped), 409 `offer_link` (field A holds, takes or is offered a link of a device offer), 422 `bad_count`/`bad_body`. Fields that fall away are unpaired |
+| POST | `/api/ho/fields/{A,B,C}/pair` | operator login (403 for an API token), same origin | `{code}` as `/api/ho/relay/pair`, for that field; answers the field's link status. 409 `field_off` (field not set up), 409 `link_in_use` (another field holds that link), 404 `bad_field` |
+| POST | `/api/ho/fields/{A,B,C}/unpair` | operator login (403 for an API token), same origin | as `/api/ho/relay/unpair`, for that field |
+
 ### hockey-online device enrollment (stadionuhr/horelay/device.py, issue #194)
 
 The StadionUhr enrolled once as a hockey-online device (hockey-online tk-relay-protocol section 9.3, D151): the one-time
@@ -372,6 +393,35 @@ the screensaver gives way and the display is switched on), `"failed"` after a po
 `shutdown_action` says which of the two it is: `"poweroff"`, `"restart"`, or `null` when there was none.
 `POST /api/system/update/install` answers 409 `shutting_down` while a shutdown or restart runs.
 
+### Test mode (issue #223, stadionuhr/testmode.py, stadionuhr/api_testmode.py)
+
+On-site troubleshooting without a measuring adapter: while the test mode is on, the device sends nothing by itself (idle
+clock, clock, score and penalty telegrams, automatic, shift and period-end horns, held horn, Gott-Modus rhythms, line test,
+raw, score and saved-command sends, effects). The only serial writes are the explicit sends below. The state is kept in
+`config.json` (key `test_mode`: `active`, `line`, `baud`, `parity`, `since`), so a restart in test mode stays silent until a
+test send. It is state of this device, not configuration: a backup leaves it out, and a restore keeps the device's own value
+(see "Backup and restore"). Refusals are `{"detail": {"code", "message"}}`.
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/test` | admin | `{active, since, line, baud, parity, bauds, parities, lines, repeating, log}`: `line` `"XP"` or `"XD"`, `bauds` `[1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200]`, `parities` `["N", "E", "O"]`, `lines` the lines that are set up, `log` the last 50 sends, newest first |
+| POST | `/api/test/enter` | admin, same origin | `{}`: test mode on (line XP, the configured baud and parity), a running line test, rhythm or effect ends, every horn ends (held horn leases, the manual horn: a long blast already on the wire is cut within 50 ms) and a write already on a line finishes (at most 2 s): once it answered, not one more byte reaches a line. 409 `clock_running` while the game clock runs. Answers the state |
+| POST | `/api/test/leave` | admin, same origin | `{"confirm": true}` (400 `confirm` without it): a repeat ends, every line gets its configured baud and parity back (the values it had at enter), TX on, the board gets the current state again. Answers the state. 409 `restore_failed` (`"Leitungseinstellungen konnten nicht zurückgesetzt werden. Testmodus bleibt an."`) when a port refuses its settings: the test mode stays on and nothing is sent by itself; leave again |
+| POST | `/api/test/settings` | admin, same origin | `{"line"?, "baud"?, "parity"?}`: the baud and parity apply to the chosen line only (the other line keeps its configured values). A repeat ends. 409 `test_mode_off`; 400 `bad_line` / `no_line` / `bad_baud` / `bad_parity` |
+| POST | `/api/test/send` | admin, same origin | `{"kind", ...}`, written on the chosen line with its test baud and parity; answers `{entry, state}`. Kinds: `pattern` (the line test telegram of that line: XP `62 3f 31 32 3f 31 30 31 3f 3f 20 03`, XD the pair `67 ...` + `68 ...`; `"repeat": true` repeats it every 2 s until `/api/test/stop`, another send, a settings change, leaving, or 5 minutes), `digits` `{"time": "MM:SS"}` (a time telegram with those four digits), `segments` (every digit 8 and every lamp: XP time and score, XD both penalty rows), `blank` (everything off: XP the T1 clear pair, XD both penalty telegrams empty), `score` `{"home": 0..99, "away": 0..99}` (period digit dark), `penalty` (the line test penalty pair), `hex` `{"hex": "..."}` (1 to 64 bytes), `horn` `{"confirm": true}` (one short `f` stream of 0.5 s, then nothing; 400 `confirm` without it). 409 `test_mode_off`; 400 `bad_kind` / `bad_time` / `bad_score` / `bad_hex` / `bad_repeat`. A serial error is an entry with `ok` false and HTTP 200 |
+| POST | `/api/test/stop` | admin, same origin | ends a repeat, sends nothing. Answers the state |
+
+A log entry is `{t, kind, line, baud, parity, hex, decoded, ok, error}` (`t` ISO time in UTC; a send of several telegrams
+joins `hex` and `decoded` with ` | `; a horn stream reads `66 03 (xN)`). A repeat adds an entry only when it fails (and
+then ends).
+
+While the test mode is on, `GET /api/state` (and the WebSocket state) carries `test_mode: {"active": true}`, and the normal
+sending routes answer 409 `{"code": "test_mode", "message": "Testmodus aktiv: senden nur auf der Testseite"}`:
+`/api/horn`, `/api/horn/hold` (a press; a release still works), `/api/send/raw`, `/api/send/score`, `/api/board/clear`,
+`/api/effects/play`, `/api/commands/{id}/send`, `/api/god/rhythm/play`, `/api/system/line-test/start`. A held horn press
+over the WebSocket ends with `{"type": "horn_hold_ended", "reason": "test_mode"}`. Game actions (clock, goals, remote
+commands) still change the game; the board only gets them after leaving.
+
 ### Saved game (Start page "Spiel fortsetzen", resume game)
 
 | Method | Path | Role | Notes |
@@ -411,7 +461,10 @@ at most 5, a `#rrggbb` colour, a crest id or null, boolean flags, a number for `
 entries), and `config.json` against the same limits as the routes that write it (`/api/config`, custom modes, teams,
 and the secret records): an unknown section, a value out of range or a `default_preset` that names no mode is 422. A failed
 check is 422 `bad_backup` (413 `too_large`) and nothing is touched. A `config.json` from before 2026-11-23 may still carry
-`tx_on_start`: it is accepted and ignored (TX is always on, there is no switch and no confirmation). Then the game clock is held stopped until the restore is done (`POST /api/clock/start`,
+`tx_on_start`: it is accepted and ignored (TX is always on, there is no switch and no confirmation). The test mode
+(`test_mode`, issue #223) is state of this device: a backup leaves it out, a bundle that still has it is checked against
+its shape and ignored, and the restore keeps the device's own value (a device in test mode stays in it, also after a
+restart). Then the game clock is held stopped until the restore is done (`POST /api/clock/start`,
 `/api/clock/toggle` and the remote start command answer 409), the current state is saved automatically to
 `<data>/backups/config-<UTC>.zip` (with secrets, it stays on the Pi; the newest 10 are kept) and the sections are
 applied through their owners: missing audio files are added (new ids, the board is rewired to them; existing sounds are

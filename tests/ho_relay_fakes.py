@@ -133,6 +133,9 @@ class Room:
     ended: set = field(default_factory=set)           # periods the auto host saw ended
     version: int = 1                                  # the protocol of the Pi's current socket (its welcome's v)
     violations: list = field(default_factory=list)    # spec violations of the relay itself (a frame to the Pi over 4 KB)
+    refuse_anchors: int = 0                           # the next anchors are answered anchor-time (a bad offset estimate)
+    game: int = 0                                     # the host's game: hockey-online's next game by its modes
+    games: dict = field(default_factory=dict)         # (epoch, seq) -> the host game the entry was stored in
 
 
 class FakeRelay:
@@ -146,6 +149,7 @@ class FakeRelay:
         self.v2 = False                        # the relay selects tk.v2 when offered (TK_RELAY_V2 "on"), else tk.v1
         self.refuse_ws = False                 # offline: the WebSocket server answers 503
         self.refuse_status: int | None = None  # the handshake is refused with this HTTP status (401 of a proxy)
+        self.refuse_links: set = set()         # these links are offline (their handshake answers 503), the others not
         self.loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self.loop.run_forever, name="fake-relay", daemon=True)
         self._thread.start()
@@ -217,6 +221,20 @@ class FakeRelay:
         """Another socket with the same token took over: the old one is closed with 4001."""
         self.drop_pi(link_id, 4001)
 
+    def offline(self, link_id: str, on: bool = True):
+        """One link loses the network: its socket drops and reconnects are refused (503) until ``offline(.., False)``."""
+        if on:
+            self.refuse_links.add(link_id)
+            self.drop_pi(link_id)
+        else:
+            self.refuse_links.discard(link_id)
+
+    def gone(self, link_id: str):
+        """The relay no longer knows the link (retention): the socket drops and the next connect gets 4404."""
+        r = self.rooms.pop(link_id)
+        if r.pi_socket is not None:
+            self._call(r.pi_socket.close(1011))
+
     def drop_pi(self, link_id: str | None = None, code: int = 1011):
         """The link drops (abnormal close): the pi must reconnect with backoff."""
         r = self.room(link_id)
@@ -233,6 +251,11 @@ class FakeRelay:
     def stored(self, link_id: str | None = None) -> list[dict]:
         r = self.room(link_id)
         return [dict(v, epoch=k[0], seq=k[1]) for k, v in sorted(r.entries.items())]
+
+    def stored_games(self, link_id: str | None = None) -> list[tuple[int, int, int, str, str]]:
+        """(host game, epoch, seq, type, id) of every stored entry, in store order."""
+        r = self.room(link_id)
+        return [(r.games.get(k, 0), k[0], k[1], v["type"], v["id"]) for k, v in sorted(r.entries.items())]
 
     # ---- HTTP redeem ------------------------------------------------------------------------------------------------
     def _http_handler(self):
@@ -303,6 +326,8 @@ class FakeRelay:
             m = WS_PATH.match(request.path)
             if not m:
                 return conn.respond(HTTPStatus.NOT_FOUND, "not-found\n")
+            if m.group(1) in self.refuse_links:
+                return conn.respond(HTTPStatus.SERVICE_UNAVAILABLE, "x\n")
             if not LINK_ID.match(m.group(1)):
                 return Response(400, "Bad Request", Headers({"Content-Type": "application/json"}), b'{"error":"bad-link"}')
             if request.headers.get("Origin") is not None:
@@ -447,6 +472,7 @@ class FakeRelay:
         at = self.now_ms()                                                                    # 12
         room.entries[(e["epoch"], e["seq"])] = {"id": e["id"], "type": e["type"], "body": e["body"], "at": at,
                                                 "status": None, "code": None}
+        room.games[(e["epoch"], e["seq"])] = room.game
         room.epoch, room.last_seq = e["epoch"], e["seq"]
         if not room.mute_acks:
             await ack(e["epoch"], e["seq"], at)
@@ -464,6 +490,10 @@ class FakeRelay:
 
     async def _anchor(self, room: Room, a: dict):
         now = self.now_ms()
+        if room.refuse_anchors > 0:
+            room.refuse_anchors -= 1
+            return await self._send_pi(room, {"t": "nack", "id": None, "seq": None, "code": "anchor-time",
+                                              "rev": a["rev"]})
         if a["atServerMs"] > now or a["atServerMs"] < now - 2000:
             return await self._send_pi(room, {"t": "nack", "id": None, "seq": None, "code": "anchor-time",
                                               "rev": a["rev"]})
@@ -488,6 +518,8 @@ class FakeRelay:
         raise KeyError("unknown-entry")
 
     async def _mode(self, room: Room, mode: str):
+        if (room.mode == "final" and mode != "final") or (room.mode == "live" and mode in ("preparation", "pregame")):
+            room.game += 1                       # hockey-online never leaves final nor goes back from live: a new game
         room.mode = mode
         room.final = mode == "final"             # reopening a Final clears it
         await self._send_pi(room, {"t": "mode", "mode": mode})

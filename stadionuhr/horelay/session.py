@@ -77,8 +77,12 @@ class Session:
     def __init__(self, conn: Any, outbox: Outbox, estimator: OffsetEstimator, *, anchor: Callable[[], AnchorState | None],
                  last_stop: Callable[[], int | None], status: Callable[..., None], ending: Callable[[], bool],
                  ping_first_s: float = 1.0, ping_every_s: float = 30.0, ack_timeout_s: float = 10.0,
-                 mono: Callable[[], float] = time.monotonic, pacer: Pacer | None = None, link_id: str | None = None):
+                 mono: Callable[[], float] = time.monotonic, pacer: Pacer | None = None, link_id: str | None = None,
+                 multi: Callable[[], bool] = lambda: False, host_mode: Callable[[object], bool] | None = None):
         self.conn, self.outbox, self.est = conn, outbox, estimator
+        self._multi = multi                 # more than one field paired: only period start and end go out (spec 2.1a)
+        # the host's mode to the outbox (HoRelay: with the journal's current Pi game, under the scoreboard lock)
+        self._host_mode = host_mode or (lambda mode: outbox.on_host_mode(mode, multi()))
         self._anchor, self._last_stop, self._status, self._ending = anchor, last_stop, status, ending
         self.ping_first_s, self.ping_every_s, self.ack_timeout_s = ping_first_s, ping_every_s, ack_timeout_s
         self.mono, self.link_id = mono, link_id
@@ -178,14 +182,28 @@ class Session:
         await self._send(p.anchor_frame(rev, a.running, a.gs_at(mono), at_server, self._last_stop()))
 
     async def _send_entries(self) -> None:
+        if self._multi() and any(e["type"] not in p.V1_TYPES for e in self.outbox.queued()):
+            # more than one field: nothing but period start and end ever goes out; one that slipped in (the gate turned
+            # on while it was taken) is refused here, so it takes no place in the seq stream
+            self.outbox.refuse_types(p.V2_TYPES, "multi-field")
         for e in self.outbox.queued():
             if len(self.inflight) >= WINDOW:
                 return
             if e["id"] in self.inflight or (p.entry_version(e["type"]) > self.version and not e.get("pin")):
                 continue                    # the outbox holds v2 entries on a v1 session; only a pinned one (maybe
                                             # stored before the link dropped) is sent: the relay acks it as a duplicate
-            self.inflight[e["id"]] = self.mono()
-            await self._send(p.entry_frame(e["id"], e["epoch"], e["seq"], e["type"], e["body"]))
+            await self._send_entry(e["id"])
+
+    async def _send_entry(self, entry_id: str) -> None:
+        """One entry as the outbox holds it right now: the list above is a snapshot, and while this coroutine waited for
+        the pacer or the socket the receiver may have handled a ``mode`` (the next game refuses the old one) or a nack."""
+        await self.pacer.take()
+        async with self._send_lock:
+            e = self.outbox.entry(entry_id)
+            if e is None or e["state"] != "queued" or (self._multi() and e["type"] not in p.V1_TYPES):
+                return
+            self.inflight[entry_id] = self.mono()
+            await self.conn.send(p.entry_frame(e["id"], e["epoch"], e["seq"], e["type"], e["body"]))
 
     async def _pinger(self) -> None:
         """5 pings 1 s apart after the welcome, then one every 30 s; at once when the anchor needs a new estimate."""
@@ -277,8 +295,8 @@ class Session:
             self._welcome_evt.set()
             self.inflight.clear()
             self._status(welcome=True, peer=m["peer"], mode=m["mode"], server_now=m["serverNow"])
-            if m["mode"] not in (None, "final") and self.outbox.requeue_final():
-                self.inflight.clear()          # reopened while the Pi was offline: what was refused as Final goes again
+            if self._host_mode(m["mode"]):
+                self.inflight.clear()          # the next game while the Pi was offline: sent anew
         elif t == "peer":
             self._status(peer=m["connected"])
         elif t == "ack":
@@ -315,8 +333,8 @@ class Session:
                 asyncio.ensure_future(self._send(p.dumps({"t": "pull", "epoch": m["epoch"], "fromSeq": last + 1})))
         elif t == "mode":
             self._status(mode=m["mode"])
-            if m["mode"] != "final" and self.outbox.requeue_final():
-                self.inflight.clear()          # a reopened game takes what it refused as Final
+            if self._host_mode(m["mode"]):
+                self.inflight.clear()          # the next game: the old one's entries never go again, a new epoch
         elif t == "pong":
             self.est.add(m["c"], m["s"], self.mono() * 1000)
             b = self.est.best

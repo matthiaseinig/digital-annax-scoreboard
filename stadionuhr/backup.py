@@ -12,7 +12,8 @@ level, stoppage delay, volume), ``music-sync.json`` (the ids the music sync made
 Secret sections of config.json are exactly the top-level sections listed in ``SECRET_TOP`` (the admin PIN hash, the
 API token hashes, paired devices with their token hashes, the password of the hall light's Shelly relay, the hash of its
 webhook secret, the private Eisplan feed address, the hockeydata API key ``hd_key`` (an older bundle's ``hockeydata_key``
-is restored as ``hd_key``), the hockey-online relay link with its pi token (``ho_relay``, stadionuhr/horelay), the
+is restored as ``hd_key``), the hockey-online relay link with its pi token (``ho_relay``, stadionuhr/horelay; in
+multi-field mode also the links of fields B and C, ``ho_relay_b`` and ``ho_relay_c``, stadionuhr/horelay/fields.py), the
 hockey-online device enrollment with its device token (``ho_device``, stadionuhr/horelay/device.py), the record of the
 offers that belongs to that link (``ho_offer``, stadionuhr/horelay/offer.py: the link id an offer made and the games not to
 offer again; it moves with ``ho_relay``), and names
@@ -81,11 +82,14 @@ MAX_AUTO_BACKUPS = 10
 AUDIO_EXT = ("mp3", "ogg", "wav", "m4a", "flac")
 # the only secret sections of config.json (an allowlist: never guessed from field names or values)
 SECRET_TOP = frozenset({"pin", "api_tokens", "devices", "override", "eismeister_link", "override_code", "override_pin", "hd_key",
-                        "hockeydata_key", "shelly_pass", "shelly_hook", "eisplan", "ho_relay",
+                        "hockeydata_key", "shelly_pass", "shelly_hook", "eisplan", "ho_relay", "ho_relay_b", "ho_relay_c",
                         "ho_device", "ho_offer"})
 SHELLY_SECRET = "shelly_pass"     # the hall light relay's password (lights/shelly.py SECRET_KEY)
 # not secret, but security relevant (the host of the pairing link): applied only by a restore from the admin area
 SESSION_TOP = frozenset({"public_url"})
+# state of this device, not configuration: never exported; a bundle that still has it (older backups) is checked and
+# ignored, and a restore keeps the device's current value (the test mode, issue #223, stadionuhr/testmode.py)
+DEVICE_TOP = frozenset({"test_mode"})
 JSON_MEMBERS = ("config.json", "soundboard.json", "sound-settings.json", "music-sync.json", "lights-settings.json", "lights-owned.json",
                 "teams.json", "sounds/index.json")
 # always used with fullmatch: ``$`` alone would accept a trailing newline ("crests/<id>.png\n" skips the image check)
@@ -163,7 +167,7 @@ class Backup:
     def sections(self, secrets: bool) -> dict[str, bytes]:
         """The JSON and image members of the current state (no audio)."""
         out: dict[str, bytes] = {}
-        cfg = self.config.snapshot()
+        cfg = {k: v for k, v in self.config.snapshot().items() if k not in DEVICE_TOP}
         out["config.json"] = _dumps(cfg if secrets else public_config(cfg))
         if self.sound is not None:
             out["soundboard.json"] = _dumps(self.ask("board"))
@@ -476,6 +480,9 @@ def _config_model():
         gen: str = Field(pattern=r"^[0-9a-f]{1,32}$")
         ending: StrictBool = None                                                  # type: ignore[assignment]
 
+    class HoFieldsRec(Strict):              # the field count of multi-field mode (stadionuhr/horelay/fields.py)
+        count: StrictInt = Field(ge=1, le=3)
+
     class HoDeviceRec(Strict):              # the hockey-online device enrollment (stadionuhr/horelay/device.py)
         device_id: str = Field(pattern=r"^[A-Za-z0-9_-]{22}$")
         token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
@@ -521,6 +528,15 @@ def _config_model():
         volume: StrictFloat | StrictInt = Field(None, ge=0, le=1, allow_inf_nan=False)   # type: ignore[assignment]  # numbers only, no "0.5"
         scene: str = Field(None, pattern=modememory.SCENE_PATTERN)                       # type: ignore[assignment]
 
+    from .testmode import BAUDS, LINES, PARITIES
+
+    class TestModeRec(Strict):              # older bundles only: checked, then ignored (DEVICE_TOP)
+        active: StrictBool
+        line: Literal[LINES] = None                                                # type: ignore[valid-type,assignment]
+        baud: Literal[BAUDS] = None                                                # type: ignore[valid-type,assignment]
+        parity: Literal[PARITIES] = None                                           # type: ignore[valid-type,assignment]
+        since: str | None = Field(None, max_length=40)
+
     class RestoreConfig(Strict):
         language: Literal["de", "en"] = None                                       # type: ignore[assignment]
         default_preset: Annotated[str, Field(min_length=1, max_length=64)] = None  # type: ignore[assignment]
@@ -543,6 +559,9 @@ def _config_model():
         shelly_hook: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] = None   # type: ignore[assignment]  # its webhook (hash)
         eisplan: EisplanRec = None                                                 # type: ignore[assignment]
         ho_relay: HoRelayRec = None                                                # type: ignore[assignment]
+        ho_relay_b: HoRelayRec = None                                              # type: ignore[assignment]  # field B
+        ho_relay_c: HoRelayRec = None                                              # type: ignore[assignment]  # field C
+        ho_fields: HoFieldsRec = None                                              # type: ignore[assignment]
         ho_device: HoDeviceRec = None                                              # type: ignore[assignment]
         ho_offer: HoOfferRec = None                                                # type: ignore[assignment]
         mode_memory: Annotated[dict[Annotated[str, Field(pattern=modememory.KEY_PATTERN)], ModeMemoryRec],
@@ -550,6 +569,7 @@ def _config_model():
         ho_venue: HoVenueRec = None                                                # type: ignore[assignment]
         hd_key: Annotated[str, Field(pattern=hdkey.KEY_RE)] = None                 # type: ignore[assignment]  # hdkey.py
         hockeydata_key: Annotated[str, Field(pattern=hdkey.KEY_RE)] = None   # type: ignore[assignment]  # old name of hd_key
+        test_mode: TestModeRec = None                                              # type: ignore[assignment]  # ignored
 
     return RestoreConfig
 
@@ -908,8 +928,9 @@ class Restorer:
         kept: list[str] = []
 
         def merge(cur: dict) -> dict:
-            out = {k: v for k, v in new.items() if k not in keep and k != "tx_on_start"}   # older bundles: ignored
-            out.update({k: v for k, v in cur.items() if k in keep})
+            # older bundles: tx_on_start and test_mode are ignored; the device keeps its own test mode
+            out = {k: v for k, v in new.items() if k not in keep and k not in DEVICE_TOP and k != "tx_on_start"}
+            out.update({k: v for k, v in cur.items() if k in keep or k in DEVICE_TOP})
             out = migrate_hd_key(out)          # an older bundle's "hockeydata_key" lands as "hd_key"
             if out.get("custom_presets"):
                 out["custom_presets"] = normalized_custom_presets(new)

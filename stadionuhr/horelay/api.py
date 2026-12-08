@@ -18,6 +18,7 @@ Failures answer ``{"detail": {"code": "<code>", "message": "<German text>"}}`` l
 from __future__ import annotations
 
 import json
+from typing import Callable
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -37,30 +38,50 @@ def _bad_body() -> HTTPException:
     return _fail("bad_body", 'Erwartet wird JSON der Form {"code": "XXXX-XXXX"}', 422)
 
 
-async def _read_code(request: Request) -> str:
+async def read_json(request: Request, bad: Callable[[], HTTPException]) -> object:
+    """The JSON body (``Content-Type: application/json``, at most BODY_MAX bytes), read by hand so no refusal quotes
+    it; ``bad()`` is raised for anything else."""
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-        raise _bad_body()
+        raise bad()
     chunks, size = [], 0
     async for chunk in request.stream():
         size += len(chunk)
         if size > BODY_MAX:
-            raise _bad_body()
+            raise bad()
         chunks.append(chunk)
     try:
-        body = json.loads(b"".join(chunks))
+        return json.loads(b"".join(chunks))
     except (ValueError, RecursionError):
-        raise _bad_body() from None
+        raise bad() from None
+
+
+async def read_code(request: Request) -> str:
+    body = await read_json(request, _bad_body)
     if not isinstance(body, dict) or set(body) != {"code"} or not isinstance(body["code"], str):
         raise _bad_body()
     return body["code"]
 
 
-def install(app: FastAPI, relay: HoRelay, auth: Auth) -> None:
+
+def relay_error(e: RelayError) -> JSONResponse:
+    """A RelayError as the routes answer it: ``{"detail": {"code", "message"}}``, Retry-After when the relay asks."""
+    headers = {"Retry-After": str(int(e.retry_after))} if e.retry_after else None
+    return JSONResponse(status_code=e.status, content={"detail": {"code": e.code, "message": e.message}},
+                        headers=headers)
+
+
+def operator_login(auth: Auth) -> Callable[[Request], None]:
+    """The dependency of the routes that pair or unpair: the operator login, never an API token (403)."""
     def require_operator_login(request: Request) -> None:
         """The link is a credential of its own (the token is stored): an API token may read the status but not pair
         or unpair. Calls ``auth.require_operator`` directly, like ``Auth.require_admin_session``."""
         if auth.require_operator(request).token_id is not None:
             raise HTTPException(403, "needs the operator login, not an API token")
+    return require_operator_login
+
+
+def install(app: FastAPI, relay: HoRelay, auth: Auth) -> None:
+    require_operator_login = operator_login(auth)
 
     @app.get("/api/ho/relay/status", dependencies=[Depends(auth.require_operator)])
     def status():
@@ -68,13 +89,11 @@ def install(app: FastAPI, relay: HoRelay, auth: Auth) -> None:
 
     @app.post("/api/ho/relay/pair", dependencies=[Depends(auth.require_same_origin), Depends(require_operator_login)])
     async def pair(request: Request):
-        code = await _read_code(request)
+        code = await read_code(request)
         try:
             return await run_in_threadpool(relay.pair, code)
         except RelayError as e:
-            headers = {"Retry-After": str(int(e.retry_after))} if e.retry_after else None
-            return JSONResponse(status_code=e.status, content={"detail": {"code": e.code, "message": e.message}},
-                                headers=headers)
+            return relay_error(e)
 
     @app.post("/api/ho/relay/unpair", dependencies=[Depends(auth.require_same_origin), Depends(require_operator_login)])
     async def unpair():

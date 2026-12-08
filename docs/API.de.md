@@ -305,6 +305,29 @@ Solange sie gekoppelt ist, sendet sie die Einträge für Drittelbeginn und -ende
 | POST | `/api/ho/relay/unpair` | Operator-Login (403 für einen API-Token), gleiche Origin | "Stadionuhr trennen": der Status plus `end_confirmed` / `end_pending` (offline: gesendet, sobald erreichbar); eine Verbindung, die das Relay nie beantwortet hat, oder eine als `wrong_link` geparkte, wird lokal verworfen (beide false) |
 | GET | `/api/ho/relay/status` | operator | `state` (unpaired, connecting, online, offline, ending, ended, wrong_link: drei Begrüßungen nannten eine andere Verbindung, keine Verbindungsversuche mehr, bis erneut gekoppelt oder entkoppelt wird; der Token bleibt), `pending` (noch nicht zugestellte Einträge), Zeitnehmer online, Modus, Uhr-Sync, Einträge mit ihrem Status. Nie der Token |
 
+#### Mehrfeld-Betrieb (stadionuhr/horelay/fields.py, Issue #217)
+
+Eine StadionUhr kann bis zu drei hockey-online-Spielberichte gleichzeitig beliefern, eine Verbindung pro Feld (A, B, C).
+Feld A ist die Verbindung oben: `/api/ho/relay/*`, die Geräte-Angebote und der config-Abschnitt `ho_relay` meinen Feld A,
+mit einem Feld (Standard, `ho_fields` fehlt in config.json) ändert sich also nichts. Die Felder B und C haben die
+Abschnitte `ho_relay_b` und `ho_relay_c` (Backup-Geheimnisse) und eigene Outboxen. Jedes gekoppelte Feld bekommt jeden
+Drittelbeginn und jedes Drittelende, jeweils mit eigenen Ids.
+
+Solange mehr als ein Feld gekoppelt ist, zeigt `/api/state` `multi_field: {"on": true, "count": n}`: die Spielereignis-
+Tasten (Tore, Strafen, Auszeiten, Verlauf, Torhüter, Penaltyschießen) antworten 409 `{"code": "multi_field", "message":
+"Bei mehreren Feldern am Spielbericht erfassen"}` (auch die Fernbedienungs-Befehle), die Tafel zeigt nur die Zeit
+(Spielstand, Drittel und Strafen dunkel), und nur Drittelbeginn und -ende gehen an hockey-online. Die Sperre geht sofort
+an und nur bei gestoppter Uhr wieder aus. Mit mehr als einem eingestellten Feld öffnet "Neues Spiel" keine Relay-Epoche
+(jeder Spielbericht öffnet sein nächstes Spiel selbst) und die Geräte-Angebote bleiben aus (Angebote nur für Feld A).
+`count` ist die Anzahl eingestellter Felder.
+
+| Methode | Pfad | Rolle | Hinweise |
+|---|---|---|---|
+| GET | `/api/ho/fields` | operator | `{count, max, multi, fields: [{field, paired, state, since, peer_mode, open_entries, free}]}` für die eingestellten Felder (und jedes Feld, dessen Verbindung noch endet). Nie ein Token |
+| POST | `/api/ho/fields/count` | Operator-Login (403 für einen API-Token), gleiche Origin | `{count}` (1 bis 3), "Anzahl Felder"; antwortet mit dem Felder-Status. 409 `clock_running` (nur bei gestoppter Uhr), 409 `offer_link` (Feld A hat, übernimmt oder bietet eine Verbindung eines Geräte-Angebots), 422 `bad_count`/`bad_body`. Wegfallende Felder werden entkoppelt |
+| POST | `/api/ho/fields/{A,B,C}/pair` | Operator-Login (403 für einen API-Token), gleiche Origin | `{code}` wie `/api/ho/relay/pair`, für dieses Feld; antwortet mit dem Verbindungsstatus des Felds. 409 `field_off` (Feld nicht eingestellt), 409 `link_in_use` (ein anderes Feld hat diese Verbindung), 404 `bad_field` |
+| POST | `/api/ho/fields/{A,B,C}/unpair` | Operator-Login (403 für einen API-Token), gleiche Origin | wie `/api/ho/relay/unpair`, für dieses Feld |
+
 ### hockey-online-Geräteanmeldung (stadionuhr/horelay/device.py, Issue #194)
 
 Die StadionUhr wird einmal als hockey-online-Gerät angemeldet (hockey-online tk-relay-protocol Abschnitt 9.3, D151): Der
@@ -370,6 +393,36 @@ der Bildschirmschoner weicht und das Display wird eingeschaltet), `"failed"` nac
 `shutdown_action` sagt, was davon es ist: `"poweroff"`, `"restart"` oder `null`, wenn es keines gab.
 `POST /api/system/update/install` antwortet 409 `shutting_down`, solange ein Herunterfahren oder Neustart läuft.
 
+### Testmodus (Issue #223, stadionuhr/testmode.py, stadionuhr/api_testmode.py)
+
+Fehlersuche vor Ort ohne Messadapter: Solange der Testmodus an ist, sendet das Gerät nichts von selbst (Ruheuhr, Uhr-,
+Stand- und Strafen-Telegramme, automatische, Wechsel- und Drittelende-Hupen, gehaltene Hupe, Gott-Modus-Rhythmen,
+Leitungstest, Roh-, Stand- und gespeicherte Befehle, Effekte). Die einzigen Schreibvorgänge auf der seriellen Leitung sind
+die ausdrücklichen Sendungen unten. Der Zustand steht in `config.json` (Schlüssel `test_mode`: `active`, `line`, `baud`,
+`parity`, `since`), ein Neustart im Testmodus bleibt also still bis zu einer Testsendung. Er ist Zustand dieses Geräts,
+keine Konfiguration: eine Sicherung lässt ihn weg, und eine Wiederherstellung behält den Wert des Geräts (siehe "Sicherung
+und Wiederherstellung"). Ablehnungen sind `{"detail": {"code", "message"}}`.
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/test` | admin | `{active, since, line, baud, parity, bauds, parities, lines, repeating, log}`: `line` `"XP"` oder `"XD"`, `bauds` `[1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200]`, `parities` `["N", "E", "O"]`, `lines` die eingerichteten Leitungen, `log` die letzten 50 Sendungen, neueste zuerst |
+| POST | `/api/test/enter` | admin, gleiche Origin | `{}`: Testmodus an (Leitung XP, die eingestellte Baudrate und Parität), ein laufender Leitungstest, Rhythmus oder Effekt endet, jede Hupe endet (gehaltene Hupe, manuelle Hupe: ein langer Ton, der schon auf der Leitung ist, wird binnen 50 ms abgebrochen) und ein Schreibvorgang, der schon läuft, wird fertig (höchstens 2 s): sobald die Antwort da ist, erreicht kein Byte mehr eine Leitung. 409 `clock_running`, solange die Spieluhr läuft. Antwortet mit dem Zustand |
+| POST | `/api/test/leave` | admin, gleiche Origin | `{"confirm": true}` (400 `confirm` ohne): eine Wiederholung endet, jede Leitung bekommt ihre eingestellte Baudrate und Parität zurück (die Werte beim Start des Testmodus), TX an, die Tafel bekommt den aktuellen Stand wieder. Antwortet mit dem Zustand. 409 `restore_failed` (`"Leitungseinstellungen konnten nicht zurückgesetzt werden. Testmodus bleibt an."`), wenn ein Port seine Einstellungen ablehnt: der Testmodus bleibt an, nichts wird von selbst gesendet; erneut verlassen |
+| POST | `/api/test/settings` | admin, gleiche Origin | `{"line"?, "baud"?, "parity"?}`: Baudrate und Parität gelten nur für die gewählte Leitung (die andere behält ihre eingestellten Werte). Eine Wiederholung endet. 409 `test_mode_off`; 400 `bad_line` / `no_line` / `bad_baud` / `bad_parity` |
+| POST | `/api/test/send` | admin, gleiche Origin | `{"kind", ...}`, geschrieben auf die gewählte Leitung mit ihrer Test-Baudrate und -Parität; antwortet `{entry, state}`. Arten: `pattern` (das Leitungstest-Telegramm dieser Leitung: XP `62 3f 31 32 3f 31 30 31 3f 3f 20 03`, XD das Paar `67 ...` + `68 ...`; `"repeat": true` wiederholt es alle 2 s bis `/api/test/stop`, eine andere Sendung, eine Änderung der Einstellungen, das Verlassen oder 5 Minuten), `digits` `{"time": "MM:SS"}` (ein Zeit-Telegramm mit diesen vier Ziffern), `segments` (jede Ziffer 8 und jede Lampe: XP Zeit und Stand, XD beide Strafenzeilen), `blank` (alles aus: XP das T1-Löschpaar, XD beide Strafen-Telegramme leer), `score` `{"home": 0..99, "away": 0..99}` (Drittelziffer dunkel), `penalty` (das Strafenpaar des Leitungstests), `hex` `{"hex": "..."}` (1 bis 64 Bytes), `horn` `{"confirm": true}` (ein kurzer `f`-Strom von 0,5 s, dann nichts; 400 `confirm` ohne). 409 `test_mode_off`; 400 `bad_kind` / `bad_time` / `bad_score` / `bad_hex` / `bad_repeat`. Ein serieller Fehler ist ein Eintrag mit `ok` false und HTTP 200 |
+| POST | `/api/test/stop` | admin, gleiche Origin | beendet eine Wiederholung, sendet nichts. Antwortet mit dem Zustand |
+
+Ein Log-Eintrag ist `{t, kind, line, baud, parity, hex, decoded, ok, error}` (`t` ISO-Zeit in UTC; eine Sendung aus mehreren
+Telegrammen verbindet `hex` und `decoded` mit ` | `; ein Hupen-Strom steht als `66 03 (xN)`). Eine Wiederholung schreibt
+nur einen Eintrag, wenn sie fehlschlägt (und endet dann).
+
+Solange der Testmodus an ist, trägt `GET /api/state` (und der WebSocket-Zustand) `test_mode: {"active": true}`, und die
+normalen Senderouten antworten 409 `{"code": "test_mode", "message": "Testmodus aktiv: senden nur auf der Testseite"}`:
+`/api/horn`, `/api/horn/hold` (ein Drücken; Loslassen geht weiter), `/api/send/raw`, `/api/send/score`, `/api/board/clear`,
+`/api/effects/play`, `/api/commands/{id}/send`, `/api/god/rhythm/play`, `/api/system/line-test/start`. Ein Drücken der
+gehaltenen Hupe über den WebSocket endet mit `{"type": "horn_hold_ended", "reason": "test_mode"}`. Spielaktionen (Uhr, Tore,
+Fernbedienung) ändern das Spiel weiter; die Tafel bekommt sie erst nach dem Verlassen.
+
 ### Gespeichertes Spiel (Startseite "Spiel fortsetzen")
 
 | Method | Path | Role | Notes |
@@ -409,7 +462,10 @@ höchstens 5, einer `#rrggbb`-Farbe, einer Wappen-ID oder null, booleschen Flags
 Einträge) und `config.json` gegen dieselben Grenzen wie die Routen, die es schreiben (`/api/config`, eigene Modi, Teams
 und die Geheimnis-Einträge): ein unbekannter Abschnitt, ein Wert außerhalb des Bereichs oder ein `default_preset`, das keinen Modus benennt, ergibt 422. Eine fehlgeschlagene
 Prüfung ist 422 `bad_backup` (413 `too_large`), und nichts wird angefasst. Eine `config.json` von vor dem 2026-11-23 kann noch
-`tx_on_start` tragen: es wird akzeptiert und ignoriert (TX ist immer an, es gibt keinen Schalter und keine Bestätigung). Dann wird die Spieluhr angehalten, bis die Wiederherstellung fertig ist (`POST /api/clock/start`,
+`tx_on_start` tragen: es wird akzeptiert und ignoriert (TX ist immer an, es gibt keinen Schalter und keine Bestätigung). Der
+Testmodus (`test_mode`, Issue #223) ist Zustand dieses Geräts: eine Sicherung lässt ihn weg, ein Bundle, das ihn noch hat,
+wird auf seine Form geprüft und ignoriert, und die Wiederherstellung behält den Wert des Geräts (ein Gerät im Testmodus
+bleibt darin, auch nach einem Neustart). Dann wird die Spieluhr angehalten, bis die Wiederherstellung fertig ist (`POST /api/clock/start`,
 `/api/clock/toggle` und der Start-Befehl der Fernbedienung antworten 409), der aktuelle Stand wird automatisch nach
 `<data>/backups/config-<UTC>.zip` gesichert (mit Geheimnissen, er bleibt auf dem Pi; die neuesten 10 bleiben erhalten) und die Abschnitte werden
 über ihre Eigentümer angewendet: fehlende Audiodateien werden hinzugefügt (neue IDs, das Board wird darauf umverdrahtet; vorhandene Sounds

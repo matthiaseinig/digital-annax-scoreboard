@@ -50,13 +50,17 @@ TEXT = {
     "error": "Der Leitungstest ließ sich nicht starten.",
 }
 
+# Refusal and end reason while the test mode is on (issue #223, testmode.py). Kept apart from TEXT, whose codes the panel
+# translates (linetest.err.*): the panel shows the test mode banner instead.
+TEST_MODE_TEXT = "Testmodus aktiv: senden nur auf der Testseite"
+
 
 TRAINER_TEXT = "Der Leitungstest läuft. Erst am Panel beenden (Admin, System), dann den Modus starten."
 
 
 class LineTestRefused(Exception):
     def __init__(self, code: str):
-        super().__init__(TEXT.get(code, code))
+        super().__init__(TEST_MODE_TEXT if code == "test_mode" else TEXT.get(code, code))
         self.code = code
         self.status = 400 if code == "bad_line" else 409
 
@@ -87,6 +91,8 @@ class LineTest:
         e = self.engine
         if e.shutdown:
             return "shutdown"
+        if getattr(e, "test_mode_on", False):    # test mode (issue #223): only the test page sends
+            return "test_mode"
         if e.board.clock.running:
             return "clock_running"
         if e.game_on_board():
@@ -173,6 +179,8 @@ class LineTest:
             return "page_left"
         if e.shutdown:
             return "shutdown"
+        if getattr(e, "test_mode_on", False):
+            return "test_mode"
         if e.board.clock.running or e.game_on_board() or e.disco or e.god.active:   # Eisdisco, Freier Lauf, Gott-Modus: board use
             return "game"
         if e.board_mute:

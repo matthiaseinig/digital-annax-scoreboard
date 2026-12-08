@@ -12,6 +12,8 @@ import threading
 import time
 from typing import Callable
 
+from . import protocol
+
 log = logging.getLogger(__name__)
 
 FrameCallback = Callable[[bytes, float], None]
@@ -20,6 +22,8 @@ FrameCallback = Callable[[bytes, float], None]
 class Transport:
     tx_enabled: bool = False
     loops_back: bool = False   # the transport reports its own sent frames as received (mock)
+    baud: int = 9600           # serial settings of the line (8 data bits, 1 stop bit); only the test mode changes them
+    parity: str = "N"          # "N", "E" or "O"
 
     def __init__(self) -> None:
         self._callbacks: list[FrameCallback] = []
@@ -41,6 +45,19 @@ class Transport:
     def send(self, data: bytes) -> None:
         raise NotImplementedError
 
+    def serial_params(self) -> tuple[int, str]:
+        """(baud, parity) the line writes with now."""
+        return self.baud, self.parity
+
+    def pieces(self, frame: bytes) -> list[bytes]:
+        """How the TX queue writes ``frame`` onto this line: whole by default. A real port writes a long horn stream in
+        pieces (SerialTransport), so a closed gate cuts it between two of them."""
+        return [frame]
+
+    def set_serial_params(self, baud: int, parity: str) -> None:
+        """Change baud and parity (the test mode, issue #223). Lines without a port only note them."""
+        self.baud, self.parity = int(baud), parity
+
 
 class TxBlocked(PermissionError):
     """The line is held back ("Tafel nicht ansteuern", engine.board_mute): the telegram never reaches the board."""
@@ -56,7 +73,13 @@ class TxQueue:
 
     ``blocked`` (engine: "Tafel nicht ansteuern"): checked right before each frame goes onto the line, the last gate of
     every telegram. A job it holds back before its first frame ends cancelled with a TxBlocked error; one held back in
-    the middle ends with that error (its first frames are out)."""
+    the middle ends with that error (its first frames are out).
+
+    A frame goes onto the line in the pieces ``transport.pieces`` gives (a real port: a long horn stream in pieces of
+    whole "f" telegrams, protocol.horn_chunks); the gate is checked before every piece, so a closed gate also cuts a
+    long horn stream between two of its pieces (on_sent then gets the part that went out). ``wait_idle`` waits until
+    no piece is being written: with the gate already closed, nothing reaches the line once it returned True (the test
+    mode, issue #223)."""
 
     STOP_TIMEOUT_S = 5.0
 
@@ -65,6 +88,8 @@ class TxQueue:
                  blocked: Callable[[], bool] | None = None):
         self.transport, self._on_sent, self._on_error, self._name = transport, on_sent, on_error, name
         self._blocked = blocked
+        self._idle = threading.Condition()
+        self._inflight = False   # a piece is between its gate check and the end of its write
         self._jobs: list[dict] = []
         self._cv = threading.Condition()
         self._thread: threading.Thread | None = None
@@ -150,6 +175,11 @@ class TxQueue:
         for job in dropped:
             self._finished(job)
 
+    def wait_idle(self, timeout_s: float) -> bool:
+        """Wait (at most ``timeout_s``) until no piece is being written. True when the line is idle."""
+        with self._idle:
+            return self._idle.wait_for(lambda: not self._inflight, max(0.0, timeout_s))
+
     def _next(self) -> dict | None:
         with self._cv:
             while True:
@@ -177,14 +207,8 @@ class TxQueue:
                 for i, frame in enumerate(job["frames"]):
                     if i:
                         time.sleep(job["spacing"])
-                    if self._abort:   # stop() returned: nothing more goes onto the line
-                        raise RuntimeError(f"{self._name}: stopped (shutdown timeout)")
-                    if self._blocked is not None and self._blocked():
-                        job["error"] = TxBlocked(f"{self._name}: the board is not driven (Tafel nicht ansteuern)")
-                        job["cancelled"] = i == 0
+                    if not self._write(job, i, frame):
                         break
-                    self.transport.send(frame)
-                    self._on_sent(frame)
                 else:
                     self._failing = False
             except Exception as e:  # the line must keep serving later jobs
@@ -201,6 +225,35 @@ class TxQueue:
                 self._finished(job)
 
 
+    def _write(self, job: dict, i: int, frame: bytes) -> bool:
+        """Frame ``i`` of ``job`` onto the line, piece by piece, each behind the gate. False: the gate held it back
+        (the job's error is set). The part that went out is reported to on_sent, also when a piece failed."""
+        split = getattr(self.transport, "pieces", None)
+        pieces = split(frame) if split is not None else [frame]
+        done = 0
+        try:
+            for j, piece in enumerate(pieces):
+                with self._idle:
+                    self._inflight = True
+                try:
+                    if self._abort:   # stop() returned: nothing more goes onto the line
+                        raise RuntimeError(f"{self._name}: stopped (shutdown timeout)")
+                    if self._blocked is not None and self._blocked():
+                        job["error"] = TxBlocked(f"{self._name}: the board is not driven (Tafel nicht ansteuern)")
+                        job["cancelled"] = i == 0 and j == 0
+                        return False
+                    self.transport.send(piece)
+                finally:
+                    with self._idle:
+                        self._inflight = False
+                        self._idle.notify_all()
+                done += 1
+        finally:
+            if done:
+                self._on_sent(frame if done == len(pieces) else b"".join(pieces[:done]))
+        return True
+
+
 class SerialTransport(Transport):
     def __init__(self, port: str, baud: int = 9600, gap_ms: float = 4.0, tx_enabled: bool = False,
                  de_pin: int | None = None):
@@ -212,6 +265,7 @@ class SerialTransport(Transport):
         self.port_name = port
         self.gap = gap_ms / 1000.0
         self._ser = serial.Serial(port, baud, bytesize=8, parity="N", stopbits=1, timeout=0.001)
+        self.baud, self.parity = int(baud), "N"
         self._byte_s = 10.0 / baud
         self._de = None
         if de_pin is not None:
@@ -245,6 +299,33 @@ class SerialTransport(Transport):
         self._started = False
         self._sync_reader()
         self._ser.close()
+
+    def set_serial_params(self, baud: int, parity: str) -> None:
+        """Reconfigure the open port (pyserial applies it at once); never in the middle of a write. All or nothing:
+        a port that refuses a value is set back to the values it had, the error is raised, and ``baud``/``parity``
+        change only after success."""
+        with self._lock:
+            old = (self._ser.baudrate, self._ser.parity)
+            try:
+                self._ser.baudrate = int(baud)
+                self._ser.parity = parity          # pyserial's PARITY_NONE/EVEN/ODD are "N", "E", "O"
+            except Exception:
+                try:
+                    self._ser.parity = old[1]
+                    self._ser.baudrate = old[0]
+                except Exception:  # noqa: BLE001 - the first error is the one the caller needs
+                    log.exception("%s: could not set the serial settings back to %s", self.port_name, old)
+                raise
+            self._byte_s = (10.0 if parity == "N" else 11.0) / int(baud)
+            self.baud, self.parity = int(baud), parity
+
+    def pieces(self, frame: bytes) -> list[bytes]:
+        """A horn stream longer than protocol.HORN_CHUNK_S in pieces of whole telegrams (the TX queue checks its gate
+        between two pieces; the pieces leave back to back, as the held horn's chunks). A line with a driver-enable
+        pin writes the frame whole: every piece would switch DE and leave gaps in the horn."""
+        if self._de is not None:
+            return [frame]
+        return protocol.horn_chunks(frame)
 
     def _sync_reader(self) -> None:
         with self._reader_lock:

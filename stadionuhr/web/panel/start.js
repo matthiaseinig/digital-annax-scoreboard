@@ -1,10 +1,11 @@
 // Start (after boot, after "Neues Spiel"): resume an autosaved game or pick a game mode (DESIGN-PANEL 3.1).
 // Also the "Eigener Modus" editor.
-import {api, confirmDialog, h, hasKey, lang, openDialog, setState, state, stepper, switchRow, t, teamName, toast, ui} from './core.js';
+import {api, confirmDialog, h, hasKey, isAdmin, lang, openDialog, setState, state, stepper, switchRow, t, teamName, toast, ui} from './core.js';
 import {icon} from './icons.js';
 import {modeHash} from './disco.js';
 import {soundCall} from './sound.js';
 import {confirmEndTest, testKind} from './testgame.js';
+import {markTestLocked} from './testmode.js';
 import {shutdownButton} from './shutdown.js';
 import {ownTimeDialog, QUICK_MINUTES} from './trainingmode.js';
 import {eisplanColumn} from './start-eisplan.js';
@@ -12,7 +13,7 @@ import {markPregamePicked, pregameOpen} from './pregame-open.js';
 import {offerCheck} from './ho-offer.js';
 import {abortButton} from './abort-game.js';
 
-const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
+const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'U11_TURNIER_GRUPPE', 'U11_TURNIER_PLATZ', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
 const FRIENDLY = ['FRIENDLY', 'FRIENDLY_SHORT'];
 const GROUPED = new Set(['DEB_SENIOR', 'BEV_BAYERNLIGA', 'TRAINING', 'HOBBY_2X30', ...YOUTH]);   // the friendlies are variants of BEV Standard (#193)
 
@@ -132,15 +133,23 @@ const enterTraining = () => enterMode('training');
 /** Grid shape for n tiles: as square as possible, wide rather than tall (rows scale the dialog height). */
 const shape = n => { const cols = n <= 3 ? n : n === 4 ? 2 : n <= 9 ? 3 : 4; return {cols, rows: Math.ceil(n / cols)}; };
 
-function chooser(title, presets, labelOf = presetLabel) {
+function chooser(title, presets, labelOf = presetLabel, dflt = null) {
   const {cols, rows} = shape(presets.length);
   openDialog({
     title,
     className: `dialog-wide dialog-fill dialog-rows-${Math.min(rows, 3)}`,
     body: (el, close) => {
-      const grid = h('div.tile-grid.tile-grid-dialog', presets.map(p => h('button.tile', {
+      const marks = [];    // dflt: {isDefault(p), set(p)}; one key per variant (admin only) makes it the default of the tile
+      const tileOf = p => h('button.tile', {
         onclick: async () => { if (await applyPreset(p)) close(); },
-      }, h('span.tile-head', h('span.tile-title', labelOf(p))), h('span.tile-text', lineList(presetLines(p))))));
+      }, h('span.tile-head', h('span.tile-title', labelOf(p))), h('span.tile-text', lineList(presetLines(p))));
+      const cellOf = p => {
+        const key = h('button.btn.tile-chip.tile-default', {onclick: async () => { if (await dflt.set(p)) marks.forEach(m => m()); }});
+        const mark = () => { const on = dflt.isDefault(p); key.classList.toggle('is-default', on); key.setAttribute('aria-pressed', String(on)); key.textContent = t(on ? 'start.isDefault' : 'start.makeDefault'); };
+        marks.push(mark); mark();
+        return h('div.tile-cell.has-chip', tileOf(p), key);
+      };
+      const grid = h('div.tile-grid.tile-grid-dialog', presets.map(p => dflt ? cellOf(p) : tileOf(p)));
       grid.style.setProperty('--cols', cols);
       grid.style.setProperty('--rows', rows);
       el.append(grid);
@@ -186,6 +195,19 @@ export default {
     const resume = h('div.resume-slot');
     const grid = h('div.tile-grid.tile-grid-start');
     let eis = null, gone = false;
+    // the tile rows are sized so that the last whole row is followed by a clearly cut-off one (about 40 percent): the page visibly scrolls on
+    const scroller = () => view.querySelector('.page-start');
+    const fit = () => {
+      const sc = scroller();
+      if (!sc || gone || !grid.children.length) return;
+      grid.style.removeProperty('--tile-row');
+      const gap = parseFloat(getComputedStyle(grid).rowGap) || 0, natural = grid.children[0].getBoundingClientRect().height;
+      const top = grid.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - sc.clientTop, room = sc.clientHeight - top;
+      let rowH = 0;
+      for (let n = Math.floor((room + gap) / (natural + gap)); n >= 1 && !rowH; n--) { const r = (room - n * gap) / (n + 0.4); if (r >= natural) rowH = r; }
+      if (rowH) grid.style.setProperty('--tile-row', Math.floor(rowH) + 'px');
+    };
+    const watch = new ResizeObserver(fit);
     view.append(h('div.page.page-start',
       h('header.page-head', shutdownButton()),   // no headline (the Home tab names the page), no now-playing card (the top bar has Play/Pause, the Musik page the details), no Back and no light switch (#202: the mode tiles and the Eisplan only; the Spiel tab leads back to the game)
       resume, h('div.start-body', grid)));
@@ -258,40 +280,52 @@ export default {
       let bevTile = null, youthTile = null, hobbyTile = null, trainingCell = null;
       // every tile: title, optional kicker line (who it is for), then the rules; the icon only marks "Eigener Modus"
       // Eisdisco: time of day on the board, music page; a running Eisdisco is just opened again
-      const discoTile = () => h('button.tile.tile-disco', {onclick: enterDisco},
+      const discoTile = () => markTestLocked(h('button.tile.tile-disco', {onclick: enterDisco},
         h('span.disco-fx.disco-flow', {'aria-hidden': 'true'}), h('span.disco-fx.disco-dots', {'aria-hidden': 'true'}), h('span.disco-fx.disco-glint', {'aria-hidden': 'true'}),
         h('span.tile-head', h('span.tile-title', t('disco.title')), h('span.tile-icon', icon('music', 40))),
         h('span.tile-kicker', t('disco.kicker')),
-        h('span.tile-text', lineList([t('disco.line.time'), t('disco.line.music'), t('disco.line.horn')])));
+        h('span.tile-text', lineList([t('disco.line.time'), t('disco.line.music'), t('disco.line.horn')]))));
       // Freier Lauf: public skating, the same mechanism without the show: calm static colour, no glitter
-      const freeTile = () => h('button.tile.tile-free', {onclick: enterFree},
+      const freeTile = () => markTestLocked(h('button.tile.tile-free', {onclick: enterFree},
         h('span.tile-head', h('span.tile-title', t('free.title')), h('span.tile-icon', icon('clock', 40))),
         h('span.tile-kicker', t('free.kicker')),
-        h('span.tile-text', lineList([t('free.line.time'), t('free.line.music'), t('free.line.horn')])));
+        h('span.tile-text', lineList([t('free.line.time'), t('free.line.music'), t('free.line.horn')]))));
       // Eiskunstlauf (also Eislaufschule): no game clock, only music, the board shows the time of day; own playlist
-      const figureTile = () => h('button.tile.tile-figure', {onclick: enterFigure},
+      const figureTile = () => markTestLocked(h('button.tile.tile-figure', {onclick: enterFigure},
         h('span.tile-head', h('span.tile-title', t('figure.title')), h('span.tile-icon', icon('music', 40))),
         h('span.tile-kicker', t('figure.kicker')),
-        h('span.tile-text', lineList([t('figure.line.time'), t('figure.line.music'), t('figure.line.horn')])));
+        h('span.tile-text', lineList([t('figure.line.time'), t('figure.line.music'), t('figure.line.horn')]))));
       // Training (issue #29): music only, the board shows the time of day; a paired trainer phone runs the music and the hall light
-      const trainingTile = () => h('button.tile.tile-training', {onclick: enterTraining},
+      const trainingTile = () => markTestLocked(h('button.tile.tile-training', {onclick: enterTraining},
         h('span.tile-head', h('span.tile-title', t('training.title')), h('span.tile-icon', icon('music', 40))),
         h('span.tile-kicker', t('training.kicker')),
-        h('span.tile-text', lineList([t('training.line.time'), t('training.line.music'), t('training.line.trainer')])));
+        h('span.tile-text', lineList([t('training.line.time'), t('training.line.music'), t('training.line.trainer')]))));
       const tile = (cls, title, sub, onclick, ic, kicker) => h('button.tile' + cls, {onclick},
         h('span.tile-head', h('span.tile-title', title), ic ? h('span.tile-icon', icon(ic, 40)) : null),
         kicker ? h('span.tile-kicker', kicker) : null,
         h('span.tile-text', typeof sub === 'string' ? h('span.tile-sub', sub) : sub));
       const seniorMain = by.BEV_BAYERNLIGA || by.DEB_SENIOR;
-      if (seniorMain) {
-        const main = tile('.tile-main', t('start.tileBev'), lineList(presetLines(seniorMain)), () => applyPreset(seniorMain), null, t('start.kickerSenior'));
+      // the Celtics tile starts config default_preset when it is one of the tile's variants, else the Bayernliga / DEB preset
+      let defaultKey = null;
+      try { defaultKey = (await api('/api/config', undefined, {quiet: true}))?.default_preset || null; } catch { /* no config for this role */ }
+      const buildBev = () => {
         const variants = [...new Set([seniorMain, by.DEB_SENIOR, ...builtIn.filter(p => !GROUPED.has(p.key))].filter(Boolean))];
+        const start = variants.find(p => p.key === defaultKey) || seniorMain;
+        const main = tile('.tile-main', t('start.tileBev'), lineList(presetLines(start)), () => applyPreset(start), null, t('start.kickerSenior'));
         const variantLabel = p => p.key === 'DEB_SENIOR' ? t('start.variantDeb', {minutes: num(p.intermission_minutes)}) : p.key === 'BEV_BAYERNLIGA' ? t('start.variantBev', {minutes: num(p.intermission_minutes)})
           : FRIENDLY.includes(p.key) ? t('start.variantFriendly', {mode: presetLabel(p), periods: p.periods, minutes: num(p.period_minutes)}) : presetLabel(p);
-        bevTile = (variants.length > 1
-          ? h('div.tile-cell.has-chip', main, h('button.btn.tile-chip', {onclick: () => chooser(t('start.variantsTitle'), variants, variantLabel)}, t('start.tileVariants')))
-          : main);
-      }
+        // setting the default is an admin call (POST /api/config), so the keys show only while the admin area is unlocked
+        const dflt = isAdmin() ? {isDefault: p => p.key === (variants.find(v => v.key === defaultKey) || seniorMain).key, set: async p => {
+          try { await api('/api/config', {default_preset: p.key}); } catch { return false; }    // toast shown
+          defaultKey = p.key;
+          const next = buildBev(); bevTile.replaceWith(next); bevTile = next; fit();
+          return true;
+        }} : null;
+        return variants.length > 1
+          ? h('div.tile-cell.has-chip', main, h('button.btn.tile-chip', {onclick: () => chooser(t('start.variantsTitle'), variants, variantLabel, dflt)}, t('start.tileVariants')))
+          : main;
+      };
+      if (seniorMain) bevTile = buildBev();
       const youth = YOUTH.map(k => by[k]).filter(Boolean);
       if (youth.length) youthTile = (tile('', t('start.tileYouth'), h('ul.tile-desc', groupedLines(youth, {senior: by.DEB_SENIOR, short: true})), () => chooser(t('start.tileYouth'), youth), null, t('start.tileYouthSub')));
       if (by.HOBBY_2X30) hobbyTile = tile('', presetLabel(by.HOBBY_2X30), lineList(presetLines(by.HOBBY_2X30)), () => applyPreset(by.HOBBY_2X30));
@@ -322,6 +356,7 @@ export default {
         ...custom.map(p => tile('.tile-custom', p.label, lineList(presetLines(p)), () => applyPreset(p))),
         tile('.tile-add', t('start.tileCustom'), t('start.tileCustomSub'), () => ui.navigate('#custom'), 'plus')].filter(Boolean);
       grid.replaceChildren(...tiles);
+      watch.observe(scroller()); watch.observe(resume); fit();
       // the Eisplan column: one tap starts the slot's mode the way its tile does (the same confirmation)
       if (gone) return;
       eis = eisplanColumn({byKey: by, presetLabel, startPreset: applyPreset, startKind: enterMode});
@@ -329,7 +364,7 @@ export default {
     })();
 
     return {
-      destroy() { gone = true; if (eis) eis.destroy(); },
+      destroy() { gone = true; watch.disconnect(); if (eis) eis.destroy(); },
       update(s) { latest = s; sync(); },
     };
   },

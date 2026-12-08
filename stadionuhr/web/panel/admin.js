@@ -9,6 +9,7 @@ import {venueCard} from './admin-venue.js';
 import {hdKeyCard} from './admin-hdkey.js';
 import {hoDeviceCard} from './admin-hodevice.js';
 import {lineTestCard} from './admin-linetest.js';
+import {testmodePage as testmodeBody} from './admin-testmode.js';
 import {setDisplayOffMinutes, setScreensaverMinutes} from './screensaver.js';
 
 const fmtTime = v => {
@@ -98,10 +99,14 @@ export const adminHome = adminOnly({
         tile('#admin/network', 'repeat', t('admin.network'), t('admin.networkSub')),
         tile('#admin/light', 'bulb', t('admin.light'), t('admin.lightSub')),
         tile('#admin/sounds', 'speaker', t('admin.sounds'), t('admin.soundsSub')),
+        tile('#admin/test', 'flask', t('admin.test'), t('admin.testSub')),
         tile('#admin/system', 'system', t('admin.system'), t('admin.systemSub')))));
     return {destroy: () => clearInterval(timer)};
   },
 });
+
+/** The Testmodus page (#223): nothing is sent by itself, every signal on a tap. */
+export const testmodePage = adminOnly(testmodeBody);
 
 // ---- Fernbedienung ------------------------------------------------------------------------------------
 function renameDialog(d) {
