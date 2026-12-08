@@ -97,6 +97,7 @@ WORKER_IDLE_S = 5.0           # an idle worker (nothing plays, nothing due) ends
 MAX_PENDING_SONGS = 2         # event songs waiting behind a running event song
 PREVIEW_LEVEL = 0.5           # "Vorhören über den Pi": the tile at half its level
 PREVIEW_STOP_MS = 300
+ONCE_PREFIX = "once-"          # the tile id of a library song the player plays outside every playlist (the Musik search, issue #257)
 BACKGROUND = ("stoppage", "intermission")
 CONTINUOUS = tuple(f"event:{n}" for n in BACKGROUND)   # background music: the next tile follows when one ends
 TIMEOUT_EVENTS = ("timeout_home", "timeout_guest")      # the announcement jingle; the only music that plays in a timeout
@@ -181,6 +182,7 @@ class SoundService:
         self._src: dict = {}                        # the player's source: {"kind": "playlist", "id"} or {"kind": "usb", ...}
         self._history: list[str] = []               # tiles the player played from its playlist (Prev)
         self._cur_tile: str | None = None
+        self._once_follow = True                    # a one-off search song (ONCE_PREFIX) is followed by the playlist when it ends
         self._pass: dict | None = None              # repeat off: {"id", "left"}: the tracks this pass has not played yet
         self._rot_err = False
         self._avail: tuple[float, bool] = (-1e9, False)
@@ -863,7 +865,7 @@ class SoundService:
             return SoundError(*TIMEOUT_REFUSAL) if self._tmo else SoundError("locked", "MUSIK STOPP ist aktiv.", 423)
         return None
 
-    def _start(self, track: Track, origin: str, seq: int | None = None) -> Voice | None:
+    def _start(self, track: Track, origin: str, seq: int | None = None, crossfade: bool = False) -> Voice | None:
         """Start a voice. Never under MUSIK STOPP: the lock flag (and, with ``seq``, any lock since the caller's gate)
         is checked right before the start and again right after it (a lock that landed during the start stops the
         new voice at once: MUSIK STOPP's silencing may have listed the voices before this one existed)."""
@@ -873,7 +875,7 @@ class SoundService:
         if origin == "player":
             self._pending_bg = None                     # the player's own music (also next and prev): nothing waits behind it
         try:
-            v = self.mixer.play(track, origin)
+            v = self.mixer.play(track, origin, crossfade)
         except PlayerError as e:
             if self.error != "player_failed":
                 log.warning("sound player failed: %s", e)
@@ -891,6 +893,8 @@ class SoundService:
         """Background music goes on with the next tile of its playlist while its situation lasts; an Eisdisco track
         is followed by the next one (a replaced or stopped track does not end here: only a natural end does)."""
         if voice.origin == "player":
+            if voice.track.tile_id.startswith(ONCE_PREFIX) and not self._once_follow:
+                return                                   # a search song played on a stopped player ends the music
             self._disco_continue()
             return
         if voice.origin.startswith("lead:"):         # a lead-in ended: its song follows after the gap
@@ -1317,14 +1321,14 @@ class SoundService:
         self.error = "usb_gone"
         self._src = {}
 
-    def _player_start(self, step: int = 1, seq: int | None = None) -> dict | None:
+    def _player_start(self, step: int = 1, seq: int | None = None, crossfade: bool = False) -> dict | None:
         """Start the next (step 1) or previous (step -1) track of the player's source; None when there is none.
         ``seq``: the lock sequence the caller's gate saw; a MUSIK STOPP since then refuses the start (423)."""
         if self._src.get("kind") == "usb":
             track = self._usb_track(step)
             if track is None:
                 return None
-            self._start(track, "player", seq)
+            self._start(track, "player", seq, crossfade)
             self._cur_tile = track.tile_id
             return {"id": track.tile_id, "label": track.name}
         if step < 0 and len(self._history) >= 2:
@@ -1334,20 +1338,20 @@ class SoundService:
             track = self._track(tile) if tile else None
             if track is not None:
                 self.rotation.continue_after(self._playlist(self._src.get("id", "")) or {"tile_ids": []}, tid)
-                self._start(track, "player", seq)
+                self._start(track, "player", seq, crossfade)
                 self._cur_tile = tid
                 return tile
         elif step < 0 and self._cur_tile:
             tile = self._tiles().get(self._cur_tile)
             track = self._track(tile) if tile else None
             if track is not None:
-                self._start(track, "player", seq)       # no earlier track: the current one from the start
+                self._start(track, "player", seq, crossfade)       # no earlier track: the current one from the start
                 return tile
         found = self._pick()
         if found is None:
             return None
         tile, track = found
-        self._start(track, "player", seq)
+        self._start(track, "player", seq, crossfade)
         self._cur_tile = tile["id"]
         self._history = (self._history + [tile["id"]])[-50:]
         return tile
@@ -1395,12 +1399,14 @@ class SoundService:
             if pl is None or not any(tiles.get(tid) and self._track(tiles[tid]) for tid in pl["tile_ids"]):
                 raise SoundError("nothing_to_play", "Die Playlist hat keinen abspielbaren Titel.", 409)
 
-    def player_play(self, playlist_id: str | None = None, usb: dict | None = None, tile_id: str | None = None) -> dict:
+    def player_play(self, playlist_id: str | None = None, usb: dict | None = None, tile_id: str | None = None,
+                    sound_id: str | None = None) -> dict:
         """Play: resume a paused player track of the same source (for a USB queue: the same queue, whatever the panel
         resends), do nothing while one plays, else start the next. Play without a source after a USB queue (finished
         or stopped) goes on with that queue, from the start once it has ended; it never switches to a playlist.
         ``tile_id`` (with ``playlist_id``): that song of the list starts now, whatever plays or is paused, and the list goes on
         after it (a tap on a row of the Musik page, issue #179).
+        ``sound_id`` (alone): that library song plays once, outside every playlist (the Musik search, issue #257); no list changes.
         The USB checks (volume scan, paths) run here on the caller's thread, before the worker's MUSIK STOPP gate."""
         prep = self._usb_prepare(usb) if usb is not None else None
 
@@ -1408,6 +1414,8 @@ class SoundService:
             seq = self._lock_seq
             self._need_music()
             self._pending_bg = None                     # the operator's player takes over: no stoppage music behind it
+            if sound_id is not None:
+                return self._player_once(sound_id, seq)
             if tile_id is not None and prep is None:
                 return self._player_from(playlist_id, tile_id, seq)
             if prep is not None:
@@ -1440,6 +1448,29 @@ class SoundService:
             self.bt.pause_for_local()       # one music source: the phone pauses (and is muted by the level anyway)
             return {"ok": True, "tile_id": tile["id"]}
         return self._call(run)
+
+    def _player_once(self, sound_id: str, seq: int) -> dict:
+        """Start a library song as the player's current song without a tile in any playlist (worker thread, after the MUSIK
+        STOPP gate). The source, the history, the pass and the rotation stay as they were, so the playlist goes on after it with
+        the tile that followed the one before; when the player had no music (stopped), nothing follows (``_once_follow``)."""
+        snd = self.library.get(sound_id)
+        if snd is None:
+            raise SoundError("not_found", "Sound nicht gefunden.", 404)
+        tile = {"id": ONCE_PREFIX + sound_id[:12], "label": "", "sound_id": sound_id, "start_ms": 0, "end_ms": None, "fade_in_ms": 0,
+                "fade_out_ms": 1500, "gain": 1.0, "loop": False, "kind": "song", "music_bed": "pause", "stop_at_faceoff": False}
+        track = self._track(tile)
+        if track is None:
+            raise SoundError("nothing_to_play", "Der Titel hat keine Sounddatei.", 409)
+        running = self._player_voice()
+        # music was running: the playlist goes on after the song; a search song that runs now hands its own answer on (a second
+        # search song on a stopped player must not wake the playlist)
+        follow = running is not None and (self._once_follow if running.track.tile_id.startswith(ONCE_PREFIX) else True)
+        self.error = None if self.error == "usb_gone" else self.error
+        self._combo = None                              # the operator's music replaces a pending lead-in combo
+        self._start(track, "player", seq)
+        self._once_follow = follow
+        self.bt.pause_for_local()
+        return {"ok": True, "tile_id": track.tile_id}
 
     def _player_from(self, playlist_id: str | None, tile_id: str, seq: int) -> dict:
         """Start ``tile_id`` of the playlist as the player's current song (worker thread, after the MUSIK STOPP gate)."""
@@ -1479,11 +1510,16 @@ class SoundService:
             self._combo = None                 # the operator chose music: a pending goal combo no longer starts
             seq = self._lock_seq
             self._need_music()
+            v = self._player_voice()
+            if step < 0 and v is not None and v.track.tile_id.startswith(ONCE_PREFIX):
+                self._start(v.track, "player", seq, crossfade=True)      # Prev on a search song: it starts again
+                self.bt.pause_for_local()
+                return {"ok": True, "tile_id": v.track.tile_id}
             if not self._src:
                 pid = playlist_id or self._default_pid()
                 self._need_playable(pid)
                 self._select(pid)
-            tile = self._player_start(step, seq)
+            tile = self._player_start(step, seq, crossfade=True)
             if tile is None:
                 raise SoundError("nothing_to_play", "Die Playlist hat keinen abspielbaren Titel.", 409)
             self.bt.pause_for_local()
@@ -2006,7 +2042,7 @@ class SoundService:
         return self.restore_backup(a.get("name", ""))
 
     def _op_player_play(self, a, blob, fds):
-        return self.player_play(a.get("playlist_id"), a.get("usb"), a.get("tile_id"))
+        return self.player_play(a.get("playlist_id"), a.get("usb"), a.get("tile_id"), a.get("sound_id"))
 
     def _op_player_pause(self, a, blob, fds):
         return self.player_pause()

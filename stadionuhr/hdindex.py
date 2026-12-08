@@ -10,8 +10,9 @@ COST (the only requests this module makes, nothing runs in the background, there
     opened is used from the cache without any age limit.
   * 1 request per team logo, the first time it is shown or picked (cached in <data>/hd-logos, also "no logo").
   * Cache ceiling: MAX_LEAGUES leagues (least recently used goes first), MAX_LOGOS logo files.
-  * A 429, a 5xx or a timeout stops at once and no further request is made before Retry-After (default 60 s, at most
-    15 minutes; seconds or an HTTP date) has passed.
+  * A 429, a 5xx with Retry-After or a timeout stops at once and no further request is made before Retry-After
+    (default 60 s, at most 15 minutes; seconds or an HTTP date) has passed. A 5xx without Retry-After fails only that
+    request: the league tries its Schedule, other leagues are not blocked (#247).
   * No lock is held across a request: a league or a logo that is being fetched is an in-flight marker, a second caller of
     the same one waits for that answer, everything else (search, other leagues, other logos) goes on.
   * Timeouts: 10 s per request, bodies at most 4 MB (data) and 200 KB (logo). One summary log line per league load,
@@ -30,12 +31,14 @@ from __future__ import annotations
 import contextlib
 import datetime
 import email.utils
+import errno
 import http.client
 import json
 import logging
 import os
 import re
 import socket
+import ssl
 import threading
 import time
 from collections.abc import Callable
@@ -71,6 +74,25 @@ REGIONS = {"BEV": "Bayern", "EBW": "Baden-Württemberg", "HES": "Hessen", "NEV":
            "RLP": "Rheinland-Pfalz", "ÖEHV": "Österreich"}
 _LOGO_ID = re.compile(r"^[1-9][0-9]{0,8}$")
 
+# What the operator reads in the panel (German, specific, never the text or number of an OS error): {server} is
+# "hockeydata" or "hockey-online" (server_label).
+MSG_OFFLINE = "Keine Internetverbindung: {server} ist nicht erreichbar. Bereits geladene Ligen bleiben verfügbar."
+MSG_TIMEOUT = "Zeitüberschreitung: {server} hat nicht innerhalb von {seconds} s geantwortet"
+MSG_TLS = "Sichere Verbindung zu {server} fehlgeschlagen (Zertifikat ungültig; stimmt die Uhrzeit des Geräts?)"
+MSG_BROKEN = "Verbindung zu {server} unterbrochen, bitte erneut versuchen"
+MSG_STATUS = "{server} antwortet mit HTTP-Status {status}"
+MSG_BUSY = "{server} ist ausgelastet (HTTP-Status 429), bitte später erneut versuchen"
+MSG_DOWN = "{server} meldet einen Serverfehler (HTTP-Status {status}), bitte später erneut versuchen"
+MSG_BLOCKED = "{server} ist ausgelastet, bitte in {seconds} s erneut versuchen"
+# connect errors that mean "no way out": no network, no route, nothing listening (a captive or dead uplink)
+_OFFLINE_ERRNOS = frozenset(getattr(errno, n) for n in (
+    "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN", "EADDRNOTAVAIL") if hasattr(errno, n))
+
+
+def server_label(url: str) -> str:
+    """The name of the service of ``url`` for a message: hockeydata or hockey-online."""
+    return "hockeydata" if (urlsplit(url).hostname or "").lower().endswith("hockeydata.net") else "hockey-online"
+
 
 class HdError(Exception):
     """Carries an HTTP status for the API and a (German) message for the operator."""
@@ -84,7 +106,35 @@ class HdTimeout(HdError):
     """A request that ran into its timeout: counts as a failure for the back-off."""
 
     def __init__(self, message: str):
+        super().__init__(504, message)
+
+
+class HdUpstream(HdError):
+    """A 5xx without Retry-After: the service failed this one request. Nothing is blocked; the league tries its
+    other source (Standings, then Schedule) and other leagues go on."""
+
+    def __init__(self, message: str):
         super().__init__(502, message)
+
+
+def _offline(server: str) -> HdError:
+    return HdError(503, MSG_OFFLINE.format(server=server))
+
+
+def _timeout(server: str) -> HdTimeout:
+    return HdTimeout(MSG_TIMEOUT.format(server=server, seconds=int(REQUEST_TIMEOUT)))
+
+
+def transport_error(e: BaseException, server: str) -> HdError:
+    """The operator's message for a failed connect or read: offline, timeout, certificate, else "interrupted". The
+    errno text never reaches the panel (#247: "[Errno 9] Bad file descriptor")."""
+    if isinstance(e, TimeoutError):
+        return _timeout(server)
+    if isinstance(e, ssl.SSLCertVerificationError):
+        return HdError(502, MSG_TLS.format(server=server))
+    if isinstance(e, (socket.gaierror, ConnectionRefusedError)) or getattr(e, "errno", None) in _OFFLINE_ERRNOS:
+        return _offline(server)
+    return HdError(502, MSG_BROKEN.format(server=server))
 
 
 def parse_retry_after(value: str | None, now: float | None = None) -> float | None:
@@ -142,18 +192,19 @@ class HdHttp:
         if parts.scheme not in ("http", "https") or host not in self.hosts:
             raise HdError(400, "Server nicht erlaubt")
         port = parts.port or (443 if parts.scheme == "https" else 80)
+        server = server_label(url)
         try:
             ip = crests.resolve_public(host, port, self.resolver)
             path = (parts.path or "/") + (("?" + parts.query) if parts.query else "")
             resp = self.connect(parts.scheme, host, ip, port, path, REQUEST_TIMEOUT, **({"headers": headers} if headers else {}))
         except crests.FetchError as e:
             if e.status == 504:
-                raise HdTimeout(e.message) from e
+                raise _timeout(server) from e
+            if isinstance(e.__cause__, OSError):             # the name lookup failed: no DNS, no network
+                raise _offline(server) from e
             raise HdError(502, e.message) from e
-        except TimeoutError as e:
-            raise HdTimeout("Zeitüberschreitung") from e
-        except (OSError, http.client.HTTPException) as e:
-            raise HdError(502, f"Verbindung fehlgeschlagen: {e}") from e
+        except (OSError, http.client.HTTPException) as e:   # TimeoutError is an OSError
+            raise transport_error(e, server) from e
         try:
             retry_after = parse_retry_after(resp.getheader("Retry-After"))
             if resp.status != 200:
@@ -162,18 +213,16 @@ class HdHttp:
             while True:
                 try:
                     chunk = resp.read(16384)
-                except TimeoutError as e:
-                    raise HdTimeout("Zeitüberschreitung") from e
                 except (OSError, http.client.HTTPException) as e:
-                    raise HdError(502, f"Verbindung fehlgeschlagen: {e}") from e
+                    raise transport_error(e, server) from e
                 if not chunk:
                     declared = resp.getheader("Content-Length")
                     if declared and declared.isdigit() and len(buf) < int(declared):      # cut short: never cached
-                        raise HdError(502, "Verbindung fehlgeschlagen: Antwort unvollständig")
+                        raise HdError(502, MSG_BROKEN.format(server=server))
                     return Resp(200, retry_after, bytes(buf))
                 buf += chunk
                 if len(buf) > max_bytes:
-                    raise HdError(502, "Antwort zu groß")
+                    raise HdError(502, f"Antwort von {server} zu groß")
         finally:
             for closer in (getattr(resp, "close", None), getattr(resp, "close_conn", None)):
                 if closer:
@@ -237,6 +286,12 @@ def _distinct(teams: list[dict]) -> list[dict]:
 
 def _ref(v: object) -> dict | None:
     return _team(v.get("id"), v.get("name"), v.get("shortName")) if isinstance(v, dict) else None
+
+
+def _ho_games(d: object) -> list[dict]:
+    """The games of a hockey-online schedule value; anything but a list of objects is no games."""
+    games = d.get("games") if isinstance(d, dict) else None
+    return [g for g in games if isinstance(g, dict)] if isinstance(games, list) else []
 
 
 class _KeyRejected(Exception):
@@ -418,28 +473,35 @@ class HdIndex:
             flight.done.set()
 
     def _fetch_league(self, did: int) -> tuple[list[dict], str, int]:
-        requests = 0
+        requests, failed = 0, None
         for service, parse, ho_path, ho_parse in (
                 ("Standings", teams_of_standings, f"/api/hd/v1/divisions/{did}/standings",
                  lambda d: [t for r in _rows(d) if (t := _ref(r.get("team")))]),
                 ("Schedule", teams_of_schedule, f"/api/hd/v1/divisions/{did}/schedule",
-                 lambda d: [t for g in (d or {}).get("games", []) if isinstance(g, dict)
-                            for t in (_ref(g.get("home")), _ref(g.get("away"))) if t] if isinstance(d, dict) else [])):
+                 lambda d: [t for g in _ho_games(d) for t in (_ref(g.get("home")), _ref(g.get("away"))) if t])):
             data, via = None, "hockeyonline"
             key = self.key
-            if key and key != self._rejected_key:
-                try:
+            try:
+                if key and key != self._rejected_key:
+                    try:
+                        requests += 1
+                        data, via = self._hd_get(service, did, key), "hockeydata"
+                    except _KeyRejected:
+                        self._rejected_key = key
+                        log.warning("hockeydata rejected the key, using hockey-online")
+                if via == "hockeyonline":
                     requests += 1
-                    data, via = self._hd_get(service, did, key), "hockeydata"
-                except _KeyRejected:
-                    self._rejected_key = key
-                    log.warning("hockeydata rejected the key, using hockey-online")
-            if via == "hockeyonline":
-                requests += 1
-                data = self._get_json(self.ho_base + ho_path)
+                    data = self._get_json(self.ho_base + ho_path)
+                    if isinstance(data, dict) and "data" in data:      # the gateway answers {"data": ..., "meta": ...}
+                        data = data["data"]
+            except HdUpstream as e:                     # this source of this league failed: try the next one
+                failed = e
+                continue
             teams = _distinct((parse if via == "hockeydata" else ho_parse)(data))
             if teams:
                 return teams, via, requests
+        if failed is not None:
+            raise failed
         raise HdError(404, "Diese Liga hat keine Mannschaften")
 
     def _hd_get(self, service: str, did: int, key: str) -> object:
@@ -470,28 +532,34 @@ class HdIndex:
             raise HdError(502, "Unerwartete Antwort") from e
 
     def _send(self, url: str, headers: dict[str, str], max_bytes: int = MAX_DATA_BYTES) -> Resp:
-        """The one place that sends: honours a standing Retry-After, stops on 429 and 5xx, 404 is an answer."""
+        """The one place that sends: honours a standing Retry-After; a 429, a 5xx with Retry-After (an explicit
+        overload) or a timeout blocks every request until then; a 5xx without Retry-After fails this request only
+        (HdUpstream); 404 is an answer; 401/403 is passed on only from hockeydata (a key problem)."""
         now = self.clock()
+        server = server_label(url)
         if now < self.blocked_until:
-            raise HdError(429, "Der Server ist ausgelastet, bitte später erneut versuchen",
-                          self.blocked_until - now)
+            wait = self.blocked_until - now
+            raise HdError(429, MSG_BLOCKED.format(server=server, seconds=max(1, int(wait + 0.999))), wait)
         try:
             r = self.http(url, headers, max_bytes)
         except (HdTimeout, TimeoutError) as e:
             self.blocked_until = max(self.blocked_until, now + DEFAULT_RETRY_S)
             if isinstance(e, HdTimeout):
                 raise
-            raise HdTimeout("Zeitüberschreitung") from e
-        if r.status == 429 or r.status >= 500:
+            raise _timeout(server) from e
+        if r.status == 429 or (r.status >= 500 and r.retry_after is not None):
             wait = min(r.retry_after if r.retry_after is not None else DEFAULT_RETRY_S, MAX_RETRY_S)
             self.blocked_until = now + wait
-            raise HdError(429 if r.status == 429 else 502, "Der Server ist ausgelastet, bitte später erneut versuchen"
-                          if r.status == 429 else "Der Server antwortet nicht", wait)
-        if r.status in (401, 403) or r.status == 200:
+            if r.status == 429:
+                raise HdError(429, MSG_BUSY.format(server=server), wait)
+            raise HdError(502, MSG_DOWN.format(server=server, status=r.status), wait)
+        if r.status >= 500:
+            raise HdUpstream(MSG_DOWN.format(server=server, status=r.status))
+        if r.status == 200 or (r.status in (401, 403) and server == "hockeydata"):
             return r
         if r.status == 404:
             return Resp(404, None, b"null")
-        raise HdError(502, f"Server antwortet mit {r.status}")
+        raise HdError(502, MSG_STATUS.format(server=server, status=r.status))
 
     # ---- search over the cache -------------------------------------------------------------------------
     def team(self, tid: int) -> dict | None:
@@ -587,7 +655,7 @@ class HdIndex:
         if r.status == 404 or (r.status == 200 and len(r.body) < MIN_LOGO_BYTES):
             return None
         if r.status != 200:
-            raise HdError(502, f"Server antwortet mit {r.status}")
+            raise HdError(502, MSG_STATUS.format(server=server_label(url), status=r.status))
         if not r.body.startswith(b"\x89PNG\r\n\x1a\n"):
             raise HdError(502, "Unerwartete Antwort")
         return r.body

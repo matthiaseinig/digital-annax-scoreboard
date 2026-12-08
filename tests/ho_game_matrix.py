@@ -337,7 +337,9 @@ def v151_run(tree: Path, *args: str) -> subprocess.Popen:
 def legacy_folder(tmp: Path) -> Path:
     """The data folder v1.5.1 leaves (``make_legacy``), written by b6a8c84's own code."""
     tree = v151_tree(tmp)
-    assert tree is not None, f"v1.5.1 ({V151}) not found: git history or STADIONUHR_V151_TREE"
+    if tree is None:
+        import pytest
+        pytest.skip(f"v1.5.1 ({V151}) not reachable: no git history here; set STADIONUHR_V151_TREE to a v1.5.1 tree")
     proc = v151_run(tree, "--legacy", str(tmp / "data"))
     _, err = proc.communicate(timeout=120)
     assert proc.returncode == 0, err.decode()[-2000:]

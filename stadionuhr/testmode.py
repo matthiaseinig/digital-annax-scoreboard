@@ -32,7 +32,7 @@ CONFIG_KEY = "test_mode"
 LINES = ("XP", "XD")
 BAUDS = (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200)
 PARITIES = ("N", "E", "O")
-KINDS = ("pattern", "digits", "segments", "blank", "score", "penalty", "hex", "horn")
+KINDS = ("pattern", "digits", "segments", "blank", "score", "penalty", "hex", "horn", "board")
 REPEAT_PERIOD_S = linetest.PERIOD_S     # 2 s, as the line test
 REPEAT_MAX_S = linetest.MAX_S           # a repeat ends by itself after 5 minutes
 FRAME_GAP_S = linetest.PAIR_GAP_S       # between the telegrams of one send (g and h, a and b)
@@ -54,6 +54,9 @@ TEXT = {
     "bad_time": "Zeit als MM:SS (00:00 bis 99:59).",
     "bad_score": "Stand: 0 bis 99 je Mannschaft.",
     "bad_hex": f"Hex: 1 bis {HEX_MAX} Bytes, z. B. 62 3f 03.",
+    "bad_board": "Tafel: Zeit 4 Stellen, Stand 4 Stellen und Periode, je Mannschaft 2 Strafzeit-Zeilen mit 2 Stellen, 2 Lampen.",
+    "bad_char": "Zeichen nicht erlaubt: nur ein sichtbares ASCII-Zeichen, kein Kopfbyte (a b e f g h).",
+    "experimental": "Ein Versuchszeichen braucht experimental: true.",
     "bad_repeat": "repeat ist true oder false (nur bei pattern).",
     "bad_request": "Ungültige Anfrage.",
     "restore_failed": "Leitungseinstellungen konnten nicht zurückgesetzt werden. Testmodus bleibt an.",
@@ -132,7 +135,75 @@ def frames_for(kind: str, line: str, body: dict) -> list[bytes]:
         if body.get("confirm") is not True:
             raise _bad("confirm")
         return [protocol.encode_horn(HORN_S)]
+    if kind == "board":
+        xp, xd = board_frames(body)
+        return xp + xd
     raise _bad("bad_kind")
+
+
+# ---- the board editor (issue #235) -----------------------------------------------------------------------------------
+# One cell is a digit 0..9, null (blank) or, only with "experimental": true, one raw printable ASCII character that is
+# placed as is into the byte position of that digit (":" ";" "<" "=" ">" are the nibbles 0xA..0xE of effects.nibble_sweep).
+_SCORE_POS = (2, 3, 5, 6, 7)            # byte positions in the b telegram: home 10, 1, guest 10, 1, period
+_PEN_POS = ((5, 6), (9, 10))            # byte positions of the two rows in a g / h telegram
+
+
+def _cell(v: Any, experimental: bool) -> tuple[int | None, str | None]:
+    """(digit or None, raw character or None) of one cell."""
+    if v is None:
+        return None, None
+    if isinstance(v, bool):
+        raise _bad("bad_board")
+    if isinstance(v, int):
+        if not 0 <= v <= 9:
+            raise _bad("bad_board")
+        return v, None
+    if isinstance(v, str):
+        if len(v) != 1:
+            raise _bad("bad_char")
+        if not experimental:
+            raise _bad("experimental")
+        try:
+            protocol.encode_raw_char(v)
+        except protocol.ProtocolError as e:
+            raise _bad("bad_char") from e
+        return None, v
+    raise _bad("bad_board")
+
+
+def _cells(v: Any, n: int, experimental: bool) -> list[tuple[int | None, str | None]]:
+    if not isinstance(v, list) or len(v) != n:
+        raise _bad("bad_board")
+    return [_cell(c, experimental) for c in v]
+
+
+def _raw_at(cells: list, positions: tuple) -> dict[int, str]:
+    return {pos: c[1] for pos, c in zip(positions, cells) if c[1] is not None}
+
+
+def board_frames(body: dict) -> tuple[list[bytes], list[bytes]]:
+    """The telegrams of one board send: (XP: time, score; XD: home penalties, guest penalties). TestModeError 400."""
+    experimental = body.get("experimental", False)
+    if not isinstance(experimental, bool):
+        raise _bad("bad_board")
+    time_c = _cells(body.get("time"), 4, experimental)
+    score_c = _cells(body.get("score"), 5, experimental)
+    pen, lamps = body.get("pen"), body.get("lamps")
+    if not isinstance(pen, dict) or not isinstance(lamps, dict):
+        raise _bad("bad_board")
+    xp = [protocol.place_raw(protocol.encode_time_digits([c[0] for c in time_c]), _raw_at(time_c, (1, 2, 3, 4))),
+          protocol.place_raw(protocol.encode_score_digits(*(c[0] for c in score_c)), _raw_at(score_c, _SCORE_POS))]
+    xd = []
+    for team in ("home", "guest"):
+        rows, lamp = pen.get(team), lamps.get(team)
+        if not isinstance(rows, list) or len(rows) != 2:
+            raise _bad("bad_board")
+        if not isinstance(lamp, list) or len(lamp) != 2 or not all(isinstance(x, bool) for x in lamp):
+            raise _bad("bad_board")
+        cells = [_cells(r, 2, experimental) for r in rows]
+        frame = protocol.encode_penalty_digits(team, [c[0] for c in cells[0]], [c[0] for c in cells[1]], lamp[0], lamp[1])
+        xd.append(protocol.place_raw(frame, _raw_at(cells[0], _PEN_POS[0]) | _raw_at(cells[1], _PEN_POS[1])))
+    return xp, xd
 
 
 def _hex(frame: bytes) -> str:
@@ -144,7 +215,10 @@ def _hex(frame: bytes) -> str:
 
 def describe(frame: bytes) -> str:
     """A short reading of one telegram for the log."""
-    tel = protocol.decode(frame)
+    try:
+        tel = protocol.decode(frame)
+    except (protocol.ProtocolError, ValueError):     # a raw experimental character the decoder does not read
+        return "raw " + protocol.ascii_text(frame)
     f = tel.fields
     if tel.kind == "time":
         return f"time {f.get('clock', '?')} {f.get('status', 'blank') if 'error' not in f else 'blank'}"
@@ -338,11 +412,20 @@ class TestMode:
             if not self.active:
                 raise TestModeError(409, "test_mode_off")
             frames = frames_for(kind, self.line, body)
+            names = None
+            if kind == "board":                  # the clock and score go on XP, the penalties on XD (when it is set up)
+                xp, xd = board_frames(body)
+                names = ["xp"] * len(xp) + (["xd"] * len(xd) if self._has("XD") else [])
+                frames = (xp + xd)[:len(names)]
+                no_xd = not self._has("XD")
             self._stop_locked()                  # one thing at a time: a new send ends a running repeat
-            entry = self._write(kind, frames)
+            entries = self._write(kind, frames, names)
+            entry = entries[-1]
+            if kind == "board" and no_xd:
+                entry["decoded"] += " | XD nicht eingerichtet: Strafzeiten nicht gesendet"
             if repeat and entry["ok"]:
                 self._start_repeat(frames)
-            return {"entry": entry, "state": self.state()}
+            return {"entry": entry, "entries": entries, "state": self.state()}
 
     def stop(self) -> dict:
         """End a running repeat: nothing is written once this returned. Sends nothing."""
@@ -360,30 +443,47 @@ class TestMode:
         return t
 
     # ---- writing --------------------------------------------------------
-    def _write(self, kind: str, frames: list[bytes]) -> dict:
-        """Write ``frames`` on the chosen line (under the lock). The only serial write of the test mode."""
-        name = self.line.lower()
-        line = self.engine.lines[name]
-        error = None
-        try:
-            if line.serial_params() != (self.baud, self.parity):
-                line.set_serial_params(self.baud, self.parity)
-            for i, frame in enumerate(frames):
-                if i:
-                    time.sleep(FRAME_GAP_S)
-                line.send(frame)
-                self.engine._sent(frame, name)   # the frame monitor sees it as every sent telegram
-        except Exception as exc:  # noqa: BLE001 - a dead port is an entry with ok false, never an HTTP error
-            error = f"{type(exc).__name__}: {exc}"
-        entry = self._entry(kind, frames, error)
-        self._log.append(entry)
+    def _write(self, kind: str, frames: list[bytes], names: list[str] | None = None) -> list[dict]:
+        """Write ``frames`` (under the lock), each on the chosen line or on ``names[i]`` (the board send uses both lines;
+        the other line keeps its configured settings). One log entry per line, with that line's own baud and parity; after
+        an error the telegrams not written are marked and a line never reached gets a failed entry. The only serial write
+        of the test mode."""
+        chosen = self.line.lower()
+        names = names or [chosen] * len(frames)
+        order = list(dict.fromkeys(names))
+        entries, failed = [], None
+        for name in order:
+            mine = [f for f, n in zip(frames, names) if n == name]
+            line = self.engine.lines[name]
+            written, error = 0, failed and f"not sent: {failed} failed before"
+            if not error:
+                try:
+                    if name == chosen and line.serial_params() != (self.baud, self.parity):
+                        line.set_serial_params(self.baud, self.parity)
+                    for frame in mine:
+                        if written or entries:
+                            time.sleep(FRAME_GAP_S)
+                        line.send(frame)
+                        written += 1
+                        self.engine._sent(frame, name)   # the frame monitor sees it as every sent telegram
+                except Exception as exc:  # noqa: BLE001 - a dead port is an entry with ok false, never an HTTP error
+                    error = f"{type(exc).__name__}: {exc}"
+                    failed = name.upper()
+            baud, parity = (self.baud, self.parity) if name == chosen else line.serial_params()
+            entry = self._entry(kind, mine, error, name.upper(), baud, parity, written)
+            entries.append(entry)
+            self._log.append(entry)
         self.engine.board.touch()
-        return entry
+        return entries
 
-    def _entry(self, kind: str, frames: list[bytes], error: str | None) -> dict:
-        return {"t": _now_iso(), "kind": kind, "line": self.line, "baud": self.baud, "parity": self.parity,
-                "hex": " | ".join(_hex(f) for f in frames), "decoded": " | ".join(describe(f) for f in frames),
-                "ok": error is None, "error": error}
+    def _entry(self, kind: str, frames: list[bytes], error: str | None, line: str | None = None,
+               baud: int | None = None, parity: str | None = None, written: int | None = None) -> dict:
+        """A log entry; ``written`` (when given) marks the telegrams after the first ``written`` as not sent."""
+        mark = lambda i, text: text if written is None or i < written else f"{text} (nicht gesendet)"  # noqa: E731
+        return {"t": _now_iso(), "kind": kind, "line": line or self.line, "baud": baud or self.baud,
+                "parity": parity or self.parity,
+                "hex": " | ".join(mark(i, _hex(f)) for i, f in enumerate(frames)),
+                "decoded": " | ".join(describe(f) for f in frames), "ok": error is None, "error": error}
 
     def _start_repeat(self, frames: list[bytes]) -> None:   # under the lock
         self._repeat_stop = stop = threading.Event()

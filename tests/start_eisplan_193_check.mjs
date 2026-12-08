@@ -151,7 +151,7 @@ async function layout(browser, base, size) {
   const starts = slots.filter(s => s.start);
   check(starts.slice(1).every((s, i) => s.start.top - starts[i].start.bottom >= 8 || s.start.top < starts[i].start.top), tag + 'at least 8 px between two start buttons');
   check(slots.find(s => s.text.includes('U15'))?.day === 'Morgen', tag + 'tomorrow\'s slot says so');
-  check(slots[0].start.label === 'U13 starten', tag + `the button names the mode (${slots[0].start.label})`);
+  check(slots[0].start.label === 'Young-Celtics-Spiel starten', tag + `the button names the mode (${slots[0].start.label})`);
   // the bar
   const bar = await page.evaluate(() => {
     const R = e => { const r = e.getBoundingClientRect(); return {l: r.left, r: r.right, w: r.width, h: r.height}; };
@@ -331,13 +331,13 @@ async function tab(browser, base, size) {
   const tag = `${size.w}x${size.h} tab: `;
   const {ctx, page} = await open(browser, base, size, 'plan');
   await page.click('#tabbar .tab[data-tab=eisplan]');
-  await page.waitForSelector('.page-eisplan .epl-row');
+  await page.waitForSelector('.page-eisplan .eis-slot');
   check(await page.evaluate(() => location.hash === '#eisplan' && document.querySelector('#tabbar .tab[data-tab=eisplan]').classList.contains('active')), tag + 'the tab opens the Eisplan page and is active');
-  const rows = await page.locator('.page-eisplan .epl-row').count();
+  const rows = await page.locator('.page-eisplan .eis-slot').count();
   check(rows === TODAY.length, tag + `the full day of today is listed (${rows} rows, ${TODAY.length} stubbed)`);
   check(await page.locator('.page-eisplan .epl-nav').count() === 1, tag + 'with the day buttons');
   await page.click('.page-eisplan .epl-nav .btn[aria-label="Nächster Tag"]');
-  check(await until(async () => (await page.locator('.page-eisplan .epl-row').count()) === TOMORROW.length), tag + 'next day shows tomorrow');
+  check(await until(async () => (await page.locator('.page-eisplan .eis-slot').count()) === TOMORROW.length), tag + 'next day shows tomorrow');
   if (SHOTS && size.w === 1280) await page.screenshot({path: path.join(SHOTS, 'eisplan-tab-1280x800.png')});
   await ctx.close();
 }
@@ -348,7 +348,7 @@ async function more(browser, base) {
   await page.waitForSelector('#tabbar .tab[data-tab=eisplan]');
   await page.click('.page-eisplan .epl-nav .btn[aria-label="Nächster Tag"]');
   await page.waitForTimeout(1600);
-  const got = await page.evaluate(() => ({rows: document.querySelectorAll('.page-eisplan .epl-row').length, label: document.querySelector('.epl-day').textContent}));
+  const got = await page.evaluate(() => ({rows: document.querySelectorAll('.page-eisplan .eis-slot').length, label: document.querySelector('.epl-day').textContent}));
   const want = new Date(Date.now() + 86400000).toLocaleDateString('de-DE', {weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin'});
   check(got.rows === TOMORROW.length && got.label === want, `a late answer of the first day does not overwrite the next day (${got.rows} rows, "${got.label}")`);
   await ctx.close();

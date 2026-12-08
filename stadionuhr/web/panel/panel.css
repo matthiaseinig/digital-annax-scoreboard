@@ -426,6 +426,11 @@ label.check input { width: 26px; height: 26px; }
 .pg-score { font: 900 clamp(1.8rem, 5vh, 2.6rem) / 1 var(--font-display); padding: 0 6px; }
 .pg-clock-card { display: flex; flex-direction: column; gap: var(--tap-gap); padding: 8px; background: var(--frost); border: 2px solid var(--border-soft); border-radius: var(--radius-rink); }
 .pg-clock { padding-block: 10px; }
+.pg-clock-key { font: inherit; border: 3px solid transparent; cursor: default; width: 100%; }
+@media (max-height: 500px) { .pg-clock-card .pg-clock-key { padding-block: 0; } }   /* the 3px border of the key (#258) cost the pg-mid 6 px: the Uhrzeit / Countdown keys below it stay whole at 800x480 (#267) */
+.pg-clock-key:disabled { opacity: 1; }
+.pg-clock-key.tap, .g-post-clock.tap, .tk-clock-card.tap { border: 3px dashed var(--blue-line); cursor: pointer; }   /* #258: the cleared board's clock is a key */
+.pg-clock-key.tap .tk-sub { color: #fff; }
 .pg-clock .tk-clock { font-size: clamp(56px, 12vh, 104px); }
 .pg-light .master-switch { padding: 8px 10px; }
 .pg-light .master-switch .switch-row { gap: 10px; }
@@ -943,6 +948,15 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .osk-shift.caps { outline: 3px solid var(--focus); outline-offset: -5px; }
 .osk-space { flex: 6 1 0; }
 .osk-done { flex: 2 1 0; font-size: clamp(1.1rem, 3vh, 1.6rem); }
+.osk-results { flex: 0 1 36%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 1240px; margin: 0 auto; }   /* Musik search (music-search.js): live hits between the field and the keys */
+.osk-results:empty { display: none; }
+.ms-dialog .osk-results { flex: 1 1 auto; max-height: 60vh; margin-top: 10px; }
+.ms-hit { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; flex: none; padding: 4px; border-radius: var(--radius-button); border: 2px solid var(--border-soft); background: var(--surface); }
+.ms-info { flex: 1 1 200px; min-width: 0; display: grid; grid-template-columns: var(--cv-sm, 40px) minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 0 8px; }
+.ms-play, .ms-add { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; padding: 4px 16px; flex: 0 0 auto; }
+.ms-error { text-align: center; padding: 8px; }
+.ms-none { margin: 8px 0; text-align: center; }
+body:has(.osk-full) .toast { z-index: 400; }
 .osk-numwrap { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 560px) minmax(160px, 260px); gap: 14px; justify-content: center; }
 .osk-pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 8px; min-height: 0; }
 .osk-padkey { font-size: clamp(2rem, 7vh, 3.4rem); }
@@ -1358,6 +1372,10 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .mode-name { font: 900 clamp(1.5rem, 4vh, 2.2rem) / 1.05 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: var(--gap); align-items: stretch; }   /* the cards of a row have the same height (issue #51) */
 @media (min-width: 1100px) { .mode-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* wide: the four horn switches sit two by two so the Modus page fits 1280x800 without scrolling (#267) */
+.page-mode .horn-switches { margin-top: var(--tap-gap); }
+@media (min-width: 1200px) { .page-mode .horn-switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tap-gap) 12px; }
+  .page-mode .horn-switches .switch-row { margin-top: 0; gap: 10px; } }
 .page-mode .card { padding: 12px; min-width: 0; display: flex; flex-direction: column; }
 .page-mode .card > .card-actions { margin-top: auto; padding-top: 8px; }
 .page-mode .teams-card { margin-top: 0; }
@@ -1409,10 +1427,6 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .g-pen-bar { bottom: 4px; height: 5px; }
 
 .tenths-block { grid-column: 1 / -1; }
-.tenths-block.dimmed .switch-row { opacity: 0.5; }
-.tenths-hint { display: none; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
-.tenths-block.dimmed .tenths-hint { display: flex; }
-.tenths-hint .btn { min-height: 48px; padding: 4px 14px; }
 
 /* ---- team colour dialog and team library picker ---- */
 .dialog-color { width: min(760px, 96vw); }
@@ -1453,7 +1467,9 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .page-light .card { margin-bottom: var(--gap); }
 .page-light h2 { margin: 0 0 10px; font-size: 1.15rem; }
 .light-top { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: var(--gap); align-items: stretch; }
-.light-hallcard { display: flex; align-items: center; justify-content: center; padding: 8px 12px; }
+.light-hallcard { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; }
+.light-hall-hint { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; max-width: 16rem; }
+.light-hall-hint[hidden] { display: none; }
 .light-hallcard:has(.hall-btn[hidden]) { display: none; }
 .light-top .card { margin-bottom: var(--gap); }
 .light-block { display: block; min-height: 1.2em; margin: 4px 0 0; }
@@ -1498,8 +1514,7 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .rk-blue-dot { fill: #c4241c; opacity: 0.8; }
 .rk-crease { fill: #bcd9f5; stroke: #c4241c; stroke-width: 3; }
 .rk-goal { stroke: #14233a; stroke-width: 3; }
-.rk-goal.is-home { fill: var(--boards-yellow); }
-.rk-goal.is-guest { fill: #ffffff; }
+.rk-goal.is-neutral { fill: #cfd8e3; }   /* no game on the board: grey goals; with a game the fill is the team colour (inline) */
 .rk-end { fill: var(--ink); font-size: 20px; font-weight: 800; }
 .rk-arrow path { fill: none; stroke: var(--ice-ink); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
 .rk-arrow text { fill: var(--ice-ink); font-size: 21px; font-weight: 800; }
@@ -1513,12 +1528,22 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .rk-lamp-name { fill: var(--ink); font-size: 19px; font-weight: 800; }
 .rk-lamp-sub { fill: var(--ink-muted); font-size: 16px; font-weight: 700; }
 .rk-pool.is-on { opacity: 1; }
-/* penalty bench light (#107): hidden while no button is mapped or Daslight is offline; the tap target is a transparent button over it */
-.rink.no-bench [data-lamp="bench"], .rink.no-bench .rk-bench-name { display: none; }
+/* lamps (#107, #245): the tap target is a transparent button over each lamp */
+.rk-lamp.is-unmapped { opacity: 0.4; }   /* drawn but dimmed: no Touch button is mapped (tap: the hint) */
+.rk-lamp.is-pending { animation: rk-pending 0.9s ease-in-out infinite; }
+@keyframes rk-pending { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .rk-lamp.is-pending { animation: none; opacity: 0.5; } }
 .rk-bench-name { font-size: 17px; }
-.rink-bench { position: absolute; top: min(var(--by), calc(100% - 28px)); width: 56px; height: 56px; transform: translate(-50%, -50%); padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
-.rink-bench[hidden] { display: none; }
-.rink-bench:focus-visible { outline: 3px solid var(--focus, #1d5bd6); outline-offset: -4px; }
+.rink-tap { position: absolute; top: var(--by); width: 56px; height: 56px; transform: translate(-50%, -50%); padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; touch-action: manipulation; }
+.rink-tap.rink-bench { top: min(var(--by), calc(100% - 28px)); }
+/* phones: Mitte and Strafbank are only ~35-40 px apart, so both targets shrink to 48 px and Mitte reaches up instead of down: no target overlaps another */
+@media (max-width: 700px) {
+  .rink-tap[data-lamp="center"] { width: 48px; height: 48px; transform: translate(-50%, -80%); }
+  .rink-tap.rink-bench { width: 48px; height: 48px; top: min(var(--by), calc(100% - 24px)); }
+}
+@media (max-width: 340px) { .rink-tap[data-lamp="center"] { transform: translate(-50%, -90%); } }   /* 320 px: the lamps are closest, the dome is still covered (#267) */
+.rink-tap:focus-visible { outline: 3px solid var(--focus, #1d5bd6); outline-offset: -4px; }
+.rink-tap[aria-busy="true"] { cursor: progress; }
 .rk-lamp.is-on .rk-lamp-dome { fill: #ffc400; stroke: #b88a00; }
 .rk-lamp.is-on .rk-lamp-ring { stroke: #e0a800; }
 /* Torjubel: a faint warm glow breathes over the whole ice */
@@ -1530,6 +1555,7 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .rink-legend { display: flex; justify-content: space-between; gap: 12px; padding: 0 11.8%; }
 .rink-legend-item { display: flex; align-items: center; gap: 10px; font-size: 1.05rem; font-weight: 700; color: var(--ink); min-width: 0; }
 .rink-legend-dot { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ink); }
+.rink-legend-dot.is-neutral { background: #cfd8e3; }
 .rk-period { fill: var(--ink-muted); font-size: 20px; font-weight: 700; }
 .light-offer { width: 100%; margin-bottom: var(--gap); overflow-wrap: anywhere; }
 .light-cue-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap); }
@@ -1548,6 +1574,11 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .light-setup-link { display: flex; align-items: center; gap: 12px; }
 .light-setup-link > span:not(.icon) { flex: 1; }
 .light-found { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+/* Admin > Licht: the Daslight diagnosis (issue #236) */
+.light-diag { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.light-diag-head { display: flex; align-items: center; gap: 10px; }
+.light-diag-facts { margin: 0; padding-left: 20px; }
+.light-diag-msg { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(255, 196, 0, 0.12); }
 .light-map-row { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) 6.5rem auto; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border-soft); }
 .light-map-row .chip { justify-self: center; }
 .light-scene-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) 6.5rem auto; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border-soft); }
@@ -1704,6 +1735,7 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .src-group .pl-picker { min-width: 220px; border-color: var(--blue-line); background-color: var(--surface); }
 .src-group .pl-picker[hidden], .src-tab[hidden] { display: none; }
 .src-connect { margin-left: auto; }
+.src-search { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap-min); }
 .pl-box { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1 1 auto; }
 .pl-box[hidden] { display: none; }
 .pl-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -1715,7 +1747,7 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .pl-usb-row { grid-template-columns: 2.2em minmax(0, 1fr) auto; cursor: pointer; }
 .pl-row.playing { background: color-mix(in srgb, var(--blue-line) 16%, var(--surface)); }   /* the fill only, no left accent (issue #184); the play indicator is the number's */
 .pl-row.playing .pl-num { color: var(--blue-line); font-weight: 900; }
-.pl-row.playing .pl-num::before { content: "\25B6\FE0E"; font-size: 0.7em; margin-right: 4px; }
+.pl-row.playing .pl-num::before { content: ""; display: inline-block; width: 0.55em; height: 0.6em; margin-right: 6px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); vertical-align: 0.05em; }   /* a drawn triangle, not the glyph: it sits on the middle of the digits in any font (issue #237) */
 .pl-row.dragging { box-shadow: var(--shadow-2); background: var(--surface); }
 .pl-row.missing .pl-title { text-decoration: line-through; color: var(--ink-muted); }
 .pl-handle { display: flex; align-items: center; justify-content: center; height: 48px; cursor: grab; touch-action: none; color: var(--ink-muted); }
@@ -1877,8 +1909,8 @@ textarea.osk-copy { min-height: 120px; resize: none; }
   .music-left .tp-title { font-size: 1.15rem; }
   .music-left .tp-bar { margin-top: 2px; }
   .music-left .tp-time, .music-left .tp-artist { min-height: 0; }
-  .music-cols .pl-head .btn:not(.pl-discard):not(.pl-save) > span:not(.icon), .music-cols .src-connect > span:not(.icon), .music-cols .src-tab > span:not(.icon) { display: none; }   /* icon buttons (aria-label, title): the list header is one row */
-  .music-cols .pl-head .btn, .music-cols .src-connect, .music-cols .src-tab { min-width: var(--tap-min); padding: 6px 12px; }
+  .music-cols .pl-head .btn:not(.pl-discard):not(.pl-save) > span:not(.icon), .music-cols .src-connect > span:not(.icon), .music-cols .src-search > span:not(.icon), .music-cols .src-tab > span:not(.icon) { display: none; }   /* icon buttons (aria-label, title): the list header is one row */
+  .music-cols .pl-head .btn, .music-cols .src-connect, .music-cols .src-search, .music-cols .src-tab { min-width: var(--tap-min); padding: 6px 12px; }
   .music-cols .player-panel { padding: 8px; gap: 8px; }
   .music-left .sound-locked-banner { padding: 6px 10px; }
   .music-cols .ext-box { padding: 0; gap: 6px; justify-content: flex-start; align-items: stretch; text-align: left; }   /* the Bluetooth box: compact, so a connected phone and Disconnect stay whole above Zurueck */
@@ -2044,9 +2076,9 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .page-pen .p-slot .btn, .page-pen .p-head .btn, .p-slot .btn, .p-head .btn { min-height: var(--tap-crit); }
 .page-pen .p-team .p-add { min-height: var(--tap-crit); }
 .seg-row .seg { min-width: var(--tap-min); }
-.light-scene-move, .src-group, .team-fields, .usb-tools, .tenths-hint { gap: var(--tap-gap); }
+.light-scene-move, .src-group, .team-fields, .usb-tools { gap: var(--tap-gap); }
 .page-pen .p-slot { gap: var(--tap-gap); }
-.page-mode .team-fields .btn, .lib-row .btn-small, .pl .btn-small, .usb-tools .btn, .tenths-hint .btn, .pl-btn, .dl-btn { min-height: var(--tap-min); min-width: var(--tap-min); }
+.page-mode .team-fields .btn, .lib-row .btn-small, .pl .btn-small, .usb-tools .btn, .pl-btn, .dl-btn { min-height: var(--tap-min); min-width: var(--tap-min); }
 .pl-handle, .dl-handle { min-height: var(--tap-min); min-width: var(--tap-min); height: var(--tap-min); }
 .pl-handle { width: var(--tap-min); }
 .tile-chip { min-height: var(--tap-crit); min-width: var(--tap-crit); }
@@ -2226,7 +2258,9 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .gk-list { display: grid; gap: 6px; }
 .gk-goalie { justify-content: space-between; }
 .gk-numrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--tap-gap); }
-.gk-undo { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 50; }
+.gk-undo { position: fixed; top: calc(var(--tabbar) + 6px); right: var(--pad); left: auto; bottom: auto; transform: none; z-index: 50;
+  max-height: 56px; padding: 4px 4px 4px 12px; font-size: 0.95rem; }     /* #252: a small toast at the top right, never over the clock (.release-banner sets top, so a bottom here stretched it to the full height) */
+.gk-undo .btn { min-height: 44px; }
 /* Testspiel band with the Uebung steps (testgame.js): in the flow at the top of the Spiel tab, the page below
    takes the rest of the height (.view.has-band), so the band never lies on a tab or a control */
 .view.has-band { display: flex; flex-direction: column; }
@@ -2289,16 +2323,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .epl-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .epl-nav { display: flex; align-items: center; justify-content: center; gap: var(--tap-gap); margin-bottom: var(--tap-gap); }
 .epl-day { min-width: 9ch; text-align: center; font-size: 1.2rem; }
-.epl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow-y: auto; }
-.epl-row { display: grid; grid-template-columns: 8.5ch minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border: 2px solid var(--border-soft); border-radius: var(--radius-rink); background: var(--surface-sunk); }
-.epl-row.epl-hl { border-color: var(--blue-line); }
-.epl-row.epl-current { border-color: var(--boards-yellow); background: var(--frost); }
-.epl-row.epl-next { border-style: dashed; border-color: var(--boards-yellow); }
-.epl-time { font-weight: 800; font-variant-numeric: tabular-nums; }
-.epl-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.epl-head { display: flex; flex-wrap: wrap; gap: 6px; }
-.epl-title { overflow-wrap: anywhere; }
-.epl-teams { font-weight: 700; }
+.epl-list { max-height: 55vh; overflow-y: auto; overscroll-behavior: contain; }   /* the dialog's list; the page's own list scrolls in .epl-pane */
 .epl-note:empty { display: none; }
 .epl-changes { margin: 0 0 8px; padding-left: 1.2em; font-weight: 700; }
 .epl-admin .field-label { display: block; margin-top: 12px; }
@@ -2694,6 +2719,9 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .m-tile .lamp { padding: 1px 3px; font-size: 0.75rem; }
 .m-tile.on { background: color-mix(in srgb, var(--boards-yellow) 22%, var(--surface)); border-color: var(--boards-yellow); color: var(--ink); }
 .m-tile.waiting { border-style: dashed; }
+/* #249: the third box (the first 10 of the reserve list): it counts but the board has no lamp for it ("ohne Punkt") */
+.m-tile.unlit .lamp { max-width: 100%; padding: 0 2px; border-width: 1px; font-size: 0.56rem; letter-spacing: 0; white-space: nowrap; }
+.m-tile.unlit { padding-inline: 4px; }   /* "ohne Punkt" keeps clear of the tile's border (1280x800: a 76 px tile) */
 .m-tile .m-num { font: 900 1.15rem / 1 var(--font-display); }
 .m-tile .m-time { font: 900 1.05rem / 1 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .m-tile:not(.on) .m-time { font: 700 0.85rem / 1 var(--font-body); }
@@ -2742,6 +2770,11 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .page-pen .p-back, .vl-back { border: 0; background: transparent; box-shadow: none; }
 /* 800x480: three rows of 70 px would push the score, Auszeit and Strafe out, so the reserve shows as a badge on the Strafe key (its count) */
 .g-pen-badge { display: none; position: absolute; top: 3px; right: 3px; padding: 0 6px; border-radius: 999px; background: var(--on-boards-yellow); color: var(--boards-yellow); font: 800 0.85rem / 1.2 var(--font-body); white-space: nowrap; }
+/* #249, 800x480: the third 10-min box sits beside the hidden reserve row, so the Strafe key carries the first 10 of the reserve
+   list as a chip: its number ("+n" for more 10s) over its state ("ohne Punkt" while it counts, "wartet" while its 2 runs) */
+.g-ten-chip { display: none; position: absolute; left: 3px; right: 3px; bottom: 3px; flex-direction: column; align-items: center; gap: 1px; padding: 2px 4px;
+  border-radius: 8px; border: 1px dashed var(--on-boards-yellow); color: var(--on-boards-yellow); font: 800 0.68rem / 1 var(--font-body); white-space: nowrap; overflow: hidden; }
+.g-ten-chip-state { font-size: 0.54rem; text-transform: uppercase; }
 @media (max-height: 560px) and (orientation: landscape) {
   .page-game { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); }
   .page-game .g-center > .g-center-actions .btn { font-size: 0.75rem; padding: 2px; }
@@ -2756,6 +2789,9 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 @media (max-height: 560px) and (min-height: 431px) {
   .g-pens > .g-pen-row-reserve { display: none; }
   .g-pen-badge:not([hidden]) { display: inline-block; }
+  .g-ten-chip:not([hidden]) { display: flex; }
+  /* with the chip: the label between the badge (top right) and the chip */
+  .g-actions .g-penalty:has(.g-ten-chip:not([hidden])) { align-items: flex-start; padding-top: 19px; line-height: 1; }
 }
 /* a phone: the four keys in two rows, Alle Strafen and Verlauf side by side on top */
 @media (max-width: 600px) and (orientation: portrait) {
@@ -2926,7 +2962,51 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
   .start-eis-head { position: static; }
   .start-body > .tile-grid-start { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 1fr; }
 }
+/* the Eisplan page (#244): day buttons and month calendar left (a third of the width, 300 px at least), the day's rows right, scrolling on
+   their own; a narrow screen has the rows only, the date button opens the calendar. The rows are the Start column's (.eis-slot). */
+.page-eisplan { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 2fr); gap: var(--gap); overflow: hidden; }
+.epl-side { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+.epl-side .epl-nav { flex-wrap: nowrap; gap: 6px; margin-bottom: 0; }
+.epl-side .epl-nav .btn { padding-inline: 10px; min-width: 0; }
+.epl-side .epl-day { flex: 1 1 auto; min-width: 0; }
+.epl-pane { min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 14px 6px;
+  border: 1px solid var(--border-soft); border-radius: var(--radius-button); background: var(--surface-sunk); }
+.epl-pane .epl-note { padding: 12px 0 0; margin: 0; }
 .page-eisplan .epl-list { max-height: none; overflow: visible; }
+.cal { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border-soft); border-radius: var(--radius-button); background: var(--surface-sunk); }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cal-month { text-align: center; text-transform: capitalize; font: 800 1.05rem / 1.2 var(--font-display); }
+.cal-arrow { min-width: var(--tap-min); min-height: var(--tap-min); padding: 0; justify-content: center; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.cal-wd { text-align: center; color: var(--ink-muted); font: 800 0.75rem / 1.6 var(--font-body); text-transform: uppercase; }
+.cal-day { min-height: 40px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: var(--surface); color: var(--ink); font: 700 1rem / 1 var(--font-body); font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
+.cal-day.is-out { background: transparent; color: var(--ink-muted); opacity: 0.55; }
+.cal-day.is-today { border-color: var(--blue-line); box-shadow: inset 0 0 0 1px var(--blue-line); }
+.cal-day.is-sel { background: var(--blue-line); color: var(--on-blue-line); border-color: transparent; }
+@media (max-height: 560px) { .cal-day { min-height: 30px; } .cal { padding: 6px; gap: 4px; } .cal-arrow { min-height: 40px; } }
+@media (max-width: 699px) {
+  .page-eisplan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .epl-side { overflow: visible; }
+  .epl-side .cal { display: none; }
+}
+/* rows (shared with Start): real pills, a labelled start button, no Start-column squeeze (the 800 px rule above is for its 256 px column) */
+.eis-slot .chip { background: var(--surface); color: var(--ink); border: 1px solid var(--boards); }
+.eis-slot .chip.epl-mark { background: var(--boards-yellow); color: var(--on-boards-yellow); border-color: transparent; }
+.eis-slot .chip.epl-mark-next { background: var(--surface); color: var(--ink); border-color: var(--blue-line); }
+.eis-slot.is-next .eis-time { border-right-color: var(--blue-line); }
+.page-eisplan .eis-slot, .dialog .eis-slot { grid-template-columns: 62px minmax(0, 1fr) auto; column-gap: 12px; padding: 10px 0; }
+.page-eisplan .eis-slot.is-current, .dialog .eis-slot.is-current { margin-inline: -10px; padding-inline: 10px; }
+.page-eisplan .eis-time, .dialog .eis-time { padding-right: 10px; }
+.page-eisplan .eis-time b, .dialog .eis-time b { font-size: 1.2rem; }
+.page-eisplan .eis-teams, .dialog .eis-teams { display: block; }
+.page-eisplan .eis-head, .dialog .eis-head { flex-wrap: wrap; }
+.page-eisplan .eis-head .epl-mark, .dialog .eis-head .epl-mark { display: inline-flex; }
+.epl-start { width: auto; height: auto; min-width: var(--tap-min); padding: 0 14px; gap: 8px; font-weight: 800; white-space: normal; text-align: left; }
+.epl-start[disabled] { opacity: 0.5; }
+@media (max-width: 900px) {
+  .page-eisplan .eis-slot.has-start, .dialog .eis-slot.has-start { grid-template-columns: 62px minmax(0, 1fr); row-gap: 8px; }
+  .epl-start { grid-column: 1 / -1; width: 100%; justify-content: center; text-align: center; }
+}
 /* seven tabs (#193): the labels keep fitting at 1280 px with one chip in the status area: a little less air inside a tab */
 @media (min-width: 901px) { .tab { padding: 0 6px; gap: 4px; } }
 /* seven tabs (#193) at 800 px: with one warning chip play/pause stays in the bar; a little less air at the bar's edges and around the clock */
@@ -2988,6 +3068,14 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 /* Start tiles hint at scrolling: the tiles are a little lower, and start.js sets --tile-row so that the last whole row is followed by a clearly
    cut-off next row (about 40 percent of a tile). The row is never lower than the tallest tile's content (1fr), so nothing is cut inside a tile. */
 .start-body > .tile-grid-start { grid-auto-rows: minmax(var(--tile-row, 0px), 1fr); }
+/* #241: next to each other (the panel, tablets, 800x480) the tile grid and the Eisplan card each scroll in their own box and the page does not.
+   A narrow portrait phone (one column) and a landscape phone (844x390, under 431 px high) keep the one page scroll: tiles, then the Eisplan. */
+@media (min-height: 431px) and (not ((max-width: 600px) and (orientation: portrait))) {
+  .page-start, .view.has-band > .page-start { overflow: hidden; }
+  .start-body { flex: 1 1 0; grid-template-rows: minmax(0, 1fr); }
+  .start-body > .tile-grid-start { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .start-eisplan { position: static; max-height: 100%; -webkit-overflow-scrolling: touch; }
+}
 .start-body > .tile-grid-start .tile { min-height: 0; }
 @media (min-height: 561px) {
   .start-body > .tile-grid-start .tile { padding: clamp(10px, 1.5vh, 16px) clamp(12px, 2vh, 20px); gap: 4px; }
@@ -3024,3 +3112,42 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .page-testmode .tm-bad { background: var(--boards-yellow); color: var(--on-boards-yellow); }
 .page-testmode .tm-bad .tm-entry-state { color: inherit; }
 .page-testmode .tm-entry-error { font-weight: 700; }
+/* Tafel editor (#235): the ANNAX board, one tappable cell per 7-segment digit; fits a phone in portrait (360 px), cells 44 x 52 */
+.page-testmode .tm-board-face { display: grid; gap: 12px; justify-items: center; padding: 12px 8px; border-radius: var(--radius-button); background: #000; color: var(--boards-yellow); }
+.page-testmode .tm-board-face h3 { margin: 0; font-size: 0.85rem; color: #fff; text-align: center; }
+.page-testmode .tm-digit { box-sizing: border-box; min-width: 44px; width: 44px; min-height: 52px; height: 52px; padding: 0; border: 2px solid #3a3f48; border-radius: 8px; background: #0b0e13; color: var(--boards-yellow); font: 700 1.9rem/1 "DejaVu Sans Mono", ui-monospace, monospace; cursor: pointer; touch-action: manipulation; }
+.page-testmode .tm-digit.tm-blank::after { content: "_"; opacity: 0.35; }
+.page-testmode .tm-digit.selected { border-color: #fff; box-shadow: 0 0 0 2px var(--blue-line); }
+.page-testmode .tm-digit.tm-raw { border-style: dashed; border-color: var(--boards-yellow); color: #fff; }
+.page-testmode .tm-board-clock, .page-testmode .tm-board-row, .page-testmode .tm-board-pair { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.page-testmode .tm-board-clock .tm-digit { width: 48px; min-width: 48px; min-height: 60px; height: 60px; font-size: 2.2rem; }
+.page-testmode .tm-board-colon { font: 700 2rem/1 "DejaVu Sans Mono", ui-monospace, monospace; padding: 0 2px; }
+.page-testmode .tm-board-score { display: flex; align-items: flex-end; justify-content: center; gap: 12px; }
+.page-testmode .tm-board-period { display: grid; justify-items: center; gap: 2px; color: #fff; }
+.page-testmode .tm-board-pens { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
+.page-testmode .tm-board-side { display: grid; gap: 6px; justify-items: center; align-content: start; }
+.page-testmode .tm-lamp { box-sizing: border-box; min-width: 44px; min-height: 44px; padding: 0 6px; border: 2px solid #3a3f48; border-radius: 22px; background: #0b0e13; color: #8a919c; font-weight: 800; cursor: pointer; touch-action: manipulation; }
+.page-testmode .tm-lamp.on { background: var(--boards-yellow); border-color: var(--boards-yellow); color: var(--on-boards-yellow); }
+.page-testmode .tm-board-sel { margin: 8px 0 0; }
+.page-testmode .tm-board-pad { display: grid; gap: 8px; margin: 8px 0 12px; }
+.page-testmode .tm-board-pad h3 { margin: 4px 0 0; }
+.page-testmode .tm-board-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
+.page-testmode .tm-key { min-height: 48px; padding: 0 4px; font-weight: 800; }
+.page-testmode .tm-key-try { border: 2px dashed var(--boards-yellow); }
+.page-testmode .tm-board-try { display: grid; gap: 6px; padding: 8px; border: 2px dashed var(--boards-yellow); border-radius: var(--radius-button); }
+.page-testmode .tm-badge { display: inline-block; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--boards-yellow); color: var(--on-boards-yellow); font-weight: 800; }
+.page-testmode .tm-board-raw { width: 100%; font-family: "DejaVu Sans Mono", ui-monospace, monospace; }
+/* Licht-Check (lightcheck.js, issue #243) */
+.lcheck-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.lcheck-step { display: flex; gap: 12px; align-items: flex-start; padding: 8px 12px; border-radius: var(--radius-button); background: var(--surface); }
+.lcheck-mark { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; font-weight: 800; background: var(--surface-2, var(--surface)); }
+.lcheck-step.is-ok .lcheck-mark { background: color-mix(in srgb, var(--ok) 16%, var(--surface)); color: var(--ok); }
+.lcheck-step.is-bad .lcheck-mark { background: var(--boards-yellow); color: var(--on-boards-yellow); }
+.lcheck-hint { margin: 4px 0 0; }
+.lcheck-testrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.lcheck-testrow > .btn { flex: 1 1 180px; }
+.lcheck-modes { margin-bottom: 8px; }
+.light-check-btn { margin-top: 8px; }
+.dialog-lcheck .dialog-actions { position: sticky; bottom: 0; z-index: 1; padding-top: 8px; background: var(--surface); }
+.dialog-lcheck .dialog-actions > .btn { flex: 1 1 140px; }
+.lcheck-reconnect[hidden] { display: none; }

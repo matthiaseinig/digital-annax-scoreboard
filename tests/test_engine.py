@@ -70,8 +70,10 @@ def test_score_send_does_not_block_while_the_horn_holds_the_line():
     assert time.monotonic() - t0 < 0.1
 
 
-def test_period_end_without_horn_sends_no_e():
+@pytest.mark.parametrize("last_minute", [False, True])
+def test_period_end_without_horn_sends_no_e(last_minute):
     t, b = MockTransport(), Scoreboard()
+    b.tenths_last_minute = last_minute   # off: the captured XP 280 sequence (20:00); on (#259 default): 0:00
     b.horns.period_end = False
     e = Engine(t, b, auto_send=True)
     b.set_clock_display(1199.9)
@@ -79,15 +81,18 @@ def test_period_end_without_horn_sends_no_e():
     e.step()
     time.sleep(0.15)
     e.step()
-    stop = protocol.encode_time_stopped(1200, 0)
+    end_shown = 0 if last_minute else 1200
+    stop = protocol.encode_time_stopped(end_shown, 0)
     assert wait_for(lambda: stop in t.sent)
     time.sleep(0.1)
     assert b"e\x03" not in t.sent
-    assert protocol.encode_time_stopped(1200, 1, dark=True) in t.sent
+    assert protocol.encode_time_stopped(end_shown, 1, dark=True) in t.sent
+    e.close()
 
 
 def test_period_end_with_horn_sends_exactly_one_e_before_the_stop():
     t, b = MockTransport(), Scoreboard()
+    b.tenths_last_minute = False   # the captured XP 280 behaviour (#259: the last-minute display is switched off)
     e = Engine(t, b, auto_send=True)
     b.set_clock_display(1199.9)
     b.start_clock()
@@ -159,6 +164,7 @@ def test_failed_send_is_retried():
 
 def test_countdown_display_rounds_up():
     t, b = MockTransport(), Scoreboard()
+    b.tenths_last_minute = False   # the captured XP 280 behaviour (#259: the last-minute display is switched off)
     e = Engine(t, b, auto_send=True)
     b.clock.count_down, b.clock.period_length = True, 3600
     b.set_clock_display(3600)
@@ -382,8 +388,10 @@ def test_first_intermission_frame_is_sent_after_the_period_end_sequence():
     e.close()
 
 
-def test_final_buzzer_with_a_timeout_used_records_what_was_sent():
+@pytest.mark.parametrize("last_minute", [False, True])
+def test_final_buzzer_with_a_timeout_used_records_what_was_sent(last_minute):
     t, b = MockTransport(), Scoreboard()
+    b.tenths_last_minute = last_minute   # off: the captured XP 280 sequence (20:00); on (#259 default): 0:00
     b.periods = 1
     b.home.timeouts_used = 1
     e = Engine(t, b, auto_send=True)
@@ -392,7 +400,7 @@ def test_final_buzzer_with_a_timeout_used_records_what_was_sent():
     e.step()
     time.sleep(0.15)
     e.step()
-    seq = protocol.encode_period_end(1200, horn=True)
+    seq = protocol.encode_period_end(0 if last_minute else 1200, horn=True)
     assert wait_for(lambda: seq[-1] in t.sent)
     assert b.phase == "final"
     assert e._last["time"] == seq[-1]           # not the marked frame that never went out

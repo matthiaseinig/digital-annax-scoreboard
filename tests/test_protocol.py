@@ -219,11 +219,53 @@ def test_xd_four_penalties_as_captured():
     assert protocol.encode_penalties("home", "54", "55") == bytes.fromhex("67 3f 3f 3f 3f 35 34 3f 3f 35 35 03")
 
 
-def test_tenths_layout_on_the_clock_digits():
-    assert protocol.encode_time_tenths(59.95)[1:5] == b"599?"     # board: 59:9
-    assert protocol.encode_time_tenths(9.42)[1:5] == b"?94?"      # board:  9:4
-    assert protocol.encode_time_tenths(0.05)[1:5] == b"?00?"
-    assert protocol.encode_time_stopped(41, 3, tenths_layout=True)[1:5] == b"413?"
+def test_last_minute_layout_seconds_tenths_hundredths():
+    # #259: D1 D2 seconds (leading blank), D3 tenth, D4 hundredth, running layout status 001
+    assert protocol.encode_time_last_minute(59.99) == b"a5999?=????001\x03"      # board: 59:99
+    assert protocol.encode_time_last_minute(10.0)[1:5] == b"1000"                 # board: 10:00
+    assert protocol.encode_time_last_minute(9.47) == b"a?947?=????001\x03"       # board:  9:47
+    assert protocol.encode_time_last_minute(0.05)[1:5] == b"?005"                 # board:  0:05
+    assert protocol.encode_time_last_minute(0.0)[1:5] == b"?000"                  # board:  0:00
+    assert protocol.encode_time_last_minute(-0.3)[1:5] == b"?000"                 # never below zero
+
+
+def test_last_minute_rounds_down_never_up():
+    assert protocol.encode_time_last_minute(9.479999)[1:5] == b"?947"
+    assert protocol.encode_time_last_minute(10.0 - 1e-4)[1:5] == b"?999"          # below 10 s: 9.99, never 10.00
+    assert protocol.encode_time_last_minute(0.0099)[1:5] == b"?000"               # 0.00 only below one hundredth
+    assert protocol.encode_time_last_minute(0.01)[1:5] == b"?001"
+    assert protocol.encode_time_last_minute(59.999)[1:5] == b"5999"
+    for h in range(0, 6000, 7):                                                   # float noise never drops a hundredth
+        secs, frac = divmod(h, 100)
+        want = protocol.encode_two_digits(secs) + f"{frac:02d}".encode()
+        assert protocol.encode_time_last_minute(h / 100)[1:5] == want, h
+
+
+def test_last_minute_rounds_down_strictly_at_the_edges():
+    # a tolerance must never round up: just below 60 s is 59:99, never 60:00 or 59:00
+    assert protocol.encode_time_last_minute(60 - 1e-9)[1:5] == b"5999"
+    assert protocol.encode_time_last_minute(59.999999999)[1:5] == b"5999"
+    assert protocol.encode_time_last_minute(10 - 1e-12)[1:5] == b"?999"
+    assert protocol.encode_time_last_minute(0.01 - 1e-12)[1:5] == b"?000"
+    assert protocol.encode_time_last_minute(1e-12)[1:5] == b"?000"
+    assert protocol.encode_time_last_minute(9.4699999)[1:5] == b"?946"
+    assert protocol.last_minute_hundredths(60.0) == 5999 and protocol.last_minute_hundredths(float("inf")) == 5999
+    assert protocol.last_minute_hundredths(float("nan")) == 0
+    for h in range(1, 6000):                                  # just below every hundredth: the one before it
+        assert protocol.last_minute_hundredths(h / 100 - 1e-9) == h - 1, h
+
+
+def test_last_minute_with_timeout_markers():
+    assert protocol.encode_time_last_minute(9.47, True, True) == b"a?947?=88??111\x03"
+
+
+def test_last_minute_stop_telegram_shows_the_stop_moment():
+    assert protocol.encode_time_stopped(9.47, last_minute=True) == b"a?947=???4?002\x03"
+    assert protocol.encode_time_stopped(41.38, 9, last_minute=True) == b"a4138=???3?002\x03"   # digit9 follows the value
+    assert protocol.encode_time_stopped(0.05, last_minute=True)[1:5] == b"?005"
+    assert protocol.encode_time_stopped(9.47, last_minute=True, home_timeout=True) == b"a?947=?8?4?102\x03"
+    f = protocol.decode(protocol.encode_time_stopped(9.47, last_minute=True)).fields
+    assert f["status"] == "stopped"
 
 
 def test_encoder_matches_the_frames_sent_successfully():

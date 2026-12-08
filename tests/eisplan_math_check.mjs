@@ -83,7 +83,7 @@ import {slotStart, startSlots} from '../stadionuhr/web/panel/eisplan-math.js';
   assert.deepEqual(slotStart({mode_kind: 'game', mode: 'DEB_U13'}, by), {kind: 'preset', preset: by.DEB_U13});
   assert.equal(slotStart({mode_kind: 'game', mode: 'DEB_U15'}, by), null);          // a mode this clock does not have: no start button
   assert.equal(slotStart({mode_kind: 'game', mode: null}, by), null);               // a tournament without an age group
-  for (const k of ['free', 'disco', 'figure']) assert.deepEqual(slotStart({mode_kind: k, mode: null}, by), {kind: k});
+  for (const k of ['free', 'disco', 'figure', 'training']) assert.deepEqual(slotStart({mode_kind: k, mode: null}, by), {kind: k});
   assert.equal(slotStart({mode_kind: null, mode: null}, by), null);                 // training and rentals
   // out-of-order and overlapping feed entries, a slot after midnight: sorted by absolute start, the midnight entry once, tomorrow never before today
   const m = (start, end, title) => ({start, end, title, mode_kind: null, mode: null});
@@ -94,4 +94,8 @@ import {slotStart, startSlots} from '../stadionuhr/web/panel/eisplan-math.js';
   const mixed = startSlots({entries: [late, run, early]}, {entries: [after, late, m('2026-11-29T08:00:00+01:00', '2026-11-29T09:00:00+01:00', 'morning')]}, at(9, 40), 8, '2026-11-28');
   assert.deepEqual(mixed.map(x => [x.entry.title, x.day]), [['overlapping', 'today'], ['running', 'today'], ['late', 'today'], ['after midnight', 'tomorrow'], ['morning', 'tomorrow']]);
   assert.deepEqual(mixed.map(x => x.current), [true, true, false, false, false]);
+}
+{
+  const pre = {pregame: {active: true}, journal: {}, preset: 'X', home: {name: ''}, guest: {name: ''}};
+  assert.deepEqual(offerPlan({mode_kind: 'training', mode: null}, pre, true).changes, [{kind: 'disco', disco: 'training'}]);   // a training slot offers the Training mode (#244)
 }

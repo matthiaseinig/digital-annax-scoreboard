@@ -54,3 +54,15 @@ def test_refused_before_the_game_at_00_00_and_in_the_break(rig):
     assert c.post("/api/goalie", json={"team": "home", "action": "empty"}).status_code == 409       # break
     assert c.post("/api/goalie", json={"team": "home", "action": "out"}).status_code == 422
     assert [e for e in c.get("/api/journal").json()["entries"] if e["type"] == "goalie.change"] == []
+
+
+def test_refill_without_a_number_clears_the_empty_net(rig):
+    """#252: after "Tor leer" with no goalie number known, "in" without a number clears the empty-net state."""
+    c, board = rig
+    started(c, board)
+    c.post("/api/goalie", json={"team": "home", "action": "empty"}).raise_for_status()
+    assert c.get("/api/state").json()["goalies"]["home"] == {"empty": True, "number": None}
+    r = c.post("/api/goalie", json={"team": "home", "action": "in"})
+    assert r.status_code == 200 and r.json()["goalies"]["home"] == {"empty": False, "number": None}
+    c.post(f"/api/history/{r.json()['entry_id']}/delete").raise_for_status()
+    assert c.get("/api/state").json()["goalies"]["home"]["empty"] is True

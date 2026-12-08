@@ -444,3 +444,14 @@ def test_an_old_feed_is_never_written_to_the_cache_after_an_address_change(tmp_p
     path = tmp_path / "eisplan-cache.json"
     assert not path.exists() or "Spieltermin" not in path.read_text()
     assert svc.day(D)["entries"] == [] and svc.url == other
+
+
+@pytest.mark.parametrize("default", [None, "BEV_BAYERNLIGA", "FRIENDLY", "DEB_U13"])
+def test_a_senioren_slot_is_deb_senioren_whatever_the_tile_default_253(tmp_path, default):
+    from stadionuhr.eisplan.parse import Event
+    svc, _, _ = make(tmp_path)
+    if default:
+        svc.config.set("default_preset", default)
+    start = dt.datetime(2026, 11, 28, 18, 0, tzinfo=TZ)
+    e = Event("Spieltermin: Senioren ESVT - Lindau", start, start + dt.timedelta(hours=2))
+    assert svc._entry(e)["mode"] == "DEB_SENIOR"

@@ -2,7 +2,7 @@
 //   1  mapped (Daslight online): the lamp is drawn at the near rink edge halfway between the left blue line and the centre line, left of
 //      the centre line, and clear of the "attacks" text and the period text
 //   2  a tap on it sends the press for the mapped Touch button (on), and a second tap switches it off; the lamp shows the state
-//   3  unmapped or Daslight offline: no lamp and no tap target
+//   3  unmapped or Daslight offline: the lamp is still drawn (dimmed / grey) and a tap shows the hint (#245)
 // The Licht status and config answers are faked by route (the mock's show has no "Strafbank Heim" button); presses are recorded, not sent.
 //
 //   node tests/benchlight_check.mjs [--url http://127.0.0.1:PORT] [--shots DIR]     Exit code 1 on a failure. Needs playwright (NODE_PATH).
@@ -76,7 +76,7 @@ async function run(browser, base, size) {
   const presses = [];
   const world = {mapped: true, online: true, on: false};
   const {ctx, page} = await lightPage(browser, base, size, world, presses);
-  await page.waitForSelector('.rink-bench:not([hidden])');
+  await page.waitForSelector('.rink-bench');
 
   // 1. place
   const svgBox = await box(page, '.light-rink .rink');
@@ -113,18 +113,24 @@ async function run(browser, base, size) {
   check(presses.length === 2 && presses[1].on === false, tag + 'second tap sent the off press');
   await ctx.close();
 
-  // 3. hidden: not mapped (and the show has no button of that name for it), and Daslight offline
+  // 3. unmapped (and the show has no button of that name): the lamp is still drawn, dimmed, and a tap says what to create (#245); Daslight offline: drawn grey, a tap says it is not connected
   const un = await lightPage(browser, base, size, {mapped: false, has: false, online: true, on: false}, []);
+  await un.page.waitForSelector('.rink-bench');
   await un.page.waitForTimeout(600);
-  check(await un.page.evaluate(() => { const b = document.querySelector('.rink-bench'); return b.hidden && getComputedStyle(b).display === 'none' && getComputedStyle(document.querySelector('.rink .rk-lamp[data-lamp="bench"]')).display === 'none'; }), tag + 'not mapped and no button of that name: no lamp and no tap target');
+  check(await un.page.evaluate(() => { const b = document.querySelector('.rink-bench'); const l = document.querySelector('.rink .rk-lamp[data-lamp="bench"]');
+    return !b.hidden && getComputedStyle(b).display !== 'none' && l.classList.contains('is-unmapped') && getComputedStyle(l).display !== 'none' && +getComputedStyle(l).opacity < 1; }), tag + 'not mapped: the lamp is drawn dimmed, with its tap target');
+  await un.page.click('.rink-bench');
+  check(await until(() => un.page.evaluate(() => /TOUCH-Seite/.test(document.body.innerText))), tag + 'not mapped: a tap shows the hint to create the button');
   await un.ctx.close();
   const by = await lightPage(browser, base, size, {mapped: false, online: true, on: false}, []);
-  await by.page.waitForSelector('.rink-bench:not([hidden])');
+  await by.page.waitForSelector('.rink-bench:not(.is-unmapped)');
   check(true, tag + 'not mapped, but the show has a button named Strafbank Heim: found by name, as for the other roles');
   await by.ctx.close();
   const off = await lightPage(browser, base, size, {mapped: true, online: false, on: false}, []);
   await off.page.waitForTimeout(600);
-  check(await off.page.evaluate(() => document.querySelector('.rink-bench').hidden && getComputedStyle(document.querySelector('.rink .rk-lamp[data-lamp="bench"]')).display === 'none'), tag + 'Daslight offline: no lamp and no tap target');
+  check(await off.page.evaluate(() => { const l = document.querySelector('.rink .rk-lamp[data-lamp="bench"]'); return getComputedStyle(l).display !== 'none' && !l.classList.contains('is-on'); }), tag + 'Daslight offline: the lamp is drawn grey');
+  await off.page.click('.rink-bench');
+  check(await until(() => off.page.evaluate(() => /Nicht verbunden/.test(document.body.innerText))), tag + 'Daslight offline: a tap says it is not connected');
   await off.ctx.close();
 }
 

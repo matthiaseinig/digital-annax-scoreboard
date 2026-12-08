@@ -5,7 +5,7 @@ import {holdSender, hornHold} from './horn-hold.js';
 import {clockDialog, isSd, penaltyDialog} from './dialogs.js';
 import {phaseText, powerplayChip} from './board.js';
 import {clockFace} from './clockface.js';
-import {RESERVE, endPeriodQuestion, misconductTiles, nextPeriodQuestion, penOf, penaltyEditDialog, reserveRef, waitingTags} from './penalties.js';
+import {RESERVE, endPeriodQuestion, misconductTiles, nextPeriodQuestion, penOf, penaltyEditDialog, reserveRef, reserveTens, waitingTags} from './penalties.js';
 import {fitName} from './fitname.js';
 import {icon} from './icons.js';
 import {goalieButton} from './goalie.js';
@@ -61,14 +61,14 @@ function teamColumn(side) {
   const penRow = slot => markGameKey(h('button.g-pen' + (slot === RESERVE ? '.g-pen-reserve' : ''), {onclick: () => {
     const ref = slot === RESERVE ? reserveRef(side) : slot;
     const p = ref == null ? null : penOf(side, ref);
-    if (p && p.remaining > 0) penaltyEditDialog(side, ref); else penaltyDialog(side);
+    if (p && p.remaining > 0) penaltyEditDialog(side, ref); else penaltyDialog(side, slot === RESERVE ? null : slot);   // #262: a free row 1 or 2 takes the penalty exactly there
   }},
     h('span.g-pen-id', h('span.g-pen-line', h('span.g-pen-num'), h('span.g-pen-tags')), h('span.g-pen-name')),
     h('span.g-pen-right', h('span.g-pen-time')),
     h('span.g-pen-bar', h('i'))));
   const pens = [0, 1].map(penRow);
   const reserve = penRow(RESERVE);
-  const ms = misconductTiles(side);   // the 10-min tiles sit at the right end of penalty rows 1 and 2
+  const ms = misconductTiles(side);   // the 10-min tiles sit at the right end of penalty rows 1, 2 and the reserve row (#249)
   const toBtn = markGameKey(h('button.btn.btn-large.g-timeout'));
   const toIcon = icon('timeout', 26), toLabel = h('span');
   toBtn.append(toIcon, toLabel);
@@ -79,6 +79,9 @@ function teamColumn(side) {
   const nameRoom = el => { const slab = el.closest('.g-slab'); return slab.clientHeight - 12 - (el.nextElementSibling ? el.nextElementSibling.offsetHeight + 4 : 0); };
   const penLabel = h('span', t('game.penaltyFor', {team: teamName(side)}));
   const badge = h('span.g-pen-badge', {hidden: true});   // 800x480 only (panel.css): the reserve row's count on the Strafe key
+  // 800x480 only (panel.css): the third 10-min box as a chip on the Strafe key (#249: number and state of the reserve's first 10)
+  const tenNum = h('span.g-ten-chip-num'), tenState = h('span.g-ten-chip-state');
+  const tenChip = h('span.g-ten-chip', {hidden: true}, tenNum, tenState);
   const crest = h('img.g-crest', {alt: '', hidden: true});
   toBtn.addEventListener('click', () => {
     const s = state;
@@ -94,10 +97,10 @@ function teamColumn(side) {
       score,
       markGameKey(h('button.btn.g-score-btn.g-score-plus', {'aria-label': t('game.goalPlus', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(s => { setState(s); goalPrompt(side, s.goal_id, () => el.querySelector('.g-pens')); }).catch(() => {})}, icon('plus', 40)))),
     h('div.g-pens', ...pens.map((row, i) => h('div.g-pen-row', row, ms.tiles[i])),
-      h('div.g-pen-row.g-pen-row-reserve', reserve, h('span.g-tile-gap', {'aria-hidden': 'true'}))),
+      h('div.g-pen-row.g-pen-row-reserve', reserve, ms.tiles[2])),
     h('div.g-actions',
       h('div.g-tg', toBtn, gk.el),
-      markGameKey(h('button.btn.btn-large.btn-penalty.g-penalty', {onclick: () => penaltyDialog(side)}, icon('penalty', 30), penLabel, badge))));
+      markGameKey(h('button.btn.btn-large.btn-penalty.g-penalty', {onclick: () => penaltyDialog(side)}, icon('penalty', 30), penLabel, badge, tenChip))));
 
   function update(s) {
     const d = s[side];
@@ -115,7 +118,6 @@ function teamColumn(side) {
       const tags = on ? [...extra] : [];
       if (on && p.follow > 0) tags.push('+' + mmss(p.follow));
       if (on && p.hold) tags.push(t('pen.held'));
-      if (on && p.misconduct) tags.splice(0, tags.length, p.waiting ? '10 · ' + t('pen.waiting') : t('board.tenMin'));   // a 10 in the reserve counts (#203): "10 Min"; "10 · wartet" for a 10 that waits for its call (its 2s, or the first 10 of the call) (no room here for "+n")
       if (isSd(side, p)) tags.push(t('pen.sd'));
       q('.g-pen-tags').textContent = tags.join(' · ');
       q('.g-pen-bar i').style.width = on ? Math.round(pct(p) * 100) + '%' : '0';
@@ -124,8 +126,16 @@ function teamColumn(side) {
     // a waiting penalty does not count: its time is its full time ("wartet"; "+n" when more wait behind it)
     paint(reserve, penOf(side, reserveRef(side, s), s) || {remaining: 0}, waitingTags(d));
     ms.update(d);
-    badge.hidden = !d.queued;
-    badge.textContent = d.queued ? '+' + d.queued : '';
+    const tens = reserveTens(d), ten = tens[0];
+    const minors = d.queued_penalties ? d.queued_penalties.filter(p => !p.misconduct).length : (d.queued || 0);
+    badge.hidden = !minors;                     // the reserve row's minors and majors; its 10s are in the chip
+    badge.textContent = minors ? '+' + minors : '';
+    tenChip.hidden = !ten;
+    if (ten) {
+      tenNum.textContent = '10 ' + (ten.number != null ? '#' + ten.number : t('game.noNumber')) + (tens.length > 1 ? ' +' + (tens.length - 1) : '');
+      tenState.textContent = ten.waiting ? t('pen.waiting') : t('mis.noLamp');
+      tenChip.title = t('mis.third');
+    }
     const per = s.timeout.per_team, left = Math.max(0, per - d.timeouts_used);
     timeouts.textContent = per ? t('game.timeoutsLeft', {n: left}) : '';
     const mine = s.timeout.active && s.timeout.team === side;
@@ -198,10 +208,11 @@ export function hornButton({compact = false} = {}) {
 
 // ---- postgame (docs/SPEC.md 4.11): final score, then the time of day on the board ----------------------------
 function postgamePanel() {
+  let dark = false;       // the board was cleared while the time of day would show: the key puts it back (#258)
   const score = h('output.g-post-score');
   const status = h('span.g-post-status', {role: 'status'});
   const sub = h('small.g-post-sub');
-  const clockBtn = markTestLocked(h('button.btn.btn-large.g-post-clock', {onclick: () => post('/api/postgame/clock')}, icon('clock', 26), h('span.g-post-btn', h('span', t('post.clockNow')), sub)));   // Testmodus (#223): sends the idle clock
+  const clockBtn = markTestLocked(h('button.btn.btn-large.g-post-clock', {onclick: () => { if (dark) api('/api/board/time', {}).catch(() => {}); else post('/api/postgame/clock'); }}, icon('clock', 26), h('span.g-post-btn', h('span', t('post.clockNow')), sub)));   // Testmodus (#223): sends the idle clock
   const newGame = h('button.btn.btn-large.btn-primary.g-post-new', {onclick: () => ui.navigate('#start')}, icon('start', 26), h('span', t('game.newGame')));
   const label = h('span.g-post-label', t('post.final'));
   const head = h('div.g-post-head', label, score, status);
@@ -216,7 +227,10 @@ function postgamePanel() {
       status.textContent = sub.textContent = pg.pending ? t('post.pending') : pg.board
         ? (pg.time ? t('post.boardTime', {time: pg.time}) : ic.synced ? t('post.noClock') : t('post.unsynced'))
         : t('post.clockIn', {sec: pg.clock_in ?? 0});
-      clockBtn.disabled = !!pg.board || !!pg.pending;
+      dark = !!pg.board && !!ic.dark;
+      if (dark) status.textContent = sub.textContent = t('post.tapTime');
+      clockBtn.disabled = (!!pg.board && !dark) || !!pg.pending;
+      clockBtn.classList.toggle('tap', dark);
       // after a period end the overtime offer needs the room: the clock key alone (its status inside, the score is on the
       // team columns), "Spiel beenden" leads to a new game
       const compact = s.final_reason === 'period_end';
@@ -338,7 +352,11 @@ export default {
     const phase = h('span.tk-phase');
     const face = clockFace('tk-clock');
     const pp = powerplayChip('g-pp');
-    const clockBtn = h('button.tk-clock-btn', {onclick: () => { if (state && state.phase !== 'final' && !state.pregame?.active) clockDialog(); }, 'aria-label': t('game.setClock')}, face.el);
+    const clockBtn = h('button.tk-clock-btn', {onclick: () => {
+      if (tapDark) api('/api/board/time', {}).catch(() => {});   // #258: the cleared board's clock after a final is a key
+      else if (state && state.phase !== 'final' && !state.pregame?.active) clockDialog();
+    }, 'aria-label': t('game.setClock')}, face.el);
+    let tapDark = false;
     const sub = h('span.tk-sub');
     const run = markTestLocked(h('button.btn.startstop', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : post('/api/clock/toggle'))},
       h('span.startstop-label')));
@@ -365,6 +383,9 @@ export default {
     const verlaufBtn = h('button.btn.btn-large.g-verlauf', {onclick: () => setGameView('verlauf')}, icon('list', 22), h('span', t('vl.view.verlauf')));
     const setClock = h('button.btn.tk-setclock', {'aria-label': t('game.setClock'), title: t('game.setClock'), onclick: () => { if (state && state.phase !== 'final' && !state.pregame?.active) clockDialog(); }}, icon('stopwatch', 28));
     const band = testBand();   // TESTSPIEL / ÜBUNG with the Übung steps (testgame.js), in the flow above the pages
+    const card = h('div.tk-clock-card', {onclick: e => {      // #258: after a final a tap anywhere on the card (caption, label) is the key, except its controls
+      if (tapDark && !e.target.closest('.tk-ctl') && !e.target.closest('.tk-clock-btn')) api('/api/board/time', {}).catch(() => {});
+    }}, h('div.tk-ctl', setClock, ab.el, lq.el), h('div.tk-head', phase, pp.el), clockBtn, sub);
     const page = h('div.page.page-game',
       banner.el,
       home.el,
@@ -374,7 +395,7 @@ export default {
           h('button.btn.btn-large.g-all-pens', {onclick: () => ui.navigate('#penalties')}, icon('penalty', 22), h('span', t('game.allPenalties'))),
           verlaufBtn,
           gm.el, tr.el),
-        h('div.tk-clock-card', h('div.tk-ctl', setClock, ab.el, lq.el), h('div.tk-head', phase, pp.el), clockBtn, sub),
+        card,
         strip.el,
         run, postg.el, fin.el),
       guest.el);
@@ -431,7 +452,14 @@ export default {
           subText = resume ? t('game.interruption') : t('game.pauseAfter', {n: s.period});
         } else if (fn && s.postgame?.board && s.postgame.time) {
           text = s.postgame.time; subText = t('pre.timeOfDay');
-        }   // the game clock itself has no caption (the counting direction is a setting, not news)
+        } else if (s.clock.tenths_active && !s.clock.count_down) {
+          subText = t('game.remaining');   // a counting-up clock in its last minute: the board shows the time left (#259)
+        }
+        tapDark = fn && !!s.postgame?.board && !!s.idle_clock?.dark;
+        if (tapDark) subText = t('pre.tapTime');
+        card.classList.toggle('tap', tapDark);
+        clockBtn.setAttribute('aria-label', t(tapDark ? 'pre.timeOfDay' : 'game.setClock'));
+        // otherwise the game clock itself has no caption (the counting direction is a setting, not news)
         phase.textContent = label;
         face.set(text);
         sub.textContent = subText;

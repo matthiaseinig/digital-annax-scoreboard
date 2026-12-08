@@ -290,6 +290,13 @@ if (!tmReal) ROUTES.unshift(
       case 'penalty': entry = tmEntry('penalty', '02 50 03', 'Strafzeit-Paar'); break;
       case 'hex': if (typeof b.hex !== 'string' || !/^(?:[0-9a-fA-F]{2}[\s,:-]*){1,64}$/.test(b.hex)) return tmFail(400, 'bad_hex', 'Ungültiges Hex.'); entry = tmEntry('hex', b.hex.toUpperCase(), null); break;
       case 'horn': if (b.confirm !== true) return tmFail(400, 'confirm', 'Bitte bestätigen.'); entry = tmEntry('horn', '02 48 03 02 68 03', 'Hupe kurz'); break;
+      case 'board': {
+        const cell = v => v === null || (Number.isInteger(v) && v >= 0 && v <= 9) || (typeof v === 'string' && v.length === 1 && v >= ' ' && v <= '~' && !'abefgh'.includes(v));
+        const cells = [b.time, b.score, ...['home', 'guest'].flatMap(k => (b.pen?.[k] || []))].flat();
+        if (!Array.isArray(b.time) || b.time.length !== 4 || !Array.isArray(b.score) || b.score.length !== 5 || !cells.every(cell)) return tmFail(400, 'bad_board', 'Ungültige Tafel.');
+        if (cells.some(v => typeof v === 'string') && b.experimental !== true) return tmFail(400, 'experimental', 'Versuchszeichen brauchen experimental.');
+        entry = tmEntry('board', '61 31 32 33 34 3f 3d 3f 3f 3f 3f 30 30 31 03', 'board'); break;
+      }
       default: return tmFail(400, 'bad_kind', 'Unbekannte Art.');
     }
     return {entry, state: tmState()};

@@ -261,8 +261,49 @@ def _chase() -> Animation:
                                for i in range(n)], 0.1, True)
 
 
+HOME_KEYS = ("h10", "h1", "hp1_10", "hp1_1", "hp2_10", "hp2_1")
+GUEST_KEYS = ("g10", "g1", "gp1_10", "gp1_1", "gp2_10", "gp2_1")
+PEN_KEYS = ("hp1_10", "hp1_1", "hp2_10", "hp2_1", "gp1_10", "gp1_1", "gp2_10", "gp2_1")
+# Outside in, row by row (penalty rows 1 and 2, the score, then period and clock in the middle)
+STACK_LAYERS = (("hp1_10", "hp1_1", "gp1_10", "gp1_1"), ("hp2_10", "hp2_1", "gp2_10", "gp2_1"),
+                ("h10", "h1", "g10", "g1"), ("period", "m10", "m1", "s10", "s1"))
+# One lamp each with the digits beside it, around the board
+LAMP_RING = (("home_ten1", ("hp1_10", "hp1_1")), ("clock", ("m10", "m1", "s10", "s1")),
+             ("guest_ten1", ("gp1_10", "gp1_1")), ("guest_ten2", ("gp2_10", "gp2_1")),
+             ("home_ten2", ("hp2_10", "hp2_1")))
+
+
+def _penblink() -> Animation:
+    """The penalty rows and the four 10-min lamps blink on 8, the rest of the board stays dark."""
+    return Animation("penblink", [make_frame({k: 8 for k in PEN_KEYS}, {k: True for k in LAMP_KEYS if k != "clock"}),
+                                  _all(None)], 0.4, True)
+
+
+def _pingpong() -> Animation:
+    """The home side (score, penalty rows, its lamps) and the guest side light up in turn."""
+    return Animation("pingpong", [make_frame({k: 8 for k in HOME_KEYS}, {"home_ten1": True, "home_ten2": True}),
+                                  make_frame({k: 8 for k in GUEST_KEYS}, {"guest_ten1": True, "guest_ten2": True})],
+                     0.3, True)
+
+
+def _fillsides() -> Animation:
+    """Rows light up one after another, from the penalty rows in to the clock, hold full with all lamps, then clear."""
+    frames = [_all(None)]
+    for n in range(1, len(STACK_LAYERS) + 1):
+        frames.append(make_frame({k: 8 for layer in STACK_LAYERS[:n] for k in layer}))
+    frames += [_all(8, lamps=True), _all(8, lamps=True)]
+    return Animation("fillsides", frames, 0.25, True)
+
+
+def _lampchase() -> Animation:
+    """One lamp runs around the board, the digits beside it are lit (penalty rows and clock)."""
+    return Animation("lampchase", [make_frame({k: 8 for k in keys}, {lamp: True}) for lamp, keys in LAMP_RING],
+                     0.2, True)
+
+
 ANIMATIONS: dict[str, Callable[[], Animation]] = {
     "run8": _run8, "wave": _wave, "rollover": _rollover, "slot": _slot, "blink": _blink, "chase": _chase,
+    "penblink": _penblink, "pingpong": _pingpong, "fillsides": _fillsides, "lampchase": _lampchase,
 }
 
 

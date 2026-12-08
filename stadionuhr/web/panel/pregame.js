@@ -6,6 +6,7 @@
 import {api, h, onState, openDialog, setState, state, stepper, t, teamName, toast, ui} from './core.js';
 import {clockFace} from './clockface.js';
 import {eisplanCard} from './eisplan.js';
+import {applyChoice, checkBeforeStart, gameUsesLight} from './lightcheck.js';
 import {hoBegin, hoCard, hoSheet, paintBegin} from './ho.js';
 import {markTestLocked} from './testmode.js';
 import {offerCard, offerCheck} from './ho-offer.js';
@@ -224,7 +225,9 @@ export function pregamePage() {
 
   // centre: the clock card, the mode switch and the countdown section
   const face = clockFace('tk-clock'), sub = h('span.tk-sub');
-  const clock = h('div.tk-clock-card.pg-clock', face.el, sub);
+  // after "Tafel leeren" the card is a key: a tap puts the time of day on the board again (#258, only while no game runs)
+  const clock = markTestLocked(h('button.tk-clock-card.pg-clock.pg-clock-key', {type: 'button', disabled: true,
+    onclick: () => { api('/api/board/time', {}).catch(() => {}); }}, face.el, sub));
   const seg = k => h('button.btn.seg.pg-seg', {onclick: () => post('/api/pregame', {mode: k})}, t('pre.mode.' + k));
   const segs = {clock: seg('clock'), countdown: seg('countdown')};
   const hint = h('p.pg-hint', {role: 'status'});
@@ -265,7 +268,19 @@ export function pregamePage() {
   const offer = offerCard({openSheet: hoSheet});     // the offer to hockey-online (issue #196): hidden until there is something to say
   const setup = h('div.pg-setup.pg-setup-ho', h('strong', t('pre.setup.title')),
     h('button.btn.pg-ho', {onclick: setupSheet}, icon('edit', 24), h('span', t('pre.setup.connect'))), ho.el);
-  const begin = h('button.btn.btn-large.pg-begin', {onclick: () => hoBegin(post)}, t('pre.begin'));      // only opens the game, the clock does not start: not locked in the Testmodus (#223)
+  let beginning = false;     // a double tap on a phone must not start a second check or a second begin
+  async function beginGame() {
+    if (beginning) return;
+    beginning = true;
+    try {
+      const asks = gameUsesLight();       // the check is shown only for a mode that uses the light; otherwise the automation stays as it is
+      const choice = await checkBeforeStart('game');
+      if (choice === null || !state?.pregame?.active) return;      // dismissed, or the game began meanwhile (another device): nothing to switch
+      await hoBegin(post);
+      if (asks && !state?.pregame?.active) await applyChoice(choice);      // only once the game really began ("Trotzdem beginnen?" cancelled: nothing changes)
+    } finally { beginning = false; }
+  }
+  const begin = h('button.btn.btn-large.pg-begin', {onclick: beginGame}, t('pre.begin'));      // only opens the game, the clock does not start: not locked in the Testmodus (#223)
   const beginBox = h('div.pg-begin-box', begin, h('p.pg-begin-hint', t('pre.begin.hint')));
 
   // the middle (teams to Eisplan) scrolls when the screen is short; the setup row and "Spiel beginnen" keep their place below it
@@ -285,7 +300,7 @@ export function pregamePage() {
       light.setActive(on);
       if (on && !wasOn) offerCheck('pregame');       // the pregame page opened: match the game and offer it
       wasOn = on;
-      if (!pg?.active) return;
+      if (!pg?.active) { clock.disabled = true; clock.classList.remove('tap'); return; }   // the hidden card is no key (#258)
       music.update(s); light.update(s); eis.update();
       home.update(s); guest.update(s); clash.update(s); ho.update(s); offer.update(s); paintBegin(begin, s);
       score.textContent = `${s.home.score}:${s.guest.score}`;
@@ -298,7 +313,7 @@ export function pregamePage() {
       go.disabled = st === 'done';
       reset.disabled = st === 'ready';
       const ic = s.idle_clock || {};
-      hint.textContent = ic.active ? t('pre.hint.clock') : !ic.synced ? t('pre.hint.unsynced') : t('pre.hint.noClock');
+      hint.textContent = ic.active && ic.dark ? t('pre.hint.cleared') : ic.active ? t('pre.hint.clock') : !ic.synced ? t('pre.hint.unsynced') : t('pre.hint.noClock');
       hint.hidden = pg.mode === 'countdown';
       cdHint.textContent = st === 'done' ? t('pre.hint.done') : t('pre.hint.countdown');
       // the face shows what the board shows: the time of day, the warm-up countdown or the start
@@ -307,8 +322,11 @@ export function pregamePage() {
       if (cdOn) { text = pg.countdown.display; sub2 = t('pre.warmup'); }
       else if (ic.active) { text = ic.time; sub2 = t('pre.timeOfDay'); }
       else sub2 = t('pre.ready');
+      const tap = !!ic.active && !!ic.dark && !cdOn;      // the board is blank while the time of day would show
+      clock.disabled = !tap;
+      clock.classList.toggle('tap', tap);
       face.set(text);
-      sub.textContent = sub2;
+      sub.textContent = tap ? t('pre.tapTime') : sub2;
       face.el.classList.toggle('alt', cdOn);
       const ent = !!pg.entrance;
       entrance.classList.toggle('running', ent);

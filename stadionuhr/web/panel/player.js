@@ -12,6 +12,7 @@ import {icon} from './icons.js';
 import {trackDrag} from './list-drag.js';
 import {byAlbumTrack, fold, emptyGameListOf, gameEventOf, gameListOf, mergeEdit, modeKeyOf, musicAudible, needsKeep, orderedLists, playAction, preselect, search} from './player-math.js';
 import {playlistPicker} from './playlist-picker.js';
+import {openMusicSearch} from './music-search.js';
 import {bluetoothBox} from './bluetooth.js';
 import {mmssMs, soundCall} from './sound.js';
 import {coverEl, coverThumb} from './cover.js';
@@ -181,7 +182,7 @@ export function managePlaylists(lists, changed) {
  * ``route``: the route of the page that shows this player (sound, eismeister, disco, free, figure, training); the top bar's Play/Pause
  * follows its selection while that route is shown, and the page calls ``destroy()`` when it is left. ``extra``: elements that join the
  * transport keys (the Musik tab's volume key). */
-export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra = []} = {}) {
+export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra = [], search: withSearch = false} = {}) {
   const firstId = () => (typeof first === 'function' ? first(state) : first);     // a page that changes mode (Eismeister) passes a function
   let lists = [];
   let usb = {volumes: [], files: [], shuffle: false, repeat: true};
@@ -225,6 +226,12 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
       if (!lists.some(p => p.id === d.id)) lists.push(d);
       drawList();
     } catch { /* toast shown */ }
+  }
+  /** Appends a library song to a playlist (PUT add_sound_ids); rejects after the error toast. */
+  async function addSound(id, soundId) {
+    const d = await soundCall('/api/sound/playlists/' + encodeURIComponent(id), {add_sound_ids: [soundId]}, {method: 'PUT'});
+    lists = lists.map(p => (p.id === d.id ? d : p));
+    drawList();
   }
   const usbShown = () => byAlbumTrack(search(usb.files, usbQuery.value));     // the list as shown, also what plays and imports
   function playUsb(from) {
@@ -293,7 +300,10 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
   const connect = h('button.btn.src-connect', {'aria-label': t('player.connect'), title: t('player.connect'), onclick: () => setSource('external')}, icon('bluetooth', 22), h('span', t('player.connect')));
   // [Playlists][dropdown][USB-Stick]: one joined group, so the dropdown visibly belongs to the Playlists source; it is hidden for USB
   const group = h('div.src-group', {role: 'group', 'aria-label': t('player.source')}, tabs.playlist, picker.el, tabs.usb);
-  const panel = h('section.card.player-panel', h('div.src-tabs', group, connect), plBox, usbBox, extBox);
+  // the search over the whole library (issue #257, the Musik page only): right of the source group
+  const searchBtn = withSearch ? h('button.btn.src-search', {type: 'button', 'aria-label': t('player.searchAll'), title: t('player.searchAll'),
+    onclick: () => openMusicSearch({current, add: (id, soundId) => addSound(id, soundId)})}, icon('search', 22), h('span', t('player.searchBtn'))) : null;
+  const panel = h('section.card.player-panel', h('div.src-tabs', group, searchBtn, connect), plBox, usbBox, extBox);
 
   function setSource(kind) {
     sel.kind = kind;

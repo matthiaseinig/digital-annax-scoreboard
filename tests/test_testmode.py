@@ -518,8 +518,21 @@ class Pty:
 
 
 def test_serial_transport_open_writes_nothing_and_takes_baud_and_parity():
+    import termios
     from stadionuhr.transport import SerialTransport
     p = Pty()
+    attrs = termios.tcgetattr(p.slave)                       # some Linux ptys refuse even parity (EINVAL) on their own
+    attrs[2] |= termios.PARENB
+    attrs[2] &= ~termios.PARODD
+    try:
+        termios.tcsetattr(p.slave, termios.TCSANOW, attrs)
+        if not termios.tcgetattr(p.slave)[2] & termios.PARENB:
+            raise termios.error("PARENB not kept")
+    except termios.error as e:
+        p.close()
+        pytest.skip(f"this pty does not take even parity ({e})")
+    attrs[2] &= ~termios.PARENB
+    termios.tcsetattr(p.slave, termios.TCSANOW, attrs)
     t = SerialTransport(p.tty, 9600, tx_enabled=True)
     try:
         t.start()
@@ -957,3 +970,163 @@ def test_a_restore_during_test_mode_keeps_it_on_also_after_a_restart(tmp_path):
     with rig2.client():
         time.sleep(0.3)
     assert rig2.nothing_sent()
+
+
+# ------------------------------------------------------------------ board editor (issue #235)
+def board(**over):
+    body = {"kind": "board", "time": [1, 2, 3, 4], "score": [None, 3, None, 2, 1],
+            "pen": {"home": [[None, 2], [None, None]], "guest": [[None, None], [3, 7]]},
+            "lamps": {"home": [True, False], "guest": [False, True]}, "experimental": False}
+    body.update(over)
+    return body
+
+
+def test_board_digits_write_the_measured_telegrams_on_both_lines(rig):
+    c = rig.admin()
+    enter(c)
+    r = c.post("/api/test/send", json=board())
+    assert r.status_code == 200, r.text
+    assert rig.xp.frames == [protocol.encode_time_digits([1, 2, 3, 4]),
+                             protocol.encode_score_digits(None, 3, None, 2, 1)]
+    assert rig.xd.frames == [protocol.encode_penalty_digits("home", (None, 2), (None, None), True, False),
+                             protocol.encode_penalty_digits("guest", (None, None), (3, 7), False, True)]
+    assert rig.xp.frames[0] == bytes.fromhex("61 31 32 33 34 3f 3d 3f 3f 3f 3f 30 30 31 03")
+    assert rig.xp.frames[1] == bytes.fromhex("62 3f 3f 33 3f 3f 32 31 3f 3f 20 03")
+    assert rig.xd.frames[0] == bytes.fromhex("67 3d 3f 3f 3f 3f 32 3f 3f 3f 3f 03")
+    xp_entry, xd_entry = r.json()["entries"]
+    assert r.json()["entry"] == xd_entry and r.json()["state"]["log"][:2] == [xd_entry, xp_entry]
+    assert (xp_entry["kind"], xp_entry["line"], xp_entry["ok"]) == ("board", "XP", True)
+    assert (xd_entry["kind"], xd_entry["line"], xd_entry["ok"]) == ("board", "XD", True)
+    assert xp_entry["hex"].count(" | ") == 1 and "61 31 32 33 34" in xp_entry["hex"] and xd_entry["hex"].count(" | ") == 1
+
+
+def test_board_logs_each_line_with_its_own_baud_and_parity(rig):
+    c = rig.admin()
+    enter(c)
+    c.post("/api/test/settings", json={"line": "XP", "baud": 4800, "parity": "E"})
+    xd_conf = rig.xd.serial_params()
+    r = c.post("/api/test/send", json=board())
+    xp_entry, xd_entry = r.json()["entries"]
+    assert (xp_entry["baud"], xp_entry["parity"]) == (4800, "E")
+    assert (xd_entry["baud"], xd_entry["parity"]) == xd_conf
+    assert all(b == 4800 and p == "E" for _, b, p in rig.xp.sent) and all((b, p) == xd_conf for _, b, p in rig.xd.sent)
+
+
+def test_board_partial_failure_marks_what_was_not_sent(rig):
+    c = rig.admin()
+    enter(c)
+    rig.xd.fail = True
+    r = c.post("/api/test/send", json=board())
+    assert r.status_code == 200
+    xp_entry, xd_entry = r.json()["entries"]
+    assert xp_entry["ok"] is True and "nicht gesendet" not in xp_entry["hex"]
+    assert xd_entry["ok"] is False and "port gone" in xd_entry["error"]
+    assert xd_entry["hex"].count("(nicht gesendet)") == 2
+    assert len(rig.xp.frames) == 2 and rig.xd.sent == []
+
+
+def test_board_xp_failure_leaves_xd_unsent_and_says_so(rig):
+    c = rig.admin()
+    enter(c)
+    rig.xp.fail = True
+    xp_entry, xd_entry = c.post("/api/test/send", json=board()).json()["entries"]
+    assert xp_entry["ok"] is False and xp_entry["hex"].count("(nicht gesendet)") == 2
+    assert xd_entry["ok"] is False and "not sent" in xd_entry["error"] and xd_entry["hex"].count("(nicht gesendet)") == 2
+    assert rig.nothing_sent()
+
+
+def test_board_raw_letter_is_placed_in_its_byte_position(rig):
+    c = rig.admin()
+    enter(c)
+    body = board(experimental=True, time=["Z", 2, 3, None], score=[None, "<", None, 2, ">"],
+                 pen={"home": [["X", 2], [None, None]], "guest": [[None, None], [3, "7"]]})
+    r = c.post("/api/test/send", json=body)
+    assert r.status_code == 200, r.text
+    assert rig.xp.frames[0] == bytes.fromhex("61 5a 32 33 3f 3f 3d 3f 3f 3f 3f 30 30 31 03")      # "Z" at [1]
+    assert rig.xp.frames[1] == bytes.fromhex("62 3f 3f 3c 3f 3f 32 3e 3f 3f 20 03")                # "<" = nibble 0xC at [3], ">" period
+    assert rig.xd.frames[0] == bytes.fromhex("67 3d 3f 3f 3f 58 32 3f 3f 3f 3f 03")                # "X" at [5]
+    assert rig.xd.frames[1][9:11] == b"37"
+    for f in rig.xp.frames + rig.xd.frames:
+        assert f[-1] == 3 and all(b >= 0x20 for b in f[:-1])
+
+
+def test_board_without_xd_sends_the_clock_only_and_says_so(tmp_path):
+    r = Rig(tmp_path)
+    r.engine.lines.pop("xd")
+    try:
+        c = r.admin()
+        enter(c)
+        resp = c.post("/api/test/send", json=board())
+        assert resp.status_code == 200 and r.xd.sent == [] and len(r.xp.frames) == 2
+        assert resp.json()["entry"]["line"] == "XP" and "XD nicht eingerichtet" in resp.json()["entry"]["decoded"]
+    finally:
+        r.tm.stop()
+
+
+@pytest.mark.parametrize("body", [
+    board(time=[1, 2, 3]), board(time=[1, 2, 3, 4, 5]), board(time="12:34"), board(time=[1, 2, 3, 10]),
+    board(time=[1, 2, 3, -1]), board(time=[True, 2, 3, 4]), board(time=[1.5, 2, 3, 4]), board(time=[1, 2, 3, {}]),
+    board(score=[1, 2, 3, 4]), board(score=None), board(pen=None), board(pen={"home": [[1, 2], [3, 4]]}),
+    board(pen={"home": [[1, 2]], "guest": [[1, 2], [3, 4]]}), board(pen={"home": [[1], [3, 4]], "guest": [[1, 2], [3, 4]]}),
+    board(lamps={"home": [True, False]}), board(lamps={"home": [1, 0], "guest": [True, False]}),
+    board(lamps={"home": [True], "guest": [True, False]}), board(experimental="yes"), board(time=None),
+])
+def test_board_bad_shapes_are_400_and_write_nothing(rig, body):
+    c = rig.admin()
+    enter(c)
+    r = c.post("/api/test/send", json=body)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "bad_board", (r.status_code, r.text)
+    assert rig.nothing_sent()
+
+
+def test_board_raw_character_needs_the_experimental_flag(rig):
+    c = rig.admin()
+    enter(c)
+    r = c.post("/api/test/send", json=board(time=["Z", 2, 3, 4]))
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "experimental"
+    assert rig.nothing_sent()
+
+
+@pytest.mark.parametrize("ch", ["\x03", "\x00", "\x02", "\n", "\r", "\t", "\x1b", "\x7f", "\x80", "é", "a", "b", "e", "f",
+                                "g", "h", "", "ab", "\x03\x03"])
+def test_board_refuses_control_bytes_headers_and_non_ascii(rig, ch):
+    c = rig.admin()
+    enter(c)
+    for body in (board(experimental=True, time=[ch, 2, 3, 4]), board(experimental=True, score=[1, 2, 3, 4, ch]),
+                 board(experimental=True, pen={"home": [[ch, 2], [1, 2]], "guest": [[1, 2], [3, 4]]})):
+        r = c.post("/api/test/send", json=body)
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "bad_char", (repr(ch), r.text)
+    assert rig.nothing_sent()
+
+
+def test_board_every_printable_ascii_except_headers_is_one_clean_telegram():
+    for code in range(0x20, 0x7F):
+        ch = chr(code)
+        if code in protocol.RAW_HEADERS:
+            with pytest.raises(testmode.TestModeError):
+                testmode.board_frames(board(experimental=True, time=[ch, 1, 2, 3]))
+            continue
+        for f in sum(testmode.board_frames(board(experimental=True, time=[ch, 1, 2, 3], score=[ch, ch, ch, ch, ch],
+                                                 pen={"home": [[ch, ch], [ch, ch]], "guest": [[ch, ch], [ch, ch]]})), []):
+            assert f.count(3) == 1 and f[-1] == 3 and f[0] in (0x61, 0x62, 0x67, 0x68)
+
+
+def test_board_is_refused_outside_the_test_mode_with_409(rig):
+    c = rig.admin()
+    r = c.post("/api/test/send", json=board())
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "test_mode_off"
+    assert rig.nothing_sent()
+
+
+def test_board_is_admin_only(rig):
+    c = rig.client(REMOTE)
+    r = c.post("/api/test/send", json=board())
+    assert r.status_code in (401, 403)
+    assert rig.nothing_sent()
+
+
+def test_place_raw_never_touches_the_header_or_the_etx():
+    frame = protocol.encode_time_digits([1, 2, 3, 4])
+    for pos in (0, len(frame) - 1, len(frame), -1):
+        with pytest.raises(protocol.ProtocolError):
+            protocol.place_raw(frame, {pos: "Z"})

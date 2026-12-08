@@ -55,13 +55,22 @@ XD 280 (penalties, own cable), measured 2026-11-21:
   "10 Min" on each side. No digits, the XD counts the 10 minutes itself. Measured with two 10-min penalties per
   team plus guest 2 and 5 min: g==???????? / h==??56???5. [3..4] and [7..8] not known yet.
 
+* Last minute of every period (#259, not captured, the XP 280 at the rink counts up), in both counting directions
+  (a counting-up clock shows the time left from 19:00 of a 20-minute period on): seconds on D1 D2
+  (leading blank), tenth on D3, hundredth on D4, in the measured running layout: a?947?=????001 = " 9:47" running,
+  a5999?=????001 = "59:99". Stop: the measured stop layout with the same four digits and the tenth in [9]:
+  a?947=???4?002. Sent at most every ``last_minute_interval_ms`` (config, 50..100 ms, default 55), the value is the
+  remaining time at the instant of sending, rounded down to the hundredth.
+
 Still hypotheses: [9] of the stop telegram as the tenths of the stop moment, the dark repeat after a period end as
-the board's blink phase, the tenths layout in the last minute, and the XD bytes [3..4] and [7..8].
+the board's blink phase, the last-minute layout above (seconds, tenth and hundredth on the four clock digits, and
+whether the board keeps up with a telegram every 50 to 100 ms), and the XD bytes [3..4] and [7..8].
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from decimal import ROUND_FLOOR, Decimal
 
 from . import legacy
 
@@ -199,32 +208,52 @@ def encode_time_of_day(hour: int, minute: int) -> bytes:
     return bytes(out)
 
 
-def _tenths_digits(seconds: float) -> bytes:
-    """Last minute as seconds and tenths on the four clock digits: D1 D2 = seconds, D3 = tenth, D4 blank.
-    59.9 -> "599?" (board: 59:9), 9.4 -> "?94?" (board: 9:4). The board has no extra tenths digit."""
-    t = max(0, int(seconds * 10 + 1e-6))
-    secs, tenth = divmod(t, 10)
-    return encode_two_digits(min(secs, 59)) + bytes([encode_digit(tenth), BLANK])
+LAST_MINUTE_S = 60       # below this much time left the board shows seconds, tenths and hundredths (#259)
 
 
-def encode_time_tenths(seconds: float, home_timeout: bool = False, guest_timeout: bool = False) -> bytes:
-    """Running time telegram in the last minute with tenths (sent every tenth of a second)."""
+def last_minute_hundredths(seconds: float) -> int:
+    """Remaining time in whole hundredths, strictly rounded down (never up: 0.00 is shown only when less than 0.01 is
+    left, a value is never shown before the clock has reached it), at most 59.99. Computed on the shortest decimal form
+    of the float, so 9.47 is 947 (its binary value 9.4699999... must not read 9.46) and 59.999999999 is 5999, never
+    6000."""
+    if not seconds > 0:                         # also NaN
+        return 0
+    if seconds >= LAST_MINUTE_S:                # also inf
+        return LAST_MINUTE_S * 100 - 1
+    hundredths = int((Decimal(repr(float(seconds))) * 100).to_integral_value(rounding=ROUND_FLOOR))
+    return min(hundredths, LAST_MINUTE_S * 100 - 1)
+
+
+def _last_minute_digits(seconds: float) -> bytes:
+    """Last minute on the four clock digits (#259): D1 D2 = seconds (leading blank), D3 = tenth, D4 = hundredth.
+    59.99 -> "5999" (board: 59:99), 9.47 -> "?947" (board: " 9:47"), 0.05 -> "?005", 0.0 -> "?000"."""
+    secs, frac = divmod(last_minute_hundredths(seconds), 100)
+    tenth, hundredth = divmod(frac, 10)
+    return encode_two_digits(secs) + bytes([encode_digit(tenth), encode_digit(hundredth)])
+
+
+def encode_time_last_minute(seconds: float, home_timeout: bool = False, guest_timeout: bool = False) -> bytes:
+    """Running time telegram in the last minute of a countdown: seconds, tenths and hundredths on the clock digits
+    (running layout, status 001). Paced by the engine, at most one per ``last_minute_interval``."""
     out = bytearray(encode_time(0, home_timeout=home_timeout, guest_timeout=guest_timeout))
-    out[1:5] = _tenths_digits(seconds)
+    out[1:5] = _last_minute_digits(seconds)
     return bytes(out)
 
 
 def encode_time_stopped(seconds: float, digit9: int | None = 0, dark: bool = False,
-                        home_timeout: bool = False, guest_timeout: bool = False, tenths_layout: bool = False) -> bytes:
+                        home_timeout: bool = False, guest_timeout: bool = False, last_minute: bool = False) -> bytes:
     """Stop telegram (status 002, red lamp on). ``digit9`` is the tenths digit of the stop moment.
     ``digit9`` None leaves [9] blank (timeout countdown).
     ``dark`` gives the repeat captured after a period end (four digits 0xB0, digit 9 = 1).
-    ``home_timeout`` / ``guest_timeout``: "timeout taken" markers (captured after both timeouts: a?048=?888?112)."""
+    ``home_timeout`` / ``guest_timeout``: "timeout taken" markers (captured after both timeouts: a?048=?888?112).
+    ``last_minute`` (#259): ``seconds`` is the exact remaining time of the stop moment; the clock digits show it as
+    seconds, tenth and hundredth (9.47 -> "?947") and [9] its tenth (``digit9`` is ignored)."""
     out = bytearray(encode_time(seconds, STATUS_STOPPED, template=TIME_STOP_TEMPLATE))
     if dark:
         out[1:5] = b"\xb0" * 4   # captured as B0 B0 B0 B0 regardless of the time (dark digits, blink phase)
-    if tenths_layout:
-        out[1:5] = _tenths_digits(seconds + (digit9 or 0) / 10)
+    if last_minute:
+        out[1:5] = _last_minute_digits(seconds)
+        digit9 = last_minute_hundredths(seconds) % 100 // 10
     out[9] = encode_digit(digit9)
     _set_timeout_markers(out, home_timeout, guest_timeout)
     return bytes(out)
@@ -324,6 +353,30 @@ def horn_chunks(frame: bytes) -> list[bytes]:
     if len(frame) <= size or frame != HORN * (len(frame) // len(HORN)):
         return [frame]
     return [frame[i:i + size] for i in range(0, len(frame), size)]
+
+
+# ---- raw characters (test mode board editor, issue #235) -----------------------------------------------------
+# Experiment: any printable ASCII byte placed as is into one digit position, to see what the board renders. Never a
+# control byte (so never ETX inside a telegram) and never a telegram header byte.
+RAW_HEADERS = frozenset({TIME_HEADER, SCORE_HEADER, HOME_PEN_HEADER, GUEST_PEN_HEADER, ord("e"), ord("f")})
+
+
+def encode_raw_char(ch: str) -> int:
+    """The byte of one raw experimental character: printable ASCII 0x20..0x7E, no header byte (a b e f g h)."""
+    if not isinstance(ch, str) or len(ch) != 1 or not 0x20 <= ord(ch) <= 0x7E or ord(ch) in RAW_HEADERS:
+        raise ProtocolError(f"raw character not allowed: {ch!r}")
+    return ord(ch)
+
+
+def place_raw(frame: bytes, raw: dict[int, str]) -> bytes:
+    """``frame`` with the raw characters ``{position: char}`` placed into their byte positions. The header (0) and the
+    last byte (ETX) are never replaced, so the telegram keeps exactly one ETX at its end and no other control byte."""
+    out = bytearray(frame)
+    for pos, ch in raw.items():
+        if not 0 < pos < len(out) - 1:
+            raise ProtocolError(f"raw position outside the digits: {pos}")
+        out[pos] = encode_raw_char(ch)
+    return bytes(out)
 
 
 MAX_SCORE = 99   # the board has two digits per team, no hundreds

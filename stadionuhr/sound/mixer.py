@@ -59,6 +59,8 @@ class Voice:
     hold_ms: float = 0.0
     resume_at: float | None = None     # MUSIK START: fade-in after the hold
     resume_ms: float = 0.0
+    fade_in_hold: float | None = None  # the fade-in level when the fade out began: frozen, so a fade out only ever goes down
+    fade_in_ms: int = 0                # a crossfade: this song comes in over the length the one it replaces goes out
     pos: PlayerPos = field(default_factory=PlayerPos)
 
 
@@ -79,20 +81,29 @@ class Mixer:
         self.user_paused = False       # the operator's pause (Eisdisco): the music layer stands until play or a new song
 
     # ---- starting and stopping -------------------------------------------
-    def play(self, track: Track, origin: str = "manual") -> Voice:
+    def play(self, track: Track, origin: str = "manual", crossfade: bool = False) -> Voice:
+        """``crossfade`` (manual next/previous): the new song comes in over the same length the song it replaces goes
+        out (that song's own fade out, else DEFAULT_SWITCH_FADE_MS); nothing audible to replace: a plain start."""
         layer = "music" if track.kind == "song" else "effects"
         now = self.clock()
+        fade_in = 0
         if layer == "music":
             self.user_paused = False
             for old in [v for v in self.voices if v.layer == "music"]:
-                self.fade_out(old, old.track.fade_out_ms or DEFAULT_SWITCH_FADE_MS)
+                if crossfade and old.fade is not None:
+                    self._end(old, natural=False)       # a double press: what still fades out is gone at once, at most two voices sound
+                    continue
+                ms = old.track.fade_out_ms or DEFAULT_SWITCH_FADE_MS
+                self.fade_out(old, ms)
+                if crossfade and old in self.voices:
+                    fade_in = max(fade_in, ms)
         else:
             active = [v for v in self.voices if v.layer == "effects" and v.fade is None]
             over = len(active) - max(1, self.max_effects) + 1
             if over > 0:
                 ids = {v.id for v in active[:over]}
                 self.stop_where(lambda v: v.id in ids, EFFECT_CAP_FADE_MS)
-        voice = Voice(f"v{next(self._ids)}", track, layer, origin, now)
+        voice = Voice(f"v{next(self._ids)}", track, layer, origin, now, fade_in_ms=fade_in)
         self.player.start(voice.id, track.source, start_ms=track.start_ms, end_ms=track.end_ms, loop=track.loop,
                           volume=self._gain(voice, now), device=self.device)
         voice.last_vol = self._gain(voice, now)
@@ -106,7 +117,10 @@ class Mixer:
         if ms <= 0 or voice.paused:
             self._end(voice, natural=False)
         else:
-            voice.fade = (self.clock(), float(ms))
+            now = self.clock()
+            fade_in = max(voice.track.fade_in_ms, voice.fade_in_ms)
+            voice.fade_in_hold = _clamp((now - voice.t0) * 1000 / fade_in) if fade_in > 0 else 1.0
+            voice.fade = (now, float(ms))
 
     def fade_where(self, pred: Callable[[Voice], bool], default_ms: int) -> int:
         n = 0
@@ -211,8 +225,11 @@ class Mixer:
         g = t.gain * self.master
         if voice.layer == "music":
             g *= self.music_volume * self._duck
-        if t.fade_in_ms > 0:
-            g *= _clamp((now - voice.t0) * 1000 / t.fade_in_ms)
+        fade_in = max(t.fade_in_ms, voice.fade_in_ms)
+        if voice.fade_in_hold is not None:
+            g *= voice.fade_in_hold
+        elif fade_in > 0:
+            g *= _clamp((now - voice.t0) * 1000 / fade_in)
         if voice.held:
             g *= _clamp(1 - (now - voice.hold_at) * 1000 / voice.hold_ms) if voice.hold_ms > 0 else 0.0
         elif voice.resume_at is not None:

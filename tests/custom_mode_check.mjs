@@ -53,6 +53,9 @@ try {
   for (let i = 0, n = await rows.count(); i < n; i++) idx[await label(i)] = i;
   const pick = async text => { const k = Object.keys(idx).find(l => l.includes(text)); if (k === undefined) throw new Error('no switch ' + text); return rows.nth(idx[k]).locator('input'); };
   const periodEnd = await pick('Drittelende'), timeoutEnd = await pick('Auszeit');
+  const warning = await pick('3 Min vor Pausenende');       // #253: the intermission warning horn, on in a new mode
+  check(await warning.isChecked(), 'the warning horn switch is on in a new mode');
+  await warning.uncheck({force: true});
   await periodEnd.uncheck({force: true});
   await timeoutEnd.uncheck({force: true});
   await page.fill('.page-custom .field-name input', 'Hupentest');
@@ -69,15 +72,25 @@ try {
   const chip = page.locator('.page-custom .chip-btn', {hasText: 'Hupentest'});
   await chip.waitFor();
   await chip.click();
+  check(listed[0].intermission_warning_s === 0, 'the server keeps the warning off (intermission_warning_s ' + listed[0].intermission_warning_s + ')');
   const again = page.locator('.page-custom .switch-row input');
   const states = [];
   for (let i = 0, n = await again.count(); i < n; i++) states.push([(await rows.nth(i).textContent()).trim(), await again.nth(i).isChecked()]);
   const on = text => states.find(([l]) => l.includes(text))?.[1];
-  check(on('Drittelende') === false && on('Auszeit') === false && on('Pausenende') !== false, 'the saved mode fills the form with its switches ' + JSON.stringify(states));
+  check(on('Drittelende') === false && on('Auszeit') === false && on('Pausenende') !== false && on('3 Min vor') === false, 'the saved mode fills the form with its switches ' + JSON.stringify(states));
   await page.click('.page-custom button:has-text("Spiel starten")');
   await page.waitForFunction(() => location.hash === '#game', null, {timeout: 10000});
   const h = await horns();
-  check(h.period_end === false && h.intermission_end === true && h.timeout_end === false, 'the horns on the server after the start: ' + JSON.stringify(h));
+  check(h.period_end === false && h.intermission_end === true && h.timeout_end === false && h.intermission_warning === false, 'the horns on the server after the start: ' + JSON.stringify(h));
+
+  // an unsaved start sends the form's warning switch too (#253)
+  await page.goto(base + '/panel#custom');
+  await ready();
+  const w2 = await pick('3 Min vor Pausenende');
+  await w2.uncheck({force: true});
+  await page.click('.page-custom button:has-text("Spiel starten")');
+  await page.waitForFunction(() => location.hash === '#game', null, {timeout: 10000});
+  check((await horns()).intermission_warning === false, 'an unsaved start with the warning switch off: the server has it off');
 } catch (e) { console.log('FAIL: ' + (e && e.stack || e)); failed++; } finally {
   if (browser) await browser.close().catch(() => {});
   if (srv && srv.exitCode === null) { const gone = new Promise(r => srv.once('exit', r)); srv.kill('SIGTERM'); setTimeout(() => srv.kill('SIGKILL'), 8000).unref(); await gone; }

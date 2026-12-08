@@ -40,7 +40,7 @@ def test_texts_exist_in_both_languages_without_dashes():
     assert set(de) == set(en)
     keys = {k for k in de if k.startswith("eplan.")}
     assert {"eplan.title", "eplan.type.game", "eplan.type.tournament", "eplan.type.training", "eplan.type.free", "eplan.type.disco",
-            "eplan.type.other", "eplan.adopt", "eplan.admin.title"} <= keys
+            "eplan.type.other", "eplan.admin.title"} <= keys
     for lang in (de, en):
         assert not [k for k, v in lang.items() if any(d in v for d in DASHES)]
 
@@ -206,8 +206,9 @@ def test_adopt_refuses_unknown_entries_and_entries_that_suggest_nothing(rig):
     r = op.post("/api/eisplan/adopt", json={**adopt_body(e), "title": "gibt es nicht"})
     assert (r.status_code, code(r)) == (404, "entry_gone")
     assert op.post("/api/eisplan/adopt", json={**adopt_body(e), "date": "28.11.2026"}).status_code == 422
-    train = next(x for x in op.get("/api/eisplan", params={"date": "2026-11-24"}).json()["entries"] if x["type"] == "training")
-    r = op.post("/api/eisplan/adopt", json=adopt_body(train, "2026-11-24"))
+    train = next(x for x in op.get("/api/eisplan", params={"date": "2026-12-05"}).json()["entries"] if x["title"] == "Ohne Ende")      # no mode
+    assert train["mode_kind"] is None
+    r = op.post("/api/eisplan/adopt", json=adopt_body(train, "2026-12-05"))
     assert (r.status_code, code(r)) == (409, "nothing")
 
 
@@ -246,6 +247,16 @@ def test_adopt_starts_eiskunstlauf_for_a_skating_school_slot(rig):
     assert e["title"].startswith("Eislaufschule") and e["highlight"] is True
     s = op.post("/api/eisplan/adopt", json=adopt_body(e, "2026-11-25")).json()
     assert s["disco"] == {"active": True, "kind": "figure"}
+
+
+def test_adopt_starts_training_for_a_training_slot(rig):
+    client, app, _ = rig
+    admin, op = client(admin=True), client()
+    load(client, app, admin)
+    e = next(x for x in op.get("/api/eisplan", params={"date": "2026-11-24"}).json()["entries"] if x["title"].startswith("U13 Training"))
+    assert e["mode_kind"] == "training" and e["highlight"] is True
+    s = op.post("/api/eisplan/adopt", json=adopt_body(e, "2026-11-24")).json()
+    assert s["disco"] == {"active": True, "kind": "training"}
 
 
 def _free_in_thread(lock) -> bool:
@@ -536,3 +547,11 @@ def test_a_name_cut_at_the_limit_ends_without_a_blank_and_a_repeat_adopt_is_same
     assert e["away"] == e["away"].strip() and len(e["away"]) < 48
     assert op.post("/api/eisplan/adopt", json=adopt_body(e)).status_code == 200
     assert code(op.post("/api/eisplan/adopt", json=adopt_body(e))) == "same"
+
+
+def test_no_eplan_text_says_uebernehmen():
+    import json
+    for lang in ("de", "en"):
+        texts = json.loads((PANEL.parent / "i18n" / f"{lang}.json").read_text("utf-8"))
+        bad = [k for k, v in texts.items() if k.startswith("eplan.") and ("bernehm" in v or "dopt" in v)]
+        assert bad == [], (lang, bad)

@@ -1,10 +1,14 @@
-// Pregame card "Eisplan heute" (issue #19, docs/EISPLAN-ANALYSE.md): the rink's plan of the day from the feed, with "Übernehmen"
-// for a game or tournament entry (suggested mode and both teams, after a confirmation, never during a game). The operator
+// Pregame card "Eisplan heute" (issue #19, docs/EISPLAN-ANALYSE.md): the rink's plan of the day from the feed, with a start button
+// ("Eisdisco starten", ...) for an entry that starts something (suggested mode and both teams, after a confirmation, never during a game). The operator
 // panel only: the board and the fan display never see the plan (titles hold booking and teacher names).
 import {api, h, hasKey, onState, openDialog, setState, state, t, toast, ui} from './core.js';
-import {badgeKey, dayMarks, offerPlan, shiftDay, timeLabel} from './eisplan-math.js';
+import {badgeKey, dayMarks, offerPlan, shiftDay, startNameKey, timeLabel} from './eisplan-math.js';
+import {eisplanRow} from './eisplan-row.js';
+import {monthCalendar} from './eisplan-calendar.js';
+import {icon} from './icons.js';
 import {enterMode, isPristine, loadPresets, presetLabel} from './start.js';
 import {entryReference, offerCheck} from './ho-offer.js';
+import {checkBeforeStart} from './lightcheck.js';
 import {soundCall} from './sound.js';
 import {confirmEndTest} from './testgame.js';
 
@@ -17,7 +21,6 @@ const errMsg = e => {
   return d?.code && hasKey('eplan.err.' + d.code) ? t('eplan.err.' + d.code) : (d?.message || t('err.network'));
 };
 
-const rangeText = e => e.all_day ? t('eplan.allDay') : `${timeLabel(e.start)} - ${timeLabel(e.end)}`;
 const dayText = iso => new Date(iso + 'T12:00:00Z').toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'de-DE',
   {weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC'});
 
@@ -31,14 +34,14 @@ async function changeLines(plan) {
   });
 }
 
-function confirmChanges(lines, endsTest) {
+function confirmChanges(lines, endsTest, name) {
   return new Promise(resolve => openDialog({
-    title: t('eplan.confirmTitle'), className: 'dialog-small', onClose: r => resolve(r === true),
+    title: t('eplan.confirmTitle', {name}), className: 'dialog-small', onClose: r => resolve(r === true),
     body: (el, close) => el.append(
       h('p.dialog-text', t('eplan.confirmText')),
       h('ul.epl-changes', lines.map(l => h('li', l))),
       h('div.dialog-actions', h('button.btn.btn-large', {onclick: () => close(false)}, t('common.cancel')),
-        h('button.btn.btn-large', {onclick: () => close(true)}, t(endsTest ? 'eplan.endAdopt' : 'eplan.adopt')))),
+        h('button.btn.btn-large', {onclick: () => close(true)}, t(endsTest ? 'eplan.endStart' : 'start.eisStartMode', endsTest ? {name} : {mode: name})))),
   }));
 }
 
@@ -48,8 +51,10 @@ function confirmChanges(lines, endsTest) {
 async function adopt(entry, closeAll, date) {
   const plan = offerPlan(entry, state, isPristine(state));
   if (!plan.ok) { toast(t('eplan.cannot.' + plan.reason), 'bad'); return; }
-  if (!(await confirmChanges(await changeLines(plan), plan.endsTest))) return;
+  if (!(await confirmChanges(await changeLines(plan), plan.endsTest, t(startNameKey(entry))))) return;
   const was = state?.disco?.active ? (state.disco.kind || 'disco') : null;
+  // an entry that starts the Eisdisco: the light check first, before anything starts server-side (#243); a running Eisdisco is not asked again
+  if (entry.mode_kind === 'disco' && was !== 'disco' && await checkBeforeStart('disco') === null) return;
   // The old page's music ends first (like enterMode): the server restores the new mode's volume only while no music plays
   if (was && ['disco', 'free', 'figure', 'training'].includes(entry.mode_kind) && was !== entry.mode_kind) await soundCall('/api/sound/stop', {layer: 'music'}).catch(() => {});
   const adoptCall = () => api('/api/eisplan/adopt', {date, start: entry.start, title: entry.title}, {quiet: true});
@@ -64,64 +69,60 @@ async function adopt(entry, closeAll, date) {
     setState(s);
     closeAll();
     if (s.disco?.active && entry.mode_kind !== 'game') await enterMode(entry.mode_kind);    // opens the Eisdisco / Freier Lauf page
-    else toast(t('eplan.adopted'));
+    else toast(t('eplan.adopted', {name: t(startNameKey(entry))}));
     if (!s.disco?.active) offerCheck('eisplan', entryReference(entry));      // a game mode: offer it to hockey-online (#196)
   } catch (e) { toast(errMsg(e), 'bad'); }
 }
 
 function entryRow(e, marks, i, close, date) {
-  const mark = marks.current === i ? 'current' : marks.next === i ? 'next' : '';
-  const teams = e.home && e.away ? `${e.home} - ${e.away}` : (e.teams || []).join(', ');
-  const offerable = !!(e.mode_kind || (e.home && e.away));
-  const btn = offerable ? h('button.btn.epl-adopt', {onclick: () => adopt(e, close, date)}, t('eplan.adopt')) : null;
-  const row = h('li.epl-row' + (e.highlight ? '.epl-hl' : '') + (mark ? '.epl-' + mark : ''),
-    h('span.epl-time', rangeText(e)),
-    h('span.epl-main',
-      h('span.epl-head', h('span.chip.epl-badge.epl-t-' + (e.type || 'other'), t(badgeKey(e.type))),
-        e.age_class ? h('span.chip', e.age_class) : null, mark ? h('span.chip.epl-mark', t('eplan.mark.' + mark)) : null),
-      h('span.epl-title', e.title),
-      teams ? h('span.epl-teams', teams) : null,
-      e.faceoff ? h('small.muted', t('eplan.faceoff', {time: timeLabel(e.faceoff)})) : null),
-    btn);
-  return {row, btn};
+  const key = startNameKey(e);
+  const label = key ? t('start.eisStartMode', {mode: t(key)}) : '';
+  const endLabel = key ? t('eplan.endStart', {name: t(key)}) : '';
+  const btn = key ? h('button.btn.eis-start.epl-start', {onclick: () => adopt(e, close, date)}, icon('play', 24), h('span.epl-start-text', label)) : null;
+  const row = eisplanRow({entry: e, current: marks.current === i, next: marks.next === i,
+    note: e.faceoff ? t('eplan.faceoff', {time: timeLabel(e.faceoff)}) : '', action: btn});
+  return {row, btn, label, endLabel};
 }
 
-/** The day view: the day's entries with the day buttons and "Übernehmen" per entry, in the dialog of the pregame card and on the
- * Eisplan tab. ``closeAll`` runs after an entry was adopted (closes the dialog, leaves the tab). ``destroy`` stops the state listener. */
-function dayView(closeAll) {
-  let date = berlinToday(), data = null, unsub = null;
+/** The day view: the day's entries with the day buttons and a start button per entry that starts something ("Eisdisco starten", ...),
+ * in the dialog of the pregame card and on the Eisplan tab. ``closeAll`` runs after an entry was adopted (closes the dialog, leaves the
+ * tab). ``onLabel``: the date between the arrows is a button (the phone's calendar). ``destroy`` stops the state listener. */
+function dayView(closeAll, {onLabel = null} = {}) {
+  let date = berlinToday(), data = null, unsub = null, listener = null;
   const today = date;
-  const label = h('strong.epl-day'), list = h('ul.epl-list'), note = h('p.muted.epl-note');
-  const move = n => { date = shiftDay(date, n); load(); };
-  const nav = h('div.epl-nav', h('button.btn', {'aria-label': t('eplan.prev'), onclick: () => move(-1)}, '‹'), label,
-    h('button.btn', {'aria-label': t('eplan.next'), onclick: () => move(1)}, '›'),
-    h('button.btn', {onclick: () => { date = today; load(); }}, t('eplan.today')));
-  let buttons = [], token = 0;      // an answer of an earlier day button press is dropped (the label and the entries belong to one day)
+  const label = onLabel ? h('button.btn.epl-day', {'aria-label': t('eplan.pickDay'), onclick: onLabel}) : h('strong.epl-day');
+  const list = h('ul.eis-list.epl-list'), note = h('p.muted.epl-note');
+  const go = d => { date = d; load(); };
+  const nav = h('div.epl-nav', h('button.btn', {'aria-label': t('eplan.prev'), onclick: () => go(shiftDay(date, -1))}, '‹'), label,
+    h('button.btn', {'aria-label': t('eplan.next'), onclick: () => go(shiftDay(date, 1))}, '›'),
+    h('button.btn', {onclick: () => go(today)}, t('eplan.today')));
+  let rows = [], token = 0;      // an answer of an earlier day button press is dropped (the label and the entries belong to one day)
   const paintButtons = () => {
-    const ends = !!state?.journal?.test;          // a test or practice game runs: "Testspiel beenden und übernehmen"
+    const ends = !!state?.journal?.test;          // a test or practice game runs: "Testspiel beenden, ... starten"
     const ok = ends || (!!state?.pregame?.active && isPristine(state));
-    for (const b of buttons) {
-      b.disabled = !ok; b.title = ok ? '' : t('eplan.cannot.running');
-      b.textContent = t(ends ? 'eplan.endAdopt' : 'eplan.adopt');
+    for (const r of rows) {
+      r.btn.disabled = !ok; r.btn.title = ok ? '' : t('eplan.cannot.running');
+      r.btn.querySelector('.epl-start-text').textContent = ends ? r.endLabel : r.label;
     }
   };
   async function load() {
     label.textContent = dayText(date);
+    listener && listener(date);
     const mine = ++token, asked = date;
     let got;
     try { got = await fetchDay(asked); } catch (e) { if (mine === token) { data = null; note.textContent = t('eplan.loadFailed'); list.replaceChildren(); } return; }
     if (mine !== token) return;
     data = got;
     const marks = dayMarks(data.entries, date === today ? Date.now() : null);
-    const rows = data.entries.map((e, i) => entryRow(e, marks, i, closeAll, date));
-    list.replaceChildren(...rows.map(r => r.row));
-    buttons = rows.map(r => r.btn).filter(Boolean);
+    const all = data.entries.map((e, i) => entryRow(e, marks, i, closeAll, date));
+    list.replaceChildren(...all.map(r => r.row));
+    rows = all.filter(r => r.btn);
     note.textContent = data.configured === false ? t('start.eisNone') : !data.entries.length ? t(data.covered ? (date === today ? 'eplan.empty' : 'eplan.emptyDay') : 'eplan.notCovered') : data.stale ? t('eplan.stale') : '';
     paintButtons();
   }
   unsub = onState(paintButtons);
   load();
-  return {nav, note, list, destroy: () => unsub && unsub()};
+  return {nav, note, list, today, date: () => date, goto: go, onDate: fn => { listener = fn; }, destroy: () => unsub && unsub()};
 }
 
 function dayDialog() {
@@ -135,11 +136,23 @@ function dayDialog() {
   });
 }
 
-/** The Eisplan tab (issue #193): the full day view as a page, a day at a time. An adopted entry leads on to the game page. */
+/** The phone's calendar: a dialog with the month calendar; a tap on a day picks it and closes the dialog. */
+function calendarDialog(day) {
+  openDialog({title: t('eplan.pickDay'), className: 'dialog-small', body: (el, close) => el.append(
+    monthCalendar({today: day.today, selected: day.date(), onPick: d => { day.goto(d); close(); }}).el)});
+}
+
+/** The Eisplan tab (issues #193, #244): on a wide screen the day buttons above a month calendar on the left and the day's entries on
+ * the right (they scroll on their own); on a narrow one the entries only, the date between the arrows opens the calendar. An adopted
+ * entry leads on to the game page. */
 export default {
   mount(view) {
-    const day = dayView(() => ui.navigate('#game'));
-    view.append(h('div.page.page-scroll.page-eisplan', day.nav, day.note, day.list));
+    const wide = window.matchMedia('(min-width: 700px)');
+    let day = null;
+    day = dayView(() => ui.navigate('#game'), {onLabel: () => { if (!wide.matches) calendarDialog(day); }});
+    const cal = monthCalendar({today: day.today, selected: day.date(), onPick: day.goto});
+    day.onDate(cal.setSelected);
+    view.append(h('div.page.page-eisplan', h('aside.epl-side', day.nav, cal.el), h('section.epl-pane', day.note, day.list)));
     return {destroy: day.destroy};
   },
 };

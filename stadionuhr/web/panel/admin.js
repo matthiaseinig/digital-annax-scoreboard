@@ -342,7 +342,17 @@ function logoCard() {
     try { await api('/api/config', {idle_clock: on}, {quiet: true}); } catch { idle.input.checked = !on; }
   }, t('idle.hint'));
   idle.input.disabled = true;
+  // last minute of a count-down clock (#259): how often the board gets a time telegram, 50..100 ms
+  const lmOut = h('output.saver-min', '-');
+  let lmMs = null;   // unknown until GET /api/config has answered
+  const setLm = async ms => {
+    if (lmMs === null) return;
+    const before = lmMs;
+    lmMs = Math.max(50, Math.min(100, ms)); lmOut.textContent = String(lmMs);
+    try { await api('/api/config', {last_minute_interval_ms: lmMs}, {quiet: true}); } catch { lmMs = before; lmOut.textContent = String(lmMs); }
+  };
   api('/api/config', undefined, {quiet: true}).then(c => {
+    if (c && typeof c.last_minute_interval_ms === 'number') { lmMs = c.last_minute_interval_ms; lmOut.textContent = String(lmMs); }
     if (c && typeof c.idle_clock === 'boolean') { idle.input.checked = c.idle_clock; idle.input.disabled = false; }
     if (c && typeof c.screensaver_minutes === 'number') { minutes = c.screensaver_minutes; minutesOut.textContent = minutes ? String(minutes) : '-'; }
     if (c && typeof c.display_off_minutes === 'number') { offMinutes = c.display_off_minutes; offOut.textContent = offMinutes ? String(offMinutes) : '-'; }
@@ -368,7 +378,12 @@ function logoCard() {
     h('div.stepper.mt', h('span.stepper-label', t('display.rotate')), h('div.seg-row', ...rotBtns)),
     h('p.muted.small', t('display.rotate.hint')),
     h('p.muted.small', t('logo.hint')),
-    idle.el);
+    idle.el,
+    h('div.stepper.mt', h('span.stepper-label', t('lastMinute.interval')),
+      h('div.stepper-row',
+        h('button.btn.stepper-btn', {onclick: () => setLm(lmMs - 5)}, '−'), lmOut,
+        h('button.btn.stepper-btn', {onclick: () => setLm(lmMs + 5)}, '+'))),
+    h('p.muted.small', t('lastMinute.hint')));
 }
 
 // ---- System health ------------------------------------------------------------------------------------

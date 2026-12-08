@@ -97,7 +97,7 @@ export function createBoard() {
         const r = rows[i], on = r.remaining > 0;
         x.el.classList.toggle('on', on || (manual && i === 0));
         x.el.classList.toggle('waiting', !!r.waiting);
-        x.lamp.classList.toggle('on', !!r.lamp || (manual && i === 0));
+        x.lamp.classList.toggle('on', !!(r.lit ?? r.lamp) || (manual && i === 0));   // as the XD lamp now: blinks in a 10's last 10 s, dark in the 10 s after an expiry (#249)
         x.num.textContent = on && r.number != null ? '#' + r.number : '';
         x.time.textContent = on ? (r.waiting ? t('pen.waiting') + ' ' : '') + mmss(r.remaining) : '';
       });

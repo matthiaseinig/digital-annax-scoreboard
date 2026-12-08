@@ -1,13 +1,13 @@
 // Torhüterwechsel (wording as hockey-online's GoalieDialog): one button per team, on the Spiel page beside the timeout and in the Verlauf; blue "Tor leer" while the net is empty.
 // The game second is taken at the tap. The sheet: "Tor leer" (big) or, while the net is empty, "Torhüter zurück: #30
 // Müller" first; the team's goalies from the lineup (the one in net marked); a number field when there is no lineup;
-// ±1 s. Recorded locally in the journal (POST /api/goalie); an undo banner stays 10 s. Works without hockey-online.
+// ±1 s. Recorded locally in the journal (POST /api/goalie); an undo toast stays 4 s. Works without hockey-online.
 import {api, h, openDialog, setState, state, t, teamName, toast} from './core.js';
 import {icon} from './icons.js';
 import {watchKey} from './keyfit.js';
 import {markGameKey} from './multifield.js';
 
-const UNDO_MS = 10000;
+const UNDO_MS = 4000;
 
 function undoBanner(entryId) {
   const el = h('div.release-banner.gk-undo', {role: 'status'},
@@ -41,6 +41,7 @@ export function goalieSheet(side) {
         } catch (e) { toast(e.detail?.message || t('gk.failed'), 'bad'); }
       };
       const list = h('div.gk-list');
+      const refill = h('button.btn.btn-large.btn-blue.gk-refill', {hidden: true, onclick: () => send('in')}, t('gk.refill'));
       const num = h('input.text-input.gk-num', {type: 'number', min: 0, max: 999, inputmode: 'numeric', placeholder: t('gk.number'), 'aria-label': t('gk.number')});
       el.append(
         h('div.gk-time', when,
@@ -48,12 +49,15 @@ export function goalieSheet(side) {
           h('button.btn', {onclick: () => { at = Math.min(s0.clock.period_length || 3600, at + 1); paintWhen(); }}, '+1 s')),
         g.empty ? h('p.gk-ice', t('gk.empty')) : g.number != null ? h('p.gk-ice', t('gk.onIce', {n: g.number})) : null,
         g.empty ? null : h('button.btn.btn-large.btn-blue.gk-empty', {onclick: () => send('empty')}, t('gk.empty')),
+        refill,
         list,
         h('div.gk-numrow', num, h('button.btn', {onclick: () => num.value !== '' && send('in', Math.max(0, Math.min(999, parseInt(num.value, 10) || 0)))}, t('gk.in'))),
         h('div.dialog-actions', h('button.btn.btn-large', {onclick: () => close()}, t('common.close'))));
       let goalies = [];
       try { goalies = (await api('/api/roster/' + side, undefined, {quiet: true})).players.filter(p => p.goalie); } catch { /* no lineup */ }
       const back = g.empty && g.number != null ? [g.number] : [];
+      // empty net without a known number: one tap refills it (POST /api/goalie "in" without number), #252
+      if (g.empty && g.number == null) refill.hidden = false;
       const rows = [...back.map(n => ({n, name: goalies.find(p => p.n === n)?.name || '', back: true})),
         ...goalies.filter(p => !back.includes(p.n)).map(p => ({n: p.n, name: p.name}))];
       list.replaceChildren(...rows.map(p => h('button.btn.btn-large.gk-goalie' + (p.back ? '.btn-blue' : ''), {onclick: () => send('in', p.n)},

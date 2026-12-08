@@ -4,6 +4,7 @@ import {api, confirmDialog, h, hasKey, isAdmin, lang, openDialog, setState, stat
 import {icon} from './icons.js';
 import {modeHash} from './disco.js';
 import {soundCall} from './sound.js';
+import {checkBeforeStart} from './lightcheck.js';
 import {confirmEndTest, testKind} from './testgame.js';
 import {markTestLocked} from './testmode.js';
 import {shutdownButton} from './shutdown.js';
@@ -120,6 +121,7 @@ export async function enterMode(kind) {
   if (!now?.active && testKind(state)) { if (!await confirmEndTest()) return; }
   else if (!now?.active && state && !isPristine(state) && !(await confirmDialog(t(kind + '.resetConfirm'), {danger: true, ok: t('start.resetOk')}))) return;
   try {
+    if (kind === 'disco' && await checkBeforeStart('disco') === null) return;     // the light check (#243): dismissed = do not start, the old music keeps playing
     if (now?.active) await soundCall('/api/sound/stop', {layer: 'music'}).catch(() => {});
     setState(await api('/api/disco', {active: true, kind}));
     ui.navigate(page);
@@ -201,11 +203,15 @@ export default {
       const sc = scroller();
       if (!sc || gone || !grid.children.length) return;
       grid.style.removeProperty('--tile-row');
+      grid.style.maxHeight = 'none';   // measured at its full height: the rows are as tall as the tallest tile, not squeezed to the box
       const gap = parseFloat(getComputedStyle(grid).rowGap) || 0, natural = grid.children[0].getBoundingClientRect().height;
-      const top = grid.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - sc.clientTop, room = sc.clientHeight - top;
+      grid.style.removeProperty('max-height');
+      // #241: next to the Eisplan the grid scrolls in its own box (the body's height); on a phone the page scrolls and the room is what is left of it
+      const split = getComputedStyle(grid).overflowY !== 'visible';
+      const top = grid.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - sc.clientTop, room = split ? grid.parentElement.clientHeight : sc.clientHeight - top;
       let rowH = 0;
       for (let n = Math.floor((room + gap) / (natural + gap)); n >= 1 && !rowH; n--) { const r = (room - n * gap) / (n + 0.4); if (r >= natural) rowH = r; }
-      if (rowH) grid.style.setProperty('--tile-row', Math.floor(rowH) + 'px');
+      grid.style.setProperty('--tile-row', Math.floor(rowH || natural) + 'px');   // not even one row fits: a whole tile (the grid or the page scrolls)
     };
     const watch = new ResizeObserver(fit);
     view.append(h('div.page.page-start',
@@ -246,35 +252,49 @@ export default {
     };
     sync();
 
-    (async () => {
+    // the saved-game card: shown only while no game is on the board ("Spiel abbrechen" removes a live game), so the question
+    // always says "not live". "Verwerfen" sends what it showed (#233): the save's id and live: false. 409 "changed" (a game went
+    // live or the save changed since, another device): the message, then the card is loaded again.
+    const DISCARD_REASONS = ['live', 'gone', 'saved', 'unsaved'];   // 409 "changed" of DELETE /api/game/saved
+    const discard = async card => {
+      if (!(await confirmDialog(t('start.discardConfirm'), {danger: true, ok: t('start.discardOk')}))) return;
+      let done = null;
       try {
-        const g = await api('/api/game/saved', undefined, {quiet: true, allow: [404]});
-        if (g && !gone) {
-          saved = g;
-          const l = savedLines(g);
-          const card = savedCard = h('div.resume-card',
-            h('div.resume-info', h('strong', t('start.resume')), h('span.resume-score', l.score),
-              h('span.muted', l.game), l.when ? h('span.muted', l.when) : null),
-            h('div.resume-actions',
-              h('button.btn.btn-large', {
-                onclick: async () => {
-                  const text = t('start.discardConfirm');
-                  if (!(await confirmDialog(text, {danger: true, ok: t('start.discardOk')}))) return;
-                  try {
-                    await api('/api/game/saved', undefined, {method: 'DELETE', allow: [404]});
-                  } catch (e) {
-                    if (e.status !== 404) return;      // a failure (network, role) keeps the card; 404 = already discarded
-                  }
-                  card.remove(); savedCard = null;
-                },
-              }, h('span', t('start.discardBtn'))),
-              h('button.btn.btn-large.btn-primary', {
-                onclick: () => api('/api/game/restore', {}).then(s => { if (s && s.clock) setState(s); ui.navigate('#game'); }).catch(() => {}),
-              }, icon('play'), h('span', t('start.resumeBtn')))));
-          resume.append(card);
-          sync();
+        done = await api('/api/game/saved', {id: saved?.id ?? null, live: false}, {method: 'DELETE', allow: [404, 409]});
+      } catch (e) {
+        if (e.status === 409) {
+          const why = e.detail?.reason;         // the panel's own text in its language; the German message is for API clients
+          toast(t(DISCARD_REASONS.includes(why) ? 'start.discardChanged.' + why : 'start.discardChanged'), 'bad');
+          card.remove(); savedCard = null; saved = null; sync();
+          await loadSaved();
+          return;
         }
-      } catch { /* no autosave support */ }
+        if (e.status !== 404) return;      // a failure (network, role) keeps the card; 404 = already discarded
+      }
+      // a step of the clear that failed is named, as after "Spiel abbrechen"
+      const warn = (done?.warnings || []).map(w => w.message).filter(Boolean).join(' ');
+      if (warn) toast(warn, 'bad');
+      card.remove(); savedCard = null;
+    };
+    const loadSaved = async () => {
+      const g = await api('/api/game/saved', undefined, {quiet: true, allow: [404]}).catch(() => null);
+      if (!g || gone) return;
+      saved = g;
+      const l = savedLines(g);
+      const card = savedCard = h('div.resume-card',
+        h('div.resume-info', h('strong', t('start.resume')), h('span.resume-score', l.score),
+          h('span.muted', l.game), l.when ? h('span.muted', l.when) : null),
+        h('div.resume-actions',
+          h('button.btn.btn-large.resume-discard', {onclick: () => discard(card)}, h('span', t('start.discardBtn'))),
+          h('button.btn.btn-large.btn-primary', {
+            onclick: () => api('/api/game/restore', {}).then(s => { if (s && s.clock) setState(s); ui.navigate('#game'); }).catch(() => {}),
+          }, icon('play'), h('span', t('start.resumeBtn')))));
+      resume.append(card);
+      sync();
+    };
+
+    (async () => {
+      try { await loadSaved(); } catch { /* no autosave support */ }
       const {builtIn, custom} = await loadPresets();
       const by = Object.fromEntries(builtIn.map(p => [p.key, p]));
       let bevTile = null, youthTile = null, hobbyTile = null, trainingCell = null;
@@ -304,12 +324,12 @@ export default {
         h('span.tile-head', h('span.tile-title', title), ic ? h('span.tile-icon', icon(ic, 40)) : null),
         kicker ? h('span.tile-kicker', kicker) : null,
         h('span.tile-text', typeof sub === 'string' ? h('span.tile-sub', sub) : sub));
-      const seniorMain = by.BEV_BAYERNLIGA || by.DEB_SENIOR;
-      // the Celtics tile starts config default_preset when it is one of the tile's variants, else the Bayernliga / DEB preset
+      const seniorMain = by.DEB_SENIOR || by.BEV_BAYERNLIGA;
+      // the Celtics tile starts config default_preset when it is one of the tile's variants, else DEB Senioren (15 min intermission, #253)
       let defaultKey = null;
       try { defaultKey = (await api('/api/config', undefined, {quiet: true}))?.default_preset || null; } catch { /* no config for this role */ }
       const buildBev = () => {
-        const variants = [...new Set([seniorMain, by.DEB_SENIOR, ...builtIn.filter(p => !GROUPED.has(p.key))].filter(Boolean))];
+        const variants = [...new Set([seniorMain, by.BEV_BAYERNLIGA, ...builtIn.filter(p => !GROUPED.has(p.key))].filter(Boolean))];
         const start = variants.find(p => p.key === defaultKey) || seniorMain;
         const main = tile('.tile-main', t('start.tileBev'), lineList(presetLines(start)), () => applyPreset(start), null, t('start.kickerSenior'));
         const variantLabel = p => p.key === 'DEB_SENIOR' ? t('start.variantDeb', {minutes: num(p.intermission_minutes)}) : p.key === 'BEV_BAYERNLIGA' ? t('start.variantBev', {minutes: num(p.intermission_minutes)})
@@ -374,12 +394,16 @@ export default {
 const DEFAULT_CUSTOM = {
   label: '', periods: 3, period_minutes: 20, intermission_minutes: 15, timeouts_per_team: 1, timeout_seconds: 30,
   count_down: false, shift_horn: false, shift_interval_s: 60, running_time: false,
+  intermission_warning_s: 180,
   horns: {period_end: true, intermission_end: true, timeout_end: true},
 };
+
+const warnMinutes = s => Math.round(s / 6) / 10;     // seconds as minutes with one decimal at most (180 -> 3, 150 -> 2.5)
 
 export const customPage = {
   mount(view) {
     let p = structuredClone(DEFAULT_CUSTOM);
+    let warnKeep = 0;       // the last non-zero warning seconds of the form
     const form = h('div.form-grid');
     const savedRow = h('div.chip-row');
     const name = h('input.text-input', {type: 'text', maxlength: 40, 'aria-label': t('custom.name')});
@@ -415,12 +439,16 @@ export const customPage = {
         switchRow(t('horn.periodEnd'), p.horns.period_end, v => { p.horns.period_end = v; }).el,
         switchRow(t('horn.intermissionEnd'), p.horns.intermission_end, v => { p.horns.intermission_end = v; }).el,
         switchRow(t('horn.timeoutEnd'), p.horns.timeout_end, v => { p.horns.timeout_end = v; }).el,
+        switchRow(t('horn.intermissionWarning', {minutes: warnMinutes(warnKeep || p.intermission_warning_s || 180)}), p.intermission_warning_s > 0, v => {
+          if (!v && p.intermission_warning_s > 0) warnKeep = p.intermission_warning_s;      // switching it off and on again keeps a custom value
+          p.intermission_warning_s = v ? (warnKeep || 180) : 0;
+        }).el,
       );
     };
     const loadSaved = async () => {
       const {custom} = await loadPresets();
       savedRow.replaceChildren(...custom.map(c => h('span.chip-pair',
-        h('button.btn.chip-btn', {onclick: () => { p = {...structuredClone(DEFAULT_CUSTOM), ...c, horns: {...DEFAULT_CUSTOM.horns, ...(c.horns || {})}}; build(); }}, c.label),
+        h('button.btn.chip-btn', {onclick: () => { p = {...structuredClone(DEFAULT_CUSTOM), ...c, horns: {...DEFAULT_CUSTOM.horns, ...(c.horns || {})}}; warnKeep = 0; build(); }}, c.label),
         h('button.btn.chip-btn.chip-del', {'aria-label': t('custom.delete', {name: c.label}), onclick: async () => {
           if (await confirmDialog(t('custom.deleteConfirm', {name: c.label}), {danger: true, ok: t('common.delete')})) {
             await api('/api/presets/custom/' + encodeURIComponent(c.key), undefined, {method: 'DELETE'}).catch(() => {});
@@ -450,7 +478,7 @@ export const customPage = {
         await api('/api/settings', {periods: p.periods, period_minutes: p.period_minutes, intermission_minutes: p.intermission_minutes,
           timeouts_per_team: p.timeouts_per_team, timeout_seconds: p.timeout_seconds});
         await api('/api/clock', {count_down: p.count_down});
-        setState(await api('/api/horns', {shift_enabled: p.shift_horn, shift_interval_s: p.shift_interval_s, ...p.horns}));
+        setState(await api('/api/horns', {shift_enabled: p.shift_horn, shift_interval_s: p.shift_interval_s, ...p.horns, intermission_warning: p.intermission_warning_s > 0}));
         ui.navigate('#game');
       } catch { /* toast shown */ }
     };

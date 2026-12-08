@@ -5,15 +5,14 @@
 import {api, h, lang, t} from './core.js';
 import {icon} from './icons.js';
 import {entryReference} from './ho-offer.js';
-import {badgeKey, shiftDay, slotStart, startSlots, timeLabel} from './eisplan-math.js';
+import {shiftDay, slotStart, startNameKey, startSlots} from './eisplan-math.js';
+import {eisplanRow} from './eisplan-row.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
 const TICK_MS = 60 * 1000;       // a slot that ended drops out of the list; a failed load is tried again
 const berlinToday = () => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Berlin'}).format(new Date());
 const fetchDay = date => api('/api/eisplan?date=' + date, undefined, {quiet: true});
 
-// the rail of a row: the start time large, the end time small below it; an all-day entry says so instead
-const rail = e => e.all_day ? h('span.eis-time', h('small', t('eplan.allDay'))) : h('span.eis-time', h('b', timeLabel(e.start)), h('small', timeLabel(e.end)));
 // the calendar leaf of the header: month above, day of the month below, the weekday beside it
 function calendarHead(now = new Date()) {
   const loc = lang === 'de' ? 'de-DE' : 'en-GB', tz = 'Europe/Berlin';
@@ -30,25 +29,15 @@ export function eisplanColumn({byKey, presetLabel, startPreset, startKind}) {
   const el = h('section.start-eisplan', {'aria-label': t('eplan.title')}, head, body);
   let today = null, tomorrow = null, failed = false, tomorrowFailed = false, dead = false, loading = false, loadedDate = '';
 
-  const modeName = go => go.kind === 'preset' ? presetLabel(go.preset) : t(go.kind + '.title');
   const dayRow = day => h('li.eis-day', t(day === 'tomorrow' ? 'start.eisTomorrow' : 'start.eisToday'));
   const slot = ({entry: e, current}) => {
     const go = slotStart(e, byKey);
-    const teams = e.home && e.away ? `${e.home} - ${e.away}` : '';
-    const name = go ? modeName(go) : '';
+    const label = go ? t('start.eisStartMode', {mode: t(startNameKey(e))}) : '';
     const btn = go ? h('button.btn.eis-start', {
-      'aria-label': t('start.eisStartMode', {mode: name}), title: t('start.eisStartMode', {mode: name}),
+      'aria-label': label, title: label,
       onclick: () => (go.kind === 'preset' ? startPreset(go.preset, entryReference(e)) : startKind(go.kind)),
     }, icon('play', 28)) : null;
-    return h('li.eis-slot' + (current ? '.is-current' : '') + (go ? '.has-start' : ''),
-      rail(e),
-      h('span.eis-main',
-        h('span.eis-head', h('span.chip.epl-badge.epl-t-' + (e.type || 'other'), t(badgeKey(e.type))),
-          e.age_class ? h('span.chip', e.age_class) : null, current ? h('span.chip.epl-mark', t('eplan.mark.current')) : null),
-        h('span.eis-title', e.title),
-        teams ? h('span.eis-teams', teams) : null,
-        name && name !== e.age_class ? h('small.muted.eis-mode', name) : null),
-      btn);
+    return eisplanRow({entry: e, current, action: btn});
   };
   const paint = () => {
     if (headDate !== berlinToday()) { const next = calendarHead(); head.replaceWith(next); head = next; headDate = berlinToday(); }      // past midnight the leaf shows the new day

@@ -2,15 +2,23 @@
 // button per role, the scene buttons of the Licht page (pick from the show, name, order), hold times, the goal light
 // switches and the per-Spielmodus switch, and the Shelly of the hall light (not Daslight: its fixed IP address, no search)
 // with its webhook (admin-shelly-hook.js). The operator's Licht page only runs the light (light.js).
+// The Daslight card also shows the diagnosis (issue #236): connection and its error, PC, show, pages, controls by type,
+// Touch buttons, a German hint when the show offers no usable button, and the capture download for the owner.
 import {api, h, stepper, switchRow, t, toast} from './core.js';
 import {adminOnly, subHead} from './admin.js';
-import {errText, sceneButton} from './light.js';
+import {connText, errText, sceneButton} from './light.js';
 import {hookCard} from './admin-shelly-hook.js';
 import {icon} from './icons.js';
 
 const MAP_ROLES = ['celebration', 'goal_left', 'goal_right', 'light_center', 'bench_home'];   // the Einlauf roles are the scene buttons now
 const POLL_MS = 2000;
 const roleName = role => t('light.role.' + role);
+/** A show button in a list: its label; the Daslight page name only when the show has more than one Touch page. The page
+ * name is Daslight's own (the rink's page is called "Seite 2 (2)" in Daslight), never a number added here. */
+export function buttonText(b, buttons) {
+  const pages = new Set((buttons || []).map(x => x.page));
+  return pages.size > 1 && b.page ? b.label + ' · ' + b.page : b.label;
+}
 
 export const lightAdminPage = adminOnly({
   async mount(view) {
@@ -23,6 +31,33 @@ export const lightAdminPage = adminOnly({
         cfg = {...cfg, ...(await api('/api/light/config', patch, {method: 'PUT', quiet: true}))};
       } catch (e) { toast(errText(e), 'bad'); }
       sig = ''; refresh();
+    }
+
+    let diagEl = null;
+    /** Connection, the reason when it is not online, and what the live show offers (status ``diag``). */
+    function paintDiag() {
+      if (!diagEl || !st) return;
+      const d = st.diag, lines = [];
+      const chip = h('span.chip' + (st.connection === 'online' ? '.chip-ok' : st.configured ? '.chip-bad' : ''), connText(st));
+      if (st.connection !== 'online') {
+        if (st.configured && st.error) lines.push(h('p.light-diag-msg', t('light.diag.offline', {error: st.error})));
+      } else if (d) {
+        const types = Object.entries(d.by_type || {}).map(([k, n]) => n + ' × ' + k).join(', ') || '0';
+        lines.push(h('ul.light-diag-facts',
+          h('li', t('light.diag.pc', {name: st.name || '?', host: st.host || ''})),
+          h('li', t('light.diag.show', {name: d.project || '?'})),
+          h('li', t('light.diag.pages', {n: d.pages, labels: (d.page_labels || []).length ? '· ' + d.page_labels.join(', ') : ''})),
+          h('li', t('light.diag.controls', {list: types})),
+          h('li', t('light.diag.buttons', {n: d.buttons})),
+          d.json_version ? h('li', t('light.diag.format', {v: d.json_version})) : null));
+        const show = d.project || '?';
+        if (d.problem === 'format') lines.push(h('p.light-diag-msg', t('light.diag.formatUnknown', {n: (d.unreadable || 0) + (d.outside || 0)})));
+        else if (d.problem) lines.push(h('p.light-diag-msg', t('light.diag.noButtons', {show})));
+        if (d.duplicates && d.duplicates.length) lines.push(h('p.light-diag-msg', t('light.diag.duplicates', {labels: d.duplicates.join(', ')})));
+      }
+      diagEl.replaceChildren(h('div.light-diag-head', h('strong', t('light.diag.title')), chip), ...lines,
+        h('div.inline-row', h('a.btn.light-capture', {href: '/api/light/capture', download: ''}, icon('download', 20), h('span', t('light.capture')))),
+        h('p.muted.small', t('light.captureHint')));
     }
 
     function pcCard() {
@@ -39,11 +74,13 @@ export const lightAdminPage = adminOnly({
         } catch (e) { found.replaceChildren(h('span.muted', errText(e))); }
         search.disabled = false;
       }}, icon('search', 20), h('span', t('light.search')));
+      diagEl = h('div.light-diag', {role: 'status'});
+      paintDiag();
       return h('section.card.light-pc', h('h2', t('light.pc')),
         h('p.muted', cfg.simulator ? t('light.pcSim') : t('light.pcHint')),
         h('div.inline-row', host, h('button.btn.btn-blue', {onclick: () => saveCfg({pc: {host: host.value.trim(), name: null}})}, t('common.save')),
           search, h('button.btn', {onclick: () => api('/api/light/reconnect', {}, {quiet: true}).then(refresh).catch(e => toast(errText(e), 'bad'))}, t('light.reconnect'))),
-        found);
+        found, diagEl);
     }
 
     const shellyText = sh => t(!sh || !sh.configured ? 'light.shellyUnconfigured' : sh.state === 'on' ? 'light.shellyOn' : sh.state === 'off' ? 'light.shellyOff' : 'light.shellyUnreachable');
@@ -105,11 +142,13 @@ export const lightAdminPage = adminOnly({
         const r = st.roles[role];
         const sel = h('select.text-input', {'aria-label': roleName(role), disabled: !online});
         sel.append(h('option', {value: ''}, t('light.byLabel', {label: cfg.default_labels[role]})));
+        const live = h('optgroup', {label: t('light.mappingLive')});
         for (const b of st.buttons) {
-          const o = h('option', {value: b.uuid}, b.label + (b.page ? ' (' + b.page + ')' : ''));
+          const o = h('option', {value: b.uuid}, buttonText(b, st.buttons));
           if (cfg.mapping[role] && cfg.mapping[role].uuid === b.uuid) o.selected = true;
-          sel.append(o);
+          live.append(o);
         }
+        if (st.buttons.length) sel.append(live);
         sel.addEventListener('change', () => {
           const b = st.buttons.find(x => x.uuid === sel.value);
           saveCfg({mapping: {[role]: b ? {uuid: b.uuid, label: b.label} : null}});
@@ -120,7 +159,12 @@ export const lightAdminPage = adminOnly({
             .then(x => { toast(x.result === 'confirmed' ? t('light.testOk') : t('light.unconfirmed'), x.result === 'confirmed' ? '' : 'bad'); refresh(); })
             .catch(e => toast(errText(e), 'bad'))}, t('light.test')));
       });
-      return h('section.card.light-map', h('h2', t('light.mapping')), h('p.muted', t('light.mappingHint')), ...rows);
+      // a role whose button the live show lacks: say exactly what to add in Daslight (issue #236)
+      const missing = online ? MAP_ROLES.filter(role => !st.roles[role].found) : [];
+      return h('section.card.light-map', h('h2', t('light.mapping')), h('p.muted', t('light.mappingHint')),
+        h('p.muted.small.light-map-live', online ? t('light.mappingLive') + ': ' + st.buttons.length : t('light.notConnected')),
+        ...rows,
+        ...missing.map(role => h('p.light-diag-msg.light-role-missing', t('light.roleMissing', {role: roleName(role), label: st.roles[role].label}))));
     }
 
     /** Einlauf buttons: the list the operator sees, in this order, each with its own display name. */
@@ -139,7 +183,7 @@ export const lightAdminPage = adminOnly({
         const sel = h('select.text-input', {'aria-label': t('light.sceneSource'), disabled: !st.buttons.length});
         sel.append(h('option', {value: ''}, b ? b.label : (sc.match || sc.label) + ' (' + t('light.missing') + ')'));
         sel.firstChild.selected = true;
-        for (const x of st.buttons) if (!b || x.uuid !== b.uuid) sel.append(h('option', {value: x.uuid}, x.label + (x.page ? ' (' + x.page + ')' : '')));
+        for (const x of st.buttons) if (!b || x.uuid !== b.uuid) sel.append(h('option', {value: x.uuid}, buttonText(x, st.buttons)));
         sel.addEventListener('change', () => {
           const x = st.buttons.find(y => y.uuid === sel.value);
           if (x) save(scenes.map((y, j) => (j === i ? {...y, uuid: x.uuid, match: x.label} : y)));
@@ -156,7 +200,7 @@ export const lightAdminPage = adminOnly({
       const free = st.buttons.filter(b => !used.has(b.uuid));
       const add = h('select.text-input', {'aria-label': t('light.sceneAdd'), disabled: !free.length});
       add.append(h('option', {value: ''}, free.length ? t('light.sceneAddPick') : t(st.buttons.length ? 'light.sceneNoneLeft' : 'light.notConnected')));
-      for (const b of free) add.append(h('option', {value: b.uuid}, b.label + (b.page ? ' (' + b.page + ')' : '')));
+      for (const b of free) add.append(h('option', {value: b.uuid}, buttonText(b, st.buttons)));
       add.addEventListener('change', () => {
         const b = st.buttons.find(x => x.uuid === add.value);
         if (b && scenes.length < 12) save([...scenes, {uuid: b.uuid, label: b.label, match: b.label}]);
@@ -198,8 +242,19 @@ export const lightAdminPage = adminOnly({
         h('div.light-side', h('span.light-side-label', t('light.otSide')), h('div.seg-row', ...otSeg)));
     }
 
+    /** The show each mode expects on the Daslight PC (issue #243): the light check compares the loaded show with it. */
+    function expectedCard() {
+      const ex = cfg.expected_show || {};
+      const row = mode => {
+        const input = h('input.text-input', {type: 'text', maxlength: 80, value: ex[mode] || '', 'aria-label': t('light.expectedShow') + ': ' + (mode === 'game' ? t('light.expectedGame') : t('light.expectedDisco')), 'data-autosave': true, 'data-mode': mode});
+        input.addEventListener('change', () => { const v = input.value.trim(); if (v) saveCfg({expected_show: {[mode]: v}}); else input.value = ex[mode] || ''; });
+        return h('div.light-map-row', h('strong', (mode === 'game' ? t('light.expectedGame') : t('light.expectedDisco'))), input);
+      };
+      return h('section.card.light-expected', h('h2', t('light.expectedShow')), h('p.muted', t('light.expectedShowHint')), row('game'), row('disco'));
+    }
+
     function presetCard() {
-      const enabled = p => (typeof cfg.presets[p.key] === 'boolean' ? cfg.presets[p.key] : false);
+      const enabled = p => (typeof cfg.presets[p.key] === 'boolean' ? cfg.presets[p.key] : (cfg.light_presets || []).includes(p.key));     // the effective state: rules.preset_enabled
       return h('section.card.light-presets', h('h2', t('light.presets')), h('p.muted', t('light.presetsHint')),
         h('div.light-preset-list', presets.map(p => switchRow(p.label, enabled(p), v => saveCfg({presets: {[p.key]: v}})).el)));
     }
@@ -216,9 +271,10 @@ export const lightAdminPage = adminOnly({
       // rebuild only when what the page shows changed (a rebuild would drop focus in the IP field)
       const s = JSON.stringify([st.connection, st.buttons.map(b => b.uuid + b.label), st.roles, cfg]);
       paintShelly();     // the relay's state changes on its own: only the chip is repainted, never the fields
+      paintDiag();       // so do the connection and the show: repainted without a rebuild (the IP field keeps focus)
       if (s === sig) return;
       sig = s;
-      body.replaceChildren(pcCard(), mapCard(), shellyCard(), sceneCard(), entranceCard(), rulesCard(), presetCard());
+      body.replaceChildren(pcCard(), mapCard(), shellyCard(), sceneCard(), entranceCard(), rulesCard(), presetCard(), expectedCard());
     }
 
     try { presets = await api('/api/presets', undefined, {quiet: true}).catch(() => []); } catch { /* none */ }

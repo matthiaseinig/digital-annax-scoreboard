@@ -42,7 +42,8 @@ contains a private token and is not stored in the repo; it goes into Admin as a 
 | `Öffentlicher Lauf`, `Publikumslauf` | Public skating | Freier Lauf |
 | `Schlittschuhnacht` | Ice disco | Eisdisco |
 | `Eiskunstlauf ...`, `Eiskunstlauf - Training`, `Eislaufschule ...` | Figure skating and skating school (music, no game clock) | Eiskunstlauf (issue #20) |
-| `<Klasse> Training`, `Torwarttraining`, `Eistanz`, school and club rentals | Training and rentals (most entries) | Nothing; idle clock |
+| `<Klasse> Training`, `Torwarttraining` (a title with "Training") | Training (music, no game clock) | Training (#244) |
+| `Eistanz`, school and club rentals | Rentals | Nothing; idle clock |
 
 ## Club aliases seen
 

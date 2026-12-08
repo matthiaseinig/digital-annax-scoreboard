@@ -1,5 +1,5 @@
 // Dialogs shared by several pages: number keypad, PIN pad, set clock, add penalty.
-import {api, dialogKeys, h, local, mm_ss, openDialog, repeatOnHold, setState, state, t, teamName, toast, typedTime} from './core.js';
+import {ApiError, api, confirmDialog, dialogKeys, h, local, mm_ss, openDialog, repeatOnHold, setState, state, t, teamName, toast, typedTime} from './core.js';
 
 // ---- number keypad ----------------------------------------------------------------------------------
 /** A 3x4 keypad. onKey receives '0'..'9', 'back' or 'clear'. */
@@ -130,11 +130,15 @@ export const PENALTY_KINDS = [
   {id: '5+SD', minutes: 5, sd: true},
 ];
 
-export function penaltyDialog(initialTeam) {
+/** Enter a penalty. ``slot`` (#262, 0 or 1): the operator tapped that free penalty clock, so the team is fixed and the
+ * penalty is sent for exactly that row; a 10 has no clock row and is off. When the row is taken by then (the server
+ * answers 409), the operator is asked and may take the default seating instead. */
+export function penaltyDialog(initialTeam, slot = null) {
   let team = initialTeam;
   let num = '';
+  const aimed = slot === 0 || slot === 1;
   openDialog({
-    title: t('pen.addTitle'),
+    title: aimed ? t('pen.addTitleSlot', {team: teamName(team), n: slot + 1}) : t('pen.addTitle'),
     className: 'dialog-penalty',
     body: (el, close) => {
       const display = h('output.pen-num');
@@ -148,9 +152,10 @@ export function penaltyDialog(initialTeam) {
         b.setAttribute('aria-pressed', String(k === team));
       });
       for (const k of ['home', 'guest']) {
-        teamBtns[k] = h('button.btn.seg', {onclick: () => { team = k; renderTeam(); }}, teamName(k));
+        teamBtns[k] = h('button.btn.seg', {disabled: aimed, onclick: () => { team = k; renderTeam(); }}, teamName(k));
       }
-      const submit = async kind => {
+      const submit = async (kind, row = aimed ? slot : null) => {
+        if (row !== null && kind.minutes >= 10) return;
         const number = num === '' ? null : Number(num);
         if (number === null && kind.needsNumber) {
           toast(t('pen.numberRequired'));
@@ -160,12 +165,18 @@ export function penaltyDialog(initialTeam) {
         try {
           const body = {team, minutes: kind.minutes, number, double: !!kind.double};
           if (kind.misconduct) body.misconduct = true;
-          const s = await api('/api/penalty/add', body);
+          if (row !== null) body.slot = row;
+          const s = await api('/api/penalty/add', body, row !== null ? {allow: [409]} : {});
           if (kind.sd) addSd(team, number);
           setState(s);
           toast(t('pen.added', {kind: t('pen.kind.' + kind.id), team: teamName(team), number: number ?? '-'}));
           close();
-        } catch { /* toast shown by api() */ }
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.status !== 409) return;            // (toast shown by api())
+          if (typeof e.message === 'string' && /taken/.test(e.message)) {      // the row got taken meanwhile: offer the default seating
+            if (await confirmDialog(t('pen.slotTaken', {n: row + 1}), {ok: t('pen.slotTakenOk')})) submit(kind, null);
+          } else toast(typeof e.detail === 'object' && e.detail?.message ? e.detail.message : String(e.message), 'bad');   // multi-field, test mode
+        }
       };
       renderNum(); renderTeam();
       const numKey = k => {
@@ -179,8 +190,8 @@ export function penaltyDialog(initialTeam) {
         if (/^\d$/.test(e.key)) numKey(e.key);
         else if (e.key === 'Backspace') numKey('back');
         else if (e.key === 'Delete') numKey('clear');
-        else if (e.key === 'h' || e.key === 'H') { team = 'home'; renderTeam(); }
-        else if (e.key === 'g' || e.key === 'G') { team = 'guest'; renderTeam(); }
+        else if (!aimed && (e.key === 'h' || e.key === 'H')) { team = 'home'; renderTeam(); }
+        else if (!aimed && (e.key === 'g' || e.key === 'G')) { team = 'guest'; renderTeam(); }
         else if (e.key === 'Enter') submit(PENALTY_KINDS[0]);
         else return false;
       });
@@ -189,13 +200,13 @@ export function penaltyDialog(initialTeam) {
           h('span.field-label', t('pen.player')),
           display,
           keypad(numKey),
-          h('p.muted.small.kbd-hint', t('pen.keyboardHint'))),
+          aimed ? null : h('p.muted.small.kbd-hint', t('pen.keyboardHint'))),
         h('div.pen-right',
           h('span.field-label', t('pen.team')),
           h('div.seg-row', teamBtns.home, teamBtns.guest),
           h('span.field-label', t('pen.length')),
           h('div.pen-kinds', PENALTY_KINDS.map(k => h('button.btn.btn-large.btn-penalty.pen-kind', {
-            onclick: () => submit(k), dataset: {kind: k.id},
+            onclick: () => submit(k), dataset: {kind: k.id}, disabled: aimed && k.minutes >= 10,
           }, h('span.pen-kind-main', t('pen.kind.' + k.id)), h('small', t('pen.kindHint.' + k.id))))),
         )));
     },

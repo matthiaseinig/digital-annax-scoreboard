@@ -84,13 +84,15 @@ def test_wallclock_converts_to_berlin_with_dst():
 
 
 # ---- idle detection ---------------------------------------------------------------------------------------
-def test_pristine_game_sends_the_time_of_day_and_a_zero_score():
+def test_pristine_game_sends_the_time_of_day_and_a_dark_score():
+    """Owner decision 2026-12-08 (replaces the 0:0 of d4e7f2e): no game, only the time of day; score and period dark."""
     e, t, _ = make()
     e.step()
     settle(e, t, 2)
     assert time_sent(t)[0] == protocol.encode_time_of_day(19, 45)
-    assert score_sent(t) == [protocol.encode_score(0, 0, 1)]   # 0:0, not blank digits
-    assert protocol.encode_score_blank() not in t.sent
+    assert score_sent(t) == [protocol.encode_score_blank()]
+    assert protocol.encode_score(0, 0, 1) not in t.sent
+    assert e._pen_frames(True) == tuple(protocol.encode_penalties(n, "", "") for n in ("home", "guest"))
     assert e.state()["idle_clock"] == {"active": True, "time": "19:45", "synced": True, "dark": False}
 
 
@@ -135,15 +137,25 @@ def test_clock_set_to_a_display_value_leaves_idle():
 
 
 # ---- 0:0 while idle, unchanged after --------------------------------------------------------------------
-def test_leaving_idle_does_not_resend_the_zero_score():
+def test_leaving_idle_lights_the_score():
     e, t, _ = make()
     e.step()
     e.board.set_clock_display(1200)
     e.board.start_clock()
     e.step()
-    assert wait_for(lambda: len(time_sent(t)) >= 2)
+    assert wait_for(lambda: len(score_sent(t)) >= 2)
     e.close()
-    assert score_sent(t) == [protocol.encode_score(0, 0, 1)]   # 0:0 period 1 all along
+    assert score_sent(t) == [protocol.encode_score_blank(), protocol.encode_score(0, 0, 1)]   # dark, then 0:0 period 1
+
+
+def test_spiel_beginnen_lights_the_score():
+    e, t, _ = make()
+    e.step()
+    e.board.begin_game()
+    e.step()
+    assert wait_for(lambda: len(score_sent(t)) >= 2)
+    e.close()
+    assert score_sent(t) == [protocol.encode_score_blank(), protocol.encode_score(0, 0, 1)]
 
 
 def test_goal_leaving_idle_sends_that_score():
@@ -156,7 +168,7 @@ def test_goal_leaving_idle_sends_that_score():
     assert score_sent(t)[-1] == protocol.encode_score(1, 0, 1)
 
 
-def test_reset_back_to_idle_shows_zero_zero_again():
+def test_reset_back_to_idle_darkens_the_score_again():
     e, t, _ = make()
     e.board.goal("home")
     e.step()
@@ -164,7 +176,7 @@ def test_reset_back_to_idle_shows_zero_zero_again():
     e.step()
     assert wait_for(lambda: len(score_sent(t)) >= 2)
     e.close()
-    assert score_sent(t) == [protocol.encode_score(1, 0, 1), protocol.encode_score(0, 0, 1)]
+    assert score_sent(t) == [protocol.encode_score(1, 0, 1), protocol.encode_score_blank()]
 
 
 # ---- Tafel leeren keeps the board dark while idle ---------------------------------------------------------
@@ -211,7 +223,7 @@ def test_refresh_board_un_clears_and_shows_the_time():
     e.refresh_board()                                       # TX refresh / reset / mode select
     e.step()
     assert wait_for(lambda: protocol.encode_time_of_day(19, 46) in t.sent)
-    assert wait_for(lambda: t.sent[-1] == protocol.encode_score(0, 0, 1))   # the 0:0 score after the clear telegram
+    assert wait_for(lambda: t.sent[-1] == protocol.encode_score_blank())   # the dark idle score after the clear telegram
     e.close()
 
 
@@ -292,21 +304,39 @@ def test_no_horn_and_no_penalty_traffic_while_idle():
 
 
 # ---- setting off / unsynchronised clock --------------------------------------------------------------------
-def test_setting_off_keeps_todays_behaviour():
+def test_setting_off_shows_zero_and_a_dark_score():
+    """"Uhrzeit anzeigen" off: the clock digits read 0:00 as before; no game runs, so the score is dark (2026-12-08)."""
     e, t, _ = make()
     e.idle_clock = False
     e.step()
     settle(e, t, 1)
     assert time_sent(t)[0] == protocol.encode_time_stopped(0, 0)
     assert e.state()["idle_clock"]["active"] is False
+    assert score_sent(t) == [protocol.encode_score_blank()]
 
 
-def test_unsynchronised_clock_falls_back_to_zero():
+def test_without_the_time_of_day_the_score_lights_when_the_game_begins():
+    for setting_off, synced in ((True, True), (False, False)):
+        e, t, _ = make(Fake(synced=synced))
+        e.idle_clock = not setting_off
+        e.step()
+        e.board.begin_game()
+        e.step()
+        assert wait_for(lambda: len(score_sent(t)) >= 2)
+        e.close()
+        assert score_sent(t) == [protocol.encode_score_blank(), protocol.encode_score(0, 0, 1)]
+        assert time_sent(t)[-1] == protocol.encode_time_stopped(0, 0)
+
+
+def test_unsynchronised_clock_falls_back_to_zero_with_a_dark_score():
+    """No time of day to show: the clock digits read 0:00 as before, score, period and penalties stay dark (owner
+    decision 2026-12-08: dark whenever no game runs)."""
     e, t, _ = make(Fake(synced=False))
-    assert not e.idle_active()
+    assert not e.idle_active() and e.no_game()
     e.step()
     settle(e, t, 1)
-    assert score_sent(t) == [protocol.encode_score(0, 0, 1)]   # 0:0 as before, not blank
+    assert score_sent(t) == [protocol.encode_score_blank()]
+    assert e._pen_frames(True) == tuple(protocol.encode_penalties(n, "", "") for n in ("home", "guest"))
     assert time_sent(t)[0] == protocol.encode_time_stopped(0, 0)
     assert e.state()["idle_clock"] == {"active": False, "time": None, "synced": False, "dark": False}
 
@@ -521,3 +551,27 @@ def test_free_skate_api_enters_switches_and_exits_to_idle():
     assert c.post("/api/disco", json={"active": False}).json()["disco"]["kind"] is None
     c.post("/api/disco", json={"active": True})
     assert eng.disco_kind == "disco"                                                           # kind does not stick over a leave
+
+
+def test_god_mode_and_an_effect_hand_back_the_dark_idle_score():
+    """Owner decision 2026-12-08: what takes the board over (Gott-Modus, an effect; the test mode and the line test end
+    with the same refresh_board) gives it back to the dark idle score, never to 0:0."""
+    from stadionuhr import godmode
+    e, t, _ = make()
+    e.step()
+    e.god_play_template(godmode.builtin_template("all8"), {"kind": "template", "id": "all8"})
+    e.step()
+    assert wait_for(lambda: score_sent(t) and score_sent(t)[-1] != protocol.encode_score_blank())
+    e.god_stop()
+    e.step()
+    assert wait_for(lambda: score_sent(t)[-1] == protocol.encode_score_blank())
+    e.effects.play("blink")
+    e.step()
+    e.effects.stop()
+    e.step()
+    assert wait_for(lambda: score_sent(t)[-1] == protocol.encode_score_blank())
+    e.refresh_board()                      # the end of the test mode and of a line test
+    e.step()
+    assert wait_for(lambda: score_sent(t)[-1] == protocol.encode_score_blank())
+    e.close()
+    assert protocol.encode_score(0, 0, 1) not in t.sent

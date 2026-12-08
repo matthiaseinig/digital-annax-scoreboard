@@ -1,7 +1,9 @@
-// "Spiel abbrechen" (#207) in a real browser against `serve --mock` on a private port: the key on the Spiel page (beside the clock
-// key) and in the red running-game bar on Start, both behind the question and the hold key. A short press or "Weiterspielen" changes
-// nothing; holding the key ends the game as aborted: the state, the "Abgebrochen" label, the score kept, "Neues Spiel" offered,
-// the Verlauf mark. The keys are 55 px or more and inside the window at 1280x800, 800x480 and a phone.
+// "Spiel abbrechen" (#207, #233) in a real browser against `serve --mock` on a private port: the key on the Spiel page (beside the
+// clock key) and in the red running-game bar on Start, both behind the question and the hold key. A short press or "Weiterspielen"
+// changes nothing; holding the key ends the game and removes it (#233): the state is a fresh game with the idle clock, the panel is on
+// Start without the red bar and without a "Spiel fortsetzen" card, the aborted game's journal is kept on the card (the Verlauf of the
+// new game is empty). The keys are 55 px or more and inside the window at 1280x800, 800x480 and a phone. "Verwerfen" on Start
+// (#233, the saved game mocked): the card only without a game on the board, the request {id, live: false}, warnings, 409.
 //   node tests/abort_game_207_check.mjs [--url http://127.0.0.1:PORT] [--shots DIR]     Exit code 1 on a failure. Needs playwright (NODE_PATH).
 // The python of the server: $PYTHON, else "python".
 import {spawn} from 'node:child_process';
@@ -50,6 +52,22 @@ async function startGame(page) {
   await post(page, '/api/score', {team: 'home', value: 2});
   await post(page, '/api/score', {team: 'guest', value: 1});
 }
+// after an abort (#233): GET state has no game, the panel is on Start, no red bar, no "Spiel fortsetzen", the stored game is gone
+async function noGame(page, tag, how) {
+  const s = await getState(page);
+  check(s.phase === 'game' && s.final_reason === null && s.pregame.active && s.home.score === 0 && s.guest.score === 0 && !s.clock.running,
+    `${tag}: ${how}: the game is gone, a fresh game is on the board`);
+  check(s.idle_clock.active || !s.idle_clock.synced, `${tag}: ${how}: the board shows the idle clock (when the clock is synchronised)`);
+  await page.waitForFunction(() => location.hash === '#start', null, {timeout: 3000})
+    .then(() => check(true, `${tag}: ${how}: the panel is on Start`), () => check(false, `${tag}: ${how}: the panel is on Start (${page.url()})`));
+  await page.waitForSelector('.page-start', {state: 'attached', timeout: 3000});
+  await sleep(500);
+  check(await page.locator('.resume-running').isHidden(), `${tag}: ${how}: no game bar on Start`);
+  check(await page.locator('.resume-card:not(.resume-running):visible').count() === 0, `${tag}: ${how}: no "Spiel fortsetzen" card`);
+  const saved = await page.evaluate(() => fetch('/api/game/saved').then(r => r.json()));
+  check(saved === null, `${tag}: ${how}: no saved game is offered`);
+}
+
 async function hold(page, loc, ms) {
   const b = await loc.boundingBox();
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -80,7 +98,7 @@ async function run(browser, base, size) {
   await key.click();
   const dlg = page.locator('.dialog-abort');
   await dlg.waitFor({state: 'visible', timeout: 3000});
-  check((await dlg.innerText()).includes('Das Spiel endet sofort als abgebrochen. Stand und Verlauf bleiben gespeichert.'), `${tag}: the dialog asks the question`);
+  check((await dlg.innerText()).includes('Das Spiel wird sofort beendet und entfernt'), `${tag}: the dialog says the game will be removed`);
   if (size.w === 1280) await shot(page, 'confirm-1280x800');
   const holdBtn = dlg.locator('.g-abort-hold');
   const hb = await holdBtn.boundingBox();
@@ -143,22 +161,18 @@ async function run(browser, base, size) {
     await page.unroute(/\/api\/system\/(shutdown|restart)$/);
   }
 
-  // the hold: aborted, score kept, "Abgebrochen", Neues Spiel
+  // the hold: the game is aborted and removed (#233), the panel is on Start without a game
+  const epoch = (await page.evaluate(() => fetch('/api/journal').then(r => r.json()))).head.epoch;
   await key.click();
   await dlg.waitFor({state: 'visible', timeout: 3000});
   await hold(page, dlg.locator('.g-abort-hold'), 1800);
   await dlg.waitFor({state: 'detached', timeout: 3000});
-  const s = await getState(page);
-  check(s.phase === 'final' && s.final_reason === 'aborted' && s.home.score === 2 && s.guest.score === 1 && !s.clock.running, `${tag}: the hold aborts the game, the score stays, the clock is stopped`);
-  await page.waitForSelector('.g-post-label', {state: 'visible', timeout: 3000});
-  check((await page.locator('.g-post-label').textContent()).trim() === 'Abgebrochen', `${tag}: the final screen says "Abgebrochen"`);
-  check(await key.isHidden(), `${tag}: the key is gone after the abort`);
-  check(await page.locator('.g-post-new').isVisible(), `${tag}: "Neues Spiel" is offered`);
-  if (size.w === 1280) await shot(page, 'final-1280x800');
-
-  // the Verlauf mark (the local journal row of the game end)
+  await noGame(page, tag, 'the Spiel key');
+  if (size.w === 1280) await shot(page, 'aborted-1280x800');
+  const j = await page.evaluate(() => fetch('/api/journal').then(r => r.json()));
+  check(j.head.epoch > epoch && j.entries.length === 0, `${tag}: the next game has its own, empty journal (the aborted one stays on the card)`);
   const rows = await page.evaluate(() => fetch('/api/history').then(r => r.json()));
-  check(rows.rows.some(r => r.kind === 'end' && r.reason === 'aborted'), `${tag}: the Verlauf has the aborted game end`);
+  check(!rows.rows.some(r => r.source === 'local'), `${tag}: the Verlauf of the fresh game is empty`);
 
   // the red bar on Start
   await startGame(page);
@@ -178,11 +192,92 @@ async function run(browser, base, size) {
   await dlg2.waitFor({state: 'visible', timeout: 3000});
   await hold(page, dlg2.locator('.g-abort-hold'), 1800);
   await dlg2.waitFor({state: 'detached', timeout: 3000});
-  check((await getState(page)).final_reason === 'aborted', `${tag}: the bar's hold aborts the game`);
-  await page.waitForFunction(() => document.querySelector('.resume-running strong')?.textContent === 'Abgebrochen', null, {timeout: 3000})
-    .then(() => check(true, `${tag}: the bar names the game "Abgebrochen" and offers no abort`), () => check(false, `${tag}: the bar names the game "Abgebrochen"`));
-  check(await page.locator('.resume-running .g-abort-bar').isHidden(), `${tag}: no abort key on an aborted game`);
+  await noGame(page, tag, 'the bar key');
+  // a fresh Start page after the abort: still nothing to resume
+  await page.goto(`${base}/#start`);
+  await sleep(800);
+  check(await page.locator('.resume-running').isHidden(), `${tag}: a reloaded Start page has no game bar`);
+  check(await page.locator('.resume-card:not(.resume-running)').count() === 0, `${tag}: a reloaded Start page offers no saved game`);
   await ctx.close();
+}
+
+// "Verwerfen" on Start (#233), the panel side, with the saved game mocked: the card shows only while no game is on the board
+// (a live game is removed with "Spiel abbrechen"), the question says the board then shows only the time of day, the request
+// states what the question showed ({id, live: false}), warnings of the answer are shown as after the abort, and a 409
+// "changed" (a game went live or the save changed since) shows its message and loads the card again.
+async function verwerfen(browser, base) {
+  const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#game`);
+  await post(page, '/api/reset');
+  const summary = id => ({id, on_board: false, saved_at: Math.floor(Date.now() / 1000) - 600, preset: 'DEB_SENIOR', preset_label: 'DEB', period: 2,
+    periods: 3, phase: 'game', clock: '07:30', home: 2, guest: 1, home_name: 'Heim', guest_name: 'Gast'});
+  let offer = {...summary('save-1'), on_board: true}, gets = 0, answer = null;
+  const bodies = [];
+  await page.route('**/api/game/saved', r => {
+    if (r.request().method() === 'GET') { gets++; return r.fulfill(offer ? {json: offer} : {json: null}); }
+    bodies.push(JSON.parse(r.request().postData() || 'null'));
+    return r.fulfill(answer);
+  });
+  const card = page.locator('.resume-card:not(.resume-running)');
+  const open = async () => { gets = 0; await page.goto(`${base}/#start`); await page.waitForSelector('.page-start', {state: 'attached'}); await sleep(600); };
+  await open();
+  check(await card.count() === 0 || await card.first().isHidden(), 'Verwerfen: no card for a saved game that is on the board (abort is the way there)');
+
+  offer = summary('save-1');
+  answer = {json: {discarded: true, cleared: false, warnings: [{code: 'abort_incomplete', message: 'Nicht alles wurde zurückgesetzt.'}]}};
+  await open();
+  await card.locator('.resume-discard').waitFor({state: 'visible', timeout: 3000});
+  await card.locator('.resume-discard').click();
+  const q = page.locator('.dialog-small');
+  await q.waitFor({state: 'visible', timeout: 3000});
+  const text = await q.innerText();
+  check(text.includes('die Tafel zeigt nur noch die Uhrzeit') && !text.includes('Es ist das Spiel auf der Tafel'), `Verwerfen: the question says only the time of day remains (${text.replace(/\s+/g, ' ').slice(0, 120)})`);
+  await shot(page, 'verwerfen-question-1280x800');
+  await q.locator('.btn-danger').click();
+  await sleep(500);
+  check(JSON.stringify(bodies[0]) === JSON.stringify({id: 'save-1', live: false}), `Verwerfen: the request states the save's id and live: false (${JSON.stringify(bodies[0])})`);
+  check((await page.locator('#toast').innerText()).includes('Nicht alles wurde zurückgesetzt.'), 'Verwerfen: a warning of the answer is shown');
+  check(await card.count() === 0, 'Verwerfen: the card is gone');
+
+  offer = summary('save-1');
+  answer = {status: 409, json: {detail: {code: 'changed', reason: 'live', message: 'SERVER TEXT'}}};
+  await open();
+  await card.locator('.resume-discard').click();
+  await q.waitFor({state: 'visible', timeout: 3000});
+  offer = summary('save-2');           // what the server offers now
+  const before = gets;
+  await q.locator('.btn-danger').click();
+  await sleep(700);
+  const toastText = await page.locator('#toast').innerText();
+  check(toastText.includes('Inzwischen läuft ein Spiel. Bitte neu laden.') && !toastText.includes('SERVER TEXT'), `Verwerfen: 409 changed shows the panel's own text for its reason (${toastText})`);
+  check(gets > before && await card.count() === 1, `Verwerfen: after 409 the card is loaded again (${gets - before} GET, ${await card.count()} card)`);
+  await shot(page, 'verwerfen-changed-1280x800');
+  await card.locator('.resume-discard').click();
+  await q.waitFor({state: 'visible', timeout: 3000});
+  answer = {json: {discarded: true, cleared: false}};
+  await q.locator('.btn-danger').click();
+  await sleep(500);
+  check(bodies.at(-1)?.id === 'save-2', `Verwerfen: the next request names the reloaded save (${JSON.stringify(bodies.at(-1))})`);
+  await ctx.close();
+
+  // an English panel shows its own text, not the German message meant for API clients
+  const ctxEn = await browser.newContext({viewport: {width: 1280, height: 800}});
+  const en = await ctxEn.newPage();
+  await en.route('**/api/session', async r => { const res = await r.fetch(); r.fulfill({response: res, json: {...(await res.json()), language: 'en'}}); });
+  await en.route('**/api/game/saved', r => (r.request().method() === 'GET' ? r.fulfill({json: summary('save-3')})
+    : r.fulfill({status: 409, json: {detail: {code: 'changed', reason: 'unsaved', message: 'Auf der Tafel ist nicht das gespeicherte Spiel.'}}})));
+  await en.goto(`${base}/#start`);
+  const enCard = en.locator('.resume-card:not(.resume-running)');
+  await enCard.locator('.resume-discard').waitFor({state: 'visible', timeout: 5000});
+  await enCard.locator('.resume-discard').click();
+  const qEn = en.locator('.dialog-small');
+  await qEn.waitFor({state: 'visible', timeout: 3000});
+  await qEn.locator('.btn-danger').click();
+  await sleep(600);
+  const enToast = await en.locator('#toast').innerText();
+  check(enToast.includes('The game on the board is not the saved game. Please reload.'), `Verwerfen: an English panel shows its own text for 409 (${enToast})`);
+  await ctxEn.close();
 }
 
 async function main() {
@@ -199,6 +294,7 @@ async function main() {
     await waitUp(base);
     browser = await loadPlaywright().chromium.launch();
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}, {w: 390, h: 844}]) await run(browser, base, size);
+    await verwerfen(browser, base);
     await fetch(`${base}/api/reset`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
   } finally {
     if (browser) await browser.close();

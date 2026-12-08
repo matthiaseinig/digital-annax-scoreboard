@@ -24,11 +24,15 @@ export function penOf(team, ref, s = state) {
   if (!ref) return null;
   return (s[team].queued_penalties || []).find(p => samePid(p.pid, ref.pid)) || null;
 }
-/** The reserve row's penalty now: the first waiting one as ``{pid}``, null when none waits. */
+/** The reserve row's penalty now: the first waiting minor or major as ``{pid}``, null when none waits. A 10 of the
+ * reserve list is not on it: it has its own 10-min box beside the row (#249). */
 export function reserveRef(team, s = state) {
-  const q = (s[team].queued_penalties || [])[0];
+  const q = (s[team].queued_penalties || []).find(p => !p.misconduct);
   return q && Array.isArray(q.pid) ? {pid: q.pid} : null;
 }
+/** The 10s of the reserve list (#249): a third 10 of the team, counting without a lamp ("ohne Punkt") or
+ * waiting for its call (2+10). The first is in the third 10-min box. */
+export const reserveTens = d => (d.queued_penalties || []).filter(p => p.misconduct && p.remaining > 0);
 /** The API target of a penalty row, and its row number in titles (the reserve is row 3). */
 const penTarget = ref => (typeof ref === 'number' ? {slot: ref} : {pid: ref.pid});
 const rowNo = ref => (typeof ref === 'number' ? ref + 1 : 3);
@@ -173,7 +177,8 @@ export function penaltyEditDialog(team, slot) {
 export function lamps(d) {
   const rows = d.misconduct_rows || [0, 1].map(i => ({number: null, name: '', remaining: (d.misconducts || [0, 0])[i], length: 0, waiting: false, lamp: (d.misconducts || [0, 0])[i] > 0}));
   const manual = !!d.ten_min && !rows[0].lamp && !rows[1].lamp;
-  return rows.map((r, i) => ({...r, on: r.lamp || (manual && i === 0), manual: manual && i === 0 && !r.lamp}));
+  // ``lit``: the lamp as the board shows it now, blinking in a 10's last 10 s (#249); an older server: its ``lamp``
+  return rows.map((r, i) => ({...r, on: (r.lit ?? r.lamp) || (manual && i === 0), manual: manual && i === 0 && !r.lamp}));
 }
 
 /** Release / adjust one 10-min row (opened by a tap on its slot). Same layout as the penalty edit dialog. */
@@ -224,32 +229,41 @@ export function misconductDialog(team, row) {
 
 /** The square 10-min tile at the right end of penalty row ``row + 1`` (first misconduct in row 1, second in row 2, home and guest alike):
  * lamp, number, time or "wartet", bar. A running one opens its dialog, a free one enters a penalty. Display only: the same
- * misconduct_rows of the snapshot as before, the board lamps are unchanged. */
+ * misconduct_rows of the snapshot as before. ``row`` 2 (#249): the third box, beside the reserve row: the first 10 of the
+ * reserve list, which has no lamp on the board ("ohne Punkt" while it counts, "wartet" while its 2 runs), "+n" when
+ * more 10s are in the list. A tap opens its edit dialog by pid, as the reserve row does. */
 export function misconductTile(team, row) {
+  const third = row === 2;
   const lamp = h('span.lamp', t('board.tenMin'));
   const num = h('span.m-num'), time = h('span.m-time');
-  const el = h('button.m-tile', {title: t('pen.lamp', {n: row + 1}), onclick: () => {
-    const r = state[team].misconduct_rows[row];
-    if (r.remaining > 0) misconductDialog(team, row); else penaltyDialog(team);
+  const cur = () => (third ? reserveTens(state[team])[0] : state[team].misconduct_rows[row]);
+  const el = h('button.m-tile' + (third ? '.m-tile-third' : ''), {title: third ? t('mis.third') : t('pen.lamp', {n: row + 1}), onclick: () => {
+    const r = cur();
+    if (!(r && r.remaining > 0)) penaltyDialog(team);
+    else if (third) penaltyEditDialog(team, {pid: r.pid});
+    else misconductDialog(team, row);
   }}, lamp, num, time, h('span.m-bar', h('i')));
   return {el, update(d, l) {
-    const r = d.misconduct_rows[row];
+    const tens = third ? reserveTens(d) : [];
+    const r = (third ? tens[0] : d.misconduct_rows[row]) || {remaining: 0, waiting: false};
     const on = r.remaining > 0;
+    const unlit = third && on && !r.waiting;            // counts, but the board has no lamp for it (yet)
     el.classList.toggle('on', on);
-    el.classList.toggle('waiting', r.waiting);
-    lamp.classList.toggle('on', l.on);
-    num.textContent = on ? (r.number != null ? '#' + r.number : t('game.noNumber')) : '';
-    lamp.textContent = r.waiting ? t('pen.waiting') : t('board.tenMin');
+    el.classList.toggle('waiting', !!r.waiting || unlit);
+    el.classList.toggle('unlit', unlit);
+    lamp.classList.toggle('on', !third && !!l.on);
+    num.textContent = on ? (r.number != null ? '#' + r.number : t('game.noNumber')) + (tens.length > 1 ? ' +' + (tens.length - 1) : '') : '';
+    lamp.textContent = r.waiting ? t('pen.waiting') : unlit ? t('mis.noLamp') : t('board.tenMin');
     time.textContent = on ? mmss(r.remaining) : t('pen.free');
     el.querySelector('.m-bar i').style.width = on && !r.waiting ? Math.round(Math.max(0, Math.min(1, r.remaining / Math.max(r.length || r.remaining, r.remaining))) * 100) + '%' : '0';
-    el.setAttribute('aria-label', on ? t('pen.openEdit') : t('mis.free'));
+    el.setAttribute('aria-label', on ? t('pen.openEdit') + (unlit ? ' (' + t('mis.noLamp') + ')' : '') : t('mis.free'));
   }};
 }
 
-/** Both 10-min tiles of a team and the one call that paints them. */
+/** The three 10-min tiles of a team (lamp 1, lamp 2, the reserve list's first 10) and the one call that paints them. */
 export function misconductTiles(team) {
-  const tiles = [0, 1].map(row => misconductTile(team, row));
-  return {tiles: tiles.map(x => x.el), update(d) { const ls = lamps(d); tiles.forEach((x, i) => x.update(d, ls[i])); }};
+  const tiles = [0, 1, 2].map(row => misconductTile(team, row));
+  return {tiles: tiles.map(x => x.el), update(d) { const ls = lamps(d); tiles.forEach((x, i) => x.update(d, ls[i] || {})); }};
 }
 
 /** An early period end skips the rest of the period, and every penalty runs on to the period's end as in hockey-online
@@ -277,9 +291,10 @@ export function nextPeriodQuestion(s) {
   return s.phase === 'intermission' && !(s.intermission && s.intermission.resumes) ? null : endPeriodQuestion(s);
 }
 
-/** Tags of a waiting penalty's row: "wartet", and "+n" when n more wait behind it. */
+/** Tags of a waiting penalty's row: "wartet", and "+n" when n more minors or majors wait behind it (the 10s of the
+ * reserve list are in the third 10-min box, #249). */
 export function waitingTags(d) {
-  const more = (d.queued || 0) - 1;
+  const more = (d.queued_penalties ? d.queued_penalties.filter(p => !p.misconduct).length : (d.queued || 0)) - 1;
   return [t('pen.waiting'), ...(more > 0 ? [t('pen.reserveMore', {n: more})] : [])];
 }
 
@@ -323,7 +338,6 @@ function slotCard(team, slot) {
       time.textContent = on ? mmss(p.remaining) + (p.follow > 0 ? ' + ' + mmss(p.follow) : '') : t('pen.free');
       const tg = on ? [...extra] : [];
       if (on && p.length && !extra.length) tg.push(t('pen.lengthMin', {m: Math.round(p.length / 60)}));   // waiting: its time is its length
-      if (on && p.misconduct) tg.splice(0, tg.length, p.waiting ? '10 · ' + t('pen.waiting') : t('board.tenMin'), ...extra.slice(1).map(x => x.replace(/^(\+\d+).*/, '$1')));   // a 10 in the reserve counts (#203): "10 Min"; "10 · wartet" for a 10 that waits for its call (its 2s, or the first 10 of the call); short "+n"
       if (isSd(team, p)) tg.push(t('pen.sd'));
       tags.textContent = tg.join(' · ');
       hold.disabled = release.disabled = !on;
@@ -338,13 +352,13 @@ function teamCol(team) {
   const slots = [0, 1].map(i => slotCard(team, i));
   const ten = h('button.btn.p-ten', {onclick: () => post('/api/tenmin', {team, on: !state[team].ten_min})});
   const ms = misconductTiles(team);
-  // the third row: the first waiting penalty, the same card as rows 1 and 2 (#121); the 10-min column stays empty beside it
+  // the third row: the first waiting penalty, the same card as rows 1 and 2 (#121); beside it the third 10-min box (#249)
   const reserve = slotCard(team, RESERVE);
   const pName = h('span.p-name', teamName(team));
   const el = h('section.p-team.p-' + team, {'aria-label': teamName(team)},
     h('div.p-head', pName, ten),
     ...slots.map((s, i) => h('div.p-slot-row', s.el, ms.tiles[i])),
-    h('div.p-slot-row.p-slot-row-reserve', reserve.el, h('span.p-tile-gap', {'aria-hidden': 'true'})),
+    h('div.p-slot-row.p-slot-row-reserve', reserve.el, ms.tiles[2]),
     markGameKey(h('button.btn.btn-penalty.p-add', {onclick: () => penaltyDialog(team)}, icon('penalty', 26), h('span', t('pen.add')))));
   return {
     el,

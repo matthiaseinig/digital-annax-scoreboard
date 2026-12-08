@@ -59,6 +59,12 @@ def age_save(tmp_path, seconds_ago):
     edit_save(tmp_path, saved_at=int(NOW - seconds_ago))
 
 
+def confirmed(c) -> dict:
+    """The body of "Verwerfen" (#233): the saved game's id and whether the question named it the game on the board."""
+    s = c.get("/api/game/saved").json()
+    return {"id": s["id"], "live": s["on_board"]}
+
+
 def kept(tmp_path):
     return (tmp_path / "game.json").exists() and not (tmp_path / "game.discarded.json").exists()
 
@@ -112,8 +118,8 @@ def test_discard_moves_the_autosave(tmp_path):
     engine, c = make_save(tmp_path)
     assert (tmp_path / "game.json").exists()
     (tmp_path / "game.discarded.json").write_text('{"old": true}')      # an older discard is overwritten
-    r = c.delete("/api/game/saved")
-    assert r.status_code == 200 and r.json() == {"discarded": True}
+    r = c.request("DELETE", "/api/game/saved", json=confirmed(c))
+    assert r.status_code == 200 and r.json() == {"discarded": True, "cleared": True}   # it was on the board (#233)
     assert not (tmp_path / "game.json").exists()
     assert json.loads((tmp_path / "game.discarded.json").read_text())["home"]["score"] == 2
     assert c.get("/api/game/saved").json() is None
@@ -139,7 +145,7 @@ def test_an_api_token_can_discard(tmp_path):
     assert c.post("/api/admin/unlock", json={"pin": "0000"}).status_code == 200
     tok = c.post("/api/admin/tokens", json={"name": "t"}).json()["token"]
     bearer = TestClient(c.app, client=REMOTE, headers={"Authorization": f"Bearer {tok}"})
-    assert bearer.delete("/api/game/saved").status_code == 200
+    assert bearer.request("DELETE", "/api/game/saved", json=confirmed(c)).status_code == 200
     assert (tmp_path / "game.discarded.json").exists() and not (tmp_path / "game.json").exists()
 
 
@@ -158,13 +164,19 @@ def test_a_trainer_phone_cannot_discard(rig):  # noqa: F811
     assert saved.exists() and not saved.with_name("game.discarded.json").exists()
 
 
-def test_discarding_the_game_on_the_board_keeps_it_there(tmp_path):
+def test_discarding_the_game_on_the_board_removes_it(tmp_path):
+    """Owner decision 2026-12-08 (#233, replaces "the game on the board stays"): discarding the game on the board clears
+    score and penalties and the board shows only the time of day, like "Spiel abbrechen"."""
     engine, c = make_save(tmp_path)
-    assert c.delete("/api/game/saved").status_code == 200
-    assert c.get("/api/state").json()["home"]["score"] == 2
-    c.post("/api/score", json={"team": "home", "delta": 1})
-    assert engine.autosave(force=True)                      # the next change saves it again
-    assert (tmp_path / "game.json").exists()
+    assert c.delete("/api/game/saved").status_code == 409          # a request that does not say it is the live game
+    assert engine.game_on_board()
+    r = c.request("DELETE", "/api/game/saved", json=confirmed(c))
+    assert r.status_code == 200 and r.json()["cleared"] is True
+    s = c.get("/api/state").json()
+    assert (s["home"]["score"], s["guest"]["score"]) == (0, 0) and s["pregame"]["active"]
+    assert engine.board.is_pristine() and not engine.game_on_board()
+    assert not engine.autosave(force=True)                  # nothing left to save again
+    assert not (tmp_path / "game.json").exists()
 
 
 @pytest.mark.parametrize("ago,is_kept", [(SAVED_MAX_AGE_S - 60, True), (SAVED_MAX_AGE_S + 60, False)])

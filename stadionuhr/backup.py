@@ -64,7 +64,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import crests as crests_mod
-from .config import atomic_write_json, migrate_hd_key
+from .config import atomic_write_json, last_minute_interval_s, migrate_hd_key
 
 log = logging.getLogger(__name__)
 
@@ -547,6 +547,7 @@ def _config_model():
         display_rotation: Annotated[StrictInt, AfterValidator(check_rotation)] = None  # type: ignore[assignment]
         idle_clock: StrictBool = None                                              # type: ignore[assignment]
         postgame_clock_delay_s: Annotated[StrictInt, Field(ge=0, le=600)] = None   # type: ignore[assignment]
+        last_minute_interval_ms: Annotated[StrictInt, Field(ge=50, le=100)] = None  # type: ignore[assignment]
         custom_presets: dict[str, StoredPreset] = None                             # type: ignore[assignment]
         teams: TeamsCfg = None                                                     # type: ignore[assignment]
         sound: dict = None            # legacy: read once by sound/settings.py when sound-settings.json is missing
@@ -947,6 +948,7 @@ class Restorer:
         eng = self.b.engine
         eng.idle_clock = bool(self.b.config.get("idle_clock", True))
         eng.postgame_delay_s = float(min(600, max(0, int(self.b.config.get("postgame_clock_delay_s", 60)))))
+        eng.last_minute_interval_s = last_minute_interval_s(self.b.config.get("last_minute_interval_ms"))
         eng.board.touch()
         if self.b.apply_rotation is not None:
             self.b.apply_rotation()      # the restored display_rotation takes effect now, like idle_clock above

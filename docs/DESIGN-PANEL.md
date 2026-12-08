@@ -81,9 +81,14 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
   have not ended and tomorrow's (time, title, age group, the running one marked). A slot with a suggested mode (the one "Übernehmen" would set,
   `slotStart` in eisplan-math.js: a game mode this clock has, or Freier Lauf, Eisdisco, Eiskunstlauf) has a 70 px **Start** button that
   calls the tiles' own start (`applyPreset` / `enterMode`: the same confirmation, nothing replaced silently while a game is on the board; no
-  teams are prefilled, that stays "Übernehmen" on the Eisplan tab and the pregame card). A slot without a mode has no button; without a feed the column
+  teams are prefilled, that is the start button of the Eisplan tab and the pregame card). A slot without a mode has no button; without a feed the column
   says "Admin > System > Eisplan"; a failed load says so and is tried again. One column on a phone, the Eisplan below the tiles. Operators and
-  admins only (a viewer gets the board). The **Eisplan tab** (after Licht) is the full day view of the pregame card's "Tagesplan" as a page.
+  admins only (a viewer gets the board). The **Eisplan tab** (after Licht, `eisplan.js`) is the full day view of the pregame card's "Tagesplan" as a page (#244): the day buttons above a
+  month calendar (`eisplan-calendar.js`) in a left column of a third of the width (300 px at least), the day's rows on the right in a pane that
+  scrolls on its own; below 700 px the rows only, the date button opens the calendar in a dialog. The rows are `eisplan-row.js`, one component for
+  the Start column, this page and the dialog (start time large with the end below, bold title, real pills under it, the running row on a light yellow
+  ground with a yellow bar, "Als Nächstes" as an outlined pill). The start button says what it starts ("Eisdisco starten", "Celtics-Spiel starten",
+  `startNameKey` in eisplan-math.js) and keeps the old adopt flow; an entry that starts nothing has no button.
   Checked by `tests/start_eisplan_193_check.mjs`.
 * Training mit Wechselhupe has the typical durations (20, 27, 30, 45 min) as buttons under the tile and a fifth button with a stopwatch
   for any other time (issue #163): a dialog with the duration (1 to 90 min in steps of 1 and 5) and the horn interval (10 to 600 s), then
@@ -131,10 +136,15 @@ to bottom: action row, control row (clock button left, light bulb right), the cl
 * **Break:** during an intermission the centre says "Pause" and the strength chip ("3:3") is hidden.
 * **Penalty rows, three per team:** rows 1 and 2 are the two running penalties of the board; the **10-minute misconducts are square tiles at
   the right end** of rows 1 and 2 (the first misconduct in row 1, the second in row 2, for home and guest alike; the tile carries the lamp,
-  the number, the time or "wartet", and opens the 10-min dialog, a free one enters a penalty). The third row is the **reserve**: it shows
+  the number, the time or "wartet", and opens the 10-min dialog, a free one enters a penalty). A third tile (#249) sits at the right end
+  of the reserve row: the first 10 of the reserve list (a third 10 of the team; the board has two lamps per side), "ohne Punkt" while it
+  counts without a lamp, "wartet" while its 2 runs, "+n" when more 10s are in the list; a tap opens its edit dialog. The tile lamps follow
+  the board's lamp (`lit`: blinking in a 10's last 10 s, dark for 10 s after an expiry). The third row is the **reserve**: it shows
   the waiting penalty. The snapshot carries only the count (`queued`), so the row reads "n wartet" (or "frei"); a tap opens Alle Strafen
   (or the Strafen dialog while nothing waits). At 800x480 three 70 px rows do not fit with the score, Auszeit and Strafe, so the reserve
-  is a "+n" badge on the Strafe key there; the tiles stay.
+  is a "+n" badge on the Strafe key there (the waiting minors and majors); the tiles of lamps 1 and 2 stay, and the third 10-min tile
+  becomes a chip at the bottom of the Strafe key (#249): the first 10 of the reserve list ("10 #7", "+n" for more) over its state
+  ("ohne Punkt" or "wartet"). At 390x844 the third tile scrolls into view above the sticky START key.
 * Drittel button changes with the phase: "Drittel beenden" while running, "Nächstes Drittel" in the intermission.
 * Hupe: sounds on the board for as long as it is held, like the T7 key (at least 0.3 s, at most 10 s; Space/Enter too). Lease and safety stops: SPEC.md 4.5.
 * Undo banner after an automatic penalty release.
@@ -176,10 +186,10 @@ and the light. The operator does the whole setup here, lets the music run and pl
 * Both teams side by side, three rows each, labelled **Slot 1, Slot 2, Reserve**. The 10-min tile sits next to the slot it belongs to
   (lamp 1 beside Slot 1, lamp 2 beside Slot 2) and follows its player (#203, SPEC 4.3 "Where a 10 sits"): the running 10 of a player whose
   minor runs in Slot 2 sits beside Slot 2; a running 10 without a minor of its own takes the lamp of a free slot, so the board never
-  hides it behind another player's 2; a waiting 10 sits beside its player's 2 unless a running 10 needs that lamp. The Reserve row
-  shows the first waiting penalty or 10 without a lamp (tag "10 Min", "wartet" for a 10 that waits for its call: its 2s, or the first
-  10 of the call; "n wartet" from the snapshot's count); a third 10 counts there with its running time until a lamp frees, instead of
-  overwriting a running one.
+  hides it behind another player's 2; a waiting 10 sits beside its player's 2 unless a running 10 needs that lamp; a running 10 keeps its
+  lamp (#249). The Reserve row shows the first waiting minor or major; beside it the third 10-min tile (#249) shows the first 10 without a
+  lamp ("ohne Punkt" while it counts, "wartet" for a 10 that waits for its call: its 2s, or the first 10 of the call; "+n" for more). A
+  third 10 counts there with its running time and takes a lamp 10 s after a lamp's 10 expired, instead of overwriting a running one.
 * Add penalty (also from the Reserve row): number keypad for the player, then 2, 2+2, 2+10, 5, 10, 5+SD (match). 2+2 enters two consecutive minors.
 * Each slot: time with steppers, ±10 s, Halten, Freigeben.
 * Automatic release switch.

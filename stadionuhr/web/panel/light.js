@@ -3,10 +3,11 @@
 // admin picks and names them, admin-light.js), Licht aus and every Touch button of the live show. Everything that
 // is set up once (Daslight PC, mapping, scene buttons, rules, times, Spielmodi) lives in the admin area.
 // The page polls /api/light/status while it is open.
-import {api, esc, h, isAdmin, state, switchRow, t, teamName, toast, ui} from './core.js';
+import {api, esc, h, isAdmin, state, switchRow, t, toast, ui} from './core.js';
 import {icon} from './icons.js';
 import {DEFAULT_COLORS, isHex} from './teamcolor.js';
-import {modeKeyOf, sceneOffer} from './player-math.js';
+import {gameOn, modeKeyOf, sceneOffer} from './player-math.js';
+import {lightCheckButton} from './lightcheck.js';
 
 // the hall light (a Shelly relay, not Daslight) lives in hall.js; pregame.js takes these two from here
 export {hallSet, hallText} from './hall.js';
@@ -16,7 +17,10 @@ const POLL_MS = 2000;
 // the home penalty bench light (manual only, #107): at the near rink edge (the scorekeeper's side), halfway between the left blue line
 // (x 290) and the centre line (x 400). The tap target is an HTML button over the picture at the same spot (percent of the viewBox).
 const BENCH = {x: 345, y: 328};
-const VIEW = {x: -110, y: -26, w: 1020, h: 386};
+const VIEW = {x: -110, y: -26, w: 1020, h: 426};   // 40 units of ice-free room under the Strafbank lamp: its 48 px tap target stays inside the picture and 8 px clear of Mitte on phones (#267)
+// lamp centres: over the crease (left, right) and the centre circle; the lamp keys with the Touch role each one stands for
+const LAMP_X = {left: 90, right: 710, center: 400, bench: BENCH.x};
+const LAMPS = [['left', 'goal_left'], ['right', 'goal_right'], ['center', 'light_center'], ['bench', 'bench_home']];
 
 export const press = body => api('/api/light/press', body, {quiet: true}).then(r => {
   if (r && r.result !== 'confirmed') toast(t('light.unconfirmed'), 'bad');
@@ -102,22 +106,33 @@ function roleButton(role, cfg, buttons) {
   return hits.length === 1 ? hits[0] : null;
 }
 
+/** What the rink picture says about the teams (#245). Only while a game is on the board: the home team's name in the arrow and
+ * each team's colour on the goal it shoots at, the same colour as that end's legend dot. Without a game (idle, training, free
+ * skate, disco) the board still holds the last game's teams, so the picture stays neutral: "Heim greift an", grey goals. A
+ * short name of one or two letters is no name ("Bw"): the full name is shown instead, and "Heim" when that is missing too. */
+export function rinkTeams(s = state) {
+  const live = gameOn(s);
+  const color = team => (isHex(s?.[team]?.color) ? s[team].color : DEFAULT_COLORS[team]);
+  const short = (s?.home?.short || '').trim(), name = (s?.home?.name || '').trim();
+  const home = !live ? '' : short.length >= 3 ? short : name.length >= 3 ? name : '';
+  return {live, home: home || t('team.home'), homeColor: live ? color('home') : null, guestColor: live ? color('guest') : null};
+}
+
 /** Rink from the scorekeeper's seat, seen from above: Tor Links (Wertach) on the left, Tor Rechts (Waldstr.) on the right.
  * The goal lights and the centre light hang above the creases and the centre circle and shine down onto the ice: a
  * small grey lamp marker when off, a soft yellow pool of light on the ice around it when on (the ``is-on`` class is set
  * by ``paintLamps``, so the picture itself is only redrawn when the sides change). Each lamp's name stands above the
  * rink edge. The ice is always white, whatever the theme: it is a picture of a real rink. */
-function rinkSvg(side) {
+function rinkSvg(side, teams) {
   // the arrow box is 176 units wide: the short name ("ESVT") fits, a long name does not
-  const home = state?.home?.short || teamName('home');
+  const home = teams.home;
   const cut = s => (s.length > 12 ? s.slice(0, 11) + '…' : s);
   const arrowRight = side.home_scores === 'right';
   const faceoff = (x, y) => `<circle class="rk-circle" cx="${x}" cy="${y}" r="46"/><circle class="rk-dot" cx="${x}" cy="${y}" r="7"/>`
     + `<path class="rk-hash" d="M${x - 12} ${y - 46}v-9M${x + 12} ${y - 46}v-9M${x - 12} ${y + 46}v9M${x + 12} ${y + 46}v9"/>`;
+  // the goal shows the colour of the team that shoots at it (the legend dot of that end); grey without a game
   const goal = (x, dir, isHome) => `<path class="rk-crease" d="M${x} ${178 - 36}a36 36 0 0 ${dir > 0 ? 1 : 0} 0 72z"/>`
-    + `<rect class="rk-goal ${isHome ? 'is-home' : 'is-guest'}" x="${dir > 0 ? x - 20 : x}" y="164" width="20" height="28" rx="4"/>`;
-  // lamp centres: over the crease (left, right) and the centre circle
-  const LAMP_X = {left: 90, right: 710, center: 400, bench: BENCH.x};
+    + `<rect class="rk-goal ${teams.live ? '' : 'is-neutral'}"${teams.live ? ` style="fill: ${isHome ? teams.homeColor : teams.guestColor}"` : ''} x="${dir > 0 ? x - 20 : x}" y="164" width="20" height="28" rx="4"/>`;
   const pool = (key, r) => `<circle class="rk-pool" data-lamp="${key}" cx="${LAMP_X[key]}" cy="${key === 'bench' ? BENCH.y : 178}" r="${r}" fill="url(#rk-pool)"/>`;
   const lamp = key => { const y = key === 'bench' ? BENCH.y : 178, k = key === 'bench' ? 0.75 : 1;   // the bench lamp is smaller: the period text stands right of it
     return `<g class="rk-lamp" data-lamp="${key}"><circle class="rk-lamp-ring" cx="${LAMP_X[key]}" cy="${y}" r="${17 * k}"/>`
@@ -132,7 +147,7 @@ function rinkSvg(side) {
   // the bench name stands left of its lamp, under the ice edge, so the period text (centred at x 400) stays clear
   const benchName = () => `<text class="rk-lamp-name rk-bench-name" x="${BENCH.x - 24}" y="${BENCH.y + 24}" text-anchor="end">${esc(t('light.bench'))}</text>`;
   const homeLeft = side.home_scores === 'left';
-  return `<svg class="rink" viewBox="-110 -26 1020 386" role="img" aria-label="${esc(t('light.rinkAria'))}">
+  return `<svg class="rink" viewBox="-110 -26 1020 426" role="img" aria-label="${esc(t('light.rinkAria'))}">
     <defs><clipPath id="rk-clip"><rect x="10" y="28" width="780" height="300" rx="104"/></clipPath>
       <linearGradient id="rk-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3eff9"/></linearGradient>
       <radialGradient id="rk-pool"><stop offset="0" stop-color="#ffc400" stop-opacity="0.8"/><stop offset="0.5" stop-color="#ffc400" stop-opacity="0.36"/><stop offset="1" stop-color="#ffc400" stop-opacity="0"/></radialGradient></defs>
@@ -159,10 +174,10 @@ function rinkSvg(side) {
 }
 
 /** The legend lines under the two ends: who shoots at this goal, with the team colour dot. */
-function rinkLegend(side) {
+function rinkLegend(side, teams) {
   const cell = (key, team) => {
-    const color = state?.[team]?.color;
-    return h('div.rink-legend-item.rl-' + key, h('span.rink-legend-dot', {style: `background: ${isHex(color) ? color : DEFAULT_COLORS[team]}`}),
+    const color = team === 'home' ? teams.homeColor : teams.guestColor;   // null without a game: a neutral dot, like the goals
+    return h('div.rink-legend-item.rl-' + key, h('span.rink-legend-dot' + (color ? '' : '.is-neutral'), {style: color ? `background: ${color}` : ''}),
       h('span', t(team === 'home' ? 'light.shootsHome' : 'light.shootsGuest')));
   };
   const homeLeft = side.home_scores === 'left';
@@ -175,18 +190,25 @@ export default {
     // the status icons in the top right corner of the rink picture: shown only while Daslight or the Shelly is not reachable
     const flags = h('div.rink-flags');
     const hall = hallButton({poll: false, confirmOff: true});   // the hall light (Shelly), same ask-before-off rule as the top bar; this page feeds its status
+    // Shelly not set up: the hall light switch is disabled; this says where to set it up (Admin > Licht > Shelly)
+    const hallHint = h('div.light-hall-hint', {hidden: true}, h('small.muted', t('light.hallSetupHint')),
+      h('button.btn', {type: 'button', onclick: () => ui.navigate('#admin/light')}, icon(isAdmin() ? 'system' : 'lock', 20), h('span', t(isAdmin() ? 'light.setupOpen' : 'light.unlock'))));
     const warn = h('div.light-warn', {hidden: true, role: 'status'});
     const master = masterSwitch({onSaved: () => refresh()});
     const blockNote = h('small.muted.light-block');
     const sideSeg = [true, false].map(left => h('button.btn.seg', {onclick: () => saveCfg({home_starts_left: left})},
       t(left ? 'light.startLeft' : 'light.startRight')));
     const rink = h('div.light-rink');
-    // the tap target of the penalty bench light: an HTML button over the picture (a real 56 px target even on a phone, kept inside the picture: see panel.css)
-    const benchBtn = h('button.rink-bench', {type: 'button', hidden: true, 'aria-pressed': 'false', 'aria-label': t('light.benchAria'),
-      style: `left: ${((BENCH.x - VIEW.x) / VIEW.w * 100).toFixed(2)}%; --by: ${((BENCH.y - VIEW.y) / VIEW.h * 100).toFixed(2)}%`,
-      onclick: () => { const b = roleButton('bench_home', cfg, st.connection === 'online' ? st.buttons : []);
-        if (b) press({uuid: b.uuid, on: !b.on}).then(refresh); }});
-    const rinkWrap = h('div.light-rink-wrap', h('div.light-rink-pic', rink, benchBtn), flags);
+    // the tap targets of the four lamps: HTML buttons over the picture (real 56 px targets even on a phone, kept inside the picture: see panel.css).
+    // A tap presses the Touch button mapped to the lamp's role (the same press path as the scene buttons); an unmapped lamp says what to create.
+    const pending = new Set();
+    const tapBtns = Object.fromEntries(LAMPS.map(([key, role]) => {
+      const pos = key === 'bench' ? BENCH : {x: LAMP_X[key], y: 178};
+      return [key, h('button.rink-tap' + (key === 'bench' ? '.rink-bench' : ''), {type: 'button', 'aria-pressed': 'false', 'data-lamp': key,
+        style: `left: ${((pos.x - VIEW.x) / VIEW.w * 100).toFixed(2)}%; --by: ${((pos.y - VIEW.y) / VIEW.h * 100).toFixed(2)}%`,
+        onclick: () => tapLamp(key, role)})];
+    }));
+    const rinkWrap = h('div.light-rink-wrap', h('div.light-rink-pic', rink, ...Object.values(tapBtns)), flags);
     const legend = h('div.rink-legend');
     const cueRow = h('div.light-cue-row');
     const offBtn = h('button.btn.btn-large.btn-primary.light-off', {onclick: () => api('/api/light/off', {}, {quiet: true})
@@ -201,9 +223,9 @@ export default {
     const page = h('div.page.page-scroll.page-light',
       warn,
       h('div.light-top',   // above the rink: the hall light button is in the first screen at 1280x800 and 800x480 (#168)
-        h('section.card.light-auto', master.el, blockNote),
+        h('section.card.light-auto', master.el, blockNote, lightCheckButton()),
         h('section.card.light-sidecard', h('span.light-side-label', t('light.sideLabel')), h('div.seg-row', ...sideSeg)),
-        h('section.card.light-hallcard', hall.el)),
+        h('section.card.light-hallcard', hall.el, hallHint)),
       h('section.card.light-rink-card', rinkWrap, legend),
       h('section.card.light-cues', h('h2', t('light.cues')), offer.el, cueRow),
       h('section.card.light-show', h('div.light-show-head', h('h2', t('light.allButtons')), showTitle), grid),
@@ -226,6 +248,7 @@ export default {
       if (st.shelly && st.shelly.configured && st.shelly.state === 'unreachable') down.push(['shelly', t('light.shellyName'), hallText(st.shelly)]);
       flags.replaceChildren(...down.map(([key, label, why]) => h('span.rink-flag.rf-' + key, {role: 'img', title: why, 'aria-label': label + ': ' + why}, icon('unlink', 22), h('span', label))));
       hall.setStatus(st.shelly);
+      hallHint.hidden = !!(st.shelly && st.shelly.configured);
       const msgs = [];
       if (!st.configured && st.auto) msgs.push(t('light.warnUnconfigured'));
       warn.hidden = !msgs.length;
@@ -238,11 +261,12 @@ export default {
       blockNote.classList.toggle('is-running', !!seq);
       sideSeg[0].classList.toggle('selected', st.home_starts_left);
       sideSeg[1].classList.toggle('selected', !st.home_starts_left);
-      const key = JSON.stringify([st.side, state?.home?.short || teamName('home')]);
-      if (rink.dataset.key !== key) { rink.dataset.key = key; rink.innerHTML = rinkSvg(st.side); }
+      const teams = rinkTeams();
+      const key = JSON.stringify([st.side, teams]);
+      if (rink.dataset.key !== key) { rink.dataset.key = key; rink.innerHTML = rinkSvg(st.side, teams); }
       if (ui.hallStatus) ui.hallStatus(st.shelly);   // the top bar's hall light takes the status read here (it does not poll on this page)
       paintLamps();
-      legend.replaceChildren(...rinkLegend(st.side));
+      legend.replaceChildren(...rinkLegend(st.side, teams));
       const online = st.connection === 'online';
       renderScenes(online);
       offBtn.disabled = !online;
@@ -256,16 +280,51 @@ export default {
       const btns = st.connection === 'online' ? st.buttons : [];
       const svg = rink.firstElementChild;
       if (!svg) return;
-      for (const [key, role] of [['left', 'goal_left'], ['right', 'goal_right'], ['center', 'light_center'], ['bench', 'bench_home']]) {
+      const online = st.connection === 'online';
+      for (const [key, role] of LAMPS) {
         const b = roleButton(role, cfg, btns);
-        for (const el of svg.querySelectorAll(`[data-lamp="${key}"]`)) el.classList.toggle('is-on', !!(b && b.on));
+        for (const el of svg.querySelectorAll(`[data-lamp="${key}"]`)) {
+          el.classList.toggle('is-on', !!(b && b.on));
+          el.classList.toggle('is-unmapped', online && !b);   // drawn dimmed: nothing is mapped to this lamp (tap: the hint)
+          el.classList.toggle('is-pending', pending.has(key));
+        }
+        const btn = tapBtns[key];
+        btn.setAttribute('aria-pressed', b && b.on ? 'true' : 'false');
+        btn.setAttribute('aria-busy', pending.has(key) ? 'true' : 'false');
+        btn.classList.toggle('is-unmapped', online && !b);
+        const label = lampLabel(key, role);
+        const hint = online && !b ? ' ' + missingText(role) : '';
+        btn.setAttribute('aria-label', t('light.lampAria', {lamp: label}) + hint);
+        btn.title = hint ? label + ':' + hint : label;
       }
-      const bench = roleButton('bench_home', cfg, btns);   // no mapped button or Daslight offline: no light, no tap target
-      svg.classList.toggle('no-bench', !bench);
-      benchBtn.hidden = !bench;
-      benchBtn.setAttribute('aria-pressed', bench && bench.on ? 'true' : 'false');
       const c = roleButton('celebration', cfg, btns);
       svg.classList.toggle('is-celebrating', !!(c && c.on) || !!(st.sequence && st.sequence.stage === 'celebration'));
+    }
+
+    const lampLabel = (key, role) => t({left: 'light.goalLeft', right: 'light.goalRight', center: 'light.center', bench: 'light.bench'}[key]).replace(' · ', ' ');
+    const missingText = role => t('light.roleMissing', {role: t('light.role.' + role), label: (cfg && cfg.mapping && cfg.mapping[role] && cfg.mapping[role].label) || (cfg && cfg.default_labels && cfg.default_labels[role]) || ''});
+
+    /** A tap on a lamp: switches the Touch button mapped to the role (a real Daslight press, also in test mode). Pending (the lamp pulses) until Daslight has
+     * answered; a tap meanwhile is queued (the last one wins) and sent when the pending press settles, so the final state is that of the last tap.
+     * The server's refusals (rate limit, not the operator) come back as their text in the error toast. */
+    const intent = new Map();   // key -> the state the last tap asked for, while a press is pending
+    async function tapLamp(key, role) {
+      if (!st) return;
+      if (st.connection !== 'online') { toast(t('light.notConnected'), 'bad'); return; }
+      const b = roleButton(role, cfg, st.buttons);
+      if (!b) { toast(missingText(role)); return; }
+      if (pending.has(key)) { intent.set(key, !intent.get(key)); return; }
+      intent.set(key, !b.on);
+      pending.add(key);
+      paintLamps();
+      try {
+        let sent;
+        do {
+          sent = intent.get(key);
+          await press({uuid: b.uuid, on: sent});
+        } while (intent.get(key) !== sent);
+      } finally { pending.delete(key); intent.delete(key); }
+      if (!gone) await refresh();
     }
 
     function renderScenes(online) {
@@ -286,7 +345,7 @@ export default {
         if (!pages.has(b.page)) pages.set(b.page, []);
         pages.get(b.page).push(b);
       }
-      if (!pages.size) { grid.replaceChildren(h('p.muted', t(online ? 'light.noButtons' : 'light.notConnected'))); return; }
+      if (!pages.size) { grid.replaceChildren(h('p.muted', online && st.project ? t('light.noButtonsShow', {show: st.project}) : t(online ? 'light.noButtons' : 'light.notConnected'))); return; }
       grid.replaceChildren(...[...pages].map(([name, btns]) => {
         const cols = Math.max(...btns.map(b => b.x + b.w));
         const g = h('div.light-grid', {style: `grid-template-columns: repeat(${cols}, minmax(0, 1fr))`},
@@ -324,7 +383,7 @@ export default {
         if (st && s && s.lights && s.lights.connection !== st.connection) refresh();
         // team colours and names come with the engine state, not with the light status: keep legend and arrow current
         if (st && s) {
-          const colors = JSON.stringify([s.home?.color, s.guest?.color, s.home?.short, s.home?.name]);
+          const colors = JSON.stringify([s.home?.color, s.guest?.color, s.home?.short, s.home?.name, gameOn(s)]);
           if (colors !== lastTeams) { lastTeams = colors; renderStatus(); }
         }
       },

@@ -6,7 +6,7 @@ Celtics Cup, Hobby Cup), ``tournament`` (youth tournament days), ``game`` (Spiel
 ``training`` (everything else: training and rentals).
 
 ``mode_kind`` is what the panel starts: ``game`` (with ``mode`` = a key of presets.PRESETS), ``disco`` (Eisdisco),
-``free`` (Freier Lauf), ``figure`` (Eiskunstlauf, also Eislaufschule) or None. Home and away are the team names to prefill (ESVT is the home club).
+``free`` (Freier Lauf), ``figure`` (Eiskunstlauf, also Eislaufschule), ``training`` (a title with "Training", the Training mode of the Start page) or None (rentals and the rest). Home and away are the team names to prefill (ESVT is the home club).
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from ..teams import NAME_MAX
 from .aliases import AliasTable
 
 CLASS_PRESET = {"U7": "DEB_U7", "U9": "DEB_U9_A", "U11": "DEB_U11_A", "U13": "DEB_U13", "U15": "DEB_U15",
-                "U17": "DEB_U17", "U20": "DEB_U20", "Senioren": "BEV_BAYERNLIGA"}
+                "U17": "DEB_U17", "U20": "DEB_U20", "Senioren": "DEB_SENIOR"}     # always DEB Senioren (15 min break), whatever the Celtics tile default is (#253)
 CUP_PRESET = "HOBBY_2X30"
 FRIENDLY_PRESET = "FRIENDLY"
 
@@ -149,4 +149,7 @@ def classify(title: str, table: AliasTable | None = None) -> Classified:
         preset = FRIENDLY_PRESET if friendly and cls in (None, "Senioren") else class_preset(cls)
         return Classified("game", "game", preset, age_class=cls, home=a, away=b, faceoff=fo,
                           home_text=ta, away_text=tb)
+    squeezed = re.sub(r"[\s-]+", "", low)           # "Trainings-Spiel", "Training spiel": a game, not a training
+    if "training" in low and "trainingsspiel" not in squeezed and "trainingspiel" not in squeezed:       # "U13 Training", "Torwarttraining": the Training mode (music, no game clock), as the Start tile
+        return Classified("training", "training", age_class=cls)
     return Classified("training", age_class=cls)

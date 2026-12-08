@@ -348,7 +348,7 @@ def test_xd_frames_after_the_skip_show_the_true_remainder():
     e = Engine(MockTransport(), b)
     try:
         home, _ = e._pen_frames()
-        assert home == protocol.encode_penalties("home", "7", "50", True, False)
+        assert home == protocol.encode_penalties("home", "", "50", True, False)   # #249: the 10 by its lamp only
     finally:
         e.close()
 
@@ -535,7 +535,7 @@ def test_a_10_of_period_1_ranks_ahead_of_one_that_began_in_period_2(save):
     b.add_penalty("home", 10, 4)                    # 0:00 of period 2: it began last, it goes to the reserve
     assert lamp_numbers(b) == [1, 2] and [q.number for q in b.home.queue] == [3, 4]
     b.clear_misconduct("home", 0)                   # a lamp frees: the 10 of period 1 gets one, not #4
-    assert lamp_numbers(b) == [2, 3] and [q.number for q in b.home.queue] == [4]
+    assert lamp_numbers(b) == [3, 2] and [q.number for q in b.home.queue] == [4]   # #3 takes the freed lamp (#249)
 
 
 def test_an_older_save_without_the_start_period_still_loads():

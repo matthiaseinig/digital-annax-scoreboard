@@ -182,6 +182,11 @@ The XD 280 has its own cable and its own serial port on the Pi (`/dev/ttyAMA3`, 
 
 Rows: whole minutes while >= 1:00, seconds below, an expired row shows `0` until deleted with SHIFT + row key.
 The two 10-min lamps per team sit left and right of "10 Min"; the XD counts the 10 minutes itself.
+StadionUhr sends a 10-min misconduct as its lamp only, never as digits in a penalty row (#249). In the last 10 s of a misconduct its
+lamp blinks: lit in the first half of each second (the step in which the clock shows its next second, so it goes out with the row
+changes of that step), dark in the second half. That is two `g`/`h` pairs per second during the blink only (48 bytes/s, 5 % of the
+line); otherwise the XD line still sends on change. A lamp whose misconduct expired stays dark for 10 s before a third misconduct of
+the team takes it.
 StadionUhr clears an expired penalty automatically instead of keeping the `0` (deliberate difference).
 
 Approach: the board is a plain display, all logic sits in the controller. StadionUhr therefore sends time
@@ -193,8 +198,16 @@ the dark telegram `a B0 B0 B0 B0 =?88??112` followed 2 ms later by `0x11` ETX (D
 telegram returns. Controller-internal mode lock, not needed for game operation, StadionUhr never sends it.
 The dark telegram also appears as the second copy at a period end.
 
-Optional later: tenths on the main clock in the last minute of a counting-down clock (59.9 ...). Needs a capture
-of the XP 280 counting down below 1:00 (format and send rate). Not needed for counting-up ice hockey modes.
+Last minute of every period (#259, a hypothesis, not captured: the XP 280 at the rink counts up): with the per-game
+switch on (Modus page, on by default) the four clock digits show the time left as seconds (leading blank), tenth and
+hundredth, in both counting directions: a counting-up clock switches at 19:00 of a 20-minute period to 59:99 and
+counts down to 0:00. `a?947?=????001` is " 9:47" running, `a5999?=????001` is "59:99". The period end sequence then
+shows 0:00 (`a?000=???0?002`), not 20:00; with the switch off it stays as captured. The stop telegram keeps the measured stop
+layout with the same four digits and the tenth in [9]: `a?947=???4?002`. StadionUhr sends one such telegram at most
+every `last_minute_interval_ms` (admin setting, 50 to 100 ms, default 55; also never sooner than that after any other
+time telegram left the line). The value is the remaining time at the instant of sending, rounded down to the
+hundredth, so 0.00 appears only when less than a hundredth is left. 55 ms is not a multiple of 10 ms, so the hundredths
+digit keeps changing. To confirm on the board: the layout, and that the board keeps up with this rate.
 
 Still open: the dark repeat (`B0 B0 B0 B0`) after a period end, the meaning of `=` and of the remaining `?` positions
 (the XD bytes [3..4] and [7..8]), and the hundreds digit of the score. The timeout and the XD 280 line are captured.

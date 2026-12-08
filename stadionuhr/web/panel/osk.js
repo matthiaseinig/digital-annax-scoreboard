@@ -11,7 +11,7 @@
 //          1000 x 600 CSS px): a tablet, not a phone. Phones keep their native keyboard.
 //   on / off = forced. The URL parameter ?osk=1 / ?osk=0 overrides for one load (screenshots, tests).
 // A physical keyboard keeps working in the editor (typing, Enter = Fertig, Escape = Abbrechen).
-import {h, lang, local, repeatOnHold, t} from './core.js';
+import {h, lang, local, openDialog, repeatOnHold, t} from './core.js';
 
 export function oskEnabled() {
   const q = new URLSearchParams(location.search).get('osk');
@@ -56,7 +56,9 @@ function fieldLabel(el) {
 
 let editor = null;   // the open full-screen editor, one at a time
 
-function openEditor(original) {
+/** ``live`` (optional, a search): ``live(value, results, {close})`` runs with the text at the start and after every change; the
+ * editor then has a results area (``results``, an empty div it fills) between the copy field and the keys. */
+function openEditor(original, live = null) {
   if (editor) return;
   const numeric = isNumeric(original);
   const multiline = original.tagName === 'TEXTAREA';
@@ -188,6 +190,8 @@ function openEditor(original) {
     return k === 'back' ? repeatOnHold(b, () => edit('back')) : b;
   }));
 
+  const results = live ? h('div.osk-results', {role: 'region', 'aria-live': 'polite', 'aria-label': t('player.searchResults')}) : null;
+  if (live) copy.addEventListener('input', () => live(copy.value, results, {close}));
   const title = fieldLabel(original);
   const root = h('div.osk-full', {role: 'dialog', 'aria-modal': 'true', 'aria-label': title || t('more.osk')},
     h('div.osk-top',
@@ -195,6 +199,7 @@ function openEditor(original) {
       h('span.osk-title', title),
       h('span.osk-ok-spacer')),
     copy,
+    results,
     numeric ? h('div.osk-numwrap', pad, h('div.osk-numside', h('button.btn.btn-large.btn-blue.osk-key.osk-done', {type: 'button', onclick: done}, t('osk.done')))) : board);
   // keys must not steal the focus from the copy field
   root.addEventListener('pointerdown', e => { if (e.target.closest('.osk-key, .osk-top .btn')) e.preventDefault(); });
@@ -204,8 +209,29 @@ function openEditor(original) {
   editor = {close};
   if (!numeric) build();
   if (upperOk && !copy.value && layer === 'abc') { shift = true; if (!numeric) render(); }   // sentence start
+  if (live) live(copy.value, results, {close});
   copy.focus({preventScroll: true});
   try { copy.setSelectionRange(copy.value.length, copy.value.length); } catch { /* number-like text */ }
+}
+
+/** A search over a result list that the caller draws (Musik search, issue #257): the full-screen keyboard with a live results area
+ * where the on-screen keyboard shows (oskEnabled), else a dialog with a search field for the native keyboard. ``live(value, results, {close})``
+ * is called with the text now and after every change; it fills ``results``. The field itself belongs to nobody: nothing is written back. */
+export function openSearch({label, placeholder = '', live}) {
+  const field = h('input', {type: 'search', placeholder, 'aria-label': label, autocomplete: 'off', spellcheck: 'false'});
+  field.dataset.osk = 'nocap';
+  if (oskEnabled()) { openEditor(field, live); return; }
+  openDialog({
+    title: label, className: 'dialog-wide ms-dialog',
+    body: (el, close) => {
+      const results = h('div.osk-results', {role: 'region', 'aria-live': 'polite', 'aria-label': t('player.searchResults')});
+      field.className = 'pl-search';
+      field.addEventListener('input', () => live(field.value, results, {close}));
+      el.append(h('div.pl-search-row', field), results);
+      live('', results, {close});
+      field.focus({preventScroll: true});
+    },
+  });
 }
 
 export function initOsk() {

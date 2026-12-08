@@ -79,7 +79,11 @@ class TxQueue:
     whole "f" telegrams, protocol.horn_chunks); the gate is checked before every piece, so a closed gate also cuts a
     long horn stream between two of its pieces (on_sent then gets the part that went out). ``wait_idle`` waits until
     no piece is being written: with the gate already closed, nothing reaches the line once it returned True (the test
-    mode, issue #223)."""
+    mode, issue #223).
+
+    A frame may also be a callable (the paced last-minute clock, #259): the sender thread calls it right before the
+    frame would go onto the line and writes the bytes it returns, so the telegram carries the value of the instant it
+    is sent; None writes nothing (the frame is skipped). It runs without any lock of the queue held."""
 
     STOP_TIMEOUT_S = 5.0
 
@@ -97,7 +101,7 @@ class TxQueue:
         self._stopping = False
         self._abort = False   # stop() gave up waiting: the thread sends no further frame and releases the queue
 
-    def submit(self, frames: list[bytes], spacing_s: float = 0.0, delay_s: float = 0.0,
+    def submit(self, frames: list[bytes | Callable[[], bytes | None]], spacing_s: float = 0.0, delay_s: float = 0.0,
                on_fail: Callable[[BaseException], None] | None = None,
                on_done: Callable[[dict], None] | None = None) -> dict:
         """``on_fail``: called with the send error of this job only (after the queue-wide ``on_error``).
@@ -227,7 +231,12 @@ class TxQueue:
 
     def _write(self, job: dict, i: int, frame: bytes) -> bool:
         """Frame ``i`` of ``job`` onto the line, piece by piece, each behind the gate. False: the gate held it back
-        (the job's error is set). The part that went out is reported to on_sent, also when a piece failed."""
+        (the job's error is set). The part that went out is reported to on_sent, also when a piece failed. A callable
+        frame is resolved first; when it returns None nothing is written and True is returned."""
+        if callable(frame):
+            frame = frame()
+            if frame is None:
+                return True
         split = getattr(self.transport, "pieces", None)
         pieces = split(frame) if split is not None else [frame]
         done = 0

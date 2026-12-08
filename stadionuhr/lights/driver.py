@@ -93,12 +93,20 @@ class TouchDriver:
         self.read_timeout_s = read_timeout_s
         self.clock = clock
         self.sock: socket.socket | None = None
-        self.asm = touch.FrameAssembler()
+        self.asm = touch.FrameAssembler(names=touch.EXPECTED_FILES)
         self.show: dict | None = None
         self.index: dict[str, dict] = {}
         self.pending: list[Pending] = []
         self._name: str | None = None
         self.pushes = 0
+        # the last raw answers, for the admin's diagnosis and capture download (issue #236): bytes as received,
+        # with the wall clock time they arrived (time.time, not ``clock``)
+        self.last_reply: bytes | None = None
+        self.last_reply_at: float | None = None
+        self.last_show: bytes | None = None
+        self.last_show_at: float | None = None
+        self.last_show_chunks = 0
+        self._diag: tuple[bytes | None, dict] | None = None
 
     # ---- state ------------------------------------------------------------------------------------------------
     @property
@@ -115,6 +123,15 @@ class TouchDriver:
 
     def buttons(self) -> list[dict]:
         return touch.buttons(self.show) if self.show else []
+
+    def diagnosis(self) -> dict | None:
+        """What the last show.json offers (touch.summarize), None before the first one. Kept until Daslight sends a
+        show.json with other bytes: the poll re-reads the show every few seconds, mostly unchanged."""
+        if self.show is None:
+            return None
+        if self._diag is None:
+            self._diag = (self.last_show, touch.summarize(self.show))
+        return self._diag[1]
 
     def is_on(self, uuid: str) -> bool | None:
         c = self.index.get(uuid)
@@ -137,6 +154,7 @@ class TouchDriver:
                     r = touch.parse_discovery(data)
                     if addr[0] == self.host and r and r["kind"] == "reply":
                         self._name = r["name"] or self._name
+                        self.last_reply, self.last_reply_at = bytes(data), time.time()
                         return r
             except (TimeoutError, OSError):
                 return None
@@ -151,7 +169,7 @@ class TouchDriver:
             raise DriverError("offline", f"Daslight auf {self.host} nicht erreichbar ({e.__class__.__name__})") from e
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.sock = sock
-        self.asm = touch.FrameAssembler()
+        self.asm = touch.FrameAssembler(names=touch.EXPECTED_FILES)
         try:
             self.refresh()
         except DriverError:
@@ -180,11 +198,15 @@ class TouchDriver:
 
     def _handle_file(self, f: dict) -> str:
         if f["name"] == "show.json":
+            # kept before parsing: an unreadable show.json is exactly what the capture is for
+            self.last_show, self.last_show_at, self.last_show_chunks = f["data"], time.time(), f.get("chunks", 1)
             show = touch.parse_json(f["data"])
             if not isinstance(show, dict):
                 raise ValueError("show.json is not an object")
             self.show = show
             self.index = touch.index_controls(show)
+            if self._diag is not None and self._diag[0] != f["data"]:
+                self._diag = None
         elif f["name"] == "update.json":
             with contextlib.suppress(ValueError):
                 touch.apply_update(self.index, touch.parse_json(f["data"]))
@@ -211,7 +233,13 @@ class TouchDriver:
                 raise self._fail("lesen", e) from e
             if not data:
                 raise self._fail("vom PC geschlossen")
-            for ev in self.asm.push(data):
+            try:
+                events = self.asm.push(data)
+            except touch.FrameTooLarge as e:
+                self.close()
+                raise DriverError("offline", f"Daslight schickt eine zu große Antwort ({e}), Verbindung getrennt. "
+                                  "Daslight neu starten und neu verbinden.") from e
+            for ev in events:
                 if ev["type"] == "file":
                     try:
                         got = self._handle_file(ev)
@@ -286,9 +314,10 @@ def local_broadcasts(timeout_s: float = 2.0) -> list[str]:
 
 
 def discover(targets: list[str], port: int = touch.DISCOVERY_PORT, wait_s: float = 1.2,
-             clock: Callable[[], float] = time.monotonic) -> list[dict]:
+             clock: Callable[[], float] = time.monotonic, raw: list[dict] | None = None) -> list[dict]:
     """Probe every target (unicast or broadcast) and collect the Daslight replies: [{ip, name, tcp_port}], one per
-    address. Other Nicolaudie traffic on UDP 2430 (``Siudi_7B`` and friends) is ignored."""
+    address. Other Nicolaudie traffic on UDP 2430 (``Siudi_7B`` and friends) is ignored. ``raw``: a list that gets
+    every Daslight reply as received (``ip``, ``data``), for the capture download."""
     found: dict[str, dict] = {}
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -308,4 +337,6 @@ def discover(targets: list[str], port: int = touch.DISCOVERY_PORT, wait_s: float
             r = touch.parse_discovery(data)
             if r and r["kind"] == "reply" and addr[0] not in found:
                 found[addr[0]] = {"ip": addr[0], "name": r["name"], "tcp_port": r["tcp_port"]}
+                if raw is not None:
+                    raw.append({"ip": addr[0], "data": bytes(data)})
     return sorted(found.values(), key=lambda d: d["ip"])

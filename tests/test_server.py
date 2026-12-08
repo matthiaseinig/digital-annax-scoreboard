@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -137,6 +138,8 @@ def test_period_change_sends_score_telegram_with_period():
 def test_period_end_sends_end_sequence():
     engine, client = make()
     with client:
+        # the captured XP 280 sequence (20:00 stopped); the last-minute display (#259, on by default) shows 0:00 instead
+        client.post("/api/settings", json={"tenths_last_minute": False}).raise_for_status()
         client.post("/api/clock", json={"display": "19:59"}).raise_for_status()
         client.post("/api/clock/start").raise_for_status()
         stop = bytes.fromhex("61 32 30 30 30 3d 3f 3f 3f 30 3f 30 30 32 03")
@@ -157,7 +160,7 @@ def test_reset_sends_stopped_time_then_score_like_the_xp280():
         engine.transport.sent.clear()
         client.post("/api/reset").raise_for_status()
         t = bytes.fromhex("61 3f 30 30 30 3d 3f 3f 3f 30 3f 30 30 32 03")   # a?000=???0?002
-        b = bytes.fromhex("62 3f 3f 30 3f 30 3f 31 3f 3f 20 03")            # b??0?0?1??
+        b = bytes.fromhex("62 3f 3f 3f 3f 3f 3f 3f 3f 3f 20 03")            # b????????? : no game, score dark (2026-12-08)
         deadline = time.time() + 2
         while time.time() < deadline and not (t in engine.transport.sent and b in engine.transport.sent):
             time.sleep(0.05)
@@ -208,7 +211,7 @@ def test_selecting_a_game_mode_initializes_the_board_even_without_changes():
         engine.transport.sent.clear()
         client.post("/api/preset", json={"key": "DEB_SENIOR"}).raise_for_status()
         t = bytes.fromhex("61 3f 30 30 30 3d 3f 3f 3f 30 3f 30 30 32 03")   # a?000=???0?002
-        b = bytes.fromhex("62 3f 3f 30 3f 30 3f 31 3f 3f 20 03")            # b??0?0?1??
+        b = bytes.fromhex("62 3f 3f 3f 3f 3f 3f 3f 3f 3f 20 03")            # b????????? : no game, score dark (2026-12-08)
         deadline = time.time() + 2
         while time.time() < deadline and not (t in engine.transport.sent and b in engine.transport.sent):
             time.sleep(0.05)
@@ -239,7 +242,7 @@ def test_two_misconducts_light_both_lamps_on_the_xd_line():
         client.post("/api/pregame/begin")
         for _ in range(2):
             client.post("/api/penalty/add", json={"team": "home", "minutes": 10}).raise_for_status()
-        want = protocol.encode_penalties("home", "10", "10", True, True)     # both lamps, and the board rows count the 10s (#203)
+        want = protocol.encode_penalties("home", "", "", True, True)         # both lamps, the rows stay free (#249: lamp only)
         deadline = time.time() + 2
         while time.time() < deadline and want not in xd.sent:
             time.sleep(0.05)
@@ -256,7 +259,8 @@ def test_period_end_sequence_is_sent_once_during_the_intermission():
         assert engine.transport.sent.count(b"e\x03") == 1
 
 
-def test_tenths_in_the_last_minute_of_a_countdown():
+def test_last_minute_of_a_countdown_with_hundredths():
+    # #259: the whole last minute as seconds, tenths and hundredths ("59:47"), paced at the configured interval
     engine, client = make()
     with client:
         client.post("/api/settings", json={"tenths_last_minute": True}).raise_for_status()
@@ -265,14 +269,30 @@ def test_tenths_in_the_last_minute_of_a_countdown():
         client.post("/api/clock/start").raise_for_status()
         time.sleep(1.8)
         s = client.get("/api/state").json()
-        assert s["clock"]["tenths_active"] and "." in s["clock"]["display"]
-        tenths = [f for f in engine.transport.sent if f[:1] == b"a" and f[4:5] == b"?" and f[13:14] == b"1"]
-        assert len(tenths) >= 5                      # one telegram per tenth
-        assert tenths[0][1:3] == b"59"               # seconds in the minute digits
+        assert s["clock"]["tenths_active"] and re.fullmatch(r"59\.\d\d", s["clock"]["display"])
+        last = [f for f in engine.transport.sent if f[:1] == b"a" and f[1:3] == b"59" and f[13:14] == b"1"]
+        assert len(last) >= 8                        # about every 55 ms for 0.8 s
+        assert len(set(last)) == len(last)           # never the same telegram twice
+        assert len({f[4:5] for f in last}) >= 4      # the hundredths vary (55 ms, not a multiple of 10 ms)
         client.post("/api/clock/stop").raise_for_status()
         time.sleep(0.3)
         stop = [f for f in engine.transport.sent if f.endswith(b"002\x03")][-1]
-        assert stop[4:5] == b"?" and stop[1:3] in (b"59", b"58")
+        assert stop[1:3] in (b"59", b"58") and stop[9:10] == stop[3:4]   # SS:th of the stop moment, [9] its tenth
+        assert stop == [f for f in engine.transport.sent if f[:1] == b"a"][-1]   # nothing paced after the stop
+
+
+def test_last_minute_interval_config():
+    engine, client = make()
+    with client:
+        assert client.get("/api/config").json()["last_minute_interval_ms"] == 55
+        assert client.get("/api/state").json()["clock"]["tenths_last_minute"] is True   # on by default (#259)
+        assert engine.last_minute_interval_s == 0.055
+        assert client.post("/api/config", json={"last_minute_interval_ms": 70}).status_code == 401   # admin only
+        unlock(client)
+        assert client.post("/api/config", json={"last_minute_interval_ms": 49}).status_code == 422
+        assert client.post("/api/config", json={"last_minute_interval_ms": 101}).status_code == 422
+        assert client.post("/api/config", json={"last_minute_interval_ms": 70}).json()["last_minute_interval_ms"] == 70
+        assert engine.last_minute_interval_s == 0.07
 
 
 def test_clock_period_length_is_bounded():
@@ -359,7 +379,7 @@ def test_misconduct_rows_api_and_waiting_lamp():
         lamp_off = engine._pen_frames()[1]
         client.post("/api/penalty/clear", json={"team": "guest", "slot": 0}).raise_for_status()   # minor ends, 10 starts
         off = penalty_display(0)
-        assert engine._pen_frames()[1] == protocol.encode_penalties("guest", "10", off, True, False)    # the 10 on the free row (#203)
+        assert engine._pen_frames()[1] == protocol.encode_penalties("guest", off, off, True, False)     # the 10's lamp only, the row is free (#249)
         assert engine._pen_frames()[1] != minor_only
         client.post("/api/penalty/add", json={"team": "guest", "minutes": 2, "number": 17}).raise_for_status()
         lamp_off = engine._pen_frames()[1]

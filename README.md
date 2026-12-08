@@ -68,7 +68,7 @@ put two transmitters on one line. Read [docs/HARDWARE.md](docs/HARDWARE.md) befo
 * Three periods plus overtime and shootout, with the end horn rules, intermission countdown and 30 second timeouts.
 * Penalties are locked to the game clock: a 2:00 penalty entered at 0:33 ends at 2:33. Two rows per team, 2+2 in one row,
   a 2+10 chaining rule, two 10-minute lamps per team, power-play goal release with manual override, powerplay badge.
-* Tenths of a second in the last minute when the clock counts down. The board shows exactly what the controllers would.
+* Tenths and hundredths in the last minute of every period: the time left from 59:99 to 0:00, also when the clock counts up (a switch per game, on by default). The board shows exactly what the controllers would.
 * Pregame hub (warm-up countdown or time of day on the board), idle clock, and a game autosave that survives a power cut.
 
 **Music and Eisdisco modes**

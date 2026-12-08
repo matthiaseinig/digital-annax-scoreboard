@@ -1,21 +1,31 @@
-// "Spiel abbrechen" (#207): the running game ends at once as aborted (POST /api/game/abort). One dialog for both keys (the Spiel
-// page and the red bar on Start): the question, then the hold button (the one of "Herunterfahren") as the second step. No undo.
-import {api, h, openDialog, setState, t} from './core.js';
+// "Spiel abbrechen" (#207, #233): the running game ends at once as aborted and is removed (POST /api/game/abort): the server
+// answers with the fresh game of "Neues Spiel", the board shows the idle clock, no saved game is offered. One dialog for both keys
+// (the Spiel page and the red bar on Start): the question, then the hold button (the one of "Herunterfahren") as the second step.
+// No undo. Afterwards the panel is on Start, the page without a game.
+import {api, h, openDialog, setState, t, toast, ui} from './core.js';
 import {holdButton} from './shutdown.js';
 import {icon} from './icons.js';
 
 /** A game is on the board and can be aborted: past the faceoff (period, break, shootout), not final. */
 export const gameRunning = s => !!s && !s.disco?.active && (['intermission', 'shootout'].includes(s.phase) || (s.phase === 'game' && !s.pregame?.active));
 
-/** The question with the hold key; ``onDone`` runs after the server took the abort. */
+/** The question with the hold key; after the server took the abort the panel goes to Start, then ``onDone`` runs. */
 export function openAbortGame(onDone) {
   openDialog({
     title: t('abort.btn'),
     className: 'dialog-small dialog-abort',
     body: (el, close) => {
       const hold = holdButton({label: t('abort.hold'), ic: 'stop', cls: 'btn-danger', onDone: async () => {
-        try { setState(await api('/api/game/abort', {})); } catch { /* toast shown */ }
-        close(); if (onDone) onDone();
+        let done = null;
+        try { done = await api('/api/game/abort', {}); setState(done); } catch { /* toast shown */ }
+        close();
+        if (done) {
+          // the game is gone either way; a step of the clear that failed (#233: a test game whose journal could not end) is named
+          const warn = (done.warnings || []).map(w => w.message).filter(Boolean).join(' ');
+          toast(warn || t('vl.gameAborted'), warn ? 'bad' : '');
+          ui.navigate('#start');
+        }
+        if (onDone) onDone();
       }});
       hold.classList.add('g-abort-hold');
       el.append(h('p.dialog-text', t('abort.question')), h('div.hold-row', hold),

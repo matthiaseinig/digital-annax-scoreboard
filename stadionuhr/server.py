@@ -33,8 +33,8 @@ from .auth import ADMIN_COOKIE, OP_COOKIE, OVERRIDE_PAIR_WINDOW_S, Auth, Identit
 from .capture import read_any
 from . import eismeister_link
 from .web_assets import PanelFiles, RevalidatedFiles, build_id, versioned_html
-from .config import Config
-from .engine import Engine
+from .config import Config, last_minute_interval_s
+from .engine import Engine, BoardTimeRefused
 from . import linetest
 from .linetest import ends_test
 from .presets import PRESETS, Preset
@@ -72,6 +72,8 @@ class PenaltyAdd(BaseModel):
     name: str = Field("", max_length=40, description="optional player name, never sent to the board")
     misconduct: bool = Field(False, description="2+10 in one action: also a 10-min misconduct for the same player that "
                                                 "starts when this penalty is served (chained even without a number)")
+    slot: StrictInt | None = Field(None, ge=0, le=1, description="put the minor on exactly this (free) penalty clock, 0 or 1 "
+                                                           "(a tap on an empty row); 409 when it is taken; not for a 10")
 
 
 class PenaltySet(BaseModel):
@@ -190,6 +192,15 @@ class TeamPick(BaseModel):
     id: str
 
 
+class DiscardBody(BaseModel):
+    """"Verwerfen" (DELETE /api/game/saved, #233): what the question showed. ``id``: the ``id`` of GET /api/game/saved;
+    ``live``: its ``on_board`` (the question said the game on the board goes). A request without a body states
+    ``live: false`` and no id."""
+    model_config = ConfigDict(extra="forbid")
+    id: str | None = Field(default=None, max_length=64)
+    live: bool = False
+
+
 class BeginBody(BaseModel):
     """"Spiel beginnen"; ``override``: begin although hockey-online is not Live ("Trotzdem beginnen")."""
     model_config = ConfigDict(extra="forbid")
@@ -269,6 +280,7 @@ class HornSettings(BaseModel):
     period_end: bool | None = None
     intermission_end: bool | None = None
     timeout_end: bool | None = None
+    intermission_warning: bool | None = None     # the warning horn before the intermission ends (#253)
 
 
 class HornManual(BaseModel):
@@ -366,6 +378,7 @@ class ConfigSet(BaseModel):
     display_rotation: Annotated[StrictInt, AfterValidator(check_rotation)] | None = None   # panel picture turned 0, 90, 180 or 270 degrees (exactly those ints)
     idle_clock: bool | None = None   # time of day on the board while no game runs (default on)
     postgame_clock_delay_s: StrictInt | None = Field(None, ge=0, le=600)   # postgame: final time first, then time of day
+    last_minute_interval_ms: StrictInt | None = Field(None, ge=50, le=100)   # last minute of a countdown: send interval (#259)
 
 
 class DisplaySet(BaseModel):
@@ -396,6 +409,7 @@ class CustomPreset(BaseModel):
     shift_interval_s: int = Field(60, ge=10, le=600)
     count_down: bool = False
     overtime_minutes: float = Field(5, ge=0, le=30)
+    intermission_warning_s: int = Field(0, ge=0, le=600, strict=True)      # 0 = no warning horn before the intermission ends (#253)
     horns: CustomHorns | None = None        # optional: a mode saved before has none and keeps today's defaults
 
 
@@ -476,6 +490,27 @@ class AnchorHold:
             logging.getLogger(__name__).exception("anchor hold release")
 
 
+DISCARD_CHANGED = {   # "Verwerfen" refused (#233): the board or the stored game is not what the question showed. The
+    # answer carries the reason; the panel shows its own text (start.discardChanged.<reason>), API clients get this one
+    "live": "Inzwischen läuft ein Spiel. Bitte neu laden.",
+    "gone": "Das Spiel ist inzwischen nicht mehr auf der Tafel. Bitte neu laden.",
+    "saved": "Das gespeicherte Spiel hat sich inzwischen geändert. Bitte neu laden.",
+    "unsaved": "Auf der Tafel ist nicht das gespeicherte Spiel (oder es hat sich seither geändert). Bitte neu laden.",
+}
+
+
+def discard_changed(reason: str) -> HTTPException:
+    return HTTPException(409, {"code": "changed", "reason": reason, "message": DISCARD_CHANGED[reason]})
+
+
+ABORT_WARNINGS = {   # the answer of "Spiel abbrechen" when the clear did not go through everywhere (#233); the panel shows them
+    "journal_error": {"code": "journal_error", "message": "Das Spiel ist entfernt, aber die Speicherkarte nimmt gerade nichts "
+                      "an: das Testspiel läuft weiter. Bitte gleich \"Testspiel beenden\" tippen."},
+    "step": {"code": "abort_incomplete", "message": "Das Spiel ist entfernt, aber nicht alles wurde zurückgesetzt (Details im "
+             "Protokoll). Im Zweifel \"Neues Spiel\" wählen."},
+}
+
+
 def test_mode_refused() -> HTTPException:
     """A normal sending route while the test mode is on (issue #223)."""
     return HTTPException(409, {"code": "test_mode", "message": TEST_MODE_TEXT["test_mode"]})
@@ -528,6 +563,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         engine.postgame_delay_s = float(min(600, max(0, int(config.get("postgame_clock_delay_s", 60)))))
     except (TypeError, ValueError):
         engine.postgame_delay_s = 60.0
+    engine.last_minute_interval_s = last_minute_interval_s(config.get("last_minute_interval_ms"))
     for line in engine.lines.values():   # TX is always on at start for everyone: same as --enable-tx --auto-send
         line.tx_enabled = True
     engine.auto_send = True
@@ -693,8 +729,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         """The rule of "Spiel fortsetzen" in one place: GET /api/game/saved and the anchor hold. Returns (expired,
         summary). A save without activity for more than 4 h (clock synchronised, engine.discard_saved_if_stale) is
         discarded here: (True, None). No save, a discarded or an unreadable one: (False, None). Else its summary with
-        ``on_board``: a game is on the board, so the start page shows no resume card (start.js) and Verwerfen does not
-        clear the board."""
+        ``on_board``: a game is on the board, so the start page shows no resume card (start.js; "Spiel abbrechen" is the
+        way to remove it) and "Verwerfen" must state ``live: true`` (DELETE /api/game/saved)."""
         if engine.discard_saved_if_stale():
             return True, None
         s = engine.saved_summary()
@@ -1111,10 +1147,65 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         board.end_game()
         return state()
 
+    # "Spiel abbrechen", "Verwerfen" and "Spiel fortsetzen" one at a time (#233): taken first (outermost), only by them;
+    # the board lock and the save lock come after it, the save lock never inside the board lock
+    removal_lock = threading.Lock()
+
+    def remove_game(*, abort_required: bool, check: Callable[[], None] | None = None) -> tuple[list[dict], bool]:
+        """Remove the game on the board completely (#233): "Spiel abbrechen" and "Verwerfen" of the stored game that is
+        the one on the board. A running game (past the faceoff, not final) is aborted first (final_reason "aborted"), so
+        the journal writes its period end and game.end, the relay outbox takes the period end and the history keeps them
+        in the game's own journal epoch; ``abort_required`` (the abort route): 409 when no game runs, nothing changes.
+        Then the clear of "Neues Spiel" and the stored game is discarded (engine.discard_saved): no "Spiel fortsetzen".
+        Abort and board reset happen under one hold of the board lock: no engine step, broadcast or relay sample sees the
+        aborted final. "Tafel nicht ansteuern" stays as it was (an operator who muted the board does not expect it to
+        light up). Once the removal is under way the clear always finishes: a step that fails (a test game whose journal
+        cannot end, 503 journal_error elsewhere) is logged and comes back as a warning {code, message}. ``check`` runs first
+        in the same hold of the board lock and refuses by raising (nothing has changed then). Returns the warnings and
+        whether a stored game was discarded. Callers hold ``removal_lock``."""
+        warnings: list[dict] = []
+        with board.lock:
+            if check is not None:
+                check()
+            if abort_required or board.game_running():
+                try:
+                    board.abort_game()
+                except ValueError as e:
+                    raise HTTPException(409, str(e)) from e
+            muted = engine.board_mute
+            engine.disco, engine.disco_kind = False, "disco"
+            try:
+                engine.god_stop()
+            except Exception:   # noqa: BLE001 - the game is being removed: the clear goes on
+                logging.getLogger(__name__).exception("remove game: god mode did not stop")
+                warnings.append(ABORT_WARNINGS["step"])
+            test_failed = False
+            try:
+                end_test_game(reset=False)   # before the reset: a test game ends with its files
+            except Exception:   # noqa: BLE001 - 503 journal_error (the card takes no pointer) or anything else
+                logging.getLogger(__name__).exception("remove game: the test game did not end")
+                test_failed = True
+            board.reset()
+            if test_failed:     # the reset tried the journal once more: does the test game still run?
+                warnings.append(ABORT_WARNINGS["journal_error" if journal.test else "step"])
+            if muted:
+                set_board_mute(True)         # the reset ended it with the journal epoch: the board stays dark
+        if new_game_after(careful=True):
+            warnings.append(ABORT_WARNINGS["step"])
+        discarded = engine.discard_saved()   # after the reset: an autosave still writing the old game finishes first (save lock)
+        return list({w["code"]: w for w in warnings}.values()), discarded
+
     @op.post("/api/game/abort", dependencies=[Depends(auth.require_same_origin)])
     def game_abort():
-        """"Spiel abbrechen" (#207): the running game ends at once as final_reason "aborted" (409 when none runs or it is over)."""
-        return refuse_409(board.abort_game)
+        """"Spiel abbrechen" (#207, #233): the running game ends at once as final_reason "aborted" (409 when none runs or
+        it is over), then it is removed completely (remove_game). The answer is the state of the fresh game (200); a step
+        of the clear that failed is named in ``warnings`` [{code, message}]."""
+        with removal_lock:      # a concurrent "Verwerfen" of the same game then finds no game any more (409)
+            warnings, _ = remove_game(abort_required=True)
+        out = state()
+        if warnings:
+            out["warnings"] = warnings
+        return out
 
     # ---- pregame and postgame (docs/SPEC.md 4.11) -------------------------
     @op.post("/api/pregame")
@@ -1349,9 +1440,9 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             no_pregame("penalty")
             try:
                 board.add_penalty(body.team, body.minutes, body.number, double=body.double, name=body.name.strip(),
-                                  misconduct=body.misconduct)
+                                  misconduct=body.misconduct, slot=body.slot)
             except ValueError as e:
-                raise HTTPException(400, str(e)) from e
+                raise HTTPException(409 if str(e).startswith("slot") and "taken" in str(e) else 400, str(e)) from e
             return state()
 
     def one_target(slot: int | None, pid: list[int] | None, required: bool) -> tuple | None:
@@ -1470,6 +1561,19 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             journal.append(board, "misconduct.lamp", {"team": body.team, "on": body.on})
         return state()
 
+    @op.post("/api/board/time")
+    def board_time():
+        """"Uhrzeit auf der Tafel" after "Tafel leeren" (#258): only while no game is in progress (idle, after a final), 409 {"code": "game_on" | "idle_clock_off" | "clock_not_synced"} otherwise; 409 while "Tafel nicht ansteuern" or the test mode is on."""
+        if not engine.transport.tx_enabled:
+            raise HTTPException(409, "TX disabled")
+        def show() -> None:
+            try:
+                engine.show_time()
+            except BoardTimeRefused as e:    # before tx_guard turns every PermissionError into a plain 409
+                raise HTTPException(409, {"code": e.code, "message": str(e)}) from e
+        tx_guard(show)
+        return {"shown": True}
+
     @op.post("/api/board/clear")
     def board_clear():
         if not engine.transport.tx_enabled:
@@ -1477,19 +1581,41 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         tx_guard(engine.clear_board)          # 409 while "Tafel nicht ansteuern" is on
         return {"cleared": True}
 
-    @op.post("/api/reset")
-    def reset():
+    def new_game_reset() -> None:
+        """"Neues Spiel" (/api/reset) and the clear after "Spiel abbrechen" (#233): the board back to a fresh game in
+        its idle state (time of day when the idle clock is on), out of every mode and test game, a new journal epoch."""
         engine.disco, engine.disco_kind = False, "disco"
         engine.god_stop()
         end_test_game(reset=False)   # a test game ends with its files (the panel asked "Testspiel beenden?" first)
         board.reset()
-        anchor_hold.release()    # "Neues Spiel": its clock is the truth, the stored game is not resumed
-        ho_service.unlink()      # "Neues Spiel": the hockey-online link ends
-        set_board_mute(False)
-        one_game_colours_end()
-        engine.refresh_board()
+        set_board_mute(False)    # "Neues Spiel" ends "Tafel nicht ansteuern"
+        new_game_after()
+
+    def new_game_after(*, careful: bool = False) -> list[str]:
+        """The steps of a new game after ``board.reset`` (shared by "Neues Spiel" and the abort). ``careful`` (the abort,
+        #233): a step that fails is logged and the steps after it still run; the names of the failed ones come back.
+        Otherwise the first failure raises, as before."""
+        steps = [("anchor_hold", anchor_hold.release),   # its clock is the truth, the stored game is not resumed
+                 ("ho_unlink", ho_service.unlink),       # the hockey-online game link ends
+                 ("colours", one_game_colours_end),
+                 ("refresh", engine.refresh_board)]
         if lights is not None:
-            lights.new_game()    # "Neues Spiel": light automation is opt-in per game (docs/LIGHTS.md)
+            steps.append(("lights", lights.new_game))    # light automation is opt-in per game (docs/LIGHTS.md)
+        failed: list[str] = []
+        for name, fn in steps:
+            if not careful:
+                fn()
+                continue
+            try:
+                fn()
+            except Exception:   # noqa: BLE001 - the abort finishes its clear; the step is named in the answer
+                logging.getLogger(__name__).exception("abort: new game step %s failed", name)
+                failed.append(name)
+        return failed
+
+    @op.post("/api/reset")
+    def reset():
+        new_game_reset()
         return state()
 
     # ---- frame lab ----------------------------------------------------
@@ -1529,6 +1655,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if not engine.transport.tx_enabled:
             raise HTTPException(409, "TX disabled")
         tx_guard(engine.refuse_if_muted)        # 409 while "Tafel nicht ansteuern" is on
+        multi_gate("effect")                    # 409 multi_field: the board belongs to the match report
         try:
             engine.effects.play(body.name, body.loops, body.speed, body.max_duration_s)
         except KeyError as e:
@@ -1807,6 +1934,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 "display_rotation": config.get("display_rotation", 0),
                 "idle_clock": engine.idle_clock,
                 "postgame_clock_delay_s": int(engine.postgame_delay_s),
+                "last_minute_interval_ms": round(engine.last_minute_interval_s * 1000),
                 "logo": logo_path() is not None or bool(memory_logo)}
 
     @app.get("/api/config", dependencies=[Depends(auth.require_operator)])
@@ -1853,6 +1981,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if "postgame_clock_delay_s" in changes:
             engine.postgame_delay_s = float(changes["postgame_clock_delay_s"])
             engine.board.touch()
+        if "last_minute_interval_ms" in changes:
+            engine.last_minute_interval_s = last_minute_interval_s(changes["last_minute_interval_ms"])
         view = config_view()
         if warnings:
             view["warnings"] = warnings
@@ -1948,23 +2078,89 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 s.setdefault(k, v)
         return s
 
+    def discard_check(body: DiscardBody | None) -> Callable[[], bool]:
+        """The check of "Verwerfen" (#233), run under the board lock in the same hold as the change: the board and the
+        stored game must still be what the question showed. Returns a function that raises 409 ``changed`` (or 404 when
+        nothing is stored and the request named no game) and otherwise returns whether a game is live on the board."""
+        want_live = bool(body and body.live)
+        want_id = body.id if body else None
+
+        def check() -> bool:
+            live = engine.game_on_board()
+            s = engine.saved_summary()
+            if live and not want_live:
+                raise discard_changed("live")
+            if want_live and not live:
+                raise discard_changed("gone")
+            if s is None and want_id is None and not want_live:
+                raise HTTPException(404, "no saved game")
+            if s is None or ((want_id is not None or want_live) and s["id"] != want_id):
+                raise discard_changed("saved")
+            if live and not engine.saved_is_on_board():
+                raise discard_changed("unsaved")   # an old id must never remove a newer or unsaved game on the board
+            return live
+        return check
+
+    def discard_to_idle(check: Callable[[], bool]) -> bool:
+        """"Verwerfen" while no game is live (#233, owner: only the time of day remains): the stored game is discarded
+        and the board gets its idle telegrams again, so nothing of the discarded game stays on it (after a restart the
+        board may still show it). Never a board reset (no new journal epoch, a test game and its link stay as they are):
+        a fresh game that was begun but not started goes back into the pregame as "Zurück ins Pregame" does
+        (/api/pregame/back); the pregame itself (its mode, a prepared warm-up countdown, hockey-online offers) is not
+        touched. A begun game that cannot go back is refused (409, nothing changed). Returns whether the file was
+        discarded."""
+        with board.lock:
+            check()
+            if not board.pregame_active:
+                try:
+                    board.back_to_pregame()
+                except ValueError as e:     # not untouched any more: the check above rules this out
+                    raise discard_changed("live") from e
+            engine.refresh_board()
+        discarded = engine.discard_saved()
+        anchor_hold.release()               # nothing to resume any more, normal anchoring (AnchorHold)
+        return discarded
+
     @app.delete("/api/game/saved", dependencies=[Depends(auth.require_operator), Depends(auth.require_same_origin)])
-    def game_saved_discard():
-        if not engine.discard_saved():
-            recheck_anchor_hold()
-            raise HTTPException(404, "no saved game")
-        anchor_hold.release()               # "Verwerfen": nothing to resume any more, normal anchoring (AnchorHold)
-        return {"discarded": True}
+    def game_saved_discard(body: DiscardBody | None = None):
+        """"Verwerfen" of the stored game (#233). The request states what the question showed (DiscardBody); the board
+        and the stored game are checked against it under the board lock, in the same hold as the change, and "Spiel
+        abbrechen", "Verwerfen" and "Spiel fortsetzen" run one at a time (removal_lock): a game that went live since
+        (another device resumed or started one), a stored game that changed, a game on the board that is not the stored
+        one, or a game another removal already took is answered with 409 ``changed`` and a ``reason`` and nothing
+        changes. ``live: true`` and the stored game itself is on the board (Engine.saved_is_on_board): it is removed like
+        "Spiel abbrechen" (remove_game: a running game is aborted first, then the clear of "Neues Spiel"). ``live:
+        false`` and no game on the board: the file is discarded and the board shows only the time of day
+        (discard_to_idle). ``cleared``: a game on the board was
+        removed; ``discarded``: the file was moved; ``warnings`` as for the abort."""
+        check = discard_check(body)
+        with removal_lock:
+            try:
+                with board.lock:
+                    live = check()      # refused here: nothing changed, not even a running line test
+                if live:
+                    engine.line_test.end_for_game()    # the board changes: a running line test ends first (#185)
+                    warnings, discarded = remove_game(abort_required=False, check=check)
+                    out = {"discarded": discarded, "cleared": True}
+                    if warnings:
+                        out["warnings"] = warnings
+                    return out
+                return {"discarded": discard_to_idle(check), "cleared": False}
+            except HTTPException as e:
+                if e.status_code == 404:
+                    recheck_anchor_hold()
+                raise
 
     @app.post("/api/game/restore", dependencies=[Depends(auth.require_operator)])
     def game_restore():
         engine.line_test.end_for_game()
-        if engine.discard_saved_if_stale() or not engine.restore_saved():
-            recheck_anchor_hold()           # expired or gone: nothing to resume any more (AnchorHold)
-            raise HTTPException(404, "no saved game")
-        anchor_hold.release()       # after the import: the first anchor is the resumed game's
-        engine.disco, engine.disco_kind = False, "disco"
-        engine.god_stop()
+        with removal_lock:          # never between the check of "Verwerfen" and its discard (#233)
+            if engine.discard_saved_if_stale() or not engine.restore_saved():
+                recheck_anchor_hold()           # expired or gone: nothing to resume any more (AnchorHold)
+                raise HTTPException(404, "no saved game")
+            anchor_hold.release()       # after the import: the first anchor is the resumed game's
+            engine.disco, engine.disco_kind = False, "disco"
+            engine.god_stop()
         return state()
 
     # ---- club logo for the screensaver ----------------------------------

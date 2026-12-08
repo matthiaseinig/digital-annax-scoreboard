@@ -300,9 +300,9 @@ def test_restart_without_a_stored_game_anchors_at_once(site, fake):
     link = site.pair("A")
     site.online("A")
     wait_for(lambda: anchors(fake, link), what="first anchor")
+    before = len(anchors(fake, link))                       # taken before the restart: the new anchor may go out at once
     site.restart()
     assert site.c.get("/api/game/saved").json() is None
-    before = len(anchors(fake, link))
     site.online("A")
     a = wait_for(lambda: anchors(fake, link)[before:] and anchors(fake, link)[before], what="anchor after the restart")
     assert a["gsMs"] == 0 and a["running"] is False

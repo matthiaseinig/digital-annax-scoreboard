@@ -4,9 +4,16 @@ Transmit policy (only with ``auto_send`` and TX enabled; nothing is sent while T
 -------------------------------------------------------------------------------------
 Every step builds the wanted telegrams from one state snapshot and queues those whose bytes changed:
 
-* Time ("a", XP line): running clock once at the start, then twice (40 ms apart) per new second; the last minute of
-  a countdown optionally with tenths (one telegram per tenth). Stop telegram when stopped. Timeout and intermission
-  countdowns run on the main clock. While no game is running (idle clock, docs/SPEC.md 4.8) the main clock shows
+* Time ("a", XP line): running clock once at the start, then twice (40 ms apart) per new second. The last minute of
+  every period (per-game switch, on by default, #259): the time left as seconds, tenths and hundredths on the four
+  clock digits, also when the clock counts up (19:00 of 20:00 -> 59:99 ... 0:00, and 0:00 in the period end
+  sequence), sent by a paced chain
+  on the XP queue (not by the step): one telegram at a time, at most every ``last_minute_interval_s`` (config
+  ``last_minute_interval_ms``, hard floor LAST_MINUTE_MIN_S), its value taken on the TX thread at the instant it goes
+  out and rounded down to the hundredth; an identical telegram is skipped. Other jobs on the line (score, horns) go
+  out in between, so they are never starved, and a horn blast never piles up stale clock values. Stop telegram when
+  stopped. Timeout and intermission countdowns run on the main clock. While no game is running (idle clock,
+  docs/SPEC.md 4.8) the main clock shows
   the time of day HH:MM: two telegrams (40 ms apart) at each minute change, nothing in between (2 per minute). A period end sends the captured sequence ("e" if the end horn is wanted, stop,
   dark repeat). Pregame (docs/SPEC.md 4.11): mode "clock" is the idle clock above; mode "countdown" shows the warm-up
   countdown on the main clock like a game clock (running telegrams twice per new second, a stop telegram while it
@@ -30,6 +37,7 @@ the board (time, score, penalties sent again) after ``retry_s``.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -50,6 +58,16 @@ from .transport import Transport, TxBlocked, TxQueue
 from .wallclock import WallClock
 
 log = logging.getLogger(__name__)
+
+
+class BoardTimeRefused(PermissionError):
+    """The time of day cannot go onto the board (#258). ``code``: game_on (a game is in progress), idle_clock_off (the setting
+    is off) or clock_not_synced (the system clock is not synchronised)."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
 
 SAVED_MAX_AGE_S = 4 * 3600   # a saved game with no activity for this long is discarded (game.discarded.json)
 AUTOSAVE_EXTRA_KEYS = ("home_name", "home_short", "guest_name", "guest_short")   # what autosave_extra may add
@@ -185,13 +203,18 @@ class HornLeases:
 
 class Engine:
     # Horn on the board: "f" ETX back to back while it sounds. Blast lengths as in the web UI horn.
-    HORN_PATTERNS = {"short": [(0.9, 0.0)], "long": [(1.5, 0.0)], "end": [(0.9, 0.35)] * 3}
+    HORN_PATTERNS = {"short": [(0.9, 0.0)], "long": [(1.5, 0.0)], "end": [(0.9, 0.35)] * 3,
+                     "warn": [(3.0, 0.0)]}      # intermission warning (#253): one 3 s blast
     HORN_PAUSE_S = 0.35          # least pause between two blasts, also between two separate horns
     HOLD_CHUNK_S = 0.05          # held horn: "f" telegrams per TX job (24 telegrams); a release stops within one
     HOLD_LEAD_S = 0.01           # a paced chunk is handed out this much before the previous one would end
     send_timeout_s = 10.0        # send(wait=True): longest wait for the frame to leave
     retry_s = 1.0                # pause before a failed send is followed by a full refresh
     AUTOSAVE_RUNNING_S = 10.0    # while the clock runs (time moves without a state change), save at most this often
+    LAST_MINUTE_MIN_S = 0.05     # hard floor between two last-minute telegrams (#259), whatever the config says
+    LAST_MINUTE_MAX_S = 0.1      # ... and the slowest allowed interval
+    LAST_MINUTE_LOCK_S = 0.02    # the paced sender waits at most this long for the board lock, else it skips a turn
+    LAST_MINUTE_RETRY_S = 0.01   # a paced turn that sent nothing (same telegram, lock busy, phase over) tries again then
 
     def __init__(self, transport: Transport, board: Scoreboard, capture_path: str | Path | None = None,
                  auto_send: bool = False, extra_lines: dict[str, Transport] | None = None,
@@ -254,6 +277,17 @@ class Engine:
         self._clock_running = False         # clock state at the previous step (period end detection)
         self._end_horn = False              # the state sounded a period end of a running clock: "e" goes first
         self._held_frame: bytes | None = None  # wanted time frame deliberately not sent (period end sequence went out)
+        # Last minute of a countdown (#259): a paced chain of one TX job at a time whose frame is built when it is sent.
+        # Lock order: board.lock (step), then _lastmin_lock, then the XP queue; the TX thread takes the board lock only
+        # with a timeout (LAST_MINUTE_LOCK_S) and never under _lastmin_lock.
+        self.last_minute_interval_s = 0.055     # config "last_minute_interval_ms" (50..100)
+        self._mono: Callable[[], float] = time.monotonic   # clock of the paced sender (tests replace it)
+        self._lastmin_lock = threading.Lock()
+        self._lastmin_on = False                # the step wants the last-minute clock on the board
+        self._lastmin_job: dict | None = None   # the chain's job in the XP queue (at most one)
+        self._lastmin_at = -math.inf            # instant the last last-minute telegram was built (right before its write)
+        self._time_sent_end = -math.inf         # instant any other time telegram had left the line (TX thread)
+        self._lastmin_writing = False           # the paced telegram is on the wire (its on_sent is not "another")
         # Horn blasts on the XP line, one at a time: the next is submitted when the previous one has left the line
         # (TxQueue completion), with the pause as delay, so the pause holds whatever was queued ahead of a blast.
         self._horn_lock = threading.Lock()
@@ -276,13 +310,17 @@ class Engine:
         self._step_now: float | None = None  # monotonic instant of the last step's tick
         self._publish_now: float | None = None  # set while run() builds the published state (state() stays wrappable)
         self._error_logged_at = -math.inf
-        self.effects = EffectPlayer(self.send)
+        self._effect_dirty = False         # an effect ended: a dark board gets its dark telegrams again
+        self.effects = EffectPlayer(self._effect_send, self._effect_ended)
         # Autosave: data/game.json on every change (at most every autosave_interval_s), every 10 s while running.
         self.autosave_path = Path(autosave_path) if autosave_path else None
         self.autosave_interval_s = autosave_interval_s
         self._last_autosave = 0.0
         self._saved_version = -1
         self._last_saved: dict | None = None
+        # (board version, save id) of the save this engine wrote or loaded last: the stored game is the one on the board
+        # while both still hold (saved_is_on_board, #233)
+        self._save_mark: tuple[int, str] | None = None
         self._save_lock = threading.Lock()
         self.autosave_extra: Callable[[], dict] | None = None   # extra keys for the save (server.py: the team names)
         self._saving: asyncio.Future | None = None
@@ -350,6 +388,19 @@ class Engine:
         if self.line_test_on:
             raise TxBlocked("Der Leitungstest läuft: die Tafel bekommt nur die Testtelegramme (erst beenden).")
 
+    def _effect_send(self, data: bytes, line: str = "xp") -> None:
+        """One effect telegram; the penalty telegrams are skipped without an XD line (or with its TX off)."""
+        if line != "xp" and (line not in self.lines or not self.lines[line].tx_enabled):
+            return
+        self.send(data, line=line)
+
+    def _effect_ended(self) -> None:
+        """An effect ended or was stopped: the next step sends the score and the penalties again."""
+        self._last.pop("score", None)
+        self._last.pop("pen", None)
+        self._god_last.clear()
+        self._effect_dirty = True
+
     def send(self, data: bytes, repeat: int = 1, spacing_s: float = 0.05, line: str = "xp", wait: bool = True) -> None:
         """Queue a telegram behind everything queued before on that line. ``wait`` (lab, effects): block until it is
         on the wire and raise its send error (TimeoutError when it did not leave in time). TxBlocked (a PermissionError)
@@ -366,6 +417,11 @@ class Engine:
                 raise job["error"]
 
     def _sent(self, data: bytes, line: str) -> None:
+        if line == "xp" and data[:1] == b"a":       # TX thread, in line order
+            if self._lastmin_writing:
+                self._lastmin_writing = False
+            else:                                   # any other time telegram: the paced floor also counts from its end
+                self._time_sent_end = self._mono()
         if not self.lines[line].loops_back:   # the mock reports its frames as rx itself
             self._record(data, "tx", time.time(), line)
 
@@ -375,7 +431,7 @@ class Engine:
 
     def send_score(self, wait: bool = False) -> bytes:
         with self.board.lock:
-            frame = (protocol.encode_score_blank() if self.score_dark() else
+            frame = (protocol.encode_score_blank() if self.score_dark() or self.no_game() else
                      protocol.encode_score(self.board.home.score, self.board.guest.score, self.board.period))
         self.send(frame, wait=wait)
         self._last["score"] = frame
@@ -539,7 +595,7 @@ class Engine:
 
     # ---- idle clock -----------------------------------------------------
     def idle_hhmm(self) -> tuple[int, int] | None:
-        """The time of day to show (the score reads 0:0), or None. Idle = a pregame in mode "clock" (docs/SPEC.md 4.11)
+        """The time of day to show (score, period and penalties dark: owner decision 2026-12-08), or None. Idle = a pregame in mode "clock" (docs/SPEC.md 4.11)
         on a pristine game (phase "game", period 1, clock never started or reset, no score, penalty or timeout, no
         intermission): at power-on, on the start page, after a new game, a preset or a reset following a final.
         "Spiel beginnen" or the first clock start ends it, a final result is never idle. None as well when the
@@ -552,6 +608,15 @@ class Engine:
         if not self.idle_clock or not (b.pregame_active and b.pregame_mode == "clock" and b.is_pristine()):
             return None
         return self.wallclock.hhmm()
+
+    def no_game(self) -> bool:
+        """No game runs: Eisdisco, or a pristine fresh game in the pregame mode "clock" (power-on, "Neues Spiel", after
+        "Spiel abbrechen"). Owner decision 2026-12-08: then score, period and penalties are dark on the board, also when the
+        idle clock is off or the system clock is not synchronised (the clock digits then show 0:00 as before)."""
+        if self.disco:
+            return True
+        b = self.board
+        return b.pregame_active and b.pregame_mode == "clock" and b.is_pristine()
 
     def postgame_board(self, now: float | None = None) -> bool:
         """Postgame display: the game is over and its final time has been visible for ``postgame_delay_s`` (or the
@@ -579,6 +644,24 @@ class Engine:
     def idle_active(self) -> bool:
         return self.idle_hhmm() is not None
 
+    def show_time(self) -> None:
+        """The time of day on the cleared board again (#258): the explicit counterpart of ``clear_board``, only while no game
+        is in progress (the idle clock or the postgame time of day would show it). BoardTimeRefused otherwise; TxBlocked and
+        TestModeActive like ``clear_board``. The board gets the refresh a reset or a TX switch-on does: time of day; idle:
+        score, period and penalties stay dark, after a final the final score comes back and the penalty rows stay blank."""
+        self.refuse_if_muted()
+        with self.board.lock:
+            if self.idle_hhmm() is None and self.postgame_hhmm() is None:
+                b = self.board
+                game = (not self.postgame_board() if b.phase == "final"
+                        else not (b.pregame_active and b.pregame_mode == "clock" and b.is_pristine()))
+                if game:
+                    raise BoardTimeRefused("game_on", "Es läuft ein Spiel: die Uhrzeit kommt nur ohne laufendes Spiel auf die Tafel.")
+                if self.wallclock is None or not self.idle_clock:
+                    raise BoardTimeRefused("idle_clock_off", "Die Uhrzeit auf der Tafel ist in den Einstellungen ausgeschaltet.")
+                raise BoardTimeRefused("clock_not_synced", "Die Uhrzeit ist nicht synchronisiert: sie kann nicht auf die Tafel.")
+            self.refresh_board()
+
     # ---- wanted telegrams (call under the board lock) ----------------
     def _time_frame(self, now: float | None = None) -> tuple[bytes, str, int]:
         """(telegram, kind, clock seconds shown) at ``now`` (the step's tick instant). Kinds: idle, post (postgame time
@@ -596,6 +679,10 @@ class Engine:
         marks = (b.home.timeouts_used > 0 and lit, b.guest.timeouts_used > 0 and lit)
         secs = c.display_seconds(now)
         shown = min(c.shown(secs), MAX_CLOCK_S)
+        rem = c.period_length - c.elapsed(now)
+        tenths = b.tenths_active(rem)
+        if tenths and rem <= 0:
+            shown = 0       # the period is over in the last-minute display: the end sequence shows 0:00, also counting up
         cd = b.pregame_cd
         if b.pregame_active and b.pregame_mode == "countdown" and not cd.done:
             # warm-up countdown on the main clock, with the lamp semantics of the game clock; done: the game's start
@@ -611,40 +698,48 @@ class Engine:
         if b.timeout.active:
             # XP 280: the main clock shows the timeout countdown, twice per second, lamp stays on
             return protocol.encode_timeout(math.ceil(b.timeout.remaining(now)), *marks), "timeout", shown
-        tenths = b.tenths_active(secs)
         if c.running and tenths:
-            return protocol.encode_time_tenths(secs, *marks), "tenths", shown
+            # last minute (#259), the remaining time in either direction; 0.00 while the clock still runs is only seen by
+            # the paced sender, between the expiry and the step that ends the period
+            return protocol.encode_time_last_minute(rem, *marks), "lastmin", shown
         if c.running:
             return protocol.encode_time(shown, home_timeout=marks[0], guest_timeout=marks[1]), "running", shown
-        # stop telegram: tenths of the stop moment in [9]; in the last-minute tenths layout seconds and tenth
-        return (protocol.encode_time_stopped(int(secs) if tenths else shown, int(secs * 10) % 10, False, *marks,
-                                             tenths_layout=tenths), "stopped", shown)
+        # stop telegram: tenths of the stop moment in [9]; in the last minute seconds, tenth and hundredth of it
+        if tenths:
+            return protocol.encode_time_stopped(rem, None, False, *marks, last_minute=True), "stopped", shown
+        return protocol.encode_time_stopped(shown, int(secs * 10) % 10, False, *marks), "stopped", shown
 
     @staticmethod
     def _board_rows(t) -> tuple[str, str]:
-        """The two row texts of the XD board (#203). Only the board shows a running 10 on a penalty row (a minute count
-        like a major, seconds in its last minute); the panel, the screens and the relay keep it a 10-min misconduct
-        (snapshot ``misconduct_rows``). A 10 shows its time on the row of its own lamp, so the digits and the lit lamp are
-        always on the same row; when a minor runs on that row the minor is shown and the 10 only by its lamp (minors come
-        first and are never pushed away), and the 10 is on the row again as soon as it is free. A 10 without a lamp is
-        not on the board."""
+        """The two row texts of the XD board: the minors and majors only. A 10-min misconduct is never on a penalty row
+        (#249, the owner's rule and the original plan; #203 showed a running 10 on a free row, taken back): the board
+        shows it by its "10 Min" lamp alone (``_lamps``), so the rows stay free for the time penalties."""
         rows = [penalty_display(p.remaining) for p in t.penalties]
-        for i in range(2):
-            if t.lamp(i) and not t.penalties[i].active:
-                rows[i] = penalty_display(t.misconducts[i])
         return rows[0], rows[1]
 
+    @staticmethod
+    def _lamps(t, running: bool) -> tuple[bool, bool]:
+        """The two "10 Min" lamps of one team as the board shows them now (#249): lit while its misconduct runs, blinking
+        in its last 10 s (Team.lamp_lit: lit in the first half of each second, so two XD sends per second then, 48 bytes/s,
+        5 % of the line); dark while a 2+10 waits for its minor and for 10 s after an expiry (Team.lamp_gap). The
+        operator's indicator lights lamp 1 while no misconduct runs."""
+        manual = t.ten_min_manual and not t.lamp(0) and not t.lamp(1)
+        return t.lamp_lit(0, running) or manual, t.lamp_lit(1, running)
+
     def _pen_frames(self, blank: bool = False) -> tuple[bytes, ...]:
-        """XD 280 g/h. Lamp 1: first 10-min row, or the indicator forced on while no second row is running; lamp 2: second row.
-        ``blank``: the postgame board (no penalties after the game)."""
+        """XD 280 g/h: the minor and major rows and the two 10-min lamps (``_lamps``). ``blank``: the postgame board (no
+        penalties after the game) and the idle clock (no game)."""
         out = []
         if self.disco or blank or self.score_dark():   # no penalties on the board in Eisdisco mode, after the game or in multi-field mode, whatever it holds
             return tuple(protocol.encode_penalties(n, "", "") for n in ("home", "guest"))
+        running = self.board.clock.running
         for name, t in (("home", self.board.home), ("guest", self.board.guest)):
-            out.append(protocol.encode_penalties(name, *self._board_rows(t), t.lamp(0) or (t.ten_min_manual and not t.lamp(1)), t.lamp(1)))
+            out.append(protocol.encode_penalties(name, *self._board_rows(t), *self._lamps(t, running)))
         return tuple(out)
 
-    def _time_step(self, frame: bytes, kind: str, shown: int, period_end: bool) -> None:
+    def _time_step(self, frame: bytes, kind: str, shown: int, period_end: bool, arm_in: float | None = None) -> None:
+        if kind != "lastmin" and arm_in is None:
+            self._lastmin_stop()    # first: no paced telegram is built once the step has moved on
         end_horn, self._end_horn = self._end_horn, False
         if end_horn or period_end:
             # captured at a period end: "e", stop telegram, stop telegram with dark digits; an intermission follows
@@ -654,12 +749,95 @@ class Engine:
             # sequence (timeout lamps are not in it), so it is held back instead of being claimed as sent
             self._last["time"], self._time_kind = seq[-1], "stopped"
             self._held_frame = frame if kind == "stopped" else None
+        if kind == "lastmin":
+            self._held_frame = None
+            self._lastmin_ensure()  # the paced chain sends; the step's own frame is only the decision
+            return
+        if arm_in is not None:
+            self._lastmin_ensure(arm_in)   # the first paced telegram right at the start of the last minute (59:99)
+            if self._time_kind == "running":
+                return                     # no 19:00 / 1:00 for a moment: the clock goes straight to 59:99
         if frame == self._last.get("time") or frame == self._held_frame:
             return
         self._held_frame = None
         repeat = 2 if kind in ("timeout", "idle", "post") or (kind == self._time_kind and kind in ("running", "break", "pregame")) else 1
         self._submit("xp", [frame] * repeat, 0.04)
         self._last["time"], self._time_kind = frame, kind
+
+    # ---- last minute of a countdown (#259) -------------------------------
+    def _lastmin_interval(self) -> float:
+        return min(self.LAST_MINUTE_MAX_S, max(self.LAST_MINUTE_MIN_S, self.last_minute_interval_s))
+
+    def _lastmin_next(self) -> float:
+        """Earliest instant of the next paced telegram: one interval after the start of the previous paced one and
+        after the end of any other time telegram (the hard floor of the time telegrams on the XP line)."""
+        return max(self._lastmin_at, self._time_sent_end) + self._lastmin_interval()
+
+    def _lastmin_arm_in(self, now: float) -> float | None:
+        """Seconds until a running clock enters its last-minute display, when that is before the next step (call under
+        the board lock), else None."""
+        b = self.board
+        rem = b.remaining(now)
+        if b.clock.running and b.tenths_last_minute and protocol.LAST_MINUTE_S <= rem < protocol.LAST_MINUTE_S + 0.1:
+            return rem - protocol.LAST_MINUTE_S + 0.001     # just past the boundary: the board reads 59:99
+        return None
+
+    def _lastmin_ensure(self, min_delay: float = 0.0) -> None:
+        """The step wants the last-minute clock (``min_delay``: from that far ahead): keep one paced job in the XP
+        queue."""
+        with self._lastmin_lock:
+            self._lastmin_on = True
+            if self._lastmin_job is None:
+                self._lastmin_submit_locked(min_delay)
+
+    def _lastmin_stop(self) -> None:
+        """The step left the last minute (stop, period end, another display): no paced telegram is built any more. A
+        job already on the wire finishes before anything the step queues after this."""
+        with self._lastmin_lock:
+            self._lastmin_on = False
+            job, self._lastmin_job = self._lastmin_job, None
+        if job is not None:
+            self._tx["xp"].cancel(job)      # its on_done sees a job that is no longer current
+
+    def _lastmin_submit_locked(self, min_delay: float = 0.0) -> None:   # under _lastmin_lock
+        box: dict = {}
+        delay = max(min_delay, self._lastmin_next() - self._mono())
+        job = self._tx["xp"].submit([lambda: self._lastmin_frame(box)], delay_s=delay,
+                                    on_done=lambda j: self._lastmin_done(j, box))
+        self._lastmin_job = None if job["done"].is_set() else job   # a stopping queue refuses it
+
+    def _lastmin_frame(self, box: dict) -> bytes | None:
+        """The paced telegram, built on the TX thread right before it goes out: the remaining time of this instant,
+        rounded down. None (nothing is written) when the step has left the last minute, when the hard floor since the
+        previous one has not passed, when the board lock is busy, or when the board already shows this telegram."""
+        if not self._lastmin_on or self._mono() < self._lastmin_next() - 1e-6:   # 1e-6: float noise only
+            return None
+        if not self.board.lock.acquire(timeout=self.LAST_MINUTE_LOCK_S):
+            return None
+        try:
+            now = self._mono()
+            if not self._lastmin_on or self.effects.current or self.god.source is not None or not self._sending():
+                return None
+            frame, kind, _ = self._time_frame(now)
+        finally:
+            self.board.lock.release()
+        if kind != "lastmin" or frame == self._last.get("time"):
+            return None
+        box["frame"] = frame
+        self._lastmin_at, self._lastmin_writing = now, True
+        return frame
+
+    def _lastmin_done(self, job: dict, box: dict) -> None:
+        """A paced job ended (TX thread, or the step's cancel): record what went out, chain the next one."""
+        with self._lastmin_lock:
+            self._lastmin_writing = False       # also when the gate held it back (no on_sent came)
+            if job is not self._lastmin_job:
+                return
+            self._lastmin_job = None
+            if "frame" in box and job["error"] is None:
+                self._last["time"], self._time_kind = box["frame"], "lastmin"
+            if self._lastmin_on:      # a turn that built nothing never spins the TX thread
+                self._lastmin_submit_locked(0.0 if "frame" in box else self.LAST_MINUTE_RETRY_S)
 
     # ---- Gott-Modus (docs/SPEC.md 4.10) -------------------------------
     def god_refusal(self) -> godmode.GodRefused | None:
@@ -853,6 +1031,8 @@ class Engine:
                 return False
             data = self.board.export_state()
             if data == self._last_saved:
+                if self._save_mark is not None:   # nothing new to write: the stored game is still the board's
+                    self._save_mark = (self._saved_version, self._save_mark[1])
                 return False
             try:
                 extra = {}
@@ -866,12 +1046,20 @@ class Engine:
                         log.exception("autosave extras failed")
                 # saved_synced: was the clock trustworthy when saved_at was written (the Pi starts at a stale time)
                 synced = bool(self.wallclock is not None and self.wallclock.synced())
-                atomic_write_json(self.autosave_path, {**data, **extra, "saved_at": int(time.time()), "saved_synced": synced})
+                payload = {**data, **extra, "saved_at": int(time.time()), "saved_synced": synced}
+                atomic_write_json(self.autosave_path, payload)
             except Exception:  # also runs in an executor, where nobody would see it
                 log.exception("autosave failed")
                 return False
             self._last_saved = data
+            self._save_mark = (self._saved_version, self._save_id(payload))
             return True
+
+    @staticmethod
+    def _save_id(d: dict) -> str:
+        """Names a save by its content (as written to and read from game.json): any other save has another id."""
+        plain = json.loads(json.dumps(d, default=str))
+        return hashlib.sha256(json.dumps(plain, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
     def _read_saved(self) -> dict | None:
         if not self.autosave_path or not self.autosave_path.exists():
@@ -895,7 +1083,10 @@ class Engine:
         preset = self.board.find_preset(d["preset"])
         s = d["settings"]
         shown = s["period_length"] - d["clock_elapsed"] if s["count_down"] else d["clock_elapsed"]
-        out = {"saved_at": d.get("saved_at"), "preset": d["preset"], "preset_label": preset.label if preset else d["preset"],
+        # ``id``: names this save (its content), so "Verwerfen" can say which save the question showed (#233): any newer
+        # autosave or another game's save has another id
+        out = {"id": self._save_id(d), "saved_at": d.get("saved_at"), "preset": d["preset"],
+               "preset_label": preset.label if preset else d["preset"],
                "period": d["period"], "periods": s["periods"], "phase": d["phase"], "clock": fmt_clock(shown),
                "home": d["home"]["score"], "guest": d["guest"]["score"]}
         out.update({k: d[k] for k in ("home_name", "home_short", "guest_name", "guest_short") if k in d})   # newer saves
@@ -918,6 +1109,16 @@ class Engine:
             return False
         with self._save_lock:
             return self._discard_locked()
+
+    def saved_is_on_board(self) -> bool:
+        """The game on the board is the stored one, unchanged since this engine wrote or loaded that save (#233:
+        "Verwerfen" with ``live: true`` removes only the game the stored file holds, never a newer or unsaved one). Any
+        change of the game since (a goal, "Neues Spiel", another game) bumps the board version; another save has
+        another id. Call under the board lock (a file read, no save lock)."""
+        if not self.game_on_board() or self._save_mark is None:
+            return False
+        d = self._read_saved()
+        return d is not None and self._save_mark == (self.board.version, self._save_id(d))
 
     def game_on_board(self) -> bool:
         """A game is running or paused on the board (the same test as the autosave's "worth saving")."""
@@ -960,9 +1161,11 @@ class Engine:
         d = self._read_saved()
         if d is None:
             return False
+        sid = self._save_id(d)
         if not self.restore_state(d, persist=False):
             return False
         self._last_saved = self.board.export_state()
+        self._save_mark = (self.board.version, sid)
         return True
 
     def restore_state(self, d: dict, persist: bool = True) -> bool:
@@ -1003,14 +1206,22 @@ class Engine:
             god_frame = self.god.frame_at(now)      # None outside god mode; pure, never waits
             if sending and god_frame is None:
                 time_frame = self._time_frame(now)
-                idle = time_frame[1] == "idle"
+                # the last minute begins before the next step: the paced chain is armed for that instant (#259)
+                arm_in = self._lastmin_arm_in(now) if time_frame[1] == "running" else None
+                no_game = self.no_game()
                 dark = time_frame[1] in ("idle", "post") and self.idle_dark()
-                score = protocol.encode_score_blank() if self.disco or self.score_dark() else protocol.encode_score(b.home.score, b.guest.score, b.period)
-                pens = self._pen_frames(self.postgame_board(now)) if xd is not None and xd.tx_enabled else None
+                # Eisdisco, multi-field and no game (owner decision 2026-12-08: score, period and penalties dark, with or
+                # without the time of day) blank the score digits and the period
+                score = (protocol.encode_score_blank() if self.disco or self.score_dark() or no_game
+                         else protocol.encode_score(b.home.score, b.guest.score, b.period))
+                pens = self._pen_frames(self.postgame_board(now) or no_game) if xd is not None and xd.tx_enabled else None
         was_running, self._clock_running = self._clock_running, running
         if self._loop is None:
             self.autosave()   # direct callers; run() saves in an executor
         for ev in events:
+            if ev.get("reason") == "intermission_warning" and (
+                    self.board_mute or self.test_mode_on or self.line_test_on or disco or god_frame is not None):
+                continue       # "Tafel nicht ansteuern", test mode, line test, Eisdisco, Gott-Modus: no warning, not even on the devices
             self._publish(ev)  # the web UI plays it too (operator setting)
             if ev.get("type") == "horn" and sending:
                 reason = ev.get("reason")
@@ -1023,6 +1234,11 @@ class Engine:
                         self._horn(ev.get("pattern", "short"))  # "f" stream, as the T7 key
                 elif reason == "period_end":
                     self._end_horn = True                      # goes first in the period-end sequence
+                elif reason == "intermission_warning":
+                    with self._rhythm_lock:                    # like the pregame horn: one horn at a time, never over a rhythm or a held horn
+                        if self.rhythm.active or self.horn_leases.wanted() or self._hold_busy or self._horn_busy:
+                            continue
+                        self._horn("warn")                     # "f" stream, 3 s (HORN_PATTERNS)
                 elif reason == "pregame_end":
                     with self._rhythm_lock:                    # one horn at a time: a rhythm or a held horn already sounds
                         if (self.rhythm.active or self.horn_leases.wanted() or self._hold_busy
@@ -1035,10 +1251,13 @@ class Engine:
                                  on_fail=lambda _e: log.error("automatic horn did not go out and is not repeated"))
         self._rhythm_step(now)                         # checks god mode and the TX gate itself, under the board lock
         self._hold_step()                              # also in Eisdisco and during effects, as the manual horn
+        if not sending or self.effects.current or god_frame is not None or dark:
+            self._lastmin_stop()                       # only _time_step drives the last-minute chain
         if not sending:
             return
         if self.effects.current:
-            self._last.pop("score", None)  # force a score refresh once the effect ends
+            self._last.pop("score", None)  # force a score and penalty refresh once the effect ends
+            self._last.pop("pen", None)
             self._god_last.clear()         # ... and the whole god frame
             return
         if god_frame is not None:
@@ -1052,10 +1271,16 @@ class Engine:
             self._last.pop("time", None)
             self._last.pop("score", None)
             self._time_kind = self._held_frame = None
+            if self._effect_dirty:                  # the effect's last picture is still on the board: dark again
+                self._effect_dirty = False
+                self._submit("xp", protocol.encode_clear(), 0.012)
+                if xd is not None and xd.tx_enabled:
+                    self._submit("xd", list(self._pen_frames(blank=True)), 0.014)
             return
+        self._effect_dirty = False
         if disco:                                   # Eisdisco: no period-end sequence (the time of day stays)
             self._end_horn = False
-        self._time_step(*time_frame, period_end=was_running and expired and not running and not disco)
+        self._time_step(*time_frame, period_end=was_running and expired and not running and not disco, arm_in=arm_in)
         if pens is not None and pens != self._last.get("pen"):
             self._last["pen"] = pens
             self._submit("xd", list(pens), 0.014)   # h 14 ms after g, as captured

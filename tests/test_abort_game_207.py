@@ -1,7 +1,8 @@
-"""#207 "Spiel abbrechen": the running game ends at once as final_reason "aborted" (POST /api/game/abort). Operator and same
+"""#207 "Spiel abbrechen": the running game ends at once as final_reason "aborted" (Scoreboard.abort_game). Operator and same
 origin only; refused (409) when no game runs or it is over; clock stopped, score kept, no horn, no undo; the journal writes the
 period end (when a period was live) and a game.end with the reason; hockey-online gets the period end like for any end (the
-relay has no reason field and takes no game.end, docs/API.md); the Verlauf row says aborted; autosave keeps the reason."""
+relay has no reason field and takes no game.end, docs/API.md); the Verlauf row says aborted; autosave keeps the reason.
+Since #233 the route then removes the game (tests/test_abort_game_233.py): what it answers is the fresh, idle board."""
 import json
 
 import pytest
@@ -169,7 +170,7 @@ def test_relay_gets_the_period_end_like_a_normal_end_and_no_reason(tmp_path):
 
 
 # ---- the route -------------------------------------------------------------------------------------------------
-def test_route_aborts_a_running_game_and_the_state_says_so(tmp_path):
+def test_route_aborts_a_running_game_and_then_removes_it(tmp_path):
     engine, c = make(tmp_path)
     with c:
         c.post("/api/clock/start").raise_for_status()
@@ -177,9 +178,9 @@ def test_route_aborts_a_running_game_and_the_state_says_so(tmp_path):
         r = c.post("/api/game/abort")
         assert r.status_code == 200, r.text
         s = r.json()
-        assert s["phase"] == "final" and s["final_reason"] == "aborted"
-        assert s["home"]["score"] == 3 and not s["clock"]["running"]
-        assert engine.board.final_reason == "aborted"
+        assert s["phase"] == "game" and s["final_reason"] is None and s["pregame"]["active"]     # #233: a fresh game
+        assert s["home"]["score"] == 0 and not s["clock"]["running"]
+        assert engine.board.is_pristine()
 
 
 def test_route_refuses_when_no_game_runs_or_it_is_over(tmp_path):
@@ -204,17 +205,17 @@ def test_route_refuses_a_foreign_origin_and_a_viewer(tmp_path):
         assert engine2.board.phase == "game"
 
 
-def test_route_writes_the_autosave_and_history_entry(tmp_path):
+def test_route_writes_the_history_entry_into_the_aborted_games_journal(tmp_path):
     engine, c = make(tmp_path)
     with c:
         c.post("/api/clock/start").raise_for_status()
         c.post("/api/score", json={"team": "guest", "value": 1}).raise_for_status()
+        epoch = c.get("/api/journal").json()["head"]["epoch"]
         c.post("/api/game/abort").raise_for_status()
-        h = c.get("/api/history")
-        assert h.status_code == 200
-        ends = [r for r in h.json()["rows"] if r["kind"] == "end"]
+        old = [json.loads(line) for line in (tmp_path / "journal" / f"{epoch}.jsonl").read_text("utf-8").splitlines()]
+        ends = [r for r in local_rows(old, 1200) if r["kind"] == "end"]
         assert len(ends) == 1 and ends[0]["reason"] == "aborted"
-        assert c.get("/api/state").json()["final_reason"] == "aborted"
+        assert c.get("/api/state").json()["final_reason"] is None        # #233: the game is gone from the board
 
 
 def test_the_autosave_file_holds_the_aborted_game_and_restores_it(tmp_path):

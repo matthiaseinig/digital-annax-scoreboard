@@ -76,6 +76,10 @@ class _DeadlineResponse:
         return self._resp.getheader(name)
 
     def read(self, n):
+        # The body is complete: with "Connection: close" from the server, http.client closed the response and with it
+        # the socket after the last byte (#247). Touching that socket again (settimeout) would be EBADF.
+        if self._resp.isclosed():
+            return b""
         left = self._deadline - time.monotonic()
         if left <= 0:
             raise TimeoutError("total timeout")

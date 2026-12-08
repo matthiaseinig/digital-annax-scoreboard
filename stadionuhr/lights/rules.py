@@ -38,17 +38,24 @@ DEFAULT_LABELS = {"celebration": "Torjubel", "goal_left": "Tor Links", "goal_rig
                   "cue_intro": "Intro", "cue_valhalla": "Valhalla Callin", "cue_warriors_par": "Warrios Call",
                   "cue_warriors_mh": "Warriors Call", "light_center": "Mitte",
                   "bench_home": "Strafbank Heim"}
+# The show each mode expects on the Daslight PC (issue #243), per mode "game" or "disco"; an admin setting ``expected_show``.
+EXPECTED_SHOW_DEFAULTS = {"game": "20261010_erste_neu", "disco": "Eisdisco"}
+# Roles the light check of a game looks for (the Torjubel, both goal lights, the centre light, the bench light).
+GAME_CHECK_ROLES = ("celebration", "goal_left", "goal_right", "light_center", "bench_home")
+# Game modes that use the light unless the admin switched them off (settings ``presets``): the Celtics senior games.
+LIGHT_PRESETS = ("DEB_SENIOR", "BEV_BAYERNLIGA", "FRIENDLY", "FRIENDLY_SHORT")
 TIME_LIMITS = {"celebration_s": (1.0, 60.0), "goal_light_cap_s": (5.0, 300.0)}
 DEFAULT_TIMES = {"celebration_s": 8.0, "goal_light_cap_s": 60.0}
-# Owner 2026-11-27 (#110): while the automation is being tested, every game preset (DEB Standard and custom ones too)
-# starts with the automatic light off; only a preset the owner switched on explicitly (settings "presets") runs it.
+# Owner 2026-11-27 (#110) had every game preset off by default; since #243 the Celtics senior modes (LIGHT_PRESETS) use the
+# light by default, every other mode only when the admin switched it on (settings "presets"), see preset_enabled.
 
 Action = tuple[str, str]
 
 
 def default_settings() -> dict:
     return {"auto": False, "home_starts_left": True, "ot_side": "last", "home_celebration": True,
-            "home_goal_light": True, "guest_goal_light": True, "times": dict(DEFAULT_TIMES), "presets": {}}
+            "home_goal_light": True, "guest_goal_light": True, "times": dict(DEFAULT_TIMES), "presets": {},
+            "expected_show": dict(EXPECTED_SHOW_DEFAULTS)}
 
 
 def clean_times(times: dict) -> dict:
@@ -58,6 +65,32 @@ def clean_times(times: dict) -> dict:
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             out[k] = float(min(hi, max(lo, v)))
     return out
+
+
+def clean_expected_show(raw: Any) -> dict:
+    out = dict(EXPECTED_SHOW_DEFAULTS)
+    if isinstance(raw, dict):
+        for k in out:
+            v = raw.get(k)
+            if isinstance(v, str) and v.strip():
+                out[k] = v.strip()[:80]
+    return out
+
+
+def show_key(name: str) -> str:
+    """A show name as compared: case-insensitive, without a trailing "*" (Daslight marks unsaved changes) and without
+    the ".dvc" suffix, in either order."""
+    s = name.strip().rstrip("*").strip().casefold()
+    if s.endswith(".dvc"):
+        s = s[:-4].strip()
+    return s.rstrip("*").strip()
+
+
+def show_matches(loaded: str | None, expected: str | None) -> bool | None:
+    """Is the loaded show the expected one? None when it cannot be told (Daslight reports no show name, or none is expected)."""
+    if not isinstance(loaded, str) or not loaded.strip() or not isinstance(expected, str) or not expected.strip():
+        return None
+    return show_key(loaded) == show_key(expected)
 
 
 def other(side: str) -> str:
@@ -107,10 +140,13 @@ def side_view(state: dict, settings: dict) -> dict:
 
 
 def preset_enabled(settings: dict, preset: str | None) -> bool:
+    """Does a game of this preset use the light? The admin's per-mode switch (settings ``presets``) wins; without one the
+    senior game modes (Celtics: Senioren, Bayernliga, the friendlies) do and everything else (youth, Hobby, Training,
+    custom modes) does not (issue #243). The light check before "Spiel beginnen" asks the same."""
     chosen = (settings.get("presets") or {}).get(preset or "")
     if isinstance(chosen, bool):
         return chosen
-    return False
+    return (preset or "") in LIGHT_PRESETS
 
 
 def auto_block(settings: dict, state: dict) -> str | None:

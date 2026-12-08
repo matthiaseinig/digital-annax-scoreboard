@@ -35,7 +35,7 @@ The top bar is on every screen except the screensaver:
 
 * **Start** (far left or right, with a door symbol): back to the start page. It never ends or resets the game, and it is locked
   while the game clock runs.
-* The tabs **Spiel** (game), **Musik** (music), **Licht** (light), **Eisplan** (ice schedule: the full day view, one day at a time, with the day buttons), **Modus** (mode) and, as an icon only (three dots), **Mehr** (more; its name is the tooltip and the accessible label). While a game is on (also in an intermission) the
+* The tabs **Spiel** (game), **Musik** (music), **Licht** (light), **Eisplan** (ice schedule: on a wide screen the day buttons above a month calendar on the left, tap a day to show it, and that day's entries on the right, scrolling on their own; on a phone the entries only, and a tap on the date opens the calendar. The rows look like the Eisplan column of **Start**. An entry that starts something has a button that says what: **Eisdisco starten**, **Freier Lauf starten**, **Eiskunstlauf starten**, **Training starten**, **Young-Celtics-Spiel starten**, **Celtics-Spiel starten**; an entry that starts nothing has no button), **Modus** (mode) and, as an icon only (three dots), **Mehr** (more; its name is the tooltip and the accessible label). While a game is on (also in an intermission) the
   **Spiel** tab is highlighted on every page, with a small running dot, so the way back to the game is obvious.
 * On wider layouts (as in the Admin screenshots): a play or pause button for the music, the volume button, the light state, the
   **HUPE** (horn) button, the time of day, and the power button (restart or shut down).
@@ -49,8 +49,8 @@ A device that is not paired is a viewer: it sees only the live board and the clo
 ![Start page](screenshots/start.png)
 
 Where every evening begins: pick **what the board does**. Two columns of mode tiles on the left, the Eisplan as a third column on the right.
-The tiles read row by row: **BEV Standard** (seniors, Bayernliga: 3 x 20 minutes, stoppage time, 18 minutes break, one timeout of 30 s per team;
-**Varianten** opens the variants: DEB seniors with a 15 minute break and the two friendlies, **Freundschaftsspiel** 3 x 20 and **Freundschaftsspiel kurz** 3 x 15)
+The tiles read row by row: **Celtics** (seniors, DEB seniors by default: 3 x 20 minutes, stoppage time, 15 minutes break, one timeout of 30 s per team; Eisplan senior slots always start DEB Senioren;
+**Varianten** opens the variants: BEV Standard with an 18 minute break and the two friendlies, **Freundschaftsspiel** 3 x 20 and **Freundschaftsspiel kurz** 3 x 15)
 and **Nachwuchs** (youth); **Freier Lauf** (public skating) and **Eisdisco**; **Eiskunstlauf** (figure skating) and **Hobby 2x30**; **Training**
 (music only) and **Training mit Wechselhupe** (training with a shift horn); then your saved own modes and **Eigener Modus** (own mode). A game mode opens the
 [pregame](#pregame); a music mode opens its [music page](#ice-disco-and-the-ice-master-page).
@@ -60,7 +60,7 @@ A slot that suggests a mode has a **Start** button: one tap starts that mode (fo
 the board the same question appears first and nothing is replaced silently. Slots that suggest no mode (training, rentals) show without a button.
 Without an Eisplan the column says where to set it up (**Admin** > **System** > **Eisplan**). Only paired operator devices see the start page. At the top: the Shelly hall light
 button (here "Shelly nicht eingerichtet", not set up), **HUPE**, the music status with **ABSPIELEN** (play), and the volume.
-Above the tiles the start page shows only a red bar: while a game is on the board or a music mode runs it names it and its key opens that page; a saved game that is not on the board is offered as **Spiel fortsetzen** (resume) or **Verwerfen** (discard). The **Spiel** tab also leads back to the running game.
+Above the tiles the start page shows only a red bar: while a game is on the board or a music mode runs it names it and its key opens that page; a saved game that is not on the board is offered as **Spiel fortsetzen** (resume) or **Verwerfen** (discard). **Verwerfen** (#233) discards it and the board shows only the time of day (score, period and penalties dark), the question says so; a game on the board is removed with **Spiel abbrechen**. If a game went live or the save changed in the meantime (another device), nothing changes: the panel says so in its own language (for example "Inzwischen läuft ein Spiel. Bitte neu laden.") and loads the card again. A prepared pregame (warm-up countdown, a test game) stays as it is. The **Spiel** tab also leads back to the running game.
 
 **Training mit Wechselhupe** has buttons for 20, 27, 30 and 45 minutes. The button with the stopwatch next to them is for any other
 time: choose the duration (1 to 90 minutes) and how often the shift horn sounds, then **Training starten** (start practice).
@@ -96,15 +96,16 @@ the middle.
 | **Uhr stellen** (set clock) | corrects the game time |
 | **Spielmodus ändern** | opens the [Mode](#mode) page |
 | **Auszeit** (timeout, one per team) | starts the team's timeout; the button becomes **Auszeit beenden (30 s)** while it runs. The team header shows **Auszeit: 1** (timeouts left) |
-| **Torhüter** (goalie, next to Auszeit, half-height row) | opens the goalie change (**Goalie-Wechsel**: goalie on the ice, **Leeres Tor**, the team's goalies from the lineup, a number field); the button turns blue and reads **Tor leer** while the net is empty. Also available in the Verlauf |
+| **Torhüter** (goalie, next to Auszeit, half-height row) | opens the goalie change (**Goalie-Wechsel**: goalie on the ice, **Leeres Tor**, **Tor wieder belegen** (no known number), the team's goalies from the lineup, a number field); the button turns blue and reads **Tor leer** while the net is empty. Also available in the Verlauf |
 | **Strafe** (penalty, one per team) | opens the penalty dialog ([Penalties](#penalties)); the penalty lines above show **#12 2:00** and so on |
 | **Alle Strafen** (all penalties) | opens the [penalties page](#penalties) |
 | **HUPE** | the horn on the board: it sounds as long as you hold the button (a quick tap gives a short blast; after 10 s of continuous sound it pauses) |
 | **MUSIK STOPP** | silences everything and locks the music until released (the music is also muted while the clock runs) |
 | small buttons above the clock | the bulb and **Licht aus** (lights), **Spiel** and **Verlauf** (game view and history of events) |
 
-The two "10 MIN" slots below the penalties of each team are the slots for 10-minute misconducts, which do not run on the clock:
-"10 Min frei" means free. The line under the clock shows the period (**P2**) and the game phase.
+The "10 MIN" boxes beside the penalties of each team are the 10-minute misconducts, which never run in the penalty digits of the
+board, only as its "10 Min" lamp (it blinks in the last 10 s): "10 Min frei" means free. The board has two lamps per team; a third
+misconduct shows in the box beside the third row with "ohne Punkt" until a lamp is free again (10 s after one ran out). The line under the clock shows the period (**P2**) and the game phase.
 
 ## Penalties
 
@@ -114,6 +115,10 @@ The two "10 MIN" slots below the penalties of each team are the slots for 10-min
 number), choose the team, then tap the penalty: **2** (**Kleine Strafe**, minor), **2+2** (double minor), **2+10** (minor then
 misconduct), **5** (**Große Strafe**, major), **10** (**Disziplinarstrafe**, misconduct), **5+SD** (major plus game
 misconduct). The tap enters it at once. At a keyboard: digits are the player number, H or G the team, Enter gives 2 minutes.
+
+On the game page, tapping a **free** penalty line (row 1 or 2 of a team) opens the same entry for exactly that line (#262): the team is fixed and
+the **10** is off (it has no penalty clock). If the line has been taken meanwhile, the panel says so and offers **Normal einsetzen**
+(the usual seating: first free line, else waiting). Tapping a **busy** line opens its edit dialog, as below.
 
 ![Edit a running penalty](screenshots/strafe-bearbeiten.png)
 
@@ -135,9 +140,9 @@ held penalties stay. **Zurück** goes back to the game.
 
 The **Modus** tab holds the settings of **this game**, for example **Senioren (DEB)** with 3 x 20 minutes: number of periods
 (**Drittel**), minutes per period, break (**Pause (Min)**), timeouts per team and their length, and the count direction
-(**Vorwärts** forward, **Rückwärts** backward; tenths in the last minute only when counting backward). **Übernehmen** (apply)
+(**Vorwärts** forward, **Rückwärts** backward), and the last minute with tenths and hundredths (on by default: the board shows the time left from 59:99 to 0:00, also counting forward; the panel then labels the clock **Restzeit**). **Übernehmen** (apply)
 saves a change. The middle card is **Hupen** (horns): the shift horn (**Wechselhupe**, for training with a fixed interval),
-and the horn at the end of a period, a break and a timeout; below it **Drittel korrigieren** (correct the period shown on the
+and the horn at the end of a period, a break and a timeout, and **Hupe 3 Min vor Pausenende** (a 3 second horn once, 3 minutes before the break ends: on from U13 upward, off for U11 and smaller; a break of 3 minutes or less never gets it; also a switch of an **Eigener Modus**); below it **Drittel korrigieren** (correct the period shown on the
 board) and the cautious **Spiel zurücksetzen** (reset game) and **Tafel leeren** (clear the board). The right card sets the two
 **Mannschaften** (teams): name, short name, colour and crest. **Zurück zum Spiel** returns; **Modus wechseln** changes the mode.
 
@@ -197,6 +202,14 @@ automatic goal light and goal celebration on **for this game** (it is off after 
 down: the entrance buttons and the full list of the show's buttons. The setup (Daslight laptop, roles, Shelly) is in
 Admin > Licht ([below](#admin), [LIGHTS.md](LIGHTS.md)). The green "Verbunden" shows the connection (here the simulator).
 
+The rink picture (#245): while no game is on the board (idle, training, free skate, ice disco) it is neutral: grey goals and
+"Heim greift an". During a game each goal has the colour of the team that shoots at it, the same colour as the dot of that end in
+the legend below the rink, and the arrow names the home team (its short name, else its name, else "Heim"). The four lamps (**Tor
+Links**, **Mitte**, **Tor Rechts**, **Strafbank**) can be tapped: a tap switches the Touch button mapped to that role (the same
+press as in the button list; the lamp pulses until Daslight answers and glows while on; a tap switches the real Daslight button even in test mode,
+and a refusal by the server, such as the rate limit, comes as a message). A lamp without a mapped button is drawn dimmed and a tap shows what to create in Daslight. Without a Shelly the
+hall light switch says where to set it up (Admin > Licht > Shelly).
+
 ## More
 
 ![More page](screenshots/mehr.png)
@@ -220,7 +233,7 @@ game), **Übungsmodus** (practice mode: a practice game step by step, without ho
 | **API-Zugriff** | tokens for scripts, backup |
 | **Signal-Assistent** | record the keys of another controller |
 | **Eigene Befehle** | learned telegrams as buttons |
-| **Experimentell** | effects, raw data, captures |
+| **Experimentell** | effects (score and penalty digits), raw data, captures |
 | **WLAN** | Wi-Fi, fixed address |
 | **Licht** | Daslight laptop, roles, entrance buttons, Shelly |
 | **Sounds** | playlists, events, output, library, more tools |
@@ -239,6 +252,13 @@ senden** (MM:SS), **Alle Segmente an**, **Tafel leer**, **Stand senden**, **Stra
 (kurz)** (after a confirmation). **Alles stoppen** ends the repeat. The **Protokoll** (log) shows per send the time, line, hex, what the
 board should show and OK or the error (yellow). **Testmodus beenden** asks first; afterwards the device sends normally again. Polarity is
 A/B at the plug; switch the board's fuse off before replugging.
+
+The card **Tafel** draws the ANNAX board: the clock (mm:ss) at the top, below it the score (home, guest) with the period digit, left the
+home and right the guest penalty rows (2 rows of 2 digits) with their two **10** lamps. Every 7-segment digit is its own button (at least
+36 px tall, the board fits a phone in portrait). Tap a digit, then a key (**0** to **9**, **Leer**) to set it; nothing is sent until the one
+button **Tafel senden** (clock and score go to XP, the penalties to XD). The yellow dashed block **Versuch** is an experiment: any visible
+ASCII character goes unchanged into the chosen digit, to see what the board renders, and on the score line the codes **A** to **E** (the raw
+nibbles 0xA to 0xE). Digits with such a character are marked **Versuch**. The log shows the hex of all four telegrams.
 
 ### System
 
@@ -367,10 +387,14 @@ period the app asks **Unentschieden: Verlängerung oder Penaltyschießen?** (ove
 **Spiel beenden** (end game) closes the game.
 
 **Abort the game.** **Spiel abbrechen** (beside the clock key on the Spiel page, and on the red "Spiel läuft" bar on Start) asks "Spiel
-abbrechen? Das Spiel endet sofort als abgebrochen. Stand und Verlauf bleiben gespeichert." and needs a press and hold on the second key
-(**Weiterspielen** declines). The game ends at once: the clock stops, no horn, the score and the Verlauf stay, the final screen and the
-Verlauf say **Abgebrochen**, hockey-online gets the end like a normal one. The board shows the final score as after any game end. The configured game-end sound is not played. An
-aborted game cannot be reopened; then **Neues Spiel**.
+abbrechen? Das Spiel wird sofort beendet und entfernt: Die Tafel zeigt wieder die Uhrzeit, ein Fortsetzen ist nicht mehr möglich." and
+needs a press and hold on the second key (**Weiterspielen** declines). The game ends at once and is removed (#233): no horn, no game-end
+sound, hockey-online gets the end like a normal one, and the game's journal stays on the card. Then the board is back in its idle state
+(only the time of day; score, period and penalties dark), the panel shows Start without the red bar and without a "Spiel fortsetzen"
+card, and the Spiel page is the pregame of a fresh game. As with **Neues Spiel** a test or practice game ends and the link to the
+hockey-online game ends; unlike it, **Tafel nicht ansteuern** stays on when it was on (the board stays dark). If a step of the clear fails
+(a full memory card during a test game) the game is removed all the same and a yellow message says what is left to do. There is no
+undo.
 
 **Music.** Before and between periods: the **Musik** tab, pick a playlist, play. Entrance, goal and horn sounds follow the event rules.
 The music is muted while the clock runs and returns when it stops; **MUSIK STOPP** silences everything immediately. A phone can

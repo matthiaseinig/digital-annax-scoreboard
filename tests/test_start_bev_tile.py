@@ -17,12 +17,12 @@ def test_tile_title_is_celtics_in_both_languages():
         assert "start.tileDeb" not in _i18n(lang)
 
 
-def test_main_tile_uses_bayernliga_with_deb_fallback():
-    assert "const seniorMain = by.BEV_BAYERNLIGA || by.DEB_SENIOR" in START
+def test_main_tile_uses_deb_senioren_15_min_with_bayernliga_fallback():
+    assert "const seniorMain = by.DEB_SENIOR || by.BEV_BAYERNLIGA" in START
     assert "t('start.tileBev')" in START and "t('start.tileDeb')" not in START
-    assert "lineList(presetLines(start))" in START and "|| seniorMain" in START      # default_preset, else Bayernliga / DEB
+    assert "lineList(presetLines(start))" in START and "|| seniorMain" in START      # default_preset, else DEB Senioren (#253)
 
 
-def test_varianten_lists_bev_first_then_deb_and_bev_is_grouped():
+def test_varianten_lists_deb_first_then_bev_and_bev_is_grouped():
     assert re.search(r"const GROUPED = new Set\(\[[^\]]*'BEV_BAYERNLIGA'", START)
-    assert "new Set([seniorMain, by.DEB_SENIOR, ...builtIn.filter" in START
+    assert "new Set([seniorMain, by.BEV_BAYERNLIGA, ...builtIn.filter" in START

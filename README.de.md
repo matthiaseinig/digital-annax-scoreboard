@@ -68,7 +68,7 @@ und nie zwei Sender an eine Leitung hängen. Lies [docs/HARDWARE.md](docs/HARDWA
 * Strafen hängen an der Spielzeit: Eine 2:00-Strafe, die bei 0:33 eingetragen wird, endet bei 2:33. Zwei Zeilen je Mannschaft,
   2+2 in einer Zeile, eine 2+10-Kettenregel, zwei 10-Minuten-Lampen je Mannschaft, Freigabe bei Powerplay-Tor mit manueller
   Übersteuerung, Powerplay-Anzeige.
-* Zehntelsekunden in der letzten Minute, wenn die Uhr abwärts läuft. Die Tafel zeigt genau das, was die Steuergeräte zeigen würden.
+* Zehntel und Hundertstel in der letzten Minute jedes Drittels: die Restzeit von 59:99 bis 0:00, auch wenn die Uhr vorwärts zählt (Schalter pro Spiel, Standard an). Die Tafel zeigt genau das, was die Steuergeräte zeigen würden.
 * Vorspiel-Hub (Aufwärmzähler oder Uhrzeit auf der Tafel), Leerlaufuhr und ein Spiel-Autosave, der einen Stromausfall übersteht.
 
 **Musik- und Eisdisco-Modi**

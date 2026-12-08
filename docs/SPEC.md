@@ -17,7 +17,7 @@ Ground rules:
    write). After an app update restart (`resume.py`, docs/UPDATING.md) the Pi transmits again like after a
    normal start, whatever the marker saved. The runtime switch "An die Tafel senden" (Admin, System) still turns sending
    off until the next start. Only connect the Pi to the board with the original controller unplugged.
-3. Effects stay close to the original telegram rate (at most 4 per second, auto-stop after 60 s).
+3. Effects stay close to the original telegram rate (at most 4 per second, auto-stop after 60 s). They use the score digits and the XD 280 penalty digits and 10-min lamps; unchanged telegrams are not repeated, and the score and the penalties are sent again when an effect ends or is stopped.
 
 ## 2. Installation
 
@@ -166,6 +166,10 @@ Intermission 15 min unless stated. All values can be changed in the UI.
 * A penalty typed into a free slot (also a typed time of 5 or 10 minutes) goes back into that slot when it is free at its
   game time; if another penalty has taken the slot after a clock set, the typed one goes to a free slot, else to the head
   of the queue (like an "undo release"), and is never written over the penalty in the slot nor dropped.
+* A penalty aimed at a free row (`slot` 0 or 1 of `add_penalty`, `POST /api/penalty/add`, #262: a tap on a free penalty line) goes
+  exactly there; a taken row is refused (409, nothing changes) and a 10 has no clock row (400). It is recorded with a "free
+  slot" guard: if another penalty has taken that row after a clock set, the replayed entry takes the default seating (first free
+  row, else the tail of the queue), unlike a typed time (a hand fill), which goes to the head of the queue.
 * "Undo release" never overwrites a penalty that filled the slot meanwhile (unlike before #71): the released penalty
   goes to a free row, else the one in its row moves to the head of the queue.
 * Implementation: the board keeps a checkpoint of the penalties at the start of the period and the list of the
@@ -195,7 +199,7 @@ Intermission 15 min unless stated. All values can be changed in the UI.
   in period 2); a save keeps both, an older save works them out from the time left.
 * Two running penalties per team, more wait in a queue and move up when a slot frees.
 * A power-play goal ends the shortest running minor of the team that conceded.
-* 10-min misconduct runs on game time and lights the "10 Min" indicator.
+* 10-min misconduct runs on game time and lights the "10 Min" indicator; it is never on a penalty row (#249).
 * 10-min rules as in hockey-online (`penalty-model.ts` `takesSlot`, `disciplinary.ts` `disciplinaryStart`, `servesBefore`,
   `sameCall`; #203): a 10 never takes a penalty slot and always counts in the state. A **call** is every penalty of one
   player of one team entered in the same game second of the same period (a penalty carried from period 1 at 19:59 and
@@ -217,27 +221,49 @@ Intermission 15 min unless stated. All values can be changed in the UI.
   counts from the load on). The panel requires a player number for every kind with a 10 (2+10, 10): a misconduct
   without a number is not valid on the scoresheet.
 * Where a 10 sits (#203, `Team.arrange`, run after every change: add, tick, release, undo, edit, clear, number edit, 10 min
-  off, load; a pure function of the penalties, so a replay agrees): the two 10-min lamps are beside the two penalty rows
-  (lamp i beside row i). A 10 is never hidden behind another player's 2 while a row is free. In this order:
+  off, load, the end of a lamp's dark gap; a function of the penalties and the lamps they hold, so a replay agrees): the
+  two 10-min lamps are beside the two penalty rows (lamp i beside row i). In this order:
   (a) a running 10 of a player with a minor on row r takes lamp r (one per row, that player's 10 that began first);
   (b) the other lamps go to the running 10s by the game time they began (never their time left, so a time edit changes
-  nothing). A running 10 without a minor of its own takes a lamp whose row has no minor first (its time shows there on
-  the board), then one whose row a waiting 10 of that row's player does not need, then the lowest free lamp;
-  (c) a lamp still free goes to a waiting 10: the one beside its player's minor first, else by entry (a row without a
-  minor first, then the lowest). So a waiting 10 takes the lamp beside its player's minor only if no running 10 needs
-  it, and no running 10 is without a lamp while a lamp holds a waiting one. A 10 without a lamp counts in the reserve
-  list (a `queued_penalties` entry with `misconduct: true`, `waiting` false for a running one, its running time, tag
-  "10 Min"; it is edited and deleted by `pid` like a minor; running ones first in the order they began, waiting ones
-  behind them) and takes a lamp when one frees (expiry, hand release, edit to 0, undo, 10 min off: it clears both lamps,
-  then the 10s of the reserve take them). A goal releases only minors. The relay journal does not list 10s in the reserve
-  as penalty rows, and the screens count only waiting minors as "wartend".
-* Board rows (only the XD board, `Engine._board_rows`): a 10 on a running lamp also shows its time on the penalty row of
-  its own lamp, as a minute count like a major ("10", "9", ... and seconds in its last minute: the row has two digits), so
-  the digits and the lit lamp are always on the same row. When a minor runs on that row, the minor is shown and the 10 only
-  by its lamp; minors are never pushed into the reserve, and the 10 is on its row again as soon as it is free. A 10
-  without a lamp is not on the board. The lamp stays lit while the 10 runs. The panel, the screens and the relay keep
-  the 10 a misconduct (`misconduct_rows`, the reserve entry), never a row of the snapshot's `penalties`, and it is never a
-  strength penalty.
+  nothing). A running 10 that holds a lamp keeps it (#249: holders are sticky; a lamp never jumps from one running 10 to
+  another, so a third 10 takes exactly the lamp that freed). Only (a) takes a lamp from its holder; the displaced holder
+  takes the other lamp if it is free (not in its gap, held by no running 10), else it counts in the reserve list. A
+  running 10 without a lamp takes a lamp whose row has no minor first, then one whose row a waiting 10 of that row's
+  player does not need, then the lowest free lamp;
+  (c) a 2+10 (a waiting 10 of the player whose minor is on row r) takes lamp r when it is free; when a running 10 not
+  beside row r holds it, that holder moves to the other lamp, only if that one is still free after (b). A lamp still
+  free then goes to a waiting 10 by entry (a row without a minor first, then the lowest). So a waiting 10 never pushes
+  a running one into the reserve list, and no running 10 is without a lamp while a lamp holds a waiting one. When both
+  lamps expire together, both stay dark for their gap, so a new 10 entered then waits up to 10 s for a lamp (decided
+  on PR #265: the gap rule stays as is). A 10 without a lamp counts in the reserve
+  list (a `queued_penalties` entry with `misconduct: true`, `waiting` false for a running one, its running time; it is
+  edited and deleted by `pid` like a minor; running ones first in the order they began, waiting ones behind them) and
+  takes a lamp when one frees (hand release, edit to 0, undo, 10 min off: it clears both lamps, then the 10s of the
+  reserve take them; after an expiry only when the lamp's dark gap is over, below). A goal releases only minors. The
+  relay journal does not list 10s in the reserve as penalty rows, and the screens count only waiting minors as "wartend".
+* **The board shows a 10 by its lamp only (#249, owner rule 2026-12-08, the original plan; #203 had shown a running 10 on
+  a free penalty row, taken back).** `Engine._board_rows` sends the minors and majors only, so the rows stay free for
+  them. A 2+10: the 2 runs in its row, the 10 waits with its lamp dark; when the 2 ends the 10 begins, its lamp lights
+  and the row is free.
+* **Blink (#249):** in the last 10 s of a running 10 its lamp blinks: lit in the first half of every second the 10
+  shows, dark in the second half (`Team.lamp_lit`). The 10's time has the clock's sub-second phase, so the lamp lights in
+  the same engine step as the clock's next second (that XD telegram goes out anyway when a row changes) and goes dark
+  half a second later: two XD sends per second (2 x 12 bytes, 48 bytes/s, 5 % of the 9600 baud line) only during the
+  blink; the XD line still sends only on a change. A stopped clock stops the 10, so the lamp then stays lit (a dark lamp
+  would read as an expired one). The operator's "10 Min" switch still lights lamp 1 steadily while no 10 runs.
+* **Third 10 of a team (#249):** allowed; the board has two lamps per side, so it counts in the reserve list from its own
+  start (it runs at once unless its call still has time penalties to serve, as every 10). When a lamp's 10 **expires**
+  (not a hand release), that lamp stays dark for 10 s of game time (`Team.lamp_gap`, saved in game.json as `lamp_gap`;
+  an older save has none and loads as before); no 10 takes it in that time. At the end of the gap the first 10 of the
+  reserve list, if it still runs, takes that lamp and keeps it until it ends, with the same blink. A third 10 that
+  expires while it waits for a lamp simply ends. A time typed by hand onto a free lamp ends its gap; the 10 Min switch
+  off clears the gaps with the lamps. The gap runs on game time, so a clock set, a replay and a restart agree.
+* The panel, the screens and the relay keep the 10 a misconduct (`misconduct_rows` per lamp with `lamp`, `lit` = the
+  lamp as the board shows it now, `blink`, `gap`; the reserve entry), never a row of the snapshot's `penalties`, and it
+  is never a strength penalty. On the Spiel and Strafen pages the 10-min boxes stay beside the penalty rows: lamp 1
+  beside row 1, lamp 2 beside row 2, and a third box beside the reserve row with the first 10 of the reserve list
+  ("ohne Punkt" while it counts without a lamp, "wartet" while its 2 runs, "+n" when more 10s are in the list).
+  The reserve row itself shows only waiting minors and majors.
 * 5+SD (match penalty or game misconduct, "Spieldauer"): the board runs the 5 minutes in a penalty row; "SD" is a
   mark on the panel device only. There is no separate 20-minute game-misconduct kind and no 10-min lamp for it.
 * Manual control per penalty slot, for cases the automatic rule gets wrong (for example coincidental
@@ -270,8 +296,18 @@ Intermission 15 min unless stated. All values can be changed in the UI.
 | Period end | Clock reaches the period length | 3 blasts |
 | Intermission end | Intermission countdown reaches 0 | 3 blasts |
 | Timeout end | Timeout countdown reaches 0 | 1 blast |
+| Intermission warning | 3 minutes (`intermission_warning_s`, 0 = off) before an intermission ends | one 3 s blast |
 | Manual | Horn button (HUPE), held | As long as it is held (at least 0.3 s, at most 10 s, then 2 s of silence) |
 | Manual (API, remote) | `POST /api/horn {pattern}` | short 0.9 s, long 1.5 s, end 3 x 0.9 s |
+
+**Intermission warning (#253).** Once per intermission, one 3 s blast (the "f" stream, pattern `warn`, played on the devices too) 3 minutes
+before it ends. Preset field `intermission_warning_s`: 180 for DEB Standard, Bayernliga, U13 to U20, the Freundschaftsspiele and Hobby
+2×30; 0 (off) for U11, U9, U7, the U11 tournaments and Training. A custom mode sets it in the editor; the game switch is Modus > Hupen
+(`POST /api/horns {intermission_warning}`). It does not sound in multi-field mode, test mode, line test, with "Tafel nicht ansteuern",
+in Eisdisco or Gott-Modus, in a manual break inside a period, when the intermission is not longer than the warning, when it is skipped, or
+more than 10 s late (a loop stall). It never replays: the flag lives in the countdown and a restart restores only what is left. Like the
+pregame horn it waits out a held horn, a rhythm or a queued manual blast. The Celtics start tile defaults to DEB Senioren (15 min break);
+the stored `default_preset` still wins.
 
 A manual clock jump of more than 5 s never sounds a horn. On the board the automatic horns are "e" (timed by the
 board) and the manual horn is the "f" stream of the T7 key (docs/PROTOCOL.md); every horn also plays on the
@@ -309,12 +345,34 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
 * After the last period (phase "final") the operator may start an overtime (`POST /api/game/overtime`, minutes
   default from the preset: 5 for DEB senior and BEV, 0 = none stated so 5 is used unless the operator sets it)
   or a shootout (`POST /api/game/shootout`), or end the game (`POST /api/game/end`).
-* **Abort** (#207, `POST /api/game/abort`, operator, same origin): a running game (past the faceoff: a period, a break, a
-  timeout or the shootout; 409 in the pregame and when final) ends at once with `final_reason` "aborted": clock, break and
-  timeout stopped, score and history kept, no end horn, never reopened (no undo: end game has none either). Every other
-  effect is that of "Spiel beenden" (the board shows the final score, then the postgame clock). The journal writes `period.end`
-  (a live period) and `game.end` `{reason: "aborted"}`; hockey-online gets the period end (the relay has no reason field and
-  takes no `game.end`). The final screen, the Start bar and the Verlauf say "Abgebrochen".
+* **Abort** (#207, #233, `POST /api/game/abort`, operator, same origin): a running game (past the faceoff: a period, a break,
+  a timeout or the shootout; 409 in the pregame and when final) ends at once with `final_reason` "aborted" (clock, break and
+  timeout stopped, no end horn, no game-end sound) and is then removed completely. The abort comes first, so what a game end
+  reports is kept: the journal writes `period.end` (a live period) and `game.end` `{reason: "aborted"}` into the aborted game's
+  epoch (its history stays on the card), and hockey-online gets the period end (the relay has no reason field and takes no
+  `game.end`; the entry is in the outbox before the clear). Then the clear of "Neues Spiel" (`POST /api/reset`): a fresh game
+  in its pregame, the board in its idle state (only the time of day, 4.8), a new journal epoch, a running test or practice
+  game ends, the link to the hockey-online game ends (as with "Neues Spiel"); the stored game is discarded
+  (`game.discarded.json`), so no "Spiel fortsetzen" is offered. Unlike "Neues Spiel" the abort keeps "Tafel nicht
+  ansteuern" (board mute) as it was: a muted board stays dark. Abort and board reset happen under one hold of the board
+  lock, so no engine step, state broadcast or relay sample sees the aborted final (no final frames go out). Once the abort
+  is taken the clear always finishes; a step that fails (a test game whose journal cannot end on a full card) is logged and
+  named in `warnings` of the 200 answer, which the panel shows. The panel goes to Start, which shows no game bar. Nothing can
+  be reopened. **"Verwerfen"** of the stored game (`DELETE /api/game/saved`, owner decision 2026-12-08: "Spielstand und
+  Strafen gelöscht, nur noch die Uhrzeit"): the request states what the question showed, the save's `id` and `live` (the
+  game on the board). The start page offers the stored game only while no game is on the board (a live game is removed
+  with "Spiel abbrechen"), so its question always says `live: false`: the file is discarded and the board gets its idle
+  telegrams again (only the time of day; score, period and penalties dark), so nothing of the discarded game stays on it
+  (after a restart the board may still show it). The board is never reset there: no new journal epoch, a test or
+  practice game and its link stay; a fresh game begun but not started goes back into the pregame as "Zurück ins
+  Pregame" does; the pregame itself (its mode, a prepared warm-up countdown, hockey-online offers) is not touched.
+  `live: true` removes the game on the board like the abort, only when it is the stored game itself, unchanged since
+  that autosave (an old id never removes a newer or unsaved game). Checked under the board lock in the same hold as the
+  change, and abort, discard and "Spiel fortsetzen" run one at a time: a game that went live since (another device
+  resumed or started one, also before its first autosave), a stored game that changed, a game on the board that is not
+  the stored one, or a game another removal already took is answered with 409 `changed` and a `reason` (`live`, `gone`,
+  `saved`, `unsaved`) and nothing changes; the panel shows its own text for the reason and loads the card again.
+  Concurrent removals clear once (one `game.end`, one new epoch).
 * Overtime is one more period (period digit +1, max 9) with its own length, clock stopped. With sudden death a goal
   ends the game at once (clock stops, phase "final", end horn). Expiry ends it like a period end.
 * Shootout (phase "shootout"): attempts per team (`/api/shootout/attempt`, `/undo`), `/api/shootout/finish` gives the
@@ -400,11 +458,18 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
     the module; stadionuhr/hdkey.py), `referer=deb-online.live`; `hockeyonline` uses
     hockey-online's keyless `/api/hd/v1` routes (base URL configurable) and is the fallback when the key is empty or
     hockeydata answers 401/403 or a key error. Hosts are allowlisted, redirects are not followed, requests time out
-    after 10 s, bodies are capped (4 MB data, 200 KB logo); a body shorter than its Content-Length is an error and never cached, and a cached logo that is not a complete PNG (no IEND at the end) is deleted and fetched again. A 429, a 5xx or a timeout stops and blocks further requests
-    until Retry-After (default 60 s; an HTTP date without a zone is UTC). A server that accepts and never answers, or
+    after 10 s, bodies are capped (4 MB data, 200 KB logo); a body shorter than its Content-Length is an error and never cached, and a cached logo that is not a complete PNG (no IEND at the end) is deleted and fetched again. A 429, a 5xx with Retry-After or a timeout stops and blocks
+    further requests until Retry-After (default 60 s; an HTTP date without a zone is UTC). A 5xx without Retry-After
+    fails only that request: the league falls back to its Schedule and other leagues are not blocked. 401/403 counts as
+    a key rejection only from hockeydata; from hockey-online it is shown with its status. A server that accepts and never answers, or
     drips its headers, is a timeout: once the deadline has passed, whatever error the cut connection causes counts as
     one. A caller that waits for the same league or logo in flight gets the first caller's error, and a refresh that
     joins an open in flight still forgets that league's "no logo" answers. One log line per league load, counts only.
+  * Errors in the panel are German and name the service (hockeydata or hockey-online): no internet (no DNS, no
+    route, connection refused; cached leagues stay usable), timeout (with the 10 s limit), certificate (a hint to the
+    device clock), interrupted connection, and the HTTP status (429 busy, 5xx server error, other codes as such). The
+    text or number of an OS error never reaches the panel. A complete answer with `Connection: close` is read to its
+    end without touching the socket that http.client already closed (#247: "[Errno 9] Bad file descriptor").
   * Cost: 1 request per league the first time it is opened (2 at most with the Schedule fallback), none afterwards until
     "Liste aktualisieren", plus 1 request per team logo the first time it is shown or picked.
 
@@ -419,10 +484,15 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
 * While idle the main clock telegram carries HH:MM (24 h, Europe/Berlin, zero padded) in the mm:ss digits, status 1
   (running layout, red "stopped" lamp off): `a1945?=????001` ETX = 19:45. It is sent at the minute change, aligned to
   the wall clock (the engine step runs every 50 ms), twice 40 ms apart: **2 telegrams per minute**, nothing in
-  between (a running clock sends 2 per second). The score digits show **0:0** (design decision, replacing the
-  blank score of 2026-11-22): the normal score telegram (`b??0?0?1??`) goes out while the time of day shows and is not sent
-  again when idle ends; only Eisdisco (4.9) keeps the blank score `b????????? `. Penalties are cleared
-  (nothing to send, the XD frames stay blank); no horn.
+  between (a running clock sends 2 per second). **Only the time of day shows** (owner decision 2026-12-08, reversing the 0:0
+  of commit d4e7f2e, which had replaced the blank score of 2026-11-22): while idle the score digits and the period are dark
+  (the blank score telegram `b????????? `, the one of Eisdisco and of multi-field mode) and the XD penalty rows are blank; no
+  horn. That holds after power-on, after "Neues Spiel" and after "Spiel abbrechen", and also when no time of day can show
+  (the setting below off, or the system clock not synchronised): then the clock digits read 0:00 as before and the score
+  stays dark (`Engine.no_game`: Eisdisco, or a pristine game in the pregame mode "Uhrzeit"). The score lights up (`b??0?0?1??`) as
+  soon as idle ends: "Spiel beginnen", the first clock start, the pregame mode "Countdown" (the warm-up shows the live
+  score as before) or any game entry. Gott-Modus, the test mode, an effect or a line test give the board back to the
+  next engine step, which sends the dark idle score again.
 * "Tafel leeren" (clear board) while idle keeps the board dark: no minute update relights it until the game state
   changes (`Scoreboard.version`) or the board is refreshed (reset, mode select, TX on); the state carries `dark`.
 * Top bar (issue #52): the horn (HUPE, the same size as the other bar buttons: 70 px, 55 px on a small screen, also in the final phase), the hall light and the volume button (speaker and percent, a
@@ -430,10 +500,10 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   On the start page (no game) the panel shows the music strip (now playing, Play/Pause); while a music mode runs, the start page offers "Zurück zu <Modus>";
   the engine accepts a manual horn while the game is pristine.
 * Setting "Uhrzeit anzeigen, wenn kein Spiel läuft" (Admin, `idle_clock` in config.json, default on, `POST /api/config`).
-  Off: the board shows 0:00 stopped as before.
+  Off: the clock digits show 0:00 stopped as before; score, period and penalties stay dark while no game runs (2026-12-08).
 * Time source: system time (NTP via systemd-timesyncd when online). The Pi has no RTC, so the time is shown only when
   `/run/systemd/timesync/synchronized` exists and the year is 2025 or later (checked every 30 s). Otherwise the board
-  shows 0:00 as before and the panel health card says "Uhrzeit nicht synchronisiert" (`clock_synced` in
+  shows 0:00 as before (score, period and penalties dark while no game runs) and the panel health card says "Uhrzeit nicht synchronisiert" (`clock_synced` in
   `/api/system/health`; null when the host has no time source, i.e. no `/run/systemd/timesync` folder, and the warning
   shows only while the setting is on). The state carries `idle_clock: {active, time, synced, dark}`.
 * The HH:MM layout is not captured from an original controller (status 1 and the colon position are those of the
@@ -459,7 +529,7 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
 ### 4.9 Eisdisco (mode)
 
 * **Eisdisco** is a mode like a game mode, chosen with its own tile on the start page ("Modus"). While it is active the
-  board shows the time of day exactly as the idle clock does (4.8: HH:MM in the clock digits, blank score as only Eisdisco has it, no
+  board shows the time of day exactly as the idle clock does (4.8: HH:MM in the clock digits, blank score, no
   penalties, no game clock, no horn on its own) **whatever the game holds**: `Engine.disco` replaces the pristine-game
   test and the `idle_clock` setting, so it also works with that setting off. It needs the same synchronised system
   clock; without one the board shows 0:00 and the Eisdisco page says so.
@@ -566,7 +636,9 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   with at least one visible one (not only spaces, format characters or blank fillers such as U+3164, U+2800), file at most 64 KB; saving an existing name replaces it).
 * **Animations** (generated in code): running 8 along the reading order, wave (each digit counts up, phase offset by
   position), countdown (all digits 9 to 0), slot machine (random flicker, the digits settle on 8 one after another, holds
-  all 8; seeded, so always the same), blinking all 8 (with lamps), chase (three 8s around the "HEIM ANNAX GAST" label).
+  all 8; seeded, so always the same), blinking all 8 (with lamps), chase (three 8s around the "HEIM ANNAX GAST" label),
+  penalty blink (penalty rows and the four 10-min lamps), ping-pong (home side, guest side), fill rows (penalty rows in to the
+  clock, then all with lamps), lamp chase (one lamp runs around, the digits beside it lit).
   Reading order: clock, penalty row 1 home and guest, row 2 home, score home, period, score guest, row 2 guest.
 * **API** (admin): `GET /api/god` (state, positions, templates, animations), `GET /api/god/templates/{id}`,
   `POST /api/god/templates {name, digits, lamps}`, `DELETE /api/god/templates/{id}` (built-in: 409), `GET /api/god/animations/{id}`
@@ -581,10 +653,11 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   (`POST /api/pregame/begin`, the clock is not started) and by anything that leaves period 1 of phase "game" (period
   change, intermission, end of period or game). It is never inferred from the board shape. The state carries
   `pregame: {active, mode, minutes, countdown: {state, remaining, length, display}}`.
-* Mode **"Uhrzeit"** (`clock`, the default of every new game): the idle clock of 4.8, i.e. HH:MM on the clock digits and
-  the score digits **0:0**, as long
+* Mode **"Uhrzeit"** (`clock`, the default of every new game): the idle clock of 4.8, i.e. HH:MM on the clock digits with
+  score, period and penalties dark (2026-12-08), as long
   as the game is pristine. With the setting off or no synchronised clock the board shows the game's starting time and
-  0:0 as before; a warm-up penalty or score before the faceoff also shows the game board (the flag stays).
+  dark score digits (2026-12-08: dark whenever no game runs, `Engine.no_game`); a warm-up penalty or score before the
+  faceoff also shows the game board (the flag stays).
 * Mode **"Countdown"** (`countdown`): a warm-up countdown of 1 to 60 minutes (default 20) with Start, Pause, Reset
   (`POST /api/pregame {mode?, minutes?}`, `/api/pregame/start`, `/pause`, `/reset`). It runs on the main clock digits
   in the ordinary time telegrams: running twice per new second (lamp off), standing as a stop telegram (red lamp on,
@@ -604,12 +677,18 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   usual after "Spiel beginnen" or the first clock start.
 * **"Spiel beginnen"** (`POST /api/pregame/begin`) only ends the pregame: it never starts the game clock, the operator
   starts it manually as usual.
-* **Postgame** = phase "final" (clock expiry of the last period, "Spiel beenden" `POST /api/game/end`, "Spiel abbrechen" `POST /api/game/abort`, a sudden-death
+* **Postgame** = phase "final" (clock expiry of the last period, "Spiel beenden" `POST /api/game/end`, a sudden-death
   goal, the shootout). The existing final sequence runs first unchanged (a running clock's period-end sequence: `e`,
   stop, dark repeat; a manual end keeps its stopped time). The final time then stays for `postgame_clock_delay_s`
   (config, admin, 0 to 600, default 60), after which the clock digits show the time of day (2 telegrams per minute as
   the idle clock), the score telegram stays the final score and the XD penalty rows go blank.
-  `POST /api/postgame/clock` ("Uhrzeit auf der Tafel") switches at once. **A tie after a period end** (overtime or
+  `POST /api/postgame/clock` ("Uhrzeit auf der Tafel") switches at once. **After "Tafel leeren"** (#258) the clock on the
+  panel is a key while no game is in progress (the idle clock on the Spiel-Beginn page, the postgame time of day after a final; dashed
+  outline, hint "Tippen: Uhrzeit auf der Tafel"): `POST /api/board/time` puts the time of day on the board again (the refresh of a
+  reset). Idle: score, period and penalties stay dark. After a final: the final score shows again (postgame rule), the penalty
+  rows stay blank. After "Spiel abbrechen" the game is removed and the board is idle. 409 `{"code": ...}`: `game_on` during a game
+  (running, stopped, intermission, shootout, after "Spiel beginnen", final time still shown), `idle_clock_off` (setting off),
+  `clock_not_synced`, `test_mode` in the test mode; 409 with "Tafel nicht ansteuern"; operator only. **A tie after a period end** (overtime or
   shootout still to be decided, `postgame.pending`) is no automatic postgame: the game
   display and the penalty rows stay however long it stands, the delay does not run and "Uhrzeit auf der Tafel" is
   refused (409). Overtime, the shootout (its result) or "Spiel beenden" decide it; a decided game starts its delay then. Without a synchronised clock, or with the
@@ -675,7 +754,7 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
 | `state.py` | Game clock, periods, intermission, penalties, timeouts, horns |
 | `presets.py` | Game presets |
 | `engine.py` | Links state, lines and listeners, sends telegrams |
-| `effects.py` | Rate-limited display effects |
+| `effects.py` | Rate-limited display effects (score and penalty digits) |
 | `godmode.py`, `api_god.py` | Gott-Modus: free digits, templates, animations (4.10) |
 | `server.py` | HTTP API, WebSocket, pairing and emergency override routes |
 | `auth.py`, `tokens.py`, `apiguard.py` | Roles, admin PIN, pairing tokens, override rate limit, API tokens, request guard (docs/API.md) |

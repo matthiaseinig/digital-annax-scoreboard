@@ -386,7 +386,7 @@ def test_engine_state_carries_the_small_status(tmp_path):
     svc = LightService(LightSettings(tmp_path))
     svc.attach(e)
     assert e.state()["lights"] == {"configured": False, "connection": "unconfigured", "auto": False, "block": "off",
-                                   "owned": 0, "warning": None}
+                                   "owned": 0, "warning": None, "game_light": False}
     assert e.listeners == [svc.on_engine_event]
 
 

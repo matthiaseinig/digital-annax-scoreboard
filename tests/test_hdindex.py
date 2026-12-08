@@ -110,7 +110,7 @@ def test_cache_cap_is_100_leagues_least_recently_used_goes_first(tmp_path, monke
 
 
 def test_a_failed_load_serves_nothing_for_a_new_league_and_the_error_for_a_refresh():
-    net = hd_net(**{"/Standings?": Resp(502, None, b"")})
+    net = hd_net(**{"/Standings?": Resp(502, None, b""), "/Schedule?": Resp(502, None, b"")})   # both sources fail
     ix = index(net=net)
     with pytest.raises(HdError):
         ix.league(BAYERNLIGA)
@@ -164,10 +164,14 @@ def test_429_and_5xx_stop_and_retry_after_is_respected():
     clock.t += 61
     net.routes["/Standings?"] = envelope(STANDINGS)
     assert ix.league(BAYERNLIGA)["teams"] and len(net.calls) == 2
-    net.routes["/Standings?"] = Resp(503, None, b"")
+    net.routes.update({"/Standings?": Resp(503, None, b""), "/Schedule?": Resp(503, None, b"")})
+    with pytest.raises(HdError) as e:                              # a 5xx without Retry-After blocks nothing (#247)
+        ix.league(BAYERNLIGA, refresh=True)
+    assert e.value.status == 502 and ix.blocked_until < clock.t
+    net.routes["/Standings?"] = Resp(503, 30.0, b"")               # with Retry-After it is an explicit overload
     with pytest.raises(HdError) as e:
         ix.league(BAYERNLIGA, refresh=True)
-    assert e.value.status == 502 and ix.blocked_until == clock.t + hdindex.DEFAULT_RETRY_S
+    assert e.value.status == 502 and ix.blocked_until == clock.t + 30.0
 
 
 # ---- search over the cache ---------------------------------------------------------------------------------------
@@ -794,6 +798,9 @@ class _FakeResp:
 
     def __init__(self, exc):
         self.exc = exc
+
+    def isclosed(self):                       # http.client.HTTPResponse: the body is not complete yet
+        return False
 
     def read1(self, n):
         raise self.exc

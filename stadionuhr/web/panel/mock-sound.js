@@ -164,6 +164,13 @@ export function installSoundMock(ROUTES, params) {
     ['POST', /^\/api\/sound\/player\/play$/, (m, b) => {
       if (snd.locked) return lockedErr();
       prune();
+      if (b?.sound_id) {           // the Musik search: one library song, outside every playlist (issue #257)
+        const sd = sndOf(b.sound_id);
+        if (!sd) return err(404, 'not_found', 'Sound nicht gefunden.');
+        const id = 'once-' + sd.id.slice(0, 12);
+        startVoice({id, label: sd.title || sd.name, sound_id: sd.id, start_ms: 0, end_ms: null, kind: 'song'}, 'player');
+        return {ok: true, tile_id: id};
+      }
       if (b?.usb) {
         snd.player = {source: 'usb', playlist_id: null, idx: 0, usb: b.usb};
         const f = USB_FILES.find(x => x.path === b.usb.paths[0]);

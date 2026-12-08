@@ -54,7 +54,7 @@ export default {
       intermission_minutes: s0 ? s0.intermission.length / 60 : 15,
       timeouts_per_team: s0 ? s0.timeout.per_team : 1,
       timeout_seconds: s0 ? s0.timeout.length : 30,
-      tenths_last_minute: s0 ? s0.clock.tenths_last_minute : false,
+      tenths_last_minute: s0 ? s0.clock.tenths_last_minute : true,
     };
     let countDown = s0 ? s0.clock.count_down : false;
     let dirty = false;
@@ -68,11 +68,7 @@ export default {
       timeout_seconds: stepper({label: t('mode.timeoutLength'), value: vals.timeout_seconds, min: 10, max: 120, step: 10, fmt: v => v + ' s', onChange: v => { vals.timeout_seconds = v; mark(); }}),
     };
     const dirBtns = [false, true].map(v => h('button.btn.seg', {onclick: () => { countDown = v; renderDir(); mark(); }}, t(v ? 'mode.countDown' : 'mode.countUp')));
-    const renderDir = () => {
-      dirBtns.forEach((b, i) => b.classList.toggle('selected', countDown === Boolean(i)));
-      if (tenthsBlock) tenthsBlock.classList.toggle('dimmed', !countDown);
-    };
-    let tenthsBlock = null;
+    const renderDir = () => dirBtns.forEach((b, i) => b.classList.toggle('selected', countDown === Boolean(i)));
     applyBtn.addEventListener('click', async () => {
       try {
         await api('/api/settings', vals);
@@ -91,12 +87,11 @@ export default {
       period_end: switchRow(t('horn.periodEnd'), horns.period_end, v => hornPost({period_end: v})),
       intermission_end: switchRow(t('horn.intermissionEnd'), horns.intermission_end, v => hornPost({intermission_end: v})),
       timeout_end: switchRow(t('horn.timeoutEnd'), horns.timeout_end, v => hornPost({timeout_end: v})),
+      intermission_warning: switchRow(t('horn.intermissionWarning', {minutes: Math.round((horns.intermission_warning_s || 180) / 6) / 10}), horns.intermission_warning, v => hornPost({intermission_warning: v})),
     };
-    // applied with "Übernehmen" like the other game settings; dimmed (with a way to switch direction) while the clock counts up
+    // applied with "Übernehmen" like the other game settings; works in both counting directions (#259)
     const tenthsSw = switchRow(t('mode.tenths'), vals.tenths_last_minute, v => { vals.tenths_last_minute = v; mark(); });
-    tenthsBlock = h('div.tenths-block', tenthsSw.el,
-      h('div.tenths-hint', h('span.muted.small', t('mode.tenthsHint')),
-        h('button.btn', {onclick: () => { countDown = true; renderDir(); mark(); }}, t('mode.tenthsBackwards'))));
+    const tenthsBlock = h('div.tenths-block', tenthsSw.el, h('span.muted.small', t('mode.tenthsHint')));
     renderDir();
     const shiftIv = stepper({label: t('mode.shiftInterval'), value: horns.shift_interval_s || 60, min: 10, max: 600, step: 10, fmt: v => v + ' s',
       onChange: v => { clearTimeout(shiftIv.timer); shiftIv.timer = setTimeout(() => { shiftIv.timer = null; hornPost({shift_interval_s: v}); }, 500); }});
@@ -115,7 +110,8 @@ export default {
           h('div.card-actions', applyBtn)),
         h('section.card',
           h('h2', t('mode.horns')),
-          sw.shift_enabled.el, shiftIv.el, sw.period_end.el, sw.intermission_end.el, sw.timeout_end.el,
+          sw.shift_enabled.el, shiftIv.el,
+          h('div.horn-switches', sw.period_end.el, sw.intermission_end.el, sw.timeout_end.el, sw.intermission_warning.el),
           h('h2.mt', t('mode.period')),
           h('div.stepper', h('span.stepper-label', t('mode.periodFix')),
             h('div.stepper-row', h('button.btn.stepper-btn', {onclick: () => setPeriod(-1), 'aria-label': t('mode.periodMinus')}, '−'), periodOut,

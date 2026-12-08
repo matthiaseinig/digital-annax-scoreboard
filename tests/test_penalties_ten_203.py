@@ -1,5 +1,5 @@
-"""#203: a 10 sits beside its own player's row, the reserve holds waiting 10s, a third 10 waits instead of overwriting;
-the XD board (only) shows a running 10 on a penalty row, the panel and the screens keep it a misconduct."""
+"""#203: a 10 sits beside its own player's row, the reserve holds waiting 10s, a third 10 waits instead of overwriting.
+#249: the XD board shows a 10 by its lamp only, never on a penalty row; a lamp whose 10 expired is dark for 10 s."""
 import json
 
 import pytest
@@ -89,12 +89,14 @@ def test_a_lamp_that_frees_goes_to_the_first_running_10_with_the_time_it_has_lef
         b.add_penalty("home", 10, n)
     b.edit_misconduct("home", 0, adjust=-590)       # 10 s left on lamp 1
     t = run(b, t, 11)
-    assert [l[0] for l in lamps(b)] == [2, 3]       # the one that began first has the lowest lamp
+    assert [l[0] for l in lamps(b)] == [None, 2]    # #249: lamp 1 is dark for 10 s after the expiry
+    t = run(b, t, 10)
+    assert [l[0] for l in lamps(b)] == [3, 2]       # then the one that began first of the reserve takes it
     assert queue(b) == [(4, True)]
-    r = b.snapshot()["home"]["misconduct_rows"][1]
-    assert r["remaining"] == pytest.approx(589, abs=1.0)    # it counted in the reserve
-    b.clear_misconduct("home", 0)                           # deleting the running 10 of lamp 1 also moves one up
-    assert [l[0] for l in lamps(b)] == [3, 4] and queue(b) == []
+    r = b.snapshot()["home"]["misconduct_rows"][0]
+    assert r["remaining"] == pytest.approx(579, abs=1.0)    # it counted in the reserve
+    b.clear_misconduct("home", 0)                           # deleting a running 10 by hand: no gap, one moves up at once
+    assert [l[0] for l in lamps(b)] == [4, 2] and queue(b) == []
 
 
 def test_a_waiting_10_gives_the_lamp_beside_its_own_2_to_a_running_10_without_a_lamp():
@@ -196,41 +198,41 @@ def test_the_reserve_can_hold_a_10_alone_and_it_can_be_edited_and_cleared_by_pid
 
 # ---- the board rows (XD) ----------------------------------------------------------------------------------------------
 
-def test_board_shows_the_10_on_the_row_of_its_player_when_the_minor_is_over():
+def test_board_2_plus_10_the_row_is_free_once_the_10_begins():
     b = Scoreboard()
     t = started(b)
     b.add_penalty("home", 2, 9, misconduct=True)
     assert board_rows(b) == ("2", "")               # the 10 waits: lamp dark, no row
     t = run(b, t, 121)
     assert lamps(b)[0][2] is True
-    assert board_rows(b) == ("10", "")              # its player's row, minutes like a major
+    assert board_rows(b) == ("", "")                # #249: the 10 is its lamp alone, the row is free
     assert b.snapshot()["home"]["misconduct_rows"][0]["remaining"] > 0     # panel and screens: still a misconduct
     assert b.snapshot()["home"]["penalties"][0]["remaining"] == 0
 
 
-def test_board_10_alone_shows_on_a_free_row_and_lamp_stays_lit():
+def test_board_10_alone_is_its_lamp_only():
     b = Scoreboard()
     b.add_penalty("home", 10, 5)
-    assert board_rows(b) == ("10", "")
+    assert board_rows(b) == ("", "")
     assert b.home.ten_min
 
 
-def test_board_minor_takes_the_row_and_the_10_yields_and_returns():
+def test_board_minors_take_the_rows_and_the_10s_stay_lamps():
     b = Scoreboard()
     t = started(b)
-    b.add_penalty("home", 10, 5)                    # lamp 1, shown on row 1
-    b.add_penalty("home", 10, 6)                    # lamp 2, row 2
-    assert board_rows(b) == ("10", "10")
+    b.add_penalty("home", 10, 5)                    # lamp 1
+    b.add_penalty("home", 10, 6)                    # lamp 2
+    assert board_rows(b) == ("", "")
     b.add_penalty("home", 2, 7)                     # a minor needs a row: row 1; the 10 of lamp 1 yields, no free row
     assert slots(b) == [7, None] or slots(b)[0] == 7
     rows = board_rows(b)
-    assert rows[0] == "2" and rows[1] == "10"
+    assert rows[0] == "2" and rows[1] == ""
     assert b.home.lamp(0) and b.home.lamp(1)        # both lamps stay lit
     b.add_penalty("home", 2, 8)
     assert board_rows(b) == ("2", "2")              # both rows minors; the 10s show only by their lamps
     assert all(l[2] for l in lamps(b)) and queue(b) == []     # never pushed into the queue, no minor displaced
     b.clear_penalty("home", slot=1)
-    assert board_rows(b) == ("2", "10")             # a row free: a 10 returns to it
+    assert board_rows(b) == ("2", "")               # a row free: it stays free (#249)
     assert slots(b)[0] == 7
 
 
@@ -242,10 +244,10 @@ def test_goal_during_the_10_releases_only_a_minor():
     b.goal("home")
     assert slots(b, "guest") == [None, None]
     assert [l for l in lamps(b, "guest") if l[0] == 7][0][2] and not b.guest.strength_penalties()
-    assert board_rows(b, "guest") == ("10", "")     # the board row of the 10
+    assert board_rows(b, "guest") == ("", "")       # #249: no 10 on a row
     b.undo_release()
     assert slots(b, "guest")[0] == 4 and [l for l in lamps(b, "guest") if l[0] == 7][0][2]
-    assert board_rows(b, "guest") == ("2", "10")    # the 10 moves to the row without a minor, never behind #4's 2
+    assert board_rows(b, "guest") == ("2", "")
 
 
 def test_undo_release_of_a_goal_puts_the_chained_10_back_to_waiting():
@@ -253,8 +255,8 @@ def test_undo_release_of_a_goal_puts_the_chained_10_back_to_waiting():
     started(b)
     b.add_penalty("guest", 2, 4, misconduct=True)
     b.goal("home")
-    assert lamps(b, "guest")[0][2] is True          # counting now, on the row of the released minor
-    assert board_rows(b, "guest") == ("10", "")
+    assert lamps(b, "guest")[0][2] is True          # counting now, beside the row of the released minor
+    assert board_rows(b, "guest") == ("", "")
     b.undo_release()
     assert lamps(b, "guest")[0][1] is True and board_rows(b, "guest") == ("2", "")
 

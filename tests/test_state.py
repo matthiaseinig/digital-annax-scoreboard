@@ -362,7 +362,7 @@ def test_edit_and_clear_misconduct_row():
     assert rows(b)[0]["remaining"] == 125 and rows(b)[0]["number"] == 5
     b.clear_misconduct("guest", 0)
     r = rows(b)
-    assert r[1]["remaining"] == 0 and r[1]["number"] is None and not r[1]["lamp"] and r[0]["lamp"]   # the one left is on lamp 1 (#203: the lowest lamp)
+    assert r[0]["remaining"] == 0 and r[0]["number"] is None and not r[0]["lamp"] and r[1]["lamp"]   # the one left keeps lamp 2 (#249)
 
 
 def test_misconduct_row_clears_itself_at_zero():

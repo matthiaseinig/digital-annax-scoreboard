@@ -35,7 +35,7 @@ Die obere Leiste ist auf jedem Bildschirm außer dem Bildschirmschoner zu sehen:
 
 * **Start** (ganz links oder rechts, mit einem Türsymbol): zurück zur Startseite. Es beendet oder setzt das Spiel nie zurück und ist
   gesperrt, solange die Spieluhr läuft.
-* Die Tabs **Spiel**, **Musik**, **Licht**, **Eisplan** (die volle Tagesansicht, ein Tag nach dem anderen, mit den Tag-Buttons), **Modus** und, nur als Symbol (drei Punkte), **Mehr** (der Name ist Tooltip und zugänglicher Name). Läuft ein Spiel (auch in der Pause), ist der Tab **Spiel** auf jeder Seite hervorgehoben, mit einem kleinen
+* Die Tabs **Spiel**, **Musik**, **Licht**, **Eisplan** (auf einem breiten Bildschirm links die Tag-Buttons über einem Monatskalender, ein Tipp auf einen Tag zeigt ihn, rechts die Einträge dieses Tages, die für sich scrollen; auf dem Handy nur die Einträge, ein Tipp auf das Datum öffnet den Kalender. Die Zeilen sehen aus wie die Eisplan-Spalte auf **Start**. Ein Eintrag, der etwas startet, hat einen Button, der sagt was: **Eisdisco starten**, **Freier Lauf starten**, **Eiskunstlauf starten**, **Training starten**, **Young-Celtics-Spiel starten**, **Celtics-Spiel starten**; ein Eintrag ohne Start hat keinen Button), **Modus** und, nur als Symbol (drei Punkte), **Mehr** (der Name ist Tooltip und zugänglicher Name). Läuft ein Spiel (auch in der Pause), ist der Tab **Spiel** auf jeder Seite hervorgehoben, mit einem kleinen
   laufenden Punkt, damit der Weg zurück zum Spiel immer klar ist.
 * Bei breiteren Layouts (wie in den Admin-Screenshots): ein Play- oder Pause-Button für die Musik, der Lautstärke-Button, der
   Lichtzustand, der **HUPE**-Button, die Uhrzeit und der Ein/Aus-Button (Neu starten oder Herunterfahren).
@@ -49,8 +49,8 @@ Ein Gerät, das nicht gekoppelt ist, ist ein Zuschauer: Es sieht nur die Live-Ta
 ![Startseite](screenshots/start.png)
 
 Hier beginnt jeder Abend: wählen, **was die Tafel tut**. Links zwei Spalten mit Modus-Kacheln, rechts der Eisplan als dritte Spalte.
-Die Kacheln lesen sich zeilenweise: **BEV Standard** (Senioren, Bayernliga: 3 x 20 Minuten, Stoppzeit, 18 Minuten Pause, ein Timeout von 30 s pro Mannschaft;
-**Varianten** öffnet die Varianten: DEB Senioren mit 15 Minuten Pause und die beiden Freundschaftsspiele, **Freundschaftsspiel** 3 x 20 und **Freundschaftsspiel kurz** 3 x 15)
+Die Kacheln lesen sich zeilenweise: **Celtics** (Senioren, standardmäßig DEB Senioren: 3 x 20 Minuten, Stoppzeit, 15 Minuten Pause, ein Timeout von 30 s pro Mannschaft; Senioren-Termine im Eisplan starten immer DEB Senioren;
+**Varianten** öffnet die Varianten: BEV Standard mit 18 Minuten Pause und die beiden Freundschaftsspiele, **Freundschaftsspiel** 3 x 20 und **Freundschaftsspiel kurz** 3 x 15)
 und **Nachwuchs**; **Freier Lauf** und **Eisdisco**; **Eiskunstlauf** und **Hobby 2x30**; **Training** (nur Musik) und **Training mit Wechselhupe**;
 danach die gespeicherten eigenen Modi und **Eigener Modus**. Ein Spielmodus öffnet die [Spielvorbereitung](#spielvorbereitung); ein Musikmodus öffnet seine
 [Musikseite](#eisdisco-und-die-eismeister-seite).
@@ -60,7 +60,7 @@ Ein Termin, der einen Modus vorschlägt, hat einen Button **Start**: ein Tipp st
 Ist ein Spiel auf der Tafel, kommt dieselbe Rückfrage zuerst, nichts wird stillschweigend ersetzt. Termine ohne Modusvorschlag (Training, Vermietung) erscheinen ohne Button.
 Ohne Eisplan sagt die Spalte, wo er eingerichtet wird (**Admin** > **System** > **Eisplan**). Die Startseite sehen nur gekoppelte Bediengeräte. Oben: der Button für das Shelly-Hallenlicht (hier "Shelly nicht eingerichtet"),
 **HUPE**, der Musikstatus mit **ABSPIELEN** und die Lautstärke. Über den Kacheln steht nur die rote Leiste: Solange ein Spiel auf der Tafel ist oder ein Musik-Modus läuft, nennt sie es, und ihre Taste öffnet nur diese Seite;
-ein gespeichertes Spiel, das nicht auf der Tafel ist, wird als **Spiel fortsetzen** oder **Verwerfen** angeboten. Der Tab **Spiel** führt ebenfalls zurück zum laufenden Spiel.
+ein gespeichertes Spiel, das nicht auf der Tafel ist, wird als **Spiel fortsetzen** oder **Verwerfen** angeboten. **Verwerfen** (#233) verwirft es, und die Tafel zeigt nur noch die Uhrzeit (Spielstand, Drittel und Strafen dunkel), die Rückfrage sagt das; ein Spiel auf der Tafel wird mit **Spiel abbrechen** entfernt. Läuft inzwischen ein Spiel oder hat sich der Save geändert (ein anderes Gerät), ändert sich nichts: das Panel meldet es in seiner Sprache (etwa "Inzwischen läuft ein Spiel. Bitte neu laden.") und lädt die Karte neu. Ein vorbereitetes Pregame (Aufwärm-Countdown, ein Testspiel) bleibt, wie es ist. Der Tab **Spiel** führt ebenfalls zurück zum laufenden Spiel.
 
 **Training mit Wechselhupe** hat Buttons für 20, 27, 30 und 45 Minuten. Der Button mit der Stoppuhr daneben ist für jede andere
 Zeit: Dauer (1 bis 90 Minuten) und Abstand der Wechselhupe wählen, dann **Training starten**.
@@ -95,15 +95,17 @@ Die Seite, auf der der Zeitnehmer lebt, der Tab **Spiel**. Layout: die Heimmanns
 | **Uhr stellen** | korrigiert die Spielzeit |
 | **Spielmodus ändern** | öffnet die Seite [Modus](#modus) |
 | **Auszeit** (eine pro Mannschaft) | startet die Auszeit der Mannschaft; der Button wird zu **Auszeit beenden (30 s)**, solange sie läuft. Der Mannschaftskopf zeigt **Auszeit: 1** (verbleibende Auszeiten) |
-| **Torhüter** (neben Auszeit, Zeile in halber Höhe) | öffnet den Torhüterwechsel (**Goalie-Wechsel**: Torhüter auf dem Eis, **Leeres Tor**, die Torhüter der Aufstellung, ein Nummernfeld); der Button wird blau und zeigt **Tor leer**, solange das Tor leer ist. Auch im Verlauf erreichbar |
+| **Torhüter** (neben Auszeit, Zeile in halber Höhe) | öffnet den Torhüterwechsel (**Goalie-Wechsel**: Torhüter auf dem Eis, **Leeres Tor**, **Tor wieder belegen** (ohne bekannte Nummer), die Torhüter der Aufstellung, ein Nummernfeld); der Button wird blau und zeigt **Tor leer**, solange das Tor leer ist. Auch im Verlauf erreichbar |
 | **Strafe** (eine pro Mannschaft) | öffnet den Strafendialog ([Strafen](#strafen)); die Strafenzeilen darüber zeigen **#12 2:00** und so weiter |
 | **Alle Strafen** | öffnet die [Strafenseite](#strafen) |
 | **HUPE** | die Hupe an der Tafel: Sie ertönt, solange der Button gehalten wird (ein kurzes Tippen gibt einen kurzen Stoß; nach 10 s Dauerton pausiert sie) |
 | **MUSIK STOPP** | schaltet alles stumm und sperrt die Musik, bis sie freigegeben wird (die Musik ist außerdem stumm, solange die Uhr läuft) |
 | kleine Buttons über der Uhr | die Glühbirne und **Licht aus** (Licht), **Spiel** und **Verlauf** (Spielansicht und Verlauf der Ereignisse) |
 
-Die beiden "10 MIN"-Plätze unter den Strafen jeder Mannschaft sind die Plätze für 10-Minuten-Disziplinarstrafen, die nicht auf der Uhr
-laufen: "10 Min frei" heißt frei. Die Zeile unter der Uhr zeigt das Drittel (**P2**) und die Spielphase.
+Die "10 MIN"-Plätze neben den Strafen jeder Mannschaft sind die 10-Minuten-Disziplinarstrafen. Sie laufen auf der Tafel nie in den
+Strafzeit-Ziffern, nur als "10 Min"-Punkt (er blinkt in den letzten 10 s): "10 Min frei" heißt frei. Die Tafel hat zwei Punkte je
+Mannschaft; eine dritte Disziplinarstrafe steht im Platz neben der dritten Zeile mit "ohne Punkt", bis ein Punkt wieder frei ist
+(10 s nachdem einer abgelaufen ist). Die Zeile unter der Uhr zeigt das Drittel (**P2**) und die Spielphase.
 
 ## Strafen
 
@@ -113,6 +115,10 @@ laufen: "10 Min frei" heißt frei. Die Zeile unter der Uhr zeigt das Drittel (**
 dann die Strafe antippen: **2** (**Kleine Strafe**), **2+2** (doppelte Kleine Strafe), **2+10** (Kleine Strafe, dann Disziplinarstrafe),
 **5** (**Große Strafe**), **10** (**Disziplinarstrafe**), **5+SD** (Große Strafe plus Spieldauer-Disziplinarstrafe). Das Antippen trägt
 sie sofort ein. An einer Tastatur: Ziffern sind die Spielernummer, H oder G die Mannschaft, Enter gibt 2 Minuten.
+
+Auf der Spielseite öffnet das Antippen einer **freien** Strafenzeile (Zeile 1 oder 2 einer Mannschaft) dieselbe Eingabe für genau diese Zeile
+(#262): die Mannschaft steht fest, die **10** ist aus (sie hat keine Strafuhr). Ist die Zeile inzwischen belegt, sagt das Panel es und bietet
+**Normal einsetzen** an (die übliche Verteilung: erste freie Zeile, sonst wartend). Das Antippen einer **belegten** Zeile öffnet ihre Bearbeitung, wie unten.
 
 ![Laufende Strafe bearbeiten](screenshots/strafe-bearbeiten.png)
 
@@ -134,9 +140,9 @@ gehaltene Strafen bleiben. **Zurück** geht zum Spiel.
 
 Der Tab **Modus** enthält die Einstellungen **dieses Spiels**, zum Beispiel **Senioren (DEB)** mit 3 x 20 Minuten: Anzahl der Drittel
 (**Drittel**), Minuten pro Drittel, Pause (**Pause (Min)**), Auszeiten pro Mannschaft und ihre Länge sowie die Zählrichtung
-(**Vorwärts**, **Rückwärts**; Zehntel in der letzten Minute nur bei Rückwärtszählung). **Übernehmen** speichert eine Änderung. Die
+(**Vorwärts**, **Rückwärts**) und die letzte Minute mit Zehnteln und Hundertsteln (Standard an: die Tafel zeigt die Restzeit von 59:99 bis 0:00, auch bei Vorwärtszählung; das Panel beschriftet die Uhr dann mit **Restzeit**). **Übernehmen** speichert eine Änderung. Die
 mittlere Karte ist **Hupen**: die Wechselhupe (**Wechselhupe**, für Training mit festem Intervall) sowie die Hupe am Ende eines
-Drittels, einer Pause und einer Auszeit; darunter **Drittel korrigieren** (das auf der Tafel angezeigte Drittel korrigieren) und die
+Drittels, einer Pause und einer Auszeit sowie **Hupe 3 Min vor Pausenende** (einmal 3 Sekunden, 3 Minuten vor dem Ende der Pause: ab U13 aufwärts an, bei U11 und kleiner aus; eine Pause von 3 Minuten oder weniger bekommt sie nie; auch ein Schalter im **Eigenen Modus**); darunter **Drittel korrigieren** (das auf der Tafel angezeigte Drittel korrigieren) und die
 vorsichtigen **Spiel zurücksetzen** und **Tafel leeren**. Die rechte Karte legt die beiden **Mannschaften** fest: Name, Kurzname, Farbe
 und Wappen. **Zurück zum Spiel** kehrt zurück; **Modus wechseln** ändert den Modus.
 
@@ -195,6 +201,14 @@ Drittel** **links (Wertach)** oder **rechts (Waldstr.)** sagt dem System, welche
 Einlauf-Buttons und die vollständige Liste der Show-Buttons. Die Einrichtung (Daslight-Laptop, Rollen, Shelly) steht in Admin > Licht
 ([unten](#admin), [LIGHTS.de.md](LIGHTS.de.md)). Das grüne "Verbunden" zeigt die Verbindung (hier der Simulator).
 
+Die Eisfläche (#245): Läuft kein Spiel auf der Tafel (Leerlauf, Training, Freier Lauf, Eisdisco), ist sie neutral: graue Tore und
+"Heim greift an". In einem Spiel hat jedes Tor die Farbe der Mannschaft, die darauf schießt, dieselbe wie der Punkt dieses Endes in der
+Legende unter der Eisfläche; der Pfeil nennt die Heimmannschaft (Kürzel, sonst Name, sonst "Heim"). Die vier Lampen (**Tor Links**,
+**Mitte**, **Tor Rechts**, **Strafbank**) sind antippbar: Ein Tipp schaltet die zugeordnete Touch-Taste (derselbe Tastendruck wie in
+der Tastenliste; die Lampe pulsiert, bis Daslight antwortet, und leuchtet, solange sie an ist; ein Tipp schaltet die echte Daslight-Taste
+auch im Testmodus, und eine Ablehnung des Servers, etwa durch die Ratenbegrenzung, kommt als Meldung). Eine Lampe ohne zugeordnete Taste ist abgedunkelt und ein Tipp zeigt, was in Daslight anzulegen ist. Ohne
+Shelly sagt der Hallenlicht-Schalter, wo er eingerichtet wird (Admin > Licht > Shelly).
+
 ## Mehr
 
 ![Seite Mehr](screenshots/mehr.png)
@@ -218,7 +232,7 @@ Minuten selbst (**Sperrt in 9:58**); **Sperren** sperrt sofort. Die Kacheln:
 | **API-Zugriff** | Tokens für Skripte, Sicherung |
 | **Signal-Assistent** | die Tasten eines anderen Controllers aufzeichnen |
 | **Eigene Befehle** | gelernte Telegramme als Buttons |
-| **Experimentell** | Effekte, Rohdaten, Aufzeichnungen |
+| **Experimentell** | Effekte (Tor- und Strafzeit-Ziffern), Rohdaten, Aufzeichnungen |
 | **WLAN** | WLAN, feste Adresse |
 | **Licht** | Daslight-Laptop, Rollen, Einlauf-Buttons, Shelly |
 | **Sounds** | Playlists, Ereignisse, Ausgabe, Bibliothek, weitere Werkzeuge |
@@ -237,6 +251,14 @@ Segmente an**, **Tafel leer**, **Stand senden**, **Strafzeit-Paar**, **Hex sende
 Rückfrage). **Alles stoppen** beendet die Wiederholung. Das **Protokoll** zeigt je Sendung Zeit, Leitung, Hex, was die Tafel zeigen soll und
 OK oder den Fehler (gelb). **Testmodus beenden** fragt nach; danach sendet das Gerät wieder normal. Die Polarität ist A/B am Stecker, vor dem
 Umstecken die Sicherung der Tafel ausschalten.
+
+Die Karte **Tafel** zeichnet die ANNAX-Tafel: oben die Uhr (mm:ss), darunter der Stand (Heim, Gast) mit der Periodenziffer, links die
+Strafzeilen Heim und rechts Gast (je 2 Zeilen mit 2 Ziffern) mit ihren zwei **10**-Lampen. Jede 7-Segment-Ziffer ist ein eigener Knopf
+(mindestens 36 px hoch, die Tafel passt auf ein Handy im Hochformat). Ziffer antippen, dann eine Taste (**0** bis **9**, **Leer**): so wird
+sie gesetzt; gesendet wird erst mit dem einen Knopf **Tafel senden** (Uhr und Stand an XP, die Strafzeiten an XD). Der gelb gestrichelte
+Block **Versuch** ist ein Experiment: jedes sichtbare ASCII-Zeichen geht unverändert in die gewählte Ziffer, um zu sehen, was die Tafel
+zeigt, und beim Stand gibt es die Codes **A** bis **E** (die rohen Nibbles 0xA bis 0xE). Ziffern mit so einem Zeichen sind mit **Versuch**
+markiert. Das Protokoll zeigt das Hex aller vier Telegramme.
 
 ### System
 
@@ -366,10 +388,14 @@ unentschieden, fragt die App **Unentschieden: Verlängerung oder Penaltyschieße
 oder Penaltyschießen); **Spiel beenden** schließt das Spiel ab.
 
 **Spiel abbrechen.** **Spiel abbrechen** (neben der Uhr-Taste auf der Seite Spiel und auf der roten Leiste "Spiel läuft" auf Start) fragt
-"Spiel abbrechen? Das Spiel endet sofort als abgebrochen. Stand und Verlauf bleiben gespeichert." und braucht auf der zweiten Taste
-Drücken und Halten (**Weiterspielen** lehnt ab). Das Spiel endet sofort: die Uhr stoppt, keine Hupe, Stand und Verlauf bleiben, der
-Endstand-Bildschirm und der Verlauf zeigen **Abgebrochen**, hockey-online bekommt das Ende wie bei einem normalen. Die Tafel zeigt den
-Endstand wie nach jedem Spielende. Der eingestellte Spielende-Sound spielt nicht. Ein abgebrochenes Spiel lässt sich nicht wieder öffnen; danach **Neues Spiel**.
+"Spiel abbrechen? Das Spiel wird sofort beendet und entfernt: Die Tafel zeigt wieder die Uhrzeit, ein Fortsetzen ist nicht mehr
+möglich." und braucht auf der zweiten Taste Drücken und Halten (**Weiterspielen** lehnt ab). Das Spiel endet sofort und wird entfernt
+(#233): keine Hupe, kein Spielende-Sound, hockey-online bekommt das Ende wie bei einem normalen, und das Journal des Spiels bleibt auf
+der Karte. Danach ist die Tafel im Ruhezustand (nur die Uhrzeit; Spielstand, Drittel und Strafen dunkel), das Panel zeigt Start ohne
+rote Leiste und ohne Karte "Spiel fortsetzen", und die Seite Spiel ist das Pregame eines frischen Spiels. Wie bei **Neues Spiel** endet
+ein Test- oder Übungsspiel und die Verknüpfung mit dem hockey-online-Spiel; anders als dort bleibt **Tafel nicht ansteuern** an, wenn es
+an war (die Tafel bleibt dunkel). Schlägt ein Schritt des Leerens fehl (volle Speicherkarte während eines Testspiels), ist das Spiel
+trotzdem entfernt und eine gelbe Meldung sagt, was noch zu tun ist. Rückgängig machen geht nicht.
 
 **Musik.** Vor und zwischen den Dritteln: der Tab **Musik**, eine Playlist wählen, abspielen. Einlauf-, Tor- und Hupentöne folgen den
 Ereignisregeln. Die Musik ist stumm, solange die Uhr läuft, und kommt zurück, wenn sie stoppt; **MUSIK STOPP** schaltet sofort alles

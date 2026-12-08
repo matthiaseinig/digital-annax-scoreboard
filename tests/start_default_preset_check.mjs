@@ -91,8 +91,8 @@ async function main() {
     await post(base, '/api/config', {language: 'de'});
     const presets = await (await fetch(base + '/api/presets')).json();
     const keys = (Array.isArray(presets) ? presets : presets.presets || []).map(p => p.key);
-    const senior = keys.includes('BEV_BAYERNLIGA') ? 'BEV_BAYERNLIGA' : 'DEB_SENIOR';
-    const other = senior === 'DEB_SENIOR' ? 'FRIENDLY' : 'DEB_SENIOR';
+    const senior = keys.includes('DEB_SENIOR') ? 'DEB_SENIOR' : 'BEV_BAYERNLIGA';     // the Celtics default since #253
+    const other = senior === 'DEB_SENIOR' ? 'BEV_BAYERNLIGA' : 'DEB_SENIOR';
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) await scrollHint(browser, base, size);
 
     // not admin: the chooser has no default keys, the tile starts the Bayernliga / DEB preset
@@ -121,7 +121,7 @@ async function main() {
       await page.waitForSelector('.tile-default');
       const marked = () => page.evaluate(() => [...document.querySelectorAll('.tile-grid-dialog .tile-cell .tile-title')].map(e => [e.textContent, e.closest('.tile-cell').querySelector('.tile-default').getAttribute('aria-pressed')]).filter(x => x[1] === 'true').map(x => x[0]));
       check((await marked()).length === 1, `admin: exactly one variant is marked as the default (${(await marked()).join(', ')})`);
-      const cell = page.locator('.tile-grid-dialog .tile-cell', {hasText: other === 'DEB_SENIOR' ? 'DEB Senioren' : 'Freundschaftsspiel 3×20'}).first();
+      const cell = page.locator('.tile-grid-dialog .tile-cell', {hasText: other === 'DEB_SENIOR' ? 'DEB Senioren' : 'BEV Standard'}).first();
       await cell.locator('.tile-default').click();
       check(await until(async () => (await configOf(base)).default_preset === other), `choosing a variant saves default_preset ${other}`);
       check(await until(async () => (await cell.locator('.tile-default').getAttribute('aria-pressed')) === 'true' && (await marked()).length === 1), 'the new default is marked, the old mark is gone');

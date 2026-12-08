@@ -416,7 +416,7 @@ sagt es ("Abspielen: Musik (Unterbrechung hat keinen spielbaren Titel)"). Die Bi
 `POST /api/sound/player/play` `{"playlist_id"?}` setzt einen pausierten Titel derselben Quelle fort, tut nichts, solange einer läuft, und startet sonst
 den nächsten Titel der Playlist (409 `nothing_to_play`); eine andere `playlist_id` wechselt die Playlist. Mit `tile_id` (und `playlist_id`) startet dieser Titel der Liste
 sofort, egal was läuft oder pausiert ist, und die Liste geht danach weiter; der Titel zählt für den Durchlauf ohne Wiederholung und die Zufallsrunde als gespielt (ein Tipp auf eine Zeile; 409 `bad_tile`, wenn der Titel nicht in der Liste ist). `/next` löst den laufenden Titel ab, `/prev`
-spielt den vorigen Titel der Wiedergabe (in Reihenfolge geht es danach hinter ihm weiter), ohne vorigen den laufenden von vorn. Der Snapshot trägt
+spielt den vorigen Titel der Wiedergabe (in Reihenfolge geht es danach hinter ihm weiter), ohne vorigen den laufenden von vorn. Beide überblenden: der laufende Titel blendet aus (sein `fade_out_ms`, sonst 0,8 s), der neue in derselben Zeit ein; ein zweiter Druck mitten in der Überblendung beendet den noch ausblendenden Titel sofort und blendet den neuesten von seinem aktuellen Pegel aus, es klingen also höchstens zwei Titel. Ein Titel, der von selbst endet, wird nicht überblendet. Der Snapshot trägt
 `sound.player`: `{"source": "playlist"|"usb"|null, "playlist_id", "volume", "tile_id", "title", "playing", "paused"}`.
 
 * **Wiederholen aus:** Ein Durchgang spielt jeden Titel genau einmal. Er ist die Menge der Titel, die er noch nicht gespielt hat (kein Anker, kein

@@ -14,14 +14,14 @@ def test_every_suggested_preset_exists():
     ("Spieltermin: U11 ESVT - Buchloe Spielbeginn: 10:30", "U11", "DEB_U11_A", "ESV Türkheim", "EV Buchloe", "10:30"),
     ("Spieltermin: U13 ESVT - Kaufbeuren 2 (Spielbeginn: 12:30)", "U13", "DEB_U13", "ESV Türkheim",
      "ESV Kaufbeuren 2", "12:30"),
-    ("FS-Spieltermin: Senioren ESVT - ERZiel Echtbruck Spielbeginn: 19:30", "Senioren", "BEV_BAYERNLIGA",
+    ("FS-Spieltermin: Senioren ESVT - ERZiel Echtbruck Spielbeginn: 19:30", "Senioren", "DEB_SENIOR",
      "ESV Türkheim", "ERC Lechbruck", "19:30"),
     ("Spieltermin: U15 ESVT - Lechbruck", "U15", "DEB_U15", "ESV Türkheim", "ERC Lechbruck", None),
     ("Spieltermin: U9 EVBW - ESVT", "U9", "DEB_U9_A", "ESV Türkheim", "EV Bad Wörishofen", None),   # club is home
     ("Spieltermin: U17 ESVT - Ulm/Burgau", "U17", "DEB_U17", "ESV Türkheim", "Ulm/Burgau", None),   # joint team kept
     ("Spieltermin: U13 ESVT - Unbekannter EC", "U13", "DEB_U13", "ESV Türkheim", "Unbekannter EC", None),
     ("Vorbereitungsspiel Senioren ESVT - Lindau", "Senioren", "FRIENDLY", "ESV Türkheim", "EV Lindau", None),
-    ("Senioren PlayOff VF ESVT - Lindau", "Senioren", "BEV_BAYERNLIGA", "ESV Türkheim", "EV Lindau", None),
+    ("Senioren PlayOff VF ESVT - Lindau", "Senioren", "DEB_SENIOR", "ESV Türkheim", "EV Lindau", None),
     # team suffixes of an age class (docs/EISPLAN-ANALYSE.md): the class keeps its suffix, the preset is the base class
     ("Spieltermin: U11B ESVT - Buchloe 1b Spielbeginn: 10:15", "U11B", "DEB_U11_A", "ESV Türkheim", "EV Buchloe",
      "10:15"),
@@ -56,7 +56,8 @@ def test_cups():
     ("Publikumslauf", "public", "free"), ("Öffentlicher Lauf", "public", "free"),
     ("Schlittschuhnacht", "party", "disco"), ("Eisdisco", "party", "disco"),
     ("Ausweichtermin U13", "reserve", None),
-    ("U13 Training", "training", None), ("U11 - Training", "training", None), ("Torwarttraining", "training", None),
+    ("U13 Training", "training", "training"), ("U11 - Training", "training", "training"), ("Torwarttraining", "training", "training"),
+    ("Training Gruppe 2", "training", "training"), ("Trainingsspiel intern", "training", None), ("Trainings-Spiel", "training", None), ("TRAININGSPIEL", "training", None), ("Training spiel U13", "training", None), ("Hobbyeis Mitte", "training", None), ("Vermietung", "training", None),
     ("Eislaufschule Gruppe 3", "training", "figure"), ("Eiskunstlauf", "training", "figure"),
     ("Eiskunstlauf - Training", "training", "figure"), ("EISKUNSTLAUF Kür", "training", "figure"),
     ("Eislaufschule", "training", "figure"), ("Eistanz", "training", None), ("", "training", None),
@@ -139,3 +140,13 @@ def test_two_library_clubs_for_the_home_club_decide_deterministically():
     named = {"name": "ESV Türkheim", "abbr": "XYZ"}
     assert lib(a, b, named).home()[1] == "ESV Türkheim"                    # a name match beats an abbreviation match
     assert lib(a, b).home()[0] == frozenset({"Türkheim A", "ESV Türkheim"})
+
+
+def test_senioren_slots_are_always_deb_senioren_253():
+    assert classify("Spieltermin: Senioren ESVT - Lindau").mode == "DEB_SENIOR"
+    assert classify("Senioren PlayOff VF ESVT - Lindau").mode == "DEB_SENIOR"
+    assert classify("Vorbereitungsspiel Senioren ESVT - Lindau").mode == "FRIENDLY"      # a friendly keeps its mode
+
+
+def test_the_celtics_default_has_a_15_minute_intermission_253():
+    assert PRESETS[classify("Spieltermin: Senioren ESVT - Lindau").mode].intermission_minutes == 15

@@ -56,6 +56,9 @@ def check_invariants(b, where=""):
                  for q in t.queue if q.ten and q.active]
         res = [x for x in tens if x[4] is None]
         on = {x[4]: x for x in tens if x[4] is not None}
+        dark = [t.lamp_gap[i] > 0 for i in range(2)]     # #249: a lamp in its gap after an expiry holds no 10
+        for i in range(2):
+            assert not (dark[i] and i in on), (where, side, "a 10 on a lamp in its dark gap", i, tens)
 
         def beside(x, r):
             s_ = t.penalties[r]
@@ -71,43 +74,32 @@ def check_invariants(b, where=""):
             r = mine[0]               # the first row of the player
             # 4a: a running 10 of the player with a minor on row r: lamp r holds one of that player's running 10s
             if x[2]:
-                assert owned(r), (where, side, "4a: running 10 not beside its player's minor", r, tens)
+                assert owned(r) or dark[r], (where, side, "4a: running 10 not beside its player's minor", r, tens)
             # 4c: a waiting 10 of the player with a minor on row r is on lamp r, unless lamp r holds a 10 of that player
             # or a running 10 that needs it (it is owned, or the other lamp holds a running 10 too or a 10 beside its
-            # own player's minor)
-            elif not (r in on and beside(on[r], r)) and not (x[4] is not None and x[4] in mine):
+            # own player's minor, or is in its gap after an expiry: #249, the holder has no free lamp to move to)
+            elif not dark[r] and not (r in on and beside(on[r], r)) and not (x[4] is not None and x[4] in mine):
                 o = on.get(1 - r)
-                assert r in on and on[r][2] and (owned(r) or (o is not None and (o[2] or beside(o, 1 - r)))), (
+                assert r in on and on[r][2] and (owned(r) or dark[1 - r] or (o is not None and (o[2] or beside(o, 1 - r)))), (
                     where, side, "4c: waiting 10 kept off the lamp beside its minor", r, tens)
         # no free lamp while a 10 is in the reserve; no running 10 in the reserve while a lamp holds a waiting 10
         if res:
-            assert len(on) == 2, (where, side, "reserve 10 with a free lamp", tens)
+            assert all(i in on or dark[i] for i in range(2)), (where, side, "reserve 10 with a free lamp", tens)
         if any(x[2] for x in res):
             assert all(x[2] for x in on.values()), (where, side, "4b: running 10 without a lamp, a waiting one has one", tens)
-        # 4b: a lamp not owned by 4a shows a running 10 that began no later than every running 10 of the reserve
-        for x in res:
-            for i in range(2):
-                if x[2] and not owned(i):
-                    assert on[i][3] <= x[3], (where, side, "4b: a later 10 holds a lamp", on[i], x)
-        # rule 1: no lit 10 hidden behind another player's minor while a row is free; else the lowest free lamp
-        free_rows = [r for r in range(2) if not t.penalties[r].active and not t.lamp(r)]
-        for i, x in on.items():
-            if x[2] and t.penalties[i].active and not beside(x, i):
-                assert not free_rows, (where, side, "rule 1: 10 hidden while a row is free", i, tens)
-        if 1 in on and on[1][2] and not owned(1) and 0 not in on and not t.penalties[0].active:
-            raise AssertionError((where, side, "rule 1: not the lowest free lamp", tens))
+        # 4b: no longer "a lamp not owned by 4a shows a running 10 that began no later than every running 10 of the
+        # reserve": #249 makes a lamp holder sticky (only rule a moves it), so a 10 that began later keeps its lamp; a
+        # lamp that frees goes to the first of the reserve. tests/test_misconduct_249_property.py checks the moves.
+        # (#203 rule 1, a 10 never hidden behind another player's 2 while a row is free, was about its digits on the
+        # rows: #249 shows a 10 by its lamp alone and a running 10 keeps its lamp)
         # rule 3: one 10 of a call counts at a time
         for c in {x[1] for x in tens if x[1] is not None}:
             assert sum(1 for x in tens if x[1] == c and x[2]) <= 1, (where, side, "rule 3: two 10s of one call count", tens)
-        # the board shows a 10's digits and its lit lamp on the same row, minors are never hidden
+        # the board rows show the minors and majors only, never a 10 (#249: a 10 is its lamp alone)
         rows = Engine._board_rows(t)
         for i in range(2):
-            if t.penalties[i].active:
-                assert rows[i] == penalty_display(t.penalties[i].remaining), (where, side, "minor hidden")
-            elif t.lamp(i):
-                assert rows[i] == penalty_display(t.misconducts[i]), (where, side, "lit lamp without its digits")
-            else:
-                assert rows[i] == "", (where, side, "digits without a lit lamp")
+            want = penalty_display(t.penalties[i].remaining) if t.penalties[i].active else ""
+            assert rows[i] == want, (where, side, "a board row shows something else than its minor", rows, i)
         assert t.strength_penalties() == sum(p.active and not p.hold for p in t.penalties)
 
 
@@ -135,12 +127,12 @@ def test_f1_a_foreign_10_moves_to_the_other_lamp():
     check_invariants(b)
 
 
-def test_f2_digits_and_lit_lamp_are_on_the_same_row():
+def test_f2_the_10_is_its_lamp_alone_and_the_minor_keeps_its_row():
     b = Scoreboard()
     b.add_penalty("home", 10, 5)                     # lamp 1, row 1 free
     b.add_penalty("home", 2, 3)                      # a foreign minor takes row 1: the 10 moves to lamp 2 (rule 1)
-    assert Engine._board_rows(b.home) == ("2", "10")  # its digits beside its lit lamp, never hidden behind #3's 2
-    assert b.home.lamp(1) and not b.home.lamp(0)
+    assert Engine._board_rows(b.home) == ("2", "")   # #249: no digits of the 10 on a penalty row, only its lamp
+    assert b.home.lamp(0) and not b.home.lamp(1)     # and it keeps its lamp
     check_invariants(b)
 
 
@@ -172,7 +164,7 @@ def test_f3_an_edit_to_zero_of_a_reserve_10_by_pid_and_of_a_lamp_places_the_rest
     assert reserve(b) == [(4, True, False)]
     check_invariants(b)
     b.edit_misconduct("home", 0, remaining=0)
-    assert [l[0] for l in lamps(b)] == [2, 4] and reserve(b) == []
+    assert [l[0] for l in lamps(b)] == [4, 2] and reserve(b) == []    # #4 takes the lamp that freed (#249)
     check_invariants(b)
 
 
@@ -200,7 +192,7 @@ def test_f3b_a_10_the_lamp_switch_frees_begins_now_and_ranks_after_the_ones_that
     b.set_ten_min_lamp("home", False)                # 0:30: lamps cleared, #4's second 10 begins now
     freed = next(q for q in b.home.queue if q.number == 4)
     assert freed.t0 == pytest.approx(30.0) and not b.home.ten_blocked(freed)
-    assert [l[0] for l in lamps(b)] == [6, 7] and reserve(b) == [(4, True, False)]
+    assert sorted(l[0] for l in lamps(b)) == [6, 7] and reserve(b) == [(4, True, False)]
     check_invariants(b)
     assert not b.home.ten_min_manual
 

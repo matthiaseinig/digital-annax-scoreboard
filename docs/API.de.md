@@ -196,12 +196,24 @@ Alle Spiel-Routen des Panels nehmen auch den Token an, zum Beispiel `GET /api/st
 `/api/clock/stop`, `/api/score` `{team: "home"|"guest", delta}`, `/api/penalty/add`, `/api/preset` `{key}`,
 `/api/period/next`, `/api/reset`. Die Bodies stehen in `/openapi.json`.
 
-`POST /api/game/abort` ("Spiel abbrechen", #207; Operator oder Token, gleiche Origin) beendet das laufende Spiel sofort als
-abgebrochen: `final_reason` `aborted` in `/api/state` (Phase `final`), die Uhr steht, der Stand bleibt, keine Hupe. 409, wenn kein
-Spiel läuft (Pregame oder ein Modus ohne Spiel) oder das Spiel schon beendet ist. Ein abgebrochenes Spiel lässt sich nicht
-wieder öffnen (`/api/period/undo-end` antwortet 409). Das Journal schreibt das `period.end` eines laufenden Drittels und ein
-`game.end` mit `{reason: "aborted"}`; die Verlauf-Zeile von `/api/history` trägt `reason`. hockey-online bekommt, was ein normales
-Ende sendet (das Drittelende): das Relay-Protokoll hat kein Grundfeld und nimmt kein `game.end`.
+`POST /api/penalty/add` nimmt ein optionales `slot` (0 oder 1, ganze Zahl): die Kleine Strafe kommt genau auf diese Strafuhr; 409, wenn sie belegt ist, 400 bei einer 10.
+
+`POST /api/game/abort` ("Spiel abbrechen", #207, #233; Operator oder Token, gleiche Origin) beendet das laufende Spiel sofort
+als abgebrochen und entfernt es danach. 409, wenn kein Spiel läuft (Pregame oder ein Modus ohne Spiel) oder das Spiel schon
+beendet ist; ein abgelehnter Abbruch ändert nichts. Zuerst der Abbruch (#207): die Uhr steht, keine Hupe, `final_reason`
+`aborted`; das Journal schreibt das `period.end` eines laufenden Drittels und ein `game.end` mit `{reason: "aborted"}` (seine
+Verlauf-Zeile trägt `reason`), und hockey-online bekommt, was ein normales Ende sendet (das Drittelende: das Relay-Protokoll hat
+kein Grundfeld und nimmt kein `game.end`); der Eintrag liegt im Relay-Ausgang, bevor etwas geleert wird. Dann wird das Spiel
+entfernt (#233): dasselbe Leeren wie `POST /api/reset` ("Neues Spiel": ein frisches Spiel im Pregame, die Tafel im Ruhezustand
+mit der Uhrzeit, eine neue Journal-Epoche, ein Testspiel endet, die Verknüpfung mit dem hockey-online-Spiel endet), und das
+gespeicherte Spiel wird verworfen wie mit `DELETE /api/game/saved` (`game.json` wird zu `game.discarded.json`), also antwortet
+`GET /api/game/saved` mit `null`. Anders als `/api/reset` lässt der Abbruch "Tafel nicht ansteuern" (`board_mute`), wie es war.
+Abbruch und Zurücksetzen der Tafel sind ein Schritt unter der Sperre der Anzeigetafel (keine Endstand-Telegramme, kein
+"final" im Zustand). Die Antwort ist der Zustand des frischen Spiels; ist der Abbruch angenommen, wird das Leeren immer zu Ende
+geführt, und ein fehlgeschlagener Schritt steht in `warnings` `[{code, message}]` (`journal_error`: ein Testspiel, dessen
+Journal auf der Karte nicht enden konnte, läuft weiter; `abort_incomplete`: ein anderer Schritt, siehe Protokoll). Das Journal
+des abgebrochenen Spiels bleibt auf der Karte (`journal/<epoch>.jsonl`); `/api/history` und `/api/journal` zeigen das neue
+Spiel.
 
 `/api/penalty/edit` und `/api/penalty/clear` benennen die Strafe über `slot` (0, 1: die Zeilen der Anzeigetafel) oder über `pid` (#121): die
 stabile ID `[a, b]` einer Strafe aus `home.queued_penalties[].pid` des Spielstands (die wartenden Strafen in Warteschlangen-Reihenfolge,
@@ -288,7 +300,7 @@ die installierte App als dasselbe Gerät koppelt. Erneutes Koppeln ergibt ein ne
 | GET | `/api/presets` | public | eingebaute und eigene |
 | GET, PUT | `/api/mode-memory` | operator, trainer (PUT: nur eine Playlist für `training`, `free` oder `figure`) | was der laufende Modus sich merkt (`{mode, playlist, volume}`); PUT `{playlist}` oder `{scene}` (eines davon, optional `mode` = der Modus, in dem das Panel ist, "" keiner) speichert eine Auswahl; die Lautstärke-Route nimmt dasselbe optionale `mode`. Wird beim nächsten Modusstart wiederhergestellt (docs/SPEC.md 4.9) |
 | GET | `/api/presets/custom`, `/api/presets/custom/{key}` | operator | |
-| POST | `/api/presets/custom` | operator | erstellen (`key` weggelassen) oder ersetzen (`key` eines eigenen Modus): `{label, periods, period_minutes, intermission_minutes?, ..., horns?: {period_end, intermission_end, timeout_end}}`; `horns` wird mit dem Modus gespeichert, von GET geliefert und beim Start angewendet (ein Modus ohne `horns` schaltet, wie jeder eingebaute Modus, alle drei ein; jeder Moduswechsel setzt die Schalter) |
+| POST | `/api/presets/custom` | operator | erstellen (`key` weggelassen) oder ersetzen (`key` eines eigenen Modus): `{label, periods, period_minutes, intermission_minutes?, ..., intermission_warning_s? (0 bis 600, Standard 0: die 3-s-Hupe so viele Sekunden vor Pausenende), horns?: {period_end, intermission_end, timeout_end}}`; `horns` wird mit dem Modus gespeichert, von GET geliefert und beim Start angewendet (ein Modus ohne `horns` schaltet, wie jeder eingebaute Modus, alle drei ein; jeder Moduswechsel setzt die Schalter) |
 | DELETE | `/api/presets/custom/{key}` | operator | |
 | GET/POST | `/api/config` | operator / admin | Sprache, Standard-Preset, Bildschirmschoner (`screensaver_minutes`, 0..120, 0 = aus), Display-Drehung (`display_rotation`, genau 0, 90, 180 oder 270, Standard 0; dreht das Panel-Bild mit `wlr-randr`; jedes Speichern wendet sie erneut an, die Antwort enthält `warnings: ["display_rotation_not_applied"]`, wenn die Sitzung nicht erreichbar war, der Wert wird gespeichert und erneut versucht), Display aus (`display_off_minutes`, ganze Zahl 0..240, Standard 30, 0 = nie), Leerlauf-Uhr, TX. Eine Änderung von `public_url` (der Host des Kopplungslinks) braucht die Admin-Sitzung (403 für einen Token); den aktuellen Wert zu senden ist erlaubt |
 | POST | `/api/display` | der Kiosk selbst oder PIN-entsperrter Admin-Bereich | `{on: bool}`: das lokale Panel-Display schalten (DPMS über `wlopm`, sonst die Hintergrundbeleuchtung). Idempotent. 200 `{supported, ok, on, method}` (`supported: false` auf einem Rechner ohne Display, es wird nichts ausgeführt); 502 `display_failed`, wenn das Schalten fehlschlug; 403 für ein gekoppeltes Handy, einen API-Token oder eine andere Site. Der Server schaltet das Display außerdem bei jedem Start ein |
@@ -412,13 +424,26 @@ und Wiederherstellung"). Ablehnungen sind `{"detail": {"code", "message"}}`.
 | POST | `/api/test/send` | admin, gleiche Origin | `{"kind", ...}`, geschrieben auf die gewählte Leitung mit ihrer Test-Baudrate und -Parität; antwortet `{entry, state}`. Arten: `pattern` (das Leitungstest-Telegramm dieser Leitung: XP `62 3f 31 32 3f 31 30 31 3f 3f 20 03`, XD das Paar `67 ...` + `68 ...`; `"repeat": true` wiederholt es alle 2 s bis `/api/test/stop`, eine andere Sendung, eine Änderung der Einstellungen, das Verlassen oder 5 Minuten), `digits` `{"time": "MM:SS"}` (ein Zeit-Telegramm mit diesen vier Ziffern), `segments` (jede Ziffer 8 und jede Lampe: XP Zeit und Stand, XD beide Strafenzeilen), `blank` (alles aus: XP das T1-Löschpaar, XD beide Strafen-Telegramme leer), `score` `{"home": 0..99, "away": 0..99}` (Drittelziffer dunkel), `penalty` (das Strafenpaar des Leitungstests), `hex` `{"hex": "..."}` (1 bis 64 Bytes), `horn` `{"confirm": true}` (ein kurzer `f`-Strom von 0,5 s, dann nichts; 400 `confirm` ohne). 409 `test_mode_off`; 400 `bad_kind` / `bad_time` / `bad_score` / `bad_hex` / `bad_repeat`. Ein serieller Fehler ist ein Eintrag mit `ok` false und HTTP 200 |
 | POST | `/api/test/stop` | admin, gleiche Origin | beendet eine Wiederholung, sendet nichts. Antwortet mit dem Zustand |
 
+`board` `{"kind": "board", "time": [4], "score": [Heim10, Heim1, Gast10, Gast1, Periode], "pen": {"home": [[a, b], [c, d]], "guest": [[a, b], [c, d]]}, "lamps": {"home": [bool, bool], "guest": [bool, bool]}, "experimental": true|false}`
+(Tafel-Editor, Issue #235) sendet die ganze Tafel mit einer Anfrage: Zeit- und Standtelegramm auf XP, Heim- und
+Gast-Strafzeittelegramm auf XD (ist XD nicht eingerichtet, entfallen sie und der Protokolleintrag sagt es). Vier Telegramme,
+ein Protokolleintrag je Leitung (XP, XD) mit dem Hex ihrer Telegramme. Jede Stelle ist `0..9`, `null` (leer, die
+gemessenen Kodierer `encode_time_digits`, `encode_score_digits`, `encode_penalty_digits`) oder, nur mit
+`"experimental": true`, ein einzelnes Zeichen (ein **Versuch**): jedes sichtbare ASCII `0x20..0x7E` außer den Kopfbytes
+`a b e f g h`, unverändert in die Bytestelle dieser Ziffer gesetzt (Zeit `[1..4]`, Stand Heim `[2][3]`, Gast `[5][6]`, Periode
+`[7]`, Strafzeilen `[5][6]` und `[9][10]`). `":" ";" "<" "=" ">"` sind die rohen Nibbles 0xA..0xE aus `nibble_sweep`. Nie ein
+Steuerbyte: 0x03 oder jedes andere Byte unter 0x20 oder über 0x7E ist 400 `bad_char`, ein Versuchszeichen ohne
+`"experimental": true` ist 400 `experimental`, eine falsche Form (Längen, Zahl außerhalb 0..9, Lampe kein Boolean) ist 400
+`bad_board`; es wird dann nichts geschrieben.
+Bei `board` gehen die Telegramme der Leitung, die nicht die gewählte Testleitung ist, mit der eingestellten Baudrate und Parität dieser Leitung hinaus (die Test-Werte gelten nur für die gewählte Leitung). Das Protokoll bekommt je Leitung einen Eintrag mit eigener Leitung, Baudrate und Parität; schlägt ein Schreiben fehl, sind die nicht geschriebenen Telegramme im `hex` des Eintrags mit `(nicht gesendet)` markiert, und eine nicht erreichte Leitung bekommt einen Fehler-Eintrag. Die Antwort trägt `entry` (den letzten) und `entries` (alle).
+
 Ein Log-Eintrag ist `{t, kind, line, baud, parity, hex, decoded, ok, error}` (`t` ISO-Zeit in UTC; eine Sendung aus mehreren
 Telegrammen verbindet `hex` und `decoded` mit ` | `; ein Hupen-Strom steht als `66 03 (xN)`). Eine Wiederholung schreibt
 nur einen Eintrag, wenn sie fehlschlägt (und endet dann).
 
 Solange der Testmodus an ist, trägt `GET /api/state` (und der WebSocket-Zustand) `test_mode: {"active": true}`, und die
 normalen Senderouten antworten 409 `{"code": "test_mode", "message": "Testmodus aktiv: senden nur auf der Testseite"}`:
-`/api/horn`, `/api/horn/hold` (ein Drücken; Loslassen geht weiter), `/api/send/raw`, `/api/send/score`, `/api/board/clear`,
+`/api/horn`, `/api/horn/hold` (ein Drücken; Loslassen geht weiter), `/api/send/raw`, `/api/send/score`, `/api/board/clear`, `/api/board/time` (#258: die Uhrzeit auf der geleerten Tafel, nur ohne laufendes Spiel, sonst 409 `game_on`, `idle_clock_off` oder `clock_not_synced`),
 `/api/effects/play`, `/api/commands/{id}/send`, `/api/god/rhythm/play`, `/api/system/line-test/start`. Ein Drücken der
 gehaltenen Hupe über den WebSocket endet mit `{"type": "horn_hold_ended", "reason": "test_mode"}`. Spielaktionen (Uhr, Tore,
 Fernbedienung) ändern das Spiel weiter; die Tafel bekommt sie erst nach dem Verlassen.
@@ -427,8 +452,8 @@ Fernbedienung) ändern das Spiel weiter; die Tafel bekommt sie erst nach dem Ver
 
 | Method | Path | Role | Notes |
 |---|---|---|---|
-| GET | `/api/game/saved` | operator | die Autosave-Zusammenfassung: `home`, `guest` (Tore), `home_name`, `home_short`, `guest_name`, `guest_short` (im Save gespeichert; ein älterer Save fällt auf die aktuellen Namen zurück), `period`, `periods`, `phase`, `clock`, `preset`, `preset_label`, `saved_at` (Epoch-s der letzten Aktivität), `on_board` (ein Spiel ist auf dem Board); `null` ohne Save. 404, und der Save wird nach `game.discarded.json` verschoben, wenn seine letzte Aktivität mehr als 4 h zurückliegt (`SAVED_MAX_AGE_S`), nur wenn alles davon zutrifft: `saved_synced` ist im Save true (die Uhr war beim Schreiben synchronisiert; ältere Saves und vor NTP geschriebene Saves werden nie nach Alter beurteilt), die Uhr ist jetzt synchronisiert, die gespeicherte Zeit liegt nicht in der Zukunft, und kein Spiel ist auf dem Board (ein pausiertes Spiel ist in Benutzung) |
-| DELETE | `/api/game/saved` | operator oder API-Token, gleiche Origin (kein Trainer) | "Verwerfen": verschiebt den Autosave nach `game.discarded.json` (eine Datei, eine ältere wird überschrieben; keine Oberfläche, um ihn zurückzuholen) -> `{discarded: true}`, 404 ohne Save. Ein Spiel auf dem Board bleibt dort und wird bei der nächsten Änderung erneut gespeichert |
+| GET | `/api/game/saved` | operator | die Autosave-Zusammenfassung: `home`, `guest` (Tore), `home_name`, `home_short`, `guest_name`, `guest_short` (im Save gespeichert; ein älterer Save fällt auf die aktuellen Namen zurück), `period`, `periods`, `phase`, `clock`, `preset`, `preset_label`, `saved_at` (Epoch-s der letzten Aktivität), `id` (nennt diesen Save, für DELETE), `on_board` (ein Spiel ist auf dem Board); `null` ohne Save. 404, und der Save wird nach `game.discarded.json` verschoben, wenn seine letzte Aktivität mehr als 4 h zurückliegt (`SAVED_MAX_AGE_S`), nur wenn alles davon zutrifft: `saved_synced` ist im Save true (die Uhr war beim Schreiben synchronisiert; ältere Saves und vor NTP geschriebene Saves werden nie nach Alter beurteilt), die Uhr ist jetzt synchronisiert, die gespeicherte Zeit liegt nicht in der Zukunft, und kein Spiel ist auf dem Board (ein pausiertes Spiel ist in Benutzung) |
+| DELETE | `/api/game/saved` | operator oder API-Token, gleiche Origin (kein Trainer) | "Verwerfen": verschiebt den Autosave nach `game.discarded.json` (eine Datei, eine ältere wird überschrieben; keine Oberfläche, um ihn zurückzuholen). Body `{id, live}` (#233): was die Rückfrage zeigte, `id` aus GET und `live` = dessen `on_board`; ohne Body = `live: false`, ohne id. `live: false` und kein Spiel auf dem Board: die Datei geht, die Tafel bekommt ihre Ruhe-Telegramme neu (nur die Uhrzeit). Kein Board-Reset: keine neue Journal-Epoche, ein Testspiel und seine Verknüpfung bleiben; ein begonnenes, nicht gestartetes frisches Spiel geht zurück ins Pregame wie mit `POST /api/pregame/back`, das Pregame selbst (Modus, Countdown, Angebote) bleibt unberührt -> `{discarded, cleared: false}`. `live: true` und das Spiel auf dem Board ist das gespeicherte, seit diesem Autosave unverändert (Entscheidung des Eigentümers 2026-12-08): entfernt wie mit `POST /api/game/abort` (ein laufendes Spiel wird zuerst abgebrochen, Journal und hockey-online bekommen sein Ende; dann das Leeren von "Neues Spiel", "Tafel nicht ansteuern" bleibt, ein laufender Leitungstest endet zuerst) -> `{discarded, cleared: true, warnings?}` (`warnings` wie beim Abbruch). 409 `{code: "changed", reason, message}` und nichts ändert sich, wenn ein Spiel auf dem Board ist und `live` false ist (`live`), `live` true ist und kein Spiel auf dem Board ist (`gone`), die `id` nicht das gespeicherte Spiel nennt oder es weg ist (`saved`), oder das Spiel auf dem Board nicht das gespeicherte ist oder sich seit seinem Autosave geändert hat (`unsaved`); `message` ist deutsch für API-Clients, das Panel zeigt je `reason` seinen eigenen Text. Geprüft unter dem Board-Lock im selben Halten wie die Änderung; Abbruch, Verwerfen und `POST /api/game/restore` laufen nacheinander. 404 ohne Save und ohne id |
 | POST | `/api/game/restore` | operator | lädt den Autosave (404 ohne einen, oder wenn er als veraltet verworfen wurde, siehe oben) |
 
 ### Sicherung und Wiederherstellung

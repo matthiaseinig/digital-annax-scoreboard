@@ -312,3 +312,14 @@ def test_running_shootout_is_frozen_when_the_gate_turns_on():
     lock(eng, False)                      # and it carries on once the gate is off
     assert post(c, "/api/shootout/finish", {"winner": "home"}).status_code == 200
     assert b.shootout_winner == "home"
+
+
+def test_effects_are_refused_in_multi_field_mode_and_play_when_off():
+    eng, c = rig()
+    c.post("/api/admin/unlock", json={"pin": "0000"}).raise_for_status()
+    lock(eng)
+    r = c.post("/api/effects/play", json={"name": "blink"})
+    assert r.status_code == 409 and r.json()["detail"] == MULTI and eng.effects.current is None
+    lock(eng, False)
+    assert c.post("/api/effects/play", json={"name": "blink"}).status_code == 200
+    eng.effects.stop()

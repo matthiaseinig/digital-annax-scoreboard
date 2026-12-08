@@ -1,5 +1,5 @@
 // #203: a 10 sits beside its own player's row, a running 10 takes a lamp before a waiting one (rule 4), a 10 without a lamp
-// counts in the reserve, the reserve dialog offers every kind (10, 2+10).
+// counts in the reserve (#249: shown in the third 10-min box), the reserve dialog offers every kind (10, 2+10).
 // Real browser against `serve --mock` on a private port, 1280x800. The penalties are made through the public API.
 //   node tests/ten_203_check.mjs [--shots DIR]     Exit code 1 on a failure. Needs playwright (NODE_PATH). The python: $PYTHON.
 import {spawn} from 'node:child_process';
@@ -65,9 +65,10 @@ async function run(browser, base) {
   check(lamp[0] === false && lamp[1] === true, `owner: only A's lamp is lit (${lamp})`);
   await shot(page, 'spiel-owner-1280x800');
   await add(page, 'home', 7, 10);               // a third 10 runs and needs a lamp: B's waiting 10 gives up the lamp beside its 2
-  const res = () => texts(page, '.g-home .g-pen-reserve');
-  check(await until(async () => /#9/.test((await res())[0]) && /wartet/.test((await res())[0])), `third 10: B's waiting 10 goes to the reserve (${(await res())[0]})`);
-  check((await tiles())[0].includes('#7') && (await tiles())[1].includes('#5'), `third 10: both lamps show running 10s, A's on the row without a minor (${await tiles()})`);
+  // #249: the 10s of the reserve list are in the third 10-min box beside the reserve row, which shows only minors and majors
+  check(await until(async () => /#9/.test((await tiles())[2] || '') && /wartet/.test((await tiles())[2] || '')), `third 10: B's waiting 10 goes to the third box (${(await tiles())[2]})`);
+  check((await tiles())[0].includes('#7') && (await tiles())[1].includes('#5'), `third 10: both lamps show running 10s, A's keeps its lamp (${await tiles()})`);
+  check(!/#9/.test((await texts(page, '.g-home .g-pen-reserve'))[0]), 'third 10: the reserve row does not show the 10');
   await add(page, 'home', 8, 10);               // a fourth: it counts in the reserve, before the waiting one
   const q = await page.evaluate(() => fetch('/api/state').then(r => r.json()).then(s => s.home.queued_penalties.map(p => [p.number, p.misconduct, p.waiting, p.remaining])));
   check(q.length === 2 && q[0][0] === 8 && q[0][2] === false && q[0][3] > 0 && q[1][0] === 9 && q[1][2] === true && q.every(x => x[1] === true),

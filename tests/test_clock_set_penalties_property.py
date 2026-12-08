@@ -141,7 +141,9 @@ def check_structure(b, where):
         assert len(set(ids)) == len(ids), (where, side, "a penalty in two places")
         assert all(p.active for p in t.queue), (where, side, "a finished penalty in the queue")
         assert not [p for p in t.queue if not p.ten] or all(p.active for p in t.penalties), (where, side, "the queue waits with a row free")
-        assert not any(p.ten for p in t.queue) or all(m > 0 for m in t.misconducts), (where, side, "a 10 waits with a lamp free")
+        # (a lamp in its dark gap after an expiry is not free, #249)
+        assert not any(p.ten for p in t.queue) or all(m > 0 or t.lamp_gap[i] > 0 for i, m in enumerate(t.misconducts)), (
+            where, side, "a 10 waits with a lamp free")
         assert all(p.remaining >= 0 for p in t.penalties + t.queue) and min(t.misconducts) >= 0, where
     assert b._replay_matches(), (where, "the replay differs from the live board")
 

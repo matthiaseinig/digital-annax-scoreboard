@@ -29,7 +29,7 @@ export function dayMarks(entries, nowMs) {
  * What "Übernehmen" would change for an entry: ``{ok, reason, changes}``. ``pristine`` is the panel's isPristine(state).
  * ``endsTest`` (a test or practice game runs, begun or not): the offer is "Testspiel beenden und übernehmen"; the test
  * ends first and the game after it is a fresh one, so every wanted change is listed (not only what differs now).
- * changes: {kind: 'preset', key} (POST /api/preset keep), {kind: 'disco', disco: 'free' | 'disco' | 'figure'}, {kind: 'team', side, name}.
+ * changes: {kind: 'preset', key} (POST /api/preset keep), {kind: 'disco', disco: 'free' | 'disco' | 'figure' | 'training'}, {kind: 'team', side, name}.
  * Only what differs from the state is listed. reason when not ok: 'running' (not the pregame of an untouched game),
  * 'nothing' (the entry suggests nothing), 'same' (everything already holds).
  */
@@ -38,7 +38,7 @@ export function offerPlan(entry, s, pristine) {
   if (!s || (!endsTest && (!s.pregame?.active || !pristine))) return {ok: false, reason: 'running', changes: []};
   const wanted = [];
   if (entry.mode_kind === 'game' && entry.mode) wanted.push({kind: 'preset', key: entry.mode});
-  else if (entry.mode_kind === 'free' || entry.mode_kind === 'disco' || entry.mode_kind === 'figure') wanted.push({kind: 'disco', disco: entry.mode_kind});
+  else if (['free', 'disco', 'figure', 'training'].includes(entry.mode_kind)) wanted.push({kind: 'disco', disco: entry.mode_kind});
   if (entry.home && entry.away) {
     wanted.push({kind: 'team', side: 'home', name: entry.home}, {kind: 'team', side: 'guest', name: entry.away});
   }
@@ -70,10 +70,43 @@ export function startSlots(today, tomorrow, nowMs, limit = 8, todayIso = null) {
 }
 
 /** What a tap on a slot starts, from the entry's suggested mode (the one "Übernehmen" would set, server side classify.py):
- * ``{kind: 'preset', preset}`` for a game mode this clock has (``byKey``: preset key to preset), ``{kind: 'disco' | 'free' | 'figure'}``
+ * ``{kind: 'preset', preset}`` for a game mode this clock has (``byKey``: preset key to preset), ``{kind: 'disco' | 'free' | 'figure' | 'training'}``
  * for a music mode, or null (the slot suggests no mode, or one this clock does not have: no start button). */
 export function slotStart(entry, byKey) {
   if (entry.mode_kind === 'game' && entry.mode) return byKey[entry.mode] ? {kind: 'preset', preset: byKey[entry.mode]} : null;
-  if (entry.mode_kind === 'disco' || entry.mode_kind === 'free' || entry.mode_kind === 'figure') return {kind: entry.mode_kind};
+  if (['disco', 'free', 'figure', 'training'].includes(entry.mode_kind)) return {kind: entry.mode_kind};
   return null;
+}
+
+/** "YYYY-MM" plus n months. */
+export function shiftMonth(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+}
+
+/** The cells of a month calendar, Monday first, whole weeks: ``{iso, day, inMonth}`` (days of the neighbouring months fill the first and last week). */
+export function monthCells(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  const first = Date.UTC(y, m - 1, 1);
+  const lead = (new Date(first).getUTCDay() + 6) % 7;
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const out = [];
+  for (let i = 0; i < Math.ceil((lead + days) / 7) * 7; i++) {
+    const d = new Date(first + (i - lead) * 86400000);
+    out.push({iso: d.toISOString().slice(0, 10), day: d.getUTCDate(), inMonth: d.getUTCMonth() === m - 1});
+  }
+  return out;
+}
+
+/** The text key of what an entry starts, as the name in "<name> starten" (the same mapping as slotStart / offerPlan: the entry's
+ * ``mode_kind`` and ``mode``), or null when the entry starts nothing (no button). Youth presets are the Young Celtics, the Hobby cup
+ * has its own name, every other game mode is a Celtics game; two teams without a mode still prefill the teams ("Spiel"). */
+export function startNameKey(entry) {
+  const kind = entry.mode_kind;
+  if (kind === 'disco' || kind === 'free' || kind === 'figure' || kind === 'training') return kind + '.title';
+  if (kind === 'game' && entry.mode) {
+    if (/^(DEB_U\d|U11_TURNIER)/.test(entry.mode)) return 'eplan.name.young';
+    return entry.mode === 'HOBBY_2X30' ? 'preset.HOBBY_2X30' : 'eplan.name.celtics';
+  }
+  return entry.home && entry.away ? 'eplan.name.game' : null;
 }

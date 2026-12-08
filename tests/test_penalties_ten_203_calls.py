@@ -64,21 +64,22 @@ def add(b, kind, number, team="home"):
     b.add_penalty(team, kw.pop("minutes"), number, **kw)
 
 
-# ---- rule 1: a 10 without a minor of its own prefers a row without a minor ----------------------------------------------
+# ---- rule 1: a 10 without a minor of its own prefers a row without a minor when it gets a lamp; a running 10 keeps its
+# lamp (#249: no digits on the rows, so a lamp never jumps to another running 10) ----------------------------------------
 
-def test_rule1_a_running_10_moves_off_the_row_a_foreign_minor_takes():
+def test_rule1_a_running_10_keeps_its_lamp_when_a_foreign_minor_takes_its_row():
     b = Scoreboard()
     t = started(b)
     b.add_penalty("home", 10, 5)
     t = run(b, t, 5)
     b.add_penalty("home", 2, 9)                       # takes row 1 (the first free slot)
     assert slots(b) == [9, None]
-    assert lamps(b) == [None, (5, False, True)]       # #5's 10 on row 2, with its lamp
-    assert rows(b) == ("2", "10")
+    assert lamps(b) == [(5, False, True), None]       # #5's 10 stays on lamp 1 (#249: a lamp alone, no digits to hide)
+    assert rows(b) == ("2", "")
     assert b._replay_matches()
 
 
-def test_rule1_the_10_that_began_first_takes_the_free_row():
+def test_rule1_running_10s_keep_their_lamps_when_a_minor_comes():
     b = Scoreboard()
     t = started(b)
     b.add_penalty("home", 10, 5)
@@ -86,8 +87,8 @@ def test_rule1_the_10_that_began_first_takes_the_free_row():
     b.add_penalty("home", 10, 6)
     t = run(b, t, 5)
     b.add_penalty("home", 2, 9)
-    assert [l[0] for l in lamps(b)] == [6, 5]         # the minor's row has the later 10, the free row the first one
-    assert rows(b) == ("2", "10")
+    assert [l[0] for l in lamps(b)] == [5, 6]         # #249: both keep their lamps
+    assert rows(b) == ("2", "")
 
 
 def test_rule1_with_no_row_free_of_minors_the_lowest_free_lamp():
@@ -180,7 +181,7 @@ def test_rule3_two_10s_of_one_call_the_second_starts_when_the_first_ends():
     b.add_penalty("home", 10, 7)
     t = run(b, t, 30)
     assert sorted((x[1], x[2]) for x in tens(b)) == [(570, False), (600, True)]
-    assert rows(b) == ("10", "")                      # the waiting one is dark and has no digits
+    assert rows(b) == ("", "")                        # #249: no 10 on a row, running or waiting
     t = run(b, t, 600)                                 # 10:30: the first ended at 10:00
     assert [(x[1], x[2]) for x in tens(b)] == [(570, False)]
     assert b._replay_matches()
@@ -266,12 +267,12 @@ def test_rule4_two_running_10s_keep_the_lamps_over_a_waiting_2_plus_10():
     b.add_penalty("home", 10, 2)
     t = run(b, t, 5)
     b.add_penalty("home", 2, 7, misconduct=True)
-    assert lamps(b) == [(2, False, True), (1, False, True)]    # the first one on the free row
+    assert lamps(b) == [(1, False, True), (2, False, True)]    # both running ones keep their lamps (#249)
     assert ten_of(b, 7) == (7, 600, True, None)                 # waits in the reserve
-    assert rows(b) == ("2", "10")
+    assert rows(b) == ("2", "")
 
 
-def test_rule4a_a_running_10_beside_its_players_minor_before_the_10s_that_began_first():
+def test_rule4a_a_running_10_beside_its_players_minor_takes_only_that_lamp():
     b = Scoreboard()
     t = started(b)
     b.add_penalty("home", 10, 1)
@@ -283,8 +284,9 @@ def test_rule4a_a_running_10_beside_its_players_minor_before_the_10s_that_began_
     t = run(b, t, 2)
     b.add_penalty("home", 2, 7)                       # another call of #7: its 10 runs on and follows the player
     assert slots(b) == [7, None]
-    assert lamps(b) == [(7, False, True), (1, False, True)]
-    assert ten_of(b, 2)[2:] == (False, None)          # the 10 that began later of the two without a minor
+    # #249: rule a takes lamp 1 only; #2 keeps lamp 2 (a holder is sticky), #1 has no free lamp and counts in the reserve
+    assert lamps(b) == [(7, False, True), (2, False, True)]
+    assert ten_of(b, 1)[2:] == (False, None)
 
 
 def test_rule4c_a_waiting_10_takes_the_lamp_beside_its_minor_when_no_running_10_needs_it():
@@ -301,7 +303,7 @@ def test_rule4c_running_10s_take_both_lamps_the_waiting_one_goes_to_the_reserve(
     b.add_penalty("home", 10, 6)
     assert sorted(l[0] for l in lamps(b)) == [5, 6] and all(l[2] for l in lamps(b))
     assert ten_of(b, 9) == (9, 600, True, None)
-    assert rows(b) == ("2", "10")
+    assert rows(b) == ("2", "")
 
 
 def test_rule4c_a_running_10_leaves_the_lamp_beside_a_waiting_10s_minor_when_another_lamp_serves():

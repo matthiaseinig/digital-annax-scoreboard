@@ -3,6 +3,7 @@
 // lock are testmode.js.
 import {ApiError, api, confirmDialog, h, hasKey, stepper, switchRow, t, toast, ui} from './core.js';
 import {icon} from './icons.js';
+import {boardCard} from './admin-testboard.js';
 
 const POLL_MS = 3000;
 const LINES = ['XP', 'XD'];   // GET /api/test answers ``lines``: the configured ones
@@ -93,7 +94,7 @@ export const testmodePage = {
         h('p.muted.small', t('tm.settingsHint')));
     }
 
-    let sendEl = null;
+    let sendEl = null, boardEl = null;      // built once: the poll repaints the page, not the cells being edited
     function sendCard() {
       if (sendEl) return sendEl;
       const time = h('input.text-input.tm-time', {type: 'text', inputmode: 'numeric', maxlength: 5, placeholder: 'MM:SS', value: '12:34', 'aria-label': t('tm.time')});
@@ -135,7 +136,7 @@ export const testmodePage = {
         h('div.tm-stop-row',
           h('button.btn.btn-large.btn-danger.tm-stop', {type: 'button', onclick: stopAll}, t('tm.stopAll')),
           h('span.muted', {role: 'status'}, st.repeating ? t('tm.repeating') : t('tm.idle'))),
-        lineCard(), sendCard(), logCard(),
+        lineCard(), sendCard(), boardEl || (boardEl = boardCard(send)), logCard(),
         h('section.card', h('p.muted', t('tm.polarity')), h('div.button-col.mt-s', btn(t('tm.leave'), leave, '.tm-leave')))];
     }
 

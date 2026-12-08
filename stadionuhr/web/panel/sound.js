@@ -166,7 +166,7 @@ export default {
     // the volume key sits with the transport keys (issue #109), the top bar's stays too; the Musik tab names its own memory key (masterVolume ``musik``)
     const vol = volumeButton({label: t('sound.volume'), onInput: v => masterVolume(v, {musik: true})});
     // outside any mode nothing is saved under the last game mode (issue #29); ``route``: the top bar follows this player's selection
-    const player = musicPlayer({tag: musikKeyOf, route: 'sound', extra: [vol.el]});
+    const player = musicPlayer({tag: musikKeyOf, route: 'sound', extra: [vol.el], search: true});
     const banner = h('div.sound-locked-banner', {hidden: true, role: 'status'}, icon('lock', 28), h('span', t('sound.lockedBanner')));
     // two columns (issue #109): the controls left (one third, never scrolled away), the playlist and the source settings right (two thirds,
     // the list scrolls inside its card); phones stack them, controls first

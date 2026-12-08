@@ -449,11 +449,29 @@ async function bigList(browser, base, size, ids) {
     const range = document.createRange(); range.selectNodeContents(num);
     return {text: num.textContent, fits: num.scrollWidth <= num.clientWidth + 0.5, gap: next.left - n.right, content: range.getBoundingClientRect().left >= n.left - 0.5};
   });
+  // issue #237: the top bar's speaker fits its box at every level (the strokes of the outer arc used to reach past the edge)
+  for (const pct of [100, 80, 50, 20, 0]) {
+    await patch(page, {sound: {volume: {master: pct / 100, music: 1}}});
+    await page.waitForFunction(p => document.querySelector('#tabbar .vol-btn-pct')?.textContent === p + '%', pct);
+    const v = await page.evaluate(() => {
+      const svg = document.querySelector('#tabbar .vol-btn-icon svg');
+      let r = {l: 99, t: 99, r: -99, b: -99};
+      for (const el of svg.querySelectorAll('path,circle')) {
+        const bb = el.getBBox(), w = parseFloat(getComputedStyle(el).strokeWidth) / 2;
+        r = {l: Math.min(r.l, bb.x - w), t: Math.min(r.t, bb.y - w), r: Math.max(r.r, bb.x + bb.width + w), b: Math.max(r.b, bb.y + bb.height + w)};
+      }
+      return r;
+    });
+    check(v.l >= 0 && v.t >= 0 && v.r <= 24 && v.b <= 24, tag + `top bar speaker at ${pct}% fits its 24 x 24 box (${JSON.stringify(v)})`);
+    if (pct === 100) await page.locator('#tabbar .vol-wrap').screenshot({path: SHOTS ? path.join(SHOTS, `volume-100-${size.w}x${size.h}.png`) : undefined, scale: 'device'});
+  }
+  await patch(page, {sound: {volume: {master: 0.8, music: 1}}});
   for (const mode of ['normal', 'edit']) {
     if (mode === 'edit') { await page.click('.pl-edit'); await page.waitForSelector('.pl-row.editing'); }
     const r = await probe();
     check(r.text === '123' && r.fits && r.content, tag + `${mode}: the marker and #123 fit the number column`);
     check(r.gap >= 12, tag + `${mode}: at least 12 px between the number and the text or cover (${Math.round(r.gap)} px)`);
+    await shot(page, `playing-row-${mode}-${size.w}x${size.h}`);
   }
   await ctx.close();
 }

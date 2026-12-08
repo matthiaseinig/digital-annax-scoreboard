@@ -236,7 +236,9 @@ async function run(browser, base, size) {
       check(!!tile && !!pr && near(tile.r, col.r, 1.5) && tile.l >= pr.r - 0.5 && near(tile.t, pr.t, 1.5), `${tag} 7: ${side} tile ${i + 1} is at the right end of penalty row ${i + 1}`);
     }
     const nums = await page.evaluate(s => [...document.querySelectorAll(s + ' .m-tile .m-num')].map(e => e.textContent), `.page-game .g-${side}`);
-    check(nums.join() === (side === 'home' ? '#23,#5' : '#8,#15'), `${tag} 7: ${side} misconducts fill the tiles in order (${nums})`);
+    check(nums.join() === (side === 'home' ? '#23,#5,' : '#8,#15,'), `${tag} 7: ${side} misconducts fill the tiles in order, the third box (#249) free (${nums})`);
+    const third = await rect(page, `.page-game .g-${side} .g-pen-row-reserve .m-tile`), rr = await rect(page, `.page-game .g-${side} .g-pen-reserve`);
+    if (third && third.w > 0) check(near(third.w, third.h, 1.5) && near(third.r, col.r, 1.5) && !!rr && third.l >= rr.r - 0.5 && near(third.t, rr.t, 1.5), `${tag} 7: ${side} the third 10-min box is square at the right end of the reserve row (#249)`);
     const rowH = (await rect(page, `.page-game .g-${side} .g-pen-row:nth-child(1) .g-pen`) || {h: 0}).h;
     check(rowH >= (size.w >= 800 ? 69.5 : 55), `${tag} 7/8: the penalty rows keep their height (${Math.round(rowH)} px, ${size.w >= 800 ? 70 : 55} needed)`);
   }

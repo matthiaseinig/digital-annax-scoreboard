@@ -51,8 +51,8 @@ Daslight, so at most one runs. Left and right are seen from the scorekeeper's se
 **Strafbank Heim** (role `bench_home`, default button name "Strafbank Heim") is the light of the home penalty bench. It is
 **manual only**: no rule, goal or penalty switches it. On the operator's Licht page it is a small lamp at the near rink
 edge, halfway between the left blue line and the centre line; a tap switches the mapped Touch button on or off
-(confirmed through Daslight like the other buttons) and the lamp shows its state. Without a mapped button, or while
-Daslight is offline, the lamp is hidden. The bench light stays on until someone switches it off: the rules, the Pi's
+(confirmed through Daslight like the other buttons) and the lamp shows its state. Without a mapped button the lamp is still drawn, dimmed, and a tap
+shows the hint to create the button; while Daslight is offline it is drawn grey and a tap says so (#245). The bench light stays on until someone switches it off: the rules, the Pi's
 reconnect cleanup and the limit of three Pi scenes never touch it (a tap on a lit bench light does not count as a Pi scene).
 "Licht aus" does switch it off when the Pi lit it (a bench light the operator lit in Daslight stays on).
 
@@ -72,7 +72,7 @@ reconnect cleanup and the limit of three Pi scenes never touch it (a tap on a li
   A goal taken back (score minus one) switches its light off at once.
 * No automatic rules: master switch off; **Eisdisco** (the board's Eisdisco mode; public skating "Freier Lauf" runs in
   it, there is no separate mode); the **shootout** (StadionUhr scores only the winner's single goal, open question
-  below); a **preset switched off** (default off for every game preset, incl. DEB Standard and custom ones, issue #110: only a switch the owner set explicitly under Admin > Licht > Spielmodi turns a preset on; an install whose switches were never touched follows this default, explicit choices stay).
+  below); a **preset switched off** (the Celtics senior modes DEB Standard, Bayernliga and the friendlies use the light by default since issue #243; every other mode, incl. custom ones, is off unless the admin switched it on under Admin > Licht > Spielmodi; an explicit switch, on or off, always wins and the admin switch shows the effective state).
 * The blocks are checked again before **every** automatic press, so Eisdisco, the shootout, a preset switched off or
   the master switch turned off during the Torjubel hold also stop the goal light that would follow it.
 * Settings: Torjubel 1 to 60 s (8), goal light cap 5 to 300 s (60), "Heimtor: Torjubel", "Heimtor: danach Torlicht",
@@ -115,6 +115,15 @@ The sound process and the light worker both run the same `EventDetector` (stadio
 snapshots the engine publishes, so the goal song and the goal light start from one snapshot, independently: a
 missing laptop never delays the song, and MUSIK STOPP (the sound lock) does not touch the lights. The lights keep their
 own switch ("Licht automatisch"); the sound lock semantics are unchanged.
+
+### Light check (issue #243)
+
+Before the Eisdisco starts, and before "Spiel beginnen" while a Daslight PC is configured and the game's mode uses the light (the admin's per-mode switch, else the Celtics senior modes: DEB Standard, Bayernliga, the friendlies; youth, Hobby and Training do not), whether the Licht-Automatik is on or not, a checklist opens (`lightcheck.js`). It never blocks: "Starten" is always enabled, "Starten" switches the Licht-Automatik on for this game (the Eisdisco simply starts), "Ohne Licht starten" leaves it off. Without a configured Daslight PC nothing opens. The Licht page has a "Licht-Check" button that runs the same list without starting anything.
+
+1. Daslight PC on and Daslight open: connected, else the hint of the diagnosis ("Zuerst Daslight neu starten").
+2. Right show loaded: the loaded show name against the expected one (`expected_show`, admin setting per mode, defaults `20261010_erste_neu` for games and `Eisdisco`). Letter case, a ".dvc" suffix and a trailing "*" do not count (`rules.show_matches`). A wrong show says which is loaded and which is expected; no show name from Daslight is "nicht prüfbar", never a failure. `/api/light/status` carries it as `show_check` (`expected`, `loaded`, `match` per mode: true, false or null).
+3. Buttons found: a game checks Torjubel, Tor Links, Tor Rechts, Mitte and Strafbank Heim; the Eisdisco checks the roles with a picked button. Missing ones get the hint of the role mapping.
+4. Short test: "Licht testen" switches one found button on, and back after about 2 s, through the normal press path (`POST /api/light/press`); it is locked in the Testmodus like the other keys that send. "Licht geht" ticks the step.
 
 ## Safety
 
@@ -181,6 +190,44 @@ then confirm). Golden tests use the bytes captured at the rink on 2026-10-18 (`t
 | Keep-alive: the probe again every 20 s | `TouchDriver.keepalive` | like the official app and the analyser; whether Daslight needs it is unknown |
 | No authentication, no encryption | | capture-confirmed |
 
+### show.json variants (issue #236)
+
+Daslight's `QDasJsonControl::writeShow` has two output styles. Remote JSON version 1 and 2 (the rink capture, and the
+only one the analysed build 25.0905.165.111 uses: `initServer` constructs it with 2 and nothing calls
+`setRemoteVersion`) write `uuid` and `state`; version 3 writes `uid` instead of `uuid` and `stateBoolean` instead of
+`state` (the branch at 0x10035ebb9). `update.json` is read by `uuid` in every version. The Pi reads both styles and
+presses with `uuid` and the show's state key. The control type is compared without letter case. Pages and controls
+are a flat list in the binary (`generateShowFile` loops pages, then their controls), so nested controls are not read
+as buttons; the diagnosis counts them (`outside`, problem `format`) so a new format shows up instead of an empty list.
+Large answers (over 64 KiB, several chunks, any TCP segmentation) are reassembled (tests).
+
+Daslight reports no version of its own: the discovery reply carries the PC name and TCP port only, show.json the
+project name, fixtures and pages. The admin diagnosis therefore shows the JSON style, not a Daslight version.
+
+### Diagnosis and capture (Admin > Licht, issue #236)
+
+The Daslight card shows the connection and, when it is not online, the reason (the driver's error, for example
+"keine Antwort auf show.json"). Online it lists what Daslight reports: PC name and address, the show name, the Touch
+pages, the controls by type, the Touch buttons and the JSON style (`diag` in `GET /api/light/status`). When the
+connection works but no button comes back, a German hint says what to do: restart Daslight first, then check the
+TOUCH page (buttons linked to scenes, show saved). Buttons sharing a name (the Eisdisco show's two "Schaltfläche")
+get their own hint, and every role whose button the live show lacks names the button to add on the TOUCH page. The
+mapping lists are captioned "Schaltflächen der TOUCH-Seite in Daslight (live)": they are read from Daslight, nothing
+is stored on the Pi but the pick. A button's page name is shown only when the show has more than one Touch page;
+the rink's page really is called "Seite 2 (2)" in Daslight.
+
+"Mitschnitt herunterladen" (`GET /api/light/capture`, admin) downloads a JSON file with the last discovery replies,
+the probe reply of the session and the last show.json exactly as Daslight sent it (as text, or as base64 only when it is not
+UTF-8; byte count, chunks, SHA-256), plus the diagnosis read from it. It is kept also when the session failed (an
+unreadable show.json). The Pi holds at most 4 MiB of answers being assembled, all partial files and unread bytes together
+(the rink show is 7.6 KB), assembles at most 4 files at once and keeps only `show.json` and `update.json` (frames of other
+names are dropped): a peer that keeps sending "more" frames, under one name or many, is cut off with "Daslight schickt eine zu große Antwort", and nothing above that size is kept. Nothing
+secret is in it: Daslight has no login, and no setting, PIN, token or Shelly data is included.
+
+Role mapping across shows: a role is stored with the picked uuid and its label. Another show (the Eisdisco show)
+does not change it: the role is "fehlt" there unless that show has one button of the same name, and back in the game
+show the stored uuid finds it again (tested).
+
 ### Drivers
 
 `stadionuhr/lights/driver.py` defines the interface every driver implements (`connect`, `close`, `buttons`, `refresh`,
@@ -203,6 +250,7 @@ Same roles as the rest (`stadionuhr/api_light.py`). Errors: `{"detail": {"code",
 | `GET /api/light/config` | operator | the settings |
 | `PUT /api/light/config` | operator: `auto`, `home_starts_left`; admin: `pc`, `mapping`, `times`, `ot_side`, `home_celebration`, `home_goal_light`, `guest_goal_light`, `presets`, `scenes`, `entrance` (the pregame Einlauf: `song`, `scene`, `hall_off`), `shelly` (`host`, `gen`, `channel`, write-only `password`) | change settings (`times` take JSON numbers only: "9" and true are refused); while a Shelly password is set, `shelly.host` and `shelly.gen` change only from the PIN-unlocked admin area (403 `shelly_needs_session` for an API token) |
 | `POST /api/light/discover` | admin | probe the local networks, list the Daslight PCs that answer |
+| `GET /api/light/capture` | admin | download the capture: raw discovery and probe replies, show.json byte for byte, diagnosis |
 | `POST /api/light/test` `{role}` | admin | the role's button on, confirm, off after 3 s |
 | `POST /api/light/hall` `{on: true|false}` | operator | switch the hall light (Shelly); 409 `shelly_unconfigured`, 503 `shelly_unreachable` / `shelly_busy`, 502 `shelly_auth` / `shelly_bad_response` / `shelly_not_local` |
 | `POST /api/light/hall/test` | admin | read the Shelly now (reachable, login, generation, channel); switches nothing; `ok`, `state` |
@@ -225,6 +273,9 @@ only**, the rink's Touch page, `update.json` applied, optional pushes, and fault
 
 * `python -m stadionuhr serve --mock` starts it on ephemeral loopback ports and points the light service at it; the
   Licht page says "Simulator". Nothing leaves the machine.
+* Shows: `--show rink` (default), `--show eisdisco` (one page, two buttons named "Schaltfläche" that start no scene,
+  like Eisdisco.dvc), `--show empty` (a Touch page without controls), or a show.json file; `--json-version 3` serves
+  Daslight's version 3 style. In tests `set_show()` switches the loaded show.
 * By hand: `python -m stadionuhr.lights.sim --discovery-port 12430 --tcp-port 12431`, then
   `python3 tools/daslight_rink_test.py --host 127.0.0.1 --discovery-port 12430 --tcp-port 12431 --button Torjubel --press`.
 
@@ -399,7 +450,8 @@ unless `--press` is given**.
    them pressable from the Licht page at once (every show button is listed); automatic rules for them need a decision by the club.
 4. **Eisdisco show**: ice disco is a separate show file (`Eisdisco.dvc`) whose two Touch buttons have no shortcuts, so
    nothing in it is remote-triggerable. Its scenes need Touch shortcuts (or move into the game show). The Licht page
-   follows whatever show is loaded.
+   follows whatever show is loaded. The Pi lists the two buttons (both still named "Schaltfläche"), and the
+   diagnosis asks for unique names and a scene per button.
 5. **Shootout lighting**: no automatic light in the shootout today (StadionUhr has no per-attempt event).
 6. **Hall light** is decided (2026-11-23): a Shelly relay, see "Hall light (Shelly)". Open: dimming is not planned (a relay only switches).
 7. **Push and keep-alive**: does Daslight push changes to a remote, and does it need the 20 s probe? (rink test step 4)
@@ -413,3 +465,6 @@ unless `--press` is given**.
 10. **Ownership after a blind spot** (Safety, known trade-off): should the Pi give up its buttons after any offline
     gap (never switching off on reconnect), accepting that a Pi scene may stay on after a network blip? Today it
     switches off what it owned and Daslight still shows on.
+11. **Stale remote server (issue #236).** At the rink on 2026-12-08 Daslight was found but no button came back
+    until Daslight was restarted. Why is not known; the diagnosis and the capture download exist to record it
+    the next time (before restarting Daslight: "Mitschnitt herunterladen").

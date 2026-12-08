@@ -1,0 +1,33 @@
+{
+    "pages": [
+        {
+            "controls": [
+                {
+                    "gridHeight": 1,
+                    "gridPosX": 0,
+                    "gridPosY": 0,
+                    "gridWidth": 1,
+                    "label": "Schaltfläche",
+                    "mode": "toggle",
+                    "state": "off",
+                    "type": "button",
+                    "uuid": "88ab253f-2de2-4e42-94e1-45193dfd135e"
+                },
+                {
+                    "gridHeight": 1,
+                    "gridPosX": 1,
+                    "gridPosY": 0,
+                    "gridWidth": 1,
+                    "label": "Schaltfläche",
+                    "mode": "toggle",
+                    "state": "off",
+                    "type": "button",
+                    "uuid": "1e5fbf64-9b77-4703-966e-201b8ed1ca94"
+                }
+            ],
+            "label": "Seite 2",
+            "uuid": "3ab1d6ff-c33d-4155-8f5c-9d4f5c1b39d7"
+        }
+    ],
+    "projectName": "Eisdisco"
+}

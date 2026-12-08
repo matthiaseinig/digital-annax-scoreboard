@@ -218,8 +218,18 @@ def _lineup(v: object) -> list[dict]:
     return out
 
 
+def hd_value(body: object, key: str) -> object:
+    """The value of a /api/hd/v1 answer. hockey-online's gateway wraps every success as ``{"data": <value>, "meta":
+    {...}}`` (hockeyonline worker/src/hd/gateway.ts, answer()); a bare value (``key`` at the top) is taken as it is.
+    /api/live/v1 has no envelope and does not come here (#247)."""
+    if isinstance(body, dict) and key not in body and isinstance(body.get("data"), dict):
+        return body["data"]
+    return body
+
+
 def read_report(body: object) -> dict:
     """A HockeyData game (report or pre-game): teams, state, setup, lineups and events. HoError bad_answer otherwise."""
+    body = hd_value(body, "header")
     if not isinstance(body, dict) or body.get("kind") not in ("report", "pregame") or not isinstance(body.get("header"), dict):
         raise HoError("bad_answer", "Unerwartete Antwort von HockeyOnline")
     hd = body["header"]
@@ -238,6 +248,7 @@ def read_report(body: object) -> dict:
 
 def read_schedule(body: object) -> list[dict]:
     """The games of a schedule answer, each {uuid, date, time, start_utc, venue, state, home, guest}."""
+    body = hd_value(body, "games")
     games = body.get("games") if isinstance(body, dict) else None
     if not isinstance(games, list):
         raise HoError("bad_answer", "Unerwartete Antwort von HockeyOnline")

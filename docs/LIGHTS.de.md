@@ -51,8 +51,8 @@ Bank, sodass höchstens eines läuft. Links und rechts sind vom Platz des Spielf
 **Strafbank Heim** (Rolle `bench_home`, Standard-Tastenname "Strafbank Heim") ist das Licht der Heim-Strafbank. Es ist
 **nur manuell**: Keine Regel, kein Tor und keine Strafe schaltet es. Auf der Licht-Seite des Bedieners ist es eine kleine Lampe am nahen Eisrand,
 auf halbem Weg zwischen der linken blauen Linie und der Mittellinie; ein Tipp schaltet die zugeordnete Touch-Taste ein oder aus
-(über Daslight bestätigt wie die anderen Tasten), und die Lampe zeigt ihren Zustand. Ohne zugeordnete Taste oder bei
-Daslight offline ist die Lampe ausgeblendet. Das Bank-Licht bleibt an, bis jemand es ausschaltet: Die Regeln, die
+(über Daslight bestätigt wie die anderen Tasten), und die Lampe zeigt ihren Zustand. Ohne zugeordnete Taste bleibt die Lampe sichtbar, aber
+abgedunkelt, und ein Tipp zeigt den Hinweis, welche Taste anzulegen ist; bei Daslight offline ist sie grau und ein Tipp sagt es (#245). Das Bank-Licht bleibt an, bis jemand es ausschaltet: Die Regeln, die
 Aufräumaktion des Pi beim Wiederverbinden und die Grenze von drei Pi-Szenen fassen es nie an (ein Tipp auf ein leuchtendes Bank-Licht zählt nicht als Pi-Szene).
 "Licht aus" schaltet es aus, wenn der Pi es eingeschaltet hat (ein Bank-Licht, das der Bediener in Daslight eingeschaltet hat, bleibt an).
 
@@ -72,7 +72,7 @@ Aufräumaktion des Pi beim Wiederverbinden und die Grenze von drei Pi-Szenen fas
   Ein zurückgenommenes Tor (Spielstand minus eins) schaltet sein Licht sofort aus.
 * Keine automatischen Regeln: Hauptschalter aus; **Eisdisco** (der Eisdisco-Modus der Tafel; der öffentliche Lauf "Freier Lauf" läuft
   darin, es gibt keinen eigenen Modus); das **Penaltyschießen** (die StadionUhr zählt nur das einzelne Tor des Siegers, offene Frage
-  unten); ein **ausgeschaltetes Preset** (Standard aus für jedes Spiel-Preset, inkl. DEB Standard und eigene, Issue #110: nur ein Schalter, den der Besitzer ausdrücklich unter Admin > Licht > Spielmodi gesetzt hat, schaltet ein Preset ein; eine Installation, deren Schalter nie angefasst wurden, folgt diesem Standard, ausdrückliche Entscheidungen bleiben).
+  unten); ein **ausgeschaltetes Preset** (die Celtics-Seniorenmodi DEB Standard, Bayernliga und Freundschaftsspiele nutzen das Licht seit Issue #243 standardmäßig; jeder andere Modus, auch eigene, ist aus, solange der Admin ihn nicht unter Admin > Licht > Spielmodi einschaltet; eine ausdrückliche Einstellung, an oder aus, gilt immer, und der Admin-Schalter zeigt den geltenden Stand).
 * Die Sperren werden vor **jedem** automatischen Tastendruck erneut geprüft, sodass Eisdisco, das Penaltyschießen, ein ausgeschaltetes Preset oder
   der während der Torjubel-Haltezeit ausgeschaltete Hauptschalter auch das Torlicht stoppen, das darauf folgen würde.
 * Einstellungen: Torjubel 1 bis 60 s (8), Obergrenze Torlicht 5 bis 300 s (60), "Heimtor: Torjubel", "Heimtor: danach Torlicht",
@@ -115,6 +115,15 @@ Der Sound-Prozess und der Licht-Worker führen beide denselben `EventDetector` (
 Snapshots aus, die die Engine veröffentlicht, sodass der Torsong und das Torlicht aus einem Snapshot starten, unabhängig voneinander: Ein
 fehlender Laptop verzögert nie den Song, und MUSIK STOPP (die Soundsperre) fasst das Licht nicht an. Das Licht behält seinen
 eigenen Schalter ("Licht automatisch"); die Semantik der Soundsperre bleibt unverändert.
+
+### Licht-Check (Issue #243)
+
+Vor der Eisdisco und vor „Spiel beginnen“ (wenn ein Daslight-PC eingerichtet ist und der Spielmodus das Licht nutzt: Schalter des Admins je Modus, sonst die Celtics-Seniorenmodi DEB Standard, Bayernliga und Freundschaftsspiele, nicht Nachwuchs, Hobby, Training; egal ob die Licht-Automatik an ist) öffnet sich eine Checkliste (`lightcheck.js`). Sie blockiert nie: „Starten“ geht immer, „Starten“ schaltet die Licht-Automatik für dieses Spiel ein (die Eisdisco startet einfach), „Ohne Licht starten“ lässt sie aus. Ohne eingerichteten Daslight-PC öffnet sich nichts. Auf der Licht-Seite startet die Schaltfläche „Licht-Check“ dieselbe Liste, ohne etwas zu starten.
+
+1. Daslight-PC an und Daslight geöffnet: verbunden, sonst der Hinweis der Diagnose („Zuerst Daslight neu starten“).
+2. Richtige Show geladen: geladener Show-Name gegen den erwarteten (`expected_show`, Admin-Einstellung je Modus, Standard `20261010_erste_neu` für Spiele und `Eisdisco`). Groß-/Kleinschreibung, „.dvc“ und ein „*“ am Ende zählen nicht (`rules.show_matches`). Bei einer falschen Show steht, welche geladen ist und welche erwartet wird; meldet Daslight keinen Show-Namen, ist der Schritt „nicht prüfbar“, nie ein Fehler. `/api/light/status` liefert es als `show_check`.
+3. Schaltflächen gefunden: ein Spiel prüft Torjubel, Tor Links, Tor Rechts, Mitte und Strafbank Heim; die Eisdisco die Rollen mit gewählter Schaltfläche. Fehlende bekommen den Hinweis der Zuordnung.
+4. Kurzer Test: „Licht testen“ schaltet eine gefundene Schaltfläche an und nach etwa 2 s wieder aus, über den normalen Druck-Weg (`POST /api/light/press`); im Testmodus ist er gesperrt wie die anderen sendenden Tasten. „Licht geht“ hakt den Schritt ab.
 
 ## Sicherheit
 
@@ -181,6 +190,48 @@ dann Bestätigen). Die Golden-Tests verwenden die am 18.10.2026 in der Halle mit
 | Keep-alive: die Probe erneut alle 20 s | `TouchDriver.keepalive` | wie die offizielle App und das Analysewerkzeug; ob Daslight es braucht, ist unbekannt |
 | Keine Authentifizierung, keine Verschlüsselung | | durch Mitschnitt bestätigt |
 
+### show.json-Varianten (Issue #236)
+
+Daslights `QDasJsonControl::writeShow` kennt zwei Ausgabestile. Remote-JSON Version 1 und 2 (der Mitschnitt aus der Halle,
+und der einzige Stil, den der analysierte Build 25.0905.165.111 nutzt: `initServer` legt ihn mit 2 an, und nichts ruft
+`setRemoteVersion` auf) schreiben `uuid` und `state`; Version 3 schreibt `uid` statt `uuid` und `stateBoolean` statt `state`
+(der Zweig bei 0x10035ebb9). `update.json` liest Daslight in jeder Version über `uuid`. Der Pi liest beide Stile und drückt mit
+`uuid` und dem Zustandsschlüssel der Show. Der Typ wird ohne Groß- und Kleinschreibung verglichen. Seiten und Bedienelemente
+sind im Programm eine flache Liste (`generateShowFile` geht die Seiten durch, dann ihre Bedienelemente); verschachtelte
+Bedienelemente werden daher nicht als Schaltflächen gelesen, die Diagnose zählt sie aber (`outside`, Problem `format`), damit ein
+neues Format sichtbar wird statt einer leeren Liste. Große Antworten (über 64 KiB, mehrere Teile, beliebige TCP-Segmente) werden
+zusammengesetzt (Tests).
+
+Daslight meldet keine eigene Version: die Antwort auf die Suche enthält nur PC-Namen und TCP-Port, show.json Projektname,
+Geräte und Seiten. Die Diagnose zeigt daher den JSON-Stil, keine Daslight-Version.
+
+### Diagnose und Mitschnitt (Admin > Licht, Issue #236)
+
+Die Daslight-Karte zeigt die Verbindung und, wenn sie nicht steht, den Grund (den Fehler des Treibers, zum Beispiel "keine
+Antwort auf show.json"). Verbunden listet sie, was Daslight meldet: PC-Name und Adresse, den Shownamen, die Touch-Seiten, die
+Bedienelemente nach Typ, die Touch-Schaltflächen und den JSON-Stil (`diag` in `GET /api/light/status`). Steht die Verbindung,
+kommt aber keine Schaltfläche zurück, sagt ein Hinweis auf Deutsch, was zu tun ist: zuerst Daslight neu starten, dann die
+TOUCH-Seite prüfen (Schaltflächen mit Szenen verknüpft, Show gespeichert). Gleichnamige Schaltflächen (die zwei "Schaltfläche"
+der Eisdisco-Show) bekommen einen eigenen Hinweis, und jede Rolle, deren Schaltfläche der laufenden Show fehlt, nennt die
+Schaltfläche, die auf der TOUCH-Seite anzulegen ist. Die Auswahllisten der Zuordnung tragen die Überschrift "Schaltflächen der
+TOUCH-Seite in Daslight (live)": sie kommen aus Daslight, auf dem Pi wird nur die Wahl gespeichert. Der Seitenname einer
+Schaltfläche steht nur dabei, wenn die Show mehr als eine Touch-Seite hat; die Seite der Halle heißt in Daslight wirklich
+"Seite 2 (2)".
+
+"Mitschnitt herunterladen" (`GET /api/light/capture`, Admin) lädt eine JSON-Datei mit den letzten Antworten auf die Suche, der
+Probe-Antwort der Sitzung und der letzten show.json genau so, wie Daslight sie geschickt hat (als Text, als Base64 nur, wenn sie kein
+UTF-8 ist; Bytezahl, Teile, SHA-256), dazu die daraus gelesene Diagnose. Sie bleibt auch erhalten, wenn die Sitzung scheiterte
+(eine unlesbare show.json). Der Pi hält höchstens 4 MiB an Antworten im Zusammensetzen, alle Teildateien und ungelesenen Bytes
+zusammen (die Hallenshow hat 7,6 KB), setzt höchstens 4 Dateien gleichzeitig zusammen und behält nur `show.json` und
+`update.json` (Frames anderer Namen verwirft er): eine Gegenstelle, die immer weiter "more"-Frames schickt, unter einem Namen
+oder vielen, wird mit "Daslight schickt eine zu große Antwort" getrennt, und nichts über dieser Größe
+wird aufbewahrt.
+Nichts Geheimes ist darin: Daslight hat keine Anmeldung, und keine Einstellung, PIN, kein Token und nichts vom Shelly ist enthalten.
+
+Zuordnung über Shows hinweg: eine Rolle wird mit der gewählten uuid und ihrem Namen gespeichert. Eine andere Show (die
+Eisdisco-Show) ändert sie nicht: dort ist die Rolle "fehlt", außer die Show hat genau eine Schaltfläche gleichen Namens, und
+zurück in der Spielshow findet die gespeicherte uuid sie wieder (getestet).
+
 ### Treiber
 
 `stadionuhr/lights/driver.py` definiert die Schnittstelle, die jeder Treiber umsetzt (`connect`, `close`, `buttons`, `refresh`,
@@ -203,6 +254,7 @@ Gleiche Rollen wie im Rest (`stadionuhr/api_light.py`). Fehler: `{"detail": {"co
 | `GET /api/light/config` | Bediener | die Einstellungen |
 | `PUT /api/light/config` | Bediener: `auto`, `home_starts_left`; Admin: `pc`, `mapping`, `times`, `ot_side`, `home_celebration`, `home_goal_light`, `guest_goal_light`, `presets`, `scenes`, `entrance` (der Vorspiel-Einlauf: `song`, `scene`, `hall_off`), `shelly` (`host`, `gen`, `channel`, nur schreibbares `password`) | Einstellungen ändern (`times` nehmen nur JSON-Zahlen: "9" und true werden abgelehnt); solange ein Shelly-Passwort gesetzt ist, ändern sich `shelly.host` und `shelly.gen` nur im per PIN entsperrten Admin-Bereich (403 `shelly_needs_session` für einen API-Token) |
 | `POST /api/light/discover` | Admin | die lokalen Netze abtasten, die antwortenden Daslight-PCs auflisten |
+| `GET /api/light/capture` | Admin | den Mitschnitt laden: rohe Such- und Probe-Antworten, show.json Byte für Byte, Diagnose |
 | `POST /api/light/test` `{role}` | Admin | die Taste der Rolle ein, bestätigen, nach 3 s aus |
 | `POST /api/light/hall` `{on: true|false}` | Bediener | das Hallenlicht (Shelly) schalten; 409 `shelly_unconfigured`, 503 `shelly_unreachable` / `shelly_busy`, 502 `shelly_auth` / `shelly_bad_response` / `shelly_not_local` |
 | `POST /api/light/hall/test` | Admin | den Shelly jetzt lesen (erreichbar, Login, Generation, Kanal); schaltet nichts; `ok`, `state` |
@@ -225,6 +277,9 @@ die Touch-Seite der Halle, angewendetes `update.json`, optionale Pushes und Fehl
 
 * `python -m stadionuhr serve --mock` startet ihn auf ephemeren Loopback-Ports und richtet den Licht-Dienst darauf; die
   Licht-Seite sagt "Simulator". Nichts verlässt die Maschine.
+* Shows: `--show rink` (Standard), `--show eisdisco` (eine Seite, zwei Schaltflächen namens "Schaltfläche", die keine Szene
+  starten, wie Eisdisco.dvc), `--show empty` (eine Touch-Seite ohne Bedienelemente) oder eine show.json-Datei;
+  `--json-version 3` liefert Daslights Stil der Version 3. In Tests wechselt `set_show()` die geladene Show.
 * Von Hand: `python -m stadionuhr.lights.sim --discovery-port 12430 --tcp-port 12431`, dann
   `python3 tools/daslight_rink_test.py --host 127.0.0.1 --discovery-port 12430 --tcp-port 12431 --button Torjubel --press`.
 
@@ -398,7 +453,8 @@ solange nicht `--press` angegeben wird**.
    sofort von der Licht-Seite aus drückbar (jede Show-Taste wird aufgelistet); automatische Regeln dafür brauchen eine Entscheidung des Vereins.
 4. **Eisdisco-Show**: Die Eisdisco ist eine eigene Show-Datei (`Eisdisco.dvc`), deren zwei Touch-Tasten keine Shortcuts haben, sodass
    nichts darin ferngesteuert ausgelöst werden kann. Ihre Szenen brauchen Touch-Shortcuts (oder müssen in die Spielshow ziehen). Die Licht-Seite
-   folgt, welche Show auch immer geladen ist.
+   folgt, welche Show auch immer geladen ist. Der Pi listet die zwei Schaltflächen (beide noch "Schaltfläche"), und die Diagnose
+   verlangt eindeutige Namen und je eine Szene.
 5. **Licht im Penaltyschießen**: heute kein automatisches Licht im Penaltyschießen (die StadionUhr hat kein Ereignis pro Versuch).
 6. **Hallenlicht** ist entschieden (23.11.2026): ein Shelly-Relais, siehe "Hallenlicht (Shelly)". Offen: Dimmen ist nicht geplant (ein Relais schaltet nur).
 7. **Push und Keep-alive**: Pusht Daslight Änderungen an eine Fernbedienung, und braucht es die 20-s-Probe? (Hallentest Schritt 4)
@@ -412,3 +468,6 @@ solange nicht `--press` angegeben wird**.
 10. **Besitz nach einem toten Winkel** (Sicherheit, bekannter Kompromiss): Soll der Pi seine Tasten nach jeder Offline-
     Lücke aufgeben (nie beim Wiederverbinden ausschalten) und in Kauf nehmen, dass eine Pi-Szene nach einem Netzwerkaussetzer an bleiben kann? Heute
     schaltet er aus, was ihm gehörte und Daslight noch als an zeigt.
+11. **Hängender Remote-Server (Issue #236).** In der Halle am 08.12.2026 wurde Daslight gefunden, aber keine Schaltfläche kam
+    zurück, bis Daslight neu gestartet wurde. Warum, ist nicht bekannt; Diagnose und Mitschnitt gibt es, um es beim nächsten Mal
+    festzuhalten (vor dem Neustart von Daslight: "Mitschnitt herunterladen").

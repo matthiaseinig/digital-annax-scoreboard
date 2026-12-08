@@ -23,8 +23,10 @@
 
 from __future__ import annotations
 
+import base64
 import concurrent.futures
 import contextlib
+import hashlib
 import logging
 import queue
 import threading
@@ -34,7 +36,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..sound.events import EventDetector
-from . import rules
+from . import rules, touch
 from .driver import (
     CONFIRMED,
     DriverError,
@@ -113,16 +115,23 @@ class LightService:
         self._err_logged: dict[str, float] = {}
         self._snap: dict = {}
         self._small: dict = {"configured": False}
+        # the last raw answers of Daslight for the capture download (issue #236); written by the worker (the probe
+        # reply, show.json) and by ``discover`` (the API thread), each a whole new tuple, read by ``capture``
+        self._cap_discovery: tuple[float, list[dict]] | None = None
+        self._cap_reply: tuple[bytes, float | None] | None = None
+        self._cap_show: tuple[bytes, float | None, int] | None = None
+        self._diag_cache: tuple[tuple, dict] | None = None
         self._publish()
 
     # ---- wiring -------------------------------------------------------------------------------------------------
     @classmethod
-    def with_simulator(cls, settings: LightSettings, **kw) -> LightService:
-        """``serve --mock``: a loopback simulator with the rink's Touch page stands in for the Daslight PC."""
+    def with_simulator(cls, settings: LightSettings, sim: Any = None, **kw) -> LightService:
+        """``serve --mock``: a loopback simulator with the rink's Touch page stands in for the Daslight PC (tests may
+        hand in their own, e.g. one serving the Eisdisco show)."""
         from .sim import DaslightSimulator
-        sim = DaslightSimulator()
+        sim = sim or DaslightSimulator()
         return cls(settings, driver_factory=lambda host: TouchDriver(host, sim.discovery_port, sim.tcp_port),
-                   discover_fn=lambda: discover(["127.0.0.1"], port=sim.discovery_port, wait_s=0.5),
+                   discover_fn=lambda raw=None: discover(["127.0.0.1"], port=sim.discovery_port, wait_s=0.5, raw=raw),
                    fixed_host="127.0.0.1", simulator=sim, **kw)
 
     def attach(self, engine: Any) -> None:
@@ -205,12 +214,59 @@ class LightService:
         return self._snap
 
     def discover(self) -> list[dict]:
-        """Daslight PCs that answer the probe (runs in the caller's thread, its own socket)."""
+        """Daslight PCs that answer the probe (runs in the caller's thread, its own socket). The raw replies are kept
+        for the capture download."""
+        raw: list[dict] = []
         if self.discover_fn is not None:
-            return self.discover_fn()
-        host = self.settings.get()["pc"]["host"]
-        targets = [*local_broadcasts(), "255.255.255.255", *([host] if host else [])]
-        return discover(list(dict.fromkeys(targets)))
+            found = self.discover_fn(raw=raw)
+        else:
+            host = self.settings.get()["pc"]["host"]
+            targets = [*local_broadcasts(), "255.255.255.255", *([host] if host else [])]
+            found = discover(list(dict.fromkeys(targets)), raw=raw)
+        self._cap_discovery = (time.time(), raw)
+        return found
+
+    def capture(self) -> dict:
+        """The capture download (admin, issue #236): the last raw discovery replies, the probe reply of the session and
+        the last show.json exactly as Daslight sent it, with the diagnosis read from it. No secrets: Daslight has no
+        login, and nothing of the Shelly or the settings is in it."""
+        snap = self._snap
+        out: dict[str, Any] = {
+            "kind": "stadionuhr-daslight-capture", "format": 1, "created": _iso(time.time()),
+            "stadionuhr": _version(), "simulator": self.simulator is not None, "host": snap.get("host"),
+            "name": snap.get("name"), "connection": snap.get("connection"), "error": snap.get("error"),
+            "discovery": None, "probe_reply": None, "show_json": None, "diagnosis": None}
+        if self._cap_discovery is not None:
+            at, replies = self._cap_discovery
+            out["discovery"] = {"at": _iso(at), "replies": [
+                {"ip": r["ip"], "hex": r["data"].hex(), "parsed": touch.parse_discovery(r["data"])} for r in replies]}
+        if self._cap_reply is not None:
+            data, at = self._cap_reply
+            out["probe_reply"] = {"at": _iso(at), "hex": data.hex(), "parsed": touch.parse_discovery(data)}
+        if self._cap_show is not None:
+            data, at, chunks = self._cap_show
+            try:
+                text: str | None = data.decode("utf-8")
+            except UnicodeDecodeError:
+                text = None
+            # once: as text when it is UTF-8 (the normal case), as base64 only when it is not
+            out["show_json"] = {"at": _iso(at), "bytes": len(data), "chunks": chunks,
+                                "sha256": hashlib.sha256(data).hexdigest(), "text": text,
+                                "base64": base64.b64encode(data).decode("ascii") if text is None else None}
+            try:
+                out["diagnosis"] = touch.summarize(touch.parse_json(data))
+            except ValueError as e:
+                out["diagnosis"] = {"problem": "unreadable", "message": str(e)[:200]}
+        return out
+
+    def _keep_capture(self, driver: Any) -> None:
+        """Remember the driver's last raw answers (also of a failed session: the driver is dropped then)."""
+        reply = getattr(driver, "last_reply", None)
+        if isinstance(reply, bytes):
+            self._cap_reply = (reply, getattr(driver, "last_reply_at", None))
+        show = getattr(driver, "last_show", None)
+        if isinstance(show, bytes) and len(show) <= touch.MAX_FILE:   # the assembler's cap, kept once
+            self._cap_show = (show, getattr(driver, "last_show_at", None), getattr(driver, "last_show_chunks", 1))
 
     def new_game(self) -> None:
         """A new game starts ("Neues Spiel", a preset pick; the server calls this from any thread). Owner 2026-11-22:
@@ -597,9 +653,11 @@ class LightService:
         try:
             self.driver.connect()
         except DriverError as e:
+            self._keep_capture(self.driver)
             self.driver = None
             self._offline(now, e.message)
             return
+        self._keep_capture(self.driver)
         now = self.clock()
         log.info("lights: connected to Daslight %s (%s), show %r", self._host, self.driver.remote_name,
                  self.driver.project)
@@ -629,8 +687,10 @@ class LightService:
         try:
             self.driver.refresh()
         except DriverError as e:
+            self._keep_capture(self.driver)
             self._offline(now, e.message)
             return
+        self._keep_capture(self.driver)
         self._next_poll = now + POLL_S
         state = {b["uuid"]: b["on"] for b in self.driver.buttons()}
         pending = {p.uuid for p in getattr(self.driver, "pending", [])}
@@ -679,6 +739,9 @@ class LightService:
             b = next((x for x in btns if x["uuid"] == uuid), None)
             roles[role] = {"uuid": uuid, "label": b["label"] if b else (m.get("label") or rules.DEFAULT_LABELS[role]),
                            "picked": bool(m.get("uuid")), "found": b is not None, "on": bool(b and b["on"])}
+        loaded = self.driver.project if online else None
+        show_check = {"expected": settings["expected_show"], "loaded": loaded,
+                      "match": {m: rules.show_matches(loaded, e) for m, e in settings["expected_show"].items()}}
         block = rules.auto_block(settings, st) if st else ("off" if not settings.get("auto") else None)
         seq = self.rules.active()
         if seq:
@@ -699,9 +762,36 @@ class LightService:
             "side": rules.side_view(st, settings) if st else rules.side_view({}, settings),
             "buttons": [{**b, "owned": b["uuid"] in self.owned} for b in btns],
             "roles": roles, "sequence": seq, "owned": len(self.owned), "hint": self._warn,
+            "diag": self._diagnosis() if online else None, "show_check": show_check,
         }
         self._small = {"configured": configured, "connection": self.connection, "auto": bool(settings.get("auto")),
+                       "game_light": rules.preset_enabled(settings, st.get("preset")),
                        "block": block, "owned": len(self.owned), "warning": warning}
+
+
+    def _diagnosis(self) -> dict | None:
+        """The admin's diagnosis of the live show (touch.summarize), plus when it was read. Daslight reports no
+        version of its own: neither the discovery reply nor show.json carries one (docs/LIGHTS.md)."""
+        fn = getattr(self.driver, "diagnosis", None)
+        d = fn() if callable(fn) else None
+        if d is None:
+            return None
+        at = getattr(self.driver, "last_show_at", None)
+        key = (self.driver, self.connection, d, at)
+        if self._diag_cache is None or self._diag_cache[0] != key:   # kept until the show or the connection changes
+            self._diag_cache = (key, {**d, "read_at": _iso(at) if at else None})
+        return self._diag_cache[1]
+
+
+def _iso(t: float | None) -> str | None:
+    if t is None:
+        return None
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def _version() -> str | None:
+    from .. import __version__
+    return str(__version__)
 
 
 def _score(state: dict, team: str) -> int:

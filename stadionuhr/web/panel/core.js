@@ -233,14 +233,14 @@ export function connect() {
 }
 
 // ---- horn sound (Web Audio, same sound as index.html) ----------------------------------------------
-// 'short' = 1 blast, 'end' = 3 blasts, 'long' = 1.5 s.
+// 'short' = 1 blast, 'end' = 3 blasts, 'long' = 1.5 s, 'warn' = 3 s (intermission warning).
 let audioCtx = null;
 export function playHorn(pattern) {
   if (!local.get('hornHere', true)) return;
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     const blasts = pattern === 'end' ? [0, 1.25, 2.5] : [0];
-    const len = pattern === 'long' ? 1.5 : 0.9;
+    const len = pattern === 'warn' ? 3 : pattern === 'long' ? 1.5 : 0.9;
     blasts.forEach(t0 => {
       const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator(), g = audioCtx.createGain();
       o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 220; o2.frequency.value = 277;

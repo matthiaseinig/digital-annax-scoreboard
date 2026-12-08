@@ -176,12 +176,13 @@
         <label class="row"><input type="checkbox" data-horn="period_end"> Drittelende</label>
         <label class="row"><input type="checkbox" data-horn="intermission_end"> Pausenende</label>
         <label class="row"><input type="checkbox" data-horn="timeout_end"> Auszeitende</label>
+        <label class="row"><input type="checkbox" data-horn="intermission_warning"> Pausenwarnung</label>
         <label class="row"><input type="checkbox" id="horn-audio" checked> Hupe hier abspielen</label>
       </div>
       <p class="note">Die Hupe spielt vorerst über dieses Gerät. Das Hupen-Telegramm der Tafel ist noch nicht entschlüsselt.</p>
     </div>
     <div class="card">
-      <h2>Effekte (nur Tor-Ziffern, max. 60 s)</h2>
+      <h2>Effekte (Tor- und Strafzeit-Ziffern, max. 60 s)</h2>
       <div class="row" id="effects"></div>
       <p class="note">An die Tafel gesendet wird derzeit nur der Spielstand. Spielzeit, Strafen, Drittel und 10 Min folgen, sobald die Telegramme entschlüsselt sind. Die virtuelle Tafel oben zeigt den Soll-Zustand.</p>
       <div class="row"><button id="reset">Spiel zurücksetzen</button><button id="send-score">Spielstand jetzt senden</button></div>
@@ -241,14 +242,14 @@ async function api(path, body) {
   return data;
 }
 
-// Horn sound via Web Audio. 'short' = 1 blast, 'end' = 3 blasts, 'long' = 1.5 s.
+// Horn sound via Web Audio. 'short' = 1 blast, 'end' = 3 blasts, 'long' = 1.5 s, 'warn' = 3 s (intermission warning).
 let audioCtx = null;
 function playHorn(pattern) {
   if (!$('#horn-audio').checked) return;
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     const blasts = pattern === 'end' ? [0, 1.25, 2.5] : [0];
-    const len = pattern === 'long' ? 1.5 : 0.9;
+    const len = pattern === 'warn' ? 3 : pattern === 'long' ? 1.5 : 0.9;
     blasts.forEach(t0 => {
       const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator(), g = audioCtx.createGain();
       o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 220; o2.frequency.value = 277;
@@ -261,7 +262,7 @@ function playHorn(pattern) {
   } catch (e) { console.warn('horn audio failed', e); }
 }
 document.addEventListener('pointerdown', () => { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); });
-const hornNames = {shift: 'Wechsel', period_end: 'Drittelende', intermission_end: 'Pausenende', timeout_end: 'Auszeitende', manual: 'manuell'};
+const hornNames = {shift: 'Wechsel', period_end: 'Drittelende', intermission_end: 'Pausenende', timeout_end: 'Auszeitende', intermission_warning: 'Pausenwarnung', manual: 'manuell'};
 
 // Test mode (#223): the keys that would send stay in place, greyed (aria-disabled); a tap says why
 const TM_KEYS = ['#startstop', '#horn-btn', '#send-score'];

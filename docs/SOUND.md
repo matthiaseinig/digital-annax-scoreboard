@@ -242,7 +242,7 @@ Numbers that are out of range are rejected by the input with 422 (volume 0 to 1)
 | `GET/PUT /api/sound/disco`, `POST /api/sound/disco/play`, `/pause`, `/next` | Eisdisco playlist and playback (older route), see "Eisdisco" |
 | `GET /api/sound/playlists`, `POST /api/sound/playlists` `{"name"}`, `PUT/DELETE /api/sound/playlists/{id}` | playlists, see "Music and playlists" |
 | `PUT /api/sound/events/{event}` `{"playlist_id", "auto"?}` | bind an event to a playlist (for the game settings, next step); 409 `bad_binding` for `eisdisco` |
-| `POST /api/sound/player/play` `{"playlist_id"?, "usb"?}`, `/pause`, `/next`, `/prev` | the music player, see "Music and playlists" |
+| `POST /api/sound/player/play` `{"playlist_id"?, "usb"?, "tile_id"?}` or `{"sound_id"}` (alone), `/pause`, `/next`, `/prev` | the music player, see "Music and playlists" |
 | `GET /api/sound/external`, `POST /api/sound/external/{prev\|playpause\|next}` | external source, see "External devices" |
 | `GET /api/sound/bluetooth`, `POST /api/sound/bluetooth/pairing` `{"on"}`, `POST /api/sound/bluetooth/confirm` `{"id", "accept"}` | Bluetooth: status with known devices, pairing on/off, answer to the pairing request, see "Bluetooth" |
 | `POST /api/sound/bluetooth/devices/{adresse}/connect` / `disconnect`, `DELETE /api/sound/bluetooth/devices/{adresse}` | Bluetooth: connect, disconnect, remove (the panel asks before removing) |
@@ -418,8 +418,17 @@ the Musik and Eisdisco pages; on the game page MUSIK STOPP stays compact in the 
 `POST /api/sound/player/play` `{"playlist_id"?}` resumes a paused track of the same source, does nothing while one is running, and otherwise starts
 the next track of the playlist (409 `nothing_to_play`); a different `playlist_id` switches the playlist. With `tile_id` (and `playlist_id`) that song of the list starts
 now, whatever plays or is paused, and the list goes on after it; the song counts as played for the repeat-off pass and the shuffle round (a tap on a row; 409 `bad_tile` when the song is not in the list). `/next` replaces the running track, `/prev`
-plays the previous track of the playback (in order it then continues behind it), without a previous one the running one from the start. The snapshot carries
+plays the previous track of the playback (in order it then continues behind it), without a previous one the running one from the start. Both crossfade: the running song fades out (its `fade_out_ms`, otherwise 0.8 s) while the new one fades in over the same time; a second press during a crossfade ends the song that was still fading out at once and fades out the newest one from its current level, so at most two songs sound. A track that ends by itself is not crossfaded. The snapshot carries
 `sound.player`: `{"source": "playlist"|"usb"|null, "playlist_id", "volume", "tile_id", "title", "playing", "paused"}`.
+
+**Musik search (issue #257).** The Musik page has a search button right of the playlist picker. It opens the full-screen keyboard (osk.js `openSearch`; a dialog with a
+native field where the on-screen keyboard is off) with a live results area: every song of the library (not only the selected list), title, artist and file name, accents and
+case ignored, at most 30 hits, debounced; an empty query shows nothing, no hit shows "Keine Treffer". The library comes from `GET /api/sound/library`, the search runs in the panel.
+A hit has two keys: Play = `POST /api/sound/player/play` `{"sound_id"}` (alone, 422 with any other field; 404 unknown id, 409 `nothing_to_play` for a missing file, 423 under MUSIK STOPP and
+in a timeout) and "Zur Playlist hinzufügen" = `PUT /playlists/{id}` `add_sound_ids` on the selected list (a song already on it is not added again). Play starts the song through
+the normal player path outside every playlist: its tile id is `once-<sound id>`, so no list row is highlighted, and no list is changed (event lists included). The source, the history and
+the pass stay as they were: when the song ends the playlist goes on with the tile that followed the one before (nothing follows when the player had no music before); Next
+leaves it for that tile, Prev starts it again. Nothing of it is stored: after a restart there is no such song.
 
 * **Repeat off:** One pass plays every track exactly once. It is the set of tracks it has not played yet (no anchor, no
   counter): in order the next of these from the position of the rotation, with shuffle a random one of them. A track without a file is used up and

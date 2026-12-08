@@ -217,8 +217,9 @@ class Config:
         return Preset(**d) if d else None
 
     def save_custom_preset(self, preset: Preset) -> None:
-        # no "horns": null for a mode without them, an older build reads Preset(**d) without that field
-        d = {k: v for k, v in asdict(preset).items() if not (k == "horns" and v is None)}
+        # no "horns": null for a mode without them, no warning field at 0: an older build reads Preset(**d) without those fields
+        d = {k: v for k, v in asdict(preset).items()
+             if not (k == "horns" and v is None) and not (k == "intermission_warning_s" and not v)}
         self.update("custom_presets", lambda cur: {**cur, preset.key: d}, {})
 
     def delete_custom_preset(self, key: str) -> bool:
@@ -521,3 +522,15 @@ class Config:
         """Remove the link and revoke every device it paired. Returns how many devices were revoked."""
         self.delete("eismeister_link")
         return self.revoke_devices(via="eismeister")
+
+
+LAST_MINUTE_INTERVAL_MS = 55   # default send interval of the last-minute clock (#259): varying hundredths on the board
+
+
+def last_minute_interval_s(ms: object) -> float:
+    """The config value "last_minute_interval_ms" as seconds for the engine, 50..100 ms, default 55 (also for junk)."""
+    try:
+        v = int(ms) if ms is not None and not isinstance(ms, bool) else LAST_MINUTE_INTERVAL_MS
+    except (TypeError, ValueError):
+        v = LAST_MINUTE_INTERVAL_MS
+    return min(100, max(50, v)) / 1000

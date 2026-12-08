@@ -2,9 +2,9 @@
 
 * operator: status, the live show's buttons, press, Licht aus, reconnect, and the config keys ``auto`` (Licht
   automatisch) and ``home_starts_left`` (the side flip);
-* admin: discovery, test presses, and every other config key (the Daslight PC, the role mapping, hold times, the
-  overtime side, the goal light switches, per-preset enable, the scene buttons of the Licht page, the Shelly of the
-  hall light);
+* admin: discovery, test presses, the capture download (``GET /api/light/capture``), and every other config key
+  (the Daslight PC, the role mapping, hold times, the overtime side, the goal light switches, per-preset enable, the
+  scene buttons of the Licht page, the Shelly of the hall light);
 * the hall light (a Shelly relay, lights/shelly.py): operator switches it (``POST /api/light/hall``, also a trainer phone
   while it may act, trainer.py), admin tests it.
   Its status comes with ``/api/light/status`` (``shelly``). The password is write-only: the config answer only says
@@ -31,17 +31,33 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, ValidationError
+from fastapi.responses import JSONResponse
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    ValidationError,
+)
 from starlette.concurrency import run_in_threadpool
 
 from .auth import Auth, Identity
 from .lights import rules
+from .lights.driver import valid_host
 from .lights.hallhook import PATH as HOOK_PATH
 from .lights.hallhook import host_ip
-from .lights.driver import valid_host
 from .lights.service import LightError, LightService
 from .lights.settings import ADMIN_KEYS
-from .lights.shelly import KEEP, ShellyError, clean_shelly, guard_move, normalise_host, valid_password
+from .lights.shelly import (
+    KEEP,
+    ShellyError,
+    clean_shelly,
+    guard_move,
+    normalise_host,
+    valid_password,
+)
 
 
 class Strict(BaseModel):
@@ -85,6 +101,11 @@ class ShellyBody(Strict):
     password: str | None = Field(None, max_length=64)        # write-only; "" clears
 
 
+class ExpectedShowBody(Strict):
+    game: str | None = Field(None, max_length=80)
+    disco: str | None = Field(None, max_length=80)
+
+
 class ConfigBody(Strict):
     auto: StrictBool | None = None
     home_starts_left: StrictBool | None = None
@@ -99,6 +120,7 @@ class ConfigBody(Strict):
     scenes: list[SceneEntry] | None = Field(None, max_length=12)
     entrance: EntranceEntry | None = None
     shelly: ShellyBody | None = None
+    expected_show: ExpectedShowBody | None = None
 
 
 class PressBody(Strict):
@@ -229,6 +251,16 @@ def install(app: FastAPI, lights: LightService, auth: Auth) -> None:
     async def discover():
         return {"found": await run_in_threadpool(lights.discover)}
 
+    @app.get("/api/light/capture", dependencies=[Depends(auth.require_admin)])
+    def capture():
+        """The capture download (issue #236): Daslight's last raw answers (discovery replies, the session's probe reply,
+        show.json byte for byte) and the diagnosis, as a file to send on. Admin only; no secrets in it."""
+        data = lights.capture()
+        stamp = (data.get("created") or "").replace("-", "").replace(":", "").replace("T", "-").rstrip("Z")
+        name = f"daslight-mitschnitt-{stamp or 'jetzt'}.json"
+        return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                           "Cache-Control": "no-store"})
+
     @app.post("/api/light/press", dependencies=[Depends(auth.require_operator)])
     async def press(body: PressBody):
         if (body.uuid is None) == (body.role is None):
@@ -256,7 +288,7 @@ def install(app: FastAPI, lights: LightService, auth: Auth) -> None:
     @app.get("/api/light/config", dependencies=[Depends(auth.require_operator)])
     def get_config():
         return {**config_view(lights.settings.get()), "roles": list(rules.ROLES), "default_labels": rules.DEFAULT_LABELS,
-                "time_limits": rules.TIME_LIMITS, "simulator": lights.simulator is not None}
+                "time_limits": rules.TIME_LIMITS, "light_presets": list(rules.LIGHT_PRESETS), "simulator": lights.simulator is not None}
 
     @app.put("/api/light/config", openapi_extra={"requestBody": {"required": True, "content": {
         "application/json": {"schema": {"type": "object", "description": "ConfigBody (api_light.py)"}}}}})
@@ -293,6 +325,8 @@ def install(app: FastAPI, lights: LightService, auth: Auth) -> None:
                 if password != "" and not valid_password(password):
                     raise _fail("bad_password", "Passwort: 1 bis 64 druckbare ASCII-Zeichen (keine Umlaute)", 422)
             patch["shelly"] = sh
+        if "expected_show" in patch:
+            patch["expected_show"] = {k: v.strip() for k, v in patch["expected_show"].items() if v is not None and v.strip()}
         if "times" in patch:
             patch["times"] = {k: v for k, v in patch["times"].items() if v is not None}
         if "shelly" not in patch:

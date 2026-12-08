@@ -180,13 +180,14 @@ def test_minutes_are_1_to_60_and_not_changed_while_running(mono):
 
 
 # ---- pregame: the board -----------------------------------------------------------------------------------
-def test_pregame_clock_mode_shows_the_time_of_day_and_a_zero_score(mono):
-    """design decision: the pregame time of day shows 0:0 on the score digits, not blank."""
+def test_pregame_clock_mode_shows_the_time_of_day_and_a_dark_score(mono):
+    """Owner decision 2026-12-08 (replaces the 0:0 of d4e7f2e): the pregame time of day shows only the time; the score
+    digits and the period are dark until the game begins."""
     e, xp, xd, _ = make()
     e.step()
     settle(xp, xd)
     assert times(xp) == [TOD, TOD]
-    assert scores(xp) == [protocol.encode_score(0, 0, 1)]
+    assert scores(xp) == [protocol.encode_score_blank()]
     assert e.state()["pregame"]["active"] and e.state()["idle_clock"]["active"]
 
 
@@ -335,7 +336,7 @@ def test_unsynced_clock_pregame_shows_the_starting_time_like_the_idle_clock(mono
     e.step()
     settle(xp, xd)
     assert times(xp) == [protocol.encode_time_stopped(0, 0)]
-    assert scores(xp) == [protocol.encode_score(0, 0, 1)]
+    assert scores(xp) == [protocol.encode_score_blank()]            # no game: dark score (owner decision 2026-12-08)
     e.close()
 
 
@@ -372,6 +373,7 @@ def test_idle_setting_off_shows_no_time_of_day_before_or_after_the_game(mono):
 # ---- postgame -------------------------------------------------------------------------------------------------
 def test_postgame_final_time_first_then_time_of_day_with_the_final_score(mono):
     b = Scoreboard()
+    b.tenths_last_minute = False   # the captured XP 280 behaviour (#259: the last-minute display is switched off)
     e, xp, xd, _ = make(b)
     b.set_clock_display(1199)
     b.goal("home", 3)
@@ -445,7 +447,7 @@ def test_new_game_leaves_postgame(mono):
     assert b.phase == "game" and b.pregame_active and not b.postgame_clock_forced
     e.step()
     settle(xp, xd)
-    assert scores(xp)[-1] == protocol.encode_score(0, 0, 1) and times(xp)[-1] == TOD    # pregame: time of day, 0:0
+    assert scores(xp)[-1] == protocol.encode_score_blank() and times(xp)[-1] == TOD     # pregame: only the time of day
     b.end_game()
     e.step()
     assert not e.state()["postgame"]["board"]                        # a new final starts with its own delay

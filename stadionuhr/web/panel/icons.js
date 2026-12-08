@@ -18,11 +18,12 @@ const P = {
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   upload: '<path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/>',
   volume: '<path d="M3 10v4h3l5 4V6L6 10z"/><path d="M15.5 9a4 4 0 0 1 0 6"/>',
-  mute: '<path d="M3 10v4h3l5 4V6L6 10z"/><path class="mute-x" d="M16 9.5l5 5M21 9.5l-5 5"/>',
-  // the volume button's speaker: one, two or three sound-wave arcs (class "arc"), see volume-button.js volumeIcon
-  volume1: '<path d="M3 10v4h3l5 4V6L6 10z"/><path class="arc" d="M15.5 9a4 4 0 0 1 0 6"/>',
-  volume2: '<path d="M3 10v4h3l5 4V6L6 10z"/><path class="arc" d="M15.5 9a4 4 0 0 1 0 6"/><path class="arc" d="M18.2 6.6a7.4 7.4 0 0 1 0 10.8"/>',
-  volume3: '<path d="M3 10v4h3l5 4V6L6 10z"/><path class="arc" d="M15.5 9a4 4 0 0 1 0 6"/><path class="arc" d="M18.2 6.6a7.4 7.4 0 0 1 0 10.8"/><path class="arc" d="M20.9 4.2a11 11 0 0 1 0 15.6"/>',
+  mute: '<path d="M1.7 10v4h3l5 4V6L4.7 10z"/><path class="mute-x" d="M14.7 9.5l5 5M19.7 9.5l-5 5"/>',
+  // the volume button's speaker: one, two or three sound-wave arcs (class "arc"), see volume-button.js volumeIcon; drawn 1.3 left
+  // of the others so the outer arc's stroke stays inside the 24 x 24 box at full volume (issue #237)
+  volume1: '<path d="M1.7 10v4h3l5 4V6L4.7 10z"/><path class="arc" d="M14.2 9a4 4 0 0 1 0 6"/>',
+  volume2: '<path d="M1.7 10v4h3l5 4V6L4.7 10z"/><path class="arc" d="M14.2 9a4 4 0 0 1 0 6"/><path class="arc" d="M16.9 6.6a7.4 7.4 0 0 1 0 10.8"/>',
+  volume3: '<path d="M1.7 10v4h3l5 4V6L4.7 10z"/><path class="arc" d="M14.2 9a4 4 0 0 1 0 6"/><path class="arc" d="M16.9 6.6a7.4 7.4 0 0 1 0 10.8"/><path class="arc" d="M19.6 4.2a11 11 0 0 1 0 15.6"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   mode: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
   calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',

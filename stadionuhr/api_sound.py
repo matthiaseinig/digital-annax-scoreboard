@@ -113,6 +113,13 @@ class PlayerPlay(Strict):
     playlist_id: str | None = Field(None, max_length=64)
     usb: UsbQueue | None = None
     tile_id: str | None = Field(None, max_length=64)        # with playlist_id: start this song of the list now (a tap on a row)
+    sound_id: str | None = Field(None, min_length=1, max_length=64, pattern=r"^[0-9a-f]+$")   # alone: play this library song once, outside every playlist (the Musik search)
+
+    @model_validator(mode="after")
+    def _alone(self):
+        if self.sound_id is not None and (self.playlist_id is not None or self.usb is not None or self.tile_id is not None):
+            raise ValueError("sound_id stands alone")
+        return self
 
 
 class PlayerSkip(Strict):

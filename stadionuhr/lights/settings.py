@@ -25,7 +25,7 @@ FILE = "lights-settings.json"
 OWNED_FILE = "lights-owned.json"
 OPERATOR_KEYS = frozenset({"auto", "home_starts_left"})
 ADMIN_KEYS = frozenset({"pc", "mapping", "times", "ot_side", "home_celebration", "home_goal_light",
-                        "guest_goal_light", "presets", "scenes", "entrance", "shelly"})
+                        "guest_goal_light", "presets", "scenes", "entrance", "shelly", "expected_show"})
 MAX_SCENES = 12
 # Einlauf buttons of the Licht page. ``match`` is the show button's name (found again by name while no uuid is
 # picked); the typo duplicate "Warrios Call" of the show is deliberately not here.
@@ -90,6 +90,7 @@ def clean(raw: Any) -> dict:
         out["presets"] = {str(k)[:40]: v for k, v in raw["presets"].items() if isinstance(v, bool)}
     if isinstance(raw.get("scenes"), list):
         out["scenes"] = clean_scenes(raw["scenes"])
+    out["expected_show"] = rules.clean_expected_show(raw.get("expected_show"))
     out["entrance"] = clean_entrance(raw.get("entrance"))
     out["shelly"] = clean_shelly(raw.get("shelly"))
     mapping = raw.get("mapping")
@@ -135,12 +136,12 @@ class LightSettings:
         return dict(self._data["shelly"])
 
     def update(self, patch: dict) -> dict:
-        """Merge ``patch`` (top-level keys; ``times``, ``mapping``, ``presets``, ``entrance``, ``shelly`` and ``pc`` merge one level down),
+        """Merge ``patch`` (top-level keys; ``times``, ``mapping``, ``presets``, ``entrance``, ``shelly``, ``expected_show`` and ``pc`` merge one level down),
         clean, write. Returns the new settings. A failed write raises OSError and changes nothing."""
         with self._mu:
             data = copy.deepcopy(self._data)
             for k, v in patch.items():
-                if k in ("times", "pc", "presets", "entrance", "shelly") and isinstance(v, dict):
+                if k in ("times", "pc", "presets", "entrance", "shelly", "expected_show") and isinstance(v, dict):
                     data[k] = {**(data.get(k) or {}), **v}
                 elif k == "mapping" and isinstance(v, dict):
                     m = dict(data.get("mapping") or {})

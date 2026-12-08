@@ -140,7 +140,8 @@ def test_other_events_change_nothing():
 def test_auto_block_reasons():
     on = {**S, "auto": True, "presets": {"DEB_SENIOR": True}}
     assert auto_block(S, snap()) == "off"
-    assert auto_block({**S, "auto": True}, snap()) == "preset"       # no preset switch set: every game preset is off (#110)
+    assert auto_block({**S, "auto": True}, snap()) is None           # no preset switch set: the senior modes use the light (#243)
+    assert auto_block({**S, "auto": True}, snap(preset="DEB_U15")) == "preset"
     assert auto_block(on, snap()) is None
     assert auto_block(on, snap(disco=True)) == "disco"
     assert auto_block(on, snap(phase="shootout")) == "shootout"
@@ -163,13 +164,14 @@ def test_auto_block_pregame_and_postgame():
 
 
 def test_preset_defaults():
-    # #110: no game preset runs the automatic light unless its switch was set explicitly
-    for k in ("DEB_SENIOR", "BEV_BAYERNLIGA", "FRIENDLY", "FRIENDLY_SHORT", "custom_x", "DEB_U20", "DEB_U11_A",
-              "DEB_U7", "HOBBY_2X30", "TRAINING", None):
+    # #243: without an explicit switch only the Celtics senior modes use the light; youth, Hobby, Training and custom modes do not
+    for k in ("DEB_SENIOR", "BEV_BAYERNLIGA", "FRIENDLY", "FRIENDLY_SHORT"):
+        assert preset_enabled(S, k), k
+    for k in ("custom_x", "DEB_U20", "DEB_U11_A", "DEB_U7", "HOBBY_2X30", "TRAINING", None):
         assert not preset_enabled(S, k), k
-    chosen = {**S, "presets": {"DEB_SENIOR": True, "TRAINING": False, "custom_x": True}}
-    assert preset_enabled(chosen, "DEB_SENIOR") and preset_enabled(chosen, "custom_x")
-    assert not preset_enabled(chosen, "TRAINING") and not preset_enabled(chosen, "FRIENDLY")
+    chosen = {**S, "presets": {"DEB_SENIOR": False, "TRAINING": True, "custom_x": True}}
+    assert preset_enabled(chosen, "TRAINING") and preset_enabled(chosen, "custom_x")
+    assert not preset_enabled(chosen, "DEB_SENIOR") and preset_enabled(chosen, "FRIENDLY")
 
 
 def test_existing_config_without_preset_switches_follows_the_new_default(tmp_path):
@@ -177,9 +179,10 @@ def test_existing_config_without_preset_switches_follows_the_new_default(tmp_pat
 
     from stadionuhr.lights.settings import LightSettings
     (tmp_path / "lights-settings.json").write_text(json.dumps({"auto": True, "presets": {}}))
-    assert auto_block(LightSettings(tmp_path).get(), snap()) == "preset"
-    (tmp_path / "lights-settings.json").write_text(json.dumps({"auto": True, "presets": {"DEB_SENIOR": True}}))
     assert auto_block(LightSettings(tmp_path).get(), snap()) is None
+    assert auto_block(LightSettings(tmp_path).get(), snap(preset="DEB_U15")) == "preset"
+    (tmp_path / "lights-settings.json").write_text(json.dumps({"auto": True, "presets": {"DEB_SENIOR": False}}))
+    assert auto_block(LightSettings(tmp_path).get(), snap()) == "preset"
 
 
 def test_validate_settings_clamps_and_rejects():

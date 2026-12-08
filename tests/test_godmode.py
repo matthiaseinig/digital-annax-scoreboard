@@ -269,6 +269,35 @@ def test_blink_and_chase():
         assert set(lit(f)) == {border[(n + j) % len(border)] for j in range(godmode.CHASE_LENGTH)}
 
 
+def test_penalty_animations_use_penalty_rows_and_ten_min_lamps():
+    pen = set(godmode.PEN_KEYS)
+    a = godmode.animation("penblink")
+    assert set(lit(a.frames[0])) == pen and set(lit(a.frames[1])) == set()
+    assert a.frames[0].lamp("home_ten1") and a.frames[0].lamp("guest_ten2") and not a.frames[0].lamp("clock")
+    assert not any(a.frames[1].lamps)
+
+    p = godmode.animation("pingpong")
+    assert set(lit(p.frames[0])) == set(godmode.HOME_KEYS) and set(lit(p.frames[1])) == set(godmode.GUEST_KEYS)
+    assert p.frames[0].lamp("home_ten2") and not p.frames[0].lamp("guest_ten1") and p.frames[1].lamp("guest_ten1")
+
+    f = godmode.animation("fillsides")
+    counts = [len(lit(x)) for x in f.frames]
+    assert counts[0] == 0 and counts == sorted(counts) and counts[-1] == len(godmode.DIGIT_KEYS)
+    assert set(lit(f.frames[1])) == set(godmode.STACK_LAYERS[0]) and all(f.frames[-1].lamps)
+
+    c = godmode.animation("lampchase")
+    assert len(c.frames) == len(godmode.LAMP_RING)
+    for fr, (lamp, keys) in zip(c.frames, godmode.LAMP_RING):
+        assert fr.lamps.count(True) == 1 and fr.lamp(lamp) and set(lit(fr)) == set(keys)
+    assert {l for fr in c.frames for l in godmode.LAMP_KEYS if fr.lamp(l)} == set(godmode.LAMP_KEYS)
+
+
+def test_penalty_animation_frames_reach_the_xd_telegrams():
+    for key in ("penblink", "pingpong", "fillsides", "lampchase"):
+        for fr in godmode.animation(key).frames:
+            assert len(godmode.encode_frame(fr)["xd"]) == 2
+
+
 def test_animation_frame_index_holds_the_last_frame_when_not_looping():
     a = godmode.animation("slot")
     assert a.frame_at(0.0) == a.frames[0]
@@ -352,7 +381,8 @@ def test_animation_frames_at_the_chosen_rate_and_stop_on_exit(monkeypatch):
     try:
         e.step()                             # the normal game telegrams are on the board before god mode
         drain(e, xp)
-        assert xp.frames() == [protocol.encode_time_stopped(0, 0), protocol.encode_score(0, 0, 1)]
+        # no game (fresh board, no time of day): 0:00 and the dark score (owner decision 2026-12-08)
+        assert xp.frames() == [protocol.encode_time_stopped(0, 0), protocol.encode_score_blank()]
         xp.sent.clear()
         xd.sent.clear()
         mono.t += 0.05
@@ -378,7 +408,7 @@ def test_animation_frames_at_the_chosen_rate_and_stop_on_exit(monkeypatch):
         drain(e, xp)
         after = [d for _, d in xp.sent[n:]]
         # leaving restores the normal telegrams of the (untouched) game: stop telegram 0:00, score 0:0 period 1
-        assert after == [protocol.encode_time_stopped(0, 0), protocol.encode_score(0, 0, 1)]
+        assert after == [protocol.encode_time_stopped(0, 0), protocol.encode_score_blank()]   # back to no game: dark score (2026-12-08)
         for _ in range(10):
             mono.t += 0.05
             e.step()
@@ -759,7 +789,7 @@ def test_god_stop_between_frame_and_step_sends_no_god_frame_and_resets_the_held_
         mono.t += 0.05
         e.step()
         drain(e, xp)
-        assert xp.frames()[n:] == [protocol.encode_time_stopped(0, 0), protocol.encode_score(0, 0, 1)]
+        assert xp.frames()[n:] == [protocol.encode_time_stopped(0, 0), protocol.encode_score_blank()]   # back to no game
     finally:
         e.close()
 
