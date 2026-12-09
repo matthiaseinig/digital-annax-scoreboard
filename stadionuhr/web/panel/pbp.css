@@ -1,0 +1,64 @@
+/* Play-by-play (pbp.js): square event tiles either side of a central time line. Reimplements the look of
+   hockey-online's play-by-play (home left, guests right, time on the axis, period bands). Sized by its own width (container
+   queries), so it fits a ~400 px centre column as well as the full Verlauf page. */
+.pbp { --pbp-tile: 48px; container-type: inline-size; position: relative; overflow-y: auto; overflow-x: hidden; min-height: 0; max-height: 100%;
+  display: flex; flex-direction: column; gap: 8px; padding: 4px 0; color: var(--ink); overscroll-behavior: contain; }
+/* the axis: one line down the middle of the list, behind the time chips */
+.pbp::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--border-soft); pointer-events: none; }
+.pbp-empty { margin: 0; padding: 16px 0; text-align: center; position: relative; }
+.pbp-item { display: block; }
+.pbp-ev { position: relative; display: grid; grid-template-columns: var(--pbp-tile) minmax(0, 1fr) 4.6em minmax(0, 1fr) var(--pbp-tile); align-items: center;
+  column-gap: 6px; width: 100%; box-sizing: border-box; padding: 4px 6px; margin: 0; border: 0; border-radius: var(--radius-button); background: transparent;
+  color: inherit; font: inherit; text-align: left; min-height: calc(var(--pbp-tile) + 8px); }
+button.pbp-ev { cursor: pointer; touch-action: manipulation; }
+button.pbp-ev:active { background: var(--surface-sunk); }
+.pbp-time { grid-column: 3; grid-row: 1; justify-self: center; z-index: 1; display: flex; flex-direction: column; align-items: center; line-height: 1.1;
+  padding: 2px 6px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border-soft);
+  font: 800 0.95rem / 1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+.pbp-time small { font: 700 0.68rem / 1 var(--font-body); color: var(--ink-muted); }
+.pbp-home .pbp-tile { grid-column: 1; grid-row: 1; }
+.pbp-home .pbp-text { grid-column: 2; grid-row: 1; }
+.pbp-guest .pbp-text { grid-column: 4; grid-row: 1; text-align: right; }
+.pbp-guest .pbp-tile { grid-column: 5; grid-row: 1; }
+.pbp-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pbp-main { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pbp-sub { font-size: 0.82rem; font-weight: 600; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the tile (hockey-online's TimelineTile / timeline.css badges): a goal is goal-red with white text (hockey-online's --goal-red / --on-goal-red, both themes), a penalty is boards-yellow, a goalie change blue-line, a timeout the ok green, whatever the team. No stripes. */
+.pbp-tile { position: relative; box-sizing: border-box; width: var(--pbp-tile); height: var(--pbp-tile); display: grid; place-items: center; overflow: hidden;
+  border-radius: var(--radius-button); background: var(--surface-sunk); color: var(--ink); font: 900 1.1rem / 1 var(--display, var(--font-display)); font-variant-numeric: tabular-nums; }
+.pbp-goal { background: var(--goal-red); color: var(--on-goal-red); font-size: 1.4rem; }
+.pbp-penalty { background: var(--boards-yellow); color: var(--puck); font-size: 0.85rem; letter-spacing: -0.02em; }
+.pbp-goalie { background: var(--blue-line); color: var(--on-blue-line); }
+.pbp-timeout { background: var(--ok); color: var(--on-ok); }
+/* the goalkeeper change: the mask with a small arrow, out towards the team's own side, in towards the centre */
+.pbp-goalie-mark { display: inline-flex; align-items: center; gap: 1px; }
+.pbp-arrow-right { flex-direction: row-reverse; }
+.pbp-arrow-right > .icon:first-child svg { transform: scaleX(-1); }
+.pbp-goalie-mark > .icon:first-child svg { width: 14px; height: 14px; }
+.pbp-goalie-mark > .icon:last-child svg { width: 22px; height: 22px; }
+/* period and time marks (hockey-online's real-time rows): a solid band across the whole list (the scoreboard colour a little lighter), the clock
+   badge, the label centred, the wall clock time at the right edge; they cover the axis */
+.pbp-per { position: relative; z-index: 1; display: grid; grid-template-columns: 40px minmax(0, 1fr) 4.5rem; align-items: center; column-gap: 12px; margin: 6px 0; padding: 6px 10px;
+  background: color-mix(in srgb, var(--scoreboard, #000) 86%, var(--scoreboard-text, #f3f7fb)); color: var(--scoreboard-text, #f3f7fb); font: 900 1rem / 1.1 var(--display, var(--font-display)); }
+.pbp-per-badge { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-button); background: color-mix(in srgb, var(--scoreboard-text, #f3f7fb) 14%, transparent); }
+.pbp-per-label { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pbp-per-clock { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+/* Edit and Delete over the tapped row (hockey-online's tl-actions): the row is lightly blurred under them, they take no room in it */
+.pbp-cell { position: relative; }
+.pbp-cell.pbp-open > .pbp-ev { background: var(--surface-sunk); }
+.pbp-actions { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-button); pointer-events: none;   /* only the keys take the pointer: a tap elsewhere on the row still toggles it */
+  background: color-mix(in srgb, var(--surface) 70%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.pbp-actions .btn { pointer-events: auto; min-height: 0; height: 100%; max-height: 56px; flex-direction: row; gap: 6px; padding-inline: 14px; }
+.pbp-actions .pbp-delete:not(:disabled) { background: var(--goal-red); border-color: transparent; color: var(--on-goal-red); }
+/* narrow containers (a centre column of ~400 px): smaller tiles and axis, main lines only */
+@container (max-width: 520px) {
+  .pbp-ev { --pbp-tile: 40px; }
+  .pbp-ev { grid-template-columns: var(--pbp-tile) minmax(0, 1fr) 3.9em minmax(0, 1fr) var(--pbp-tile); column-gap: 4px; padding: 3px 4px; }
+  .pbp-time { font-size: 0.85rem; padding: 2px 4px; }
+  .pbp-tile { font-size: 0.95rem; }
+  .pbp-main { font-size: 0.9rem; }
+  .pbp-sub { font-size: 0.75rem; }
+}
+.pbp-compact { gap: 0; }
+.pbp-compact .pbp-ev { min-height: calc(var(--pbp-tile) + 2px); padding-block: 1px; }
+.pbp-compact .pbp-time { padding-block: 1px; }

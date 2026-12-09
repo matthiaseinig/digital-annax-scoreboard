@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 import pytest
-from sound_fakes import alive, group_members, player_log, wait_for
+from sound_fakes import alive, group_members, player_log, saved_lock, wait_for
 
 from stadionuhr.sound import client as client_mod
 from stadionuhr.sound.client import SoundClient
@@ -122,7 +122,7 @@ def test_rapid_unlock_lock_taps_end_in_the_last_tap_everywhere(make, tmp_path, g
             assert all(v["ended"] or (v["paused"] and v["vol"] == 0.0) for v in voices.values()), voices
     time.sleep(0.05)
     assert daemon_locked(c) is want and c.snapshot()["locked"] is want
-    assert wait_for(lambda: json.loads((tmp_path / "sound-lock.json").read_text()) == {"locked": want}, 2)
+    assert wait_for(lambda: saved_lock(tmp_path) == {"locked": want}, 2)
 
 
 def test_concurrent_taps_end_in_the_same_state_in_server_process_and_file(make, tmp_path):
@@ -140,7 +140,7 @@ def test_concurrent_taps_end_in_the_same_state_in_server_process_and_file(make, 
             t.join(5)
         want = c.snapshot()["locked"]                            # whichever tap took the server's mutex last
         assert wait_for(lambda w=want: daemon_locked(c) is w, 2), taps
-        assert wait_for(lambda w=want: json.loads((tmp_path / "sound-lock.json").read_text()) == {"locked": w}, 2)
+        assert wait_for(lambda w=want: saved_lock(tmp_path) == {"locked": w}, 2)
 
 
 def test_the_sound_process_applies_only_the_newest_sequence(make):
@@ -355,7 +355,7 @@ def test_musik_stopp_during_startup_does_not_grow_the_backoff_and_the_hello_sync
 def test_the_server_saves_the_lock_and_a_new_server_starts_locked(make, tmp_path):
     c = make()
     c.request("lock")
-    assert wait_for(lambda: json.loads((tmp_path / "sound-lock.json").read_text()) == {"locked": True}, 2)
+    assert wait_for(lambda: saved_lock(tmp_path) == {"locked": True}, 2)
     settings = tmp_path / "sound-settings.json"
     if settings.exists():                                        # the sound process never saves the lock
         assert "locked" not in (json.loads(settings.read_text()).get("sound") or {})
@@ -363,7 +363,7 @@ def test_the_server_saves_the_lock_and_a_new_server_starts_locked(make, tmp_path
     c2 = make(path=tmp_path)
     assert c2.snapshot()["locked"] is True and daemon_locked(c2) is True
     c2.request("unlock")
-    assert wait_for(lambda: json.loads((tmp_path / "sound-lock.json").read_text()) == {"locked": False}, 2)
+    assert wait_for(lambda: saved_lock(tmp_path) == {"locked": False}, 2)
 
 
 def test_the_legacy_saved_lock_is_taken_over(make, tmp_path):
@@ -407,4 +407,32 @@ def test_a_slow_save_never_delays_the_silence_or_the_next_tap(make, tmp_path):
     assert silent and silent[0] < 0.5 and r == {"ok": True, "locked": True}
     assert t_lock < 1.3 and t_unlock < 1.3
     assert daemon_locked(c) is False
-    assert wait_for(lambda: json.loads((tmp_path / "sound-lock.json").read_text()) == {"locked": False}, 6)
+    assert wait_for(lambda: saved_lock(tmp_path) == {"locked": False}, 6)
+
+
+def test_a_first_save_that_lands_after_both_answers_is_polled_until_it_lands(make, tmp_path, monkeypatch):
+    """Issue #272, made deterministic: the first save is held until MUSIK STOPP and MUSIK START have both been answered,
+    so the file does not exist yet when the test looks. Looking must say "not yet" (the old inline read raised
+    FileNotFoundError here, about 1 run in 4 of the slow-save test above), and the newest state must land after it."""
+    monkeypatch.setattr(client_mod, "PERSIST_WAIT_S", 0.2)     # the answers stop waiting for the save sooner
+    c = make()
+    real = c._write_lock_file
+    gate = threading.Event()
+    written: list = []
+
+    def held(value):
+        assert gate.wait(10)
+        real(value)
+        written.append(value)
+
+    c._write_lock_file = held
+    try:
+        assert c.request("lock").json() == {"ok": True, "locked": True}
+        c.request("unlock")
+        assert daemon_locked(c) is False and c.snapshot()["locked"] is False
+        assert saved_lock(tmp_path) is None and written == []          # both answered, nothing saved yet
+        assert not wait_for(lambda: saved_lock(tmp_path) == {"locked": False}, 0.3)
+    finally:
+        gate.set()
+    assert wait_for(lambda: saved_lock(tmp_path) == {"locked": False}, 2)
+    assert written[-1] is False and len(written) <= 2               # the newest state is the last one saved

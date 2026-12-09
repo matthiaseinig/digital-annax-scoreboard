@@ -364,6 +364,17 @@ def group_members(pgid):
     return out
 
 
+def saved_lock(path):
+    """The content of ``sound-lock.json`` in ``path``, or None while it does not exist yet. The server writes it on a
+    thread (os.replace, so it is never half written): a test that polls it must not fail on a first save that has not
+    landed yet (issue #272: a 2 s save raced the poll and raised FileNotFoundError at the first look)."""
+    import json as _json
+    try:
+        return _json.loads((path / "sound-lock.json").read_text())
+    except FileNotFoundError:
+        return None
+
+
 def player_log(path):
     import json as _json
     p = path / "fake-player.jsonl"

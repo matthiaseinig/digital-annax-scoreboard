@@ -24,7 +24,7 @@ export function openMusicSearch({current, add}) {
   const row = (s, close) => {
     const [title, artist] = trackLine(s);
     const rowBtns = () => [...hit.querySelectorAll('button')];
-    const addBtn = h('button.btn.ms-add', {type: 'button', onclick: async () => {
+    const addBtn = h('button.btn.ms-add', {type: 'button', 'aria-label': t('player.searchAdd') + ': ' + title, onclick: async () => {
       const p = current();
       if (!p) { toast(t('player.searchNoList'), 'bad'); return; }
       if (p.tracks.some(x => x.sound_id === s.id)) { toast(t('player.searchHave', {name: title, list: p.name})); return; }

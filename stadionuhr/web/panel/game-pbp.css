@@ -1,0 +1,58 @@
+/* The Verlauf view of the Spiel page on wide screens (#269, #279, game-pbp.js): a top band over the full width (left the game-control keys with the way back
+   to the Zeitnehmer view, in the middle the clock exactly on the page's centre, right Uhr stellen, light and music), below it three columns: the home keys,
+   the play-by-play with START under it (as tall as the Strafe key), the guest keys. Only while the game runs (data-mode="play") and the view says Verlauf
+   (data-view="verlauf", the Verlauf key of the Zeitnehmer view), from 1200x790 up (the tablet's 1280x800 and larger; below that the columns do not fit);
+   the Zeitnehmer view (the classic layout), 800x480, phones and the pregame/postgame pages keep their own layouts. The clock stays the biggest thing on
+   the page (110 px and up). One grid of seven tracks (3 + 4.5 + 3 units): the band's keys and the columns share it. Loaded after panel.css. */
+.g-pbp, .g-zeit { display: none; }
+@media (min-width: 1200px) and (min-height: 790px) {
+  .view .page-game[data-mode="play"][data-view="verlauf"] { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 4.5fr) repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(var(--tap-crit), auto) minmax(var(--tap-crit), auto) minmax(0, 1fr) var(--tap-crit); --slab-h: var(--tap-crit); --pen-h: var(--tap-crit); }
+  /* the top band: the centre section dissolves into the page grid; left the game-control keys (the way back to the Zeitnehmer view first), the clock in the
+     middle track, right Uhr stellen, light and music. The Verlauf key is not there, the Zeitnehmer key is. */
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center { display: contents; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-verlauf { display: none; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-zeit { display: flex; order: -1; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .g-center-actions { grid-column: 1 / 4; grid-row: 1 / 3; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row; grid-auto-columns: auto; grid-auto-rows: minmax(var(--tap-crit), 1fr); gap: var(--gap); height: auto; padding: 0; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .g-center-actions .btn { flex-direction: column; gap: 2px; padding-inline: 4px; font-size: 0.95rem; line-height: 1.05; min-width: 0; }
+  /* the short labels (Strafen, Modus, Abbrechen); the full text is the key's name and title (game.js) */
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-center-actions [data-short] { font-size: 0; line-height: 0; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-center-actions [data-short]::after { content: attr(data-short); font-size: 0.95rem; line-height: 1.05; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .tk-ctl { grid-column: 5 / 8; grid-row: 1; display: flex; gap: var(--gap); min-width: 0; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .tk-ctl > .btn { flex: 1 1 0; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .tk-setclock::after { content: attr(aria-label); margin-left: 8px; font-size: 0.95rem; font-weight: 700; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .sound-strip { grid-column: 5 / 8; grid-row: 2; min-width: 0; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .startstop { grid-column: 4; grid-row: 4; height: var(--tap-crit); min-height: 0; }
+  /* the clock: its row is never shared; the phase label and the strength chip ellipsize in the line above it */
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .tk-clock-card { grid-column: 4; grid-row: 1 / span 2; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr); align-items: center; column-gap: 8px; row-gap: 0; padding: 4px 10px; min-width: 0; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .tk-clock-card > .tk-head { grid-column: 1; grid-row: 1; grid-template-columns: minmax(0, 1fr) auto; justify-content: stretch; min-width: 0; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .tk-clock-card > .tk-head > .tk-phase { grid-column: 1; text-align: left; font-size: 1.1rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .tk-clock-card > .tk-head .pp-versus { grid-row: 1; grid-column: 2; margin-left: 6px; min-height: 0; padding-block: 1px; font-size: 1rem; line-height: 1.2; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .tk-clock-card > .tk-sub { grid-column: 2; grid-row: 1; min-height: 0; max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .tk-clock-card > .tk-sub:empty { display: none; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .tk-clock-card > .tk-clock-btn { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .tk-clock-card:not(.pg-clock) .tk-clock { font-size: clamp(110px, 13.75vh, 150px); white-space: nowrap; }
+  /* the team columns: narrower, the keys at their 70 px, the score is smaller than the clock */
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-home { grid-column: 1 / 4; grid-row: 3 / 5; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-guest { grid-column: 5 / 8; grid-row: 3 / 5; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-team { gap: var(--tap-gap); padding: var(--tap-gap); }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-actions { gap: var(--tap-gap); }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-score-row { --goal-btn: clamp(70px, 9vh, 110px); flex: 1 1 auto; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-team .g-score { font-size: clamp(56px, 9vh, 100px); }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-actions .g-penalty { min-height: var(--tap-crit); }
+  /* the docked scorer pad (304 px, in place of the penalty rows) takes the team name's room while it is open */
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-team:has(.g-pens > .sc-dock:not(.sc-dock-btn)) .g-slab { display: none; }
+  /* under the Uebung/Testspiel band (about 80 px less height): all three penalty rows stay, the team name gives its room (the colour of the
+     column and the score say whose it is) and, while the scorer pad is open, the score row too */
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-slab { display: none; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-team .g-pens { flex: 1 1 auto; min-height: calc(3 * var(--pen-h) + 2 * var(--tap-gap)); overflow: visible; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-team:has(.g-pens > .sc-dock:not(.sc-dock-btn)) .g-score-row { display: none; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-score-row { --goal-btn: var(--tap-crit); }
+  /* the play-by-play card between them */
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-pbp { grid-column: 4; grid-row: 3; display: flex; flex-direction: column; min-height: 0; padding: var(--gap);
+    background: var(--frost); border: 2px solid var(--border-soft); border-radius: var(--radius-rink); box-shadow: var(--shadow-2); }
+  .g-pbp > .vl-hint, .g-pbp > .vl-jerr { flex: none; margin-bottom: var(--tap-gap); padding-block: 2px; font-size: 0.85rem; }
+  .g-pbp > .pbp { flex: 1 1 0; gap: var(--tap-gap); }
+  .g-pbp button.pbp-ev { min-height: var(--tap-crit); }
+  .g-pbp .pbp-ev { --pbp-tile: 52px; }
+}

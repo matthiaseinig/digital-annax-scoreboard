@@ -11,6 +11,7 @@ import {icon} from './icons.js';
 import {masterSwitch, sceneOfferButton} from './light.js';
 import {eisdiscKeyOf, oneLine} from './player-math.js';
 import {musicPlayer} from './player.js';
+import {checkBeforeStart} from './lightcheck.js';
 import {isPristine} from './start.js';
 import {soundCall} from './sound.js';
 import {coverThumb} from './cover.js';
@@ -34,6 +35,7 @@ async function startMode(kind) {
   if (!now?.active && testKind(state)) { if (!await confirmEndTest()) return; }
   else if (!now?.active && state && !isPristine(state) && !(await confirmDialog(t(kind + '.resetConfirm'), {danger: true, ok: t('start.resetOk')}))) return;
   try {
+    if (kind === 'disco' && await checkBeforeStart('disco') === null) return;     // the light check (#243, #285), as the panel's start page: dismissed = do not start, the old music keeps playing
     if (now?.active) await soundCall('/api/sound/stop', {layer: 'music'}).catch(() => {});
     setState(await api('/api/disco', {active: true, kind}));
   } catch { /* toast shown */ }

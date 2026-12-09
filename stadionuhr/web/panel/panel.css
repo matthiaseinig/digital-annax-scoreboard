@@ -956,6 +956,16 @@ textarea.osk-copy { min-height: 120px; resize: none; }
 .ms-play, .ms-add { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; padding: 4px 16px; flex: 0 0 auto; }
 .ms-error { text-align: center; padding: 8px; }
 .ms-none { margin: 8px 0; text-align: center; }
+/* a phone in portrait (#284): one compact row per hit (cover, title over artist, round icon keys of 48 px; the key names stay for screen readers),
+   so the results area between the field and the keys shows five hits at 390x844 instead of two */
+@media (max-width: 600px) and (orientation: portrait) {
+  .osk-results { gap: 3px; }
+  .ms-hit { flex-wrap: nowrap; align-items: center; gap: 8px; padding: 0 0 0 4px; border-width: 1px; }
+  .ms-info { flex: 1 1 0; grid-template-columns: var(--cv-sm, 40px) minmax(0, 1fr); gap: 8px; padding: 0 4px 0 0; }
+  .ms-info .pa-time { display: none; }
+  .ms-play, .ms-add { position: relative; min-width: 48px; min-height: 48px; padding: 0; }
+  .ms-play > span:not(.icon), .ms-add > span:not(.icon) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+}
 body:has(.osk-full) .toast { z-index: 400; }
 .osk-numwrap { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 560px) minmax(160px, 260px); gap: 14px; justify-content: center; }
 .osk-pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 8px; min-height: 0; }
@@ -2237,21 +2247,13 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .vl-main { display: flex; flex-direction: column; min-height: 0; gap: var(--tap-gap); }
 .vl-head { display: flex; flex-wrap: wrap; gap: var(--tap-gap); align-items: center; }
 .vl-head h2 { margin: 0; margin-right: auto; }
+.vl-hint { margin: 0; padding: 4px 10px; border-radius: 6px; background: var(--surface-3); color: var(--ink-muted); font-weight: 700; font-size: 0.9rem; }
+.vl-hint[hidden] { display: none; }
 .vl-jerr { margin: 0; padding: 6px 10px; border-radius: 6px; background: var(--boards-yellow, #f0b400); color: var(--on-boards-yellow, #000); font-weight: 700; }
-.vl-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--tap-gap); }
-.vl-mark { display: flex; justify-content: space-between; padding: 6px 10px; border-left: 6px solid var(--ink-muted); font-weight: 800; }
-.vl-row-item { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; min-height: 56px;
-  padding: 6px 10px; border-radius: var(--radius-button); border: 1px solid var(--border-soft); background: var(--surface-2); color: var(--ink); text-align: left; }
-.vl-row-item.guest .vl-text { text-align: right; }
-.vl-row-item:disabled { opacity: 1; cursor: default; }
-.vl-kind { font-weight: 900; text-align: center; border: 1px solid var(--border-soft); border-radius: 6px; padding: 2px 4px; }
-.vl-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.vl-when { font-variant-numeric: tabular-nums; color: var(--ink-muted); }
-.vl-status { font-size: 0.85rem; color: var(--ink-muted); }
-.vl-status.ho { color: var(--accent, #5aa0ff); }
+.vl-list { flex: 1 1 auto; min-height: 0; }   /* the play-by-play (pbp.css) scrolls itself */
 .vl-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--tap-gap); }
 .vl-numrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--tap-gap); }
-@media (max-width: 900px) { .page-verlauf { grid-template-columns: 1fr; overflow-y: auto; } }
+@media (max-width: 900px) { .page-verlauf { grid-template-columns: minmax(0, 1fr); overflow-y: auto; } }
 .gk-time { display: flex; gap: var(--tap-gap); align-items: center; }
 .gk-time strong { margin-right: auto; font-variant-numeric: tabular-nums; }
 .gk-empty { min-height: 84px; font-size: 1.4rem; }

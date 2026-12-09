@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sound_fakes import MP3, alive, group_members, player_log, wait_for, wav_bytes
+from sound_fakes import MP3, alive, group_members, player_log, saved_lock, wait_for, wav_bytes
 
 from stadionuhr.engine import Engine
 from stadionuhr.server import create_app
@@ -186,7 +186,7 @@ def test_musik_stopp_when_the_whole_sound_process_hangs_kills_it_and_restarts_it
     assert c.snapshot()["locked"] is True
     assert wait_for(lambda: c.pid not in (None, pid) and c.up, 10)
     assert c.request("status").json()["locked"] is True   # started with --locked
-    assert wait_for(lambda: json.loads((tmp_path / "sound-lock.json").read_text()) == {"locked": True}, 2)
+    assert wait_for(lambda: saved_lock(tmp_path) == {"locked": True}, 2)
     assert c.bt_silences == [1]                         # the phone stream is outside the group: muted
     with pytest.raises(SoundError) as ei:
         c.request("play", {"tile_id": "song"})

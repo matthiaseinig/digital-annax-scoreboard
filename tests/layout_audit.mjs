@@ -287,7 +287,8 @@ const BAND = {
   sizes: {'.po-skip': A, '.test-band .switch-row': A, '.tb-end': A, '.g-slab': MIN_CRIT, '.tk-setclock': A},
 };
 const VERLAUF = {
-  view: 'verlauf', fit: ['.vl-act', '.vl-filter'], sizes: {'.vl-back': A, '.vl-filter': A, '.vl-order': A, '.vl-plus': A, '.vl-pen': A, '.vl-act': A},
+  // the Verlauf choice is the sub view below the wide window and the wide play-by-play view (#279: its back key is .g-zeit, the goalie key is the Spiel page's) from 1200x790 up
+  view: 'verlauf', fit: ['.vl-actions-team .vl-act', '.vl-filter'], sizes: {'.vl-back': A, '.vl-filter': A, '.vl-order': A, '.vl-plus': A, '.vl-pen': A, '.vl-actions-team .vl-act': A, '.g-zeit': A, '.startstop': A},
 };
 const verlaufGame = async p => { await begin(p); await post(p, '/api/score', {team: 'guest', delta: 1}); await post(p, '/api/score', {team: 'home', delta: 1}); await PENS(p); };
 const OPEN_HO = async p => {

@@ -2,7 +2,7 @@
 // (next to "Alle Strafen"; remembered per device) and left by its back bar at the top, like the Strafen page. LEFT the clock column, always controllable: teams with score and +, phase, clock,
 // START/STOPP (Space works as on the Spiel page), HUPE, Drittel beenden, Uhr stellen, the penalty slots of both teams (a
 // running one shows number and time and opens its penalty, a free one enters a penalty), and per team Auszeit, Torhüter,
-// Strafe. RIGHT the list in hockey-online's timeline layout (period, time played, team, number, name),
+// Strafe. RIGHT the play-by-play (pbp.js: square tiles in the team colours either side of a central time line),
 // newest first (⇅ for game order), filters; a local row opens its sheet (time ±1 s / ±10 s, team, number, delete).
 // P1: local rows are "nur lokal", hockey-online's rows are marked "HockeyOnline". Names come from the game copy's lineup.
 import {api, confirmDialog, h, mmss, openDialog, setState, state, t, teamName, toast} from './core.js';
@@ -13,6 +13,7 @@ import {markGameKey} from './multifield.js';
 import {markTestLocked} from './testmode.js';
 import {icon} from './icons.js';
 import {closeGoalPrompt, goalPrompt, scorerSheet} from './scorer.js';
+import {pbpList} from './pbp.js';
 
 const VIEW_KEY = 'stadionuhr.game.view';
 const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
@@ -41,7 +42,15 @@ function rowText(r) {
   return '';
 }
 
-function rowSheet(r, refresh) {
+/** Delete after the confirmation, for the sheet and for the play-by-play's Delete key (hockey-online: tap tile, Delete, confirm). */
+export async function deleteRow(r, refresh, close) {
+  if (!await confirmDialog(t('vl.deleteConfirm'), {ok: t('vl.delete'), danger: true})) return;
+  try { await api(`/api/history/${encodeURIComponent(r.id)}/delete`, {}, {quiet: true}); refresh(); close?.(); } catch { toast(t('vl.failed'), 'bad'); }
+}
+
+/** The edit sheet of a local row: goal: scorer and assists, time, team, number; penalty: time, team, number; others: time, team.
+ * ``del`` false: no Delete key (the play-by-play of the Verlauf view has its own, #279). */
+export function rowSheet(r, refresh, {del = true} = {}) {
   openDialog({
     title: `${rowText(r)} · ${r.period}. ${t('vl.period')} ${r.clock}`,
     className: 'dialog-small vl-sheet',
@@ -59,10 +68,7 @@ function rowSheet(r, refresh) {
         h('div.vl-numrow', num, h('button.btn', {onclick: () => send({number: num.value === '' ? null : Math.max(0, Math.min(999, parseInt(num.value, 10) || 0))})}, t('common.ok'))),
         h('p.muted', t('vl.localOnly')),
         h('div.dialog-actions',
-          h('button.btn.btn-large.btn-danger', {onclick: async () => {
-            if (!await confirmDialog(t('vl.deleteConfirm'), {ok: t('vl.delete'), danger: true})) return;
-            try { await api(`/api/history/${encodeURIComponent(r.id)}/delete`, {}, {quiet: true}); refresh(); close(); } catch { toast(t('vl.failed'), 'bad'); }
-          }}, t('vl.delete')),
+          ...(del ? [h('button.btn.btn-large.btn-danger', {onclick: () => deleteRow(r, refresh, close)}, t('vl.delete'))] : []),
           h('button.btn.btn-large', {onclick: () => close()}, t('common.close'))));
     },
   });
@@ -151,19 +157,38 @@ function clockColumn() {
   };
 }
 
+/** The two notes above a play-by-play list (the Verlauf sub view and the wide Verlauf view share them): the board's score and the
+ *  list's running score differ (a deleted or swapped row), and the journal card is full (rows wait). */
+export function listNotes() {
+  const hint = h('p.vl-hint', {hidden: true});
+  const jerr = h('p.vl-jerr', {hidden: true, role: 'alert'}, t('vl.journalError'));
+  return {
+    els: [jerr, hint],
+    update(s, rows) {
+      jerr.hidden = !s.journal_error;
+      const goals = rows.filter(r => r.source === 'local' && r.kind === 'goal'), last = goals.length ? goals[goals.length - 1].score : '0:0';
+      const board = `${s.home.score}:${s.guest.score}`;
+      hint.hidden = !rows.length && !goals.length || last === board;
+      if (!hint.hidden) hint.textContent = t('vl.scoreHint', {board, list: last});
+    },
+  };
+}
+
 /** The Verlauf view (shown instead of the Spiel page while the switch says Verlauf). */
 export function verlaufView() {
   const col = clockColumn();
   let rows = [], filter = 'all', newest = true, seen = null, loading = false;
-  const list = h('div.vl-list', {role: 'list'});
+  const pbp = pbpList({newestFirst: true, onRow: r => rowSheet(r, refresh)});   // the play-by-play component (pbp.js)
+  const list = pbp.el;
+  list.classList.add('vl-list');
   const fbtn = k => h('button.btn.seg.vl-filter', {onclick: () => { filter = k; paintList(); }}, t('vl.filter.' + k));
   const fbtns = Object.fromEntries(Object.keys(FILTERS).map(k => [k, fbtn(k)]));
-  const order = h('button.btn.vl-order', {'aria-label': t('vl.order'), title: t('vl.order'), onclick: () => { newest = !newest; paintList(); }}, '⇅');
+  const order = h('button.btn.vl-order', {'aria-label': t('vl.order'), title: t('vl.order'), onclick: () => { newest = !newest; pbp.setNewestFirst(newest); paintList(); }}, '⇅');
   const back = h('button.btn.btn-quiet.vl-back', {onclick: () => setGameView('spiel')}, icon('back'), h('span', t('common.back')));
   const bar = h('div.vl-bar', back, h('h2', t('vl.title')));   // the back bar at the top, as on the Strafen page
   const head = h('div.vl-head', h('div.seg-row.vl-filters', ...Object.values(fbtns)), order);
-  const jerr = h('p.vl-jerr', {hidden: true, role: 'alert'}, t('vl.journalError'));   // the card is full: rows wait
-  const el = h('div.page.page-verlauf', {hidden: true}, bar, col.el, h('section.vl-main', head, jerr, list));
+  const notes = listNotes();
+  const el = h('div.page.page-verlauf', {hidden: true}, bar, col.el, h('section.vl-main', head, ...notes.els, list));
 
   async function refresh() {
     if (loading) return;
@@ -175,25 +200,13 @@ export function verlaufView() {
   function paintList() {
     for (const [k, b] of Object.entries(fbtns)) { b.classList.toggle('selected', k === filter); b.setAttribute('aria-pressed', String(k === filter)); }
     const shown = rows.filter(r => r.kind === 'period' || r.kind === 'end' || FILTERS[filter](r));
-    const ordered = newest ? [...shown].reverse() : shown;
-    list.replaceChildren(...(ordered.length ? ordered.map(r => {
-      if (r.kind === 'period' || r.kind === 'end') {
-        const txt = r.kind === 'end' ? t(r.reason === 'aborted' ? 'vl.gameAborted' : 'vl.gameEnd') : r.type === 'period.start' ? t('vl.periodStart', {n: r.period}) : t('vl.periodEnd', {n: r.period});
-        return h('div.vl-mark', {role: 'listitem'}, h('span', txt), h('span.muted', r.clock));
-      }
-      const local = r.source === 'local';
-      return h('button.vl-row-item.' + (r.side === 'guest' ? 'guest' : 'home'), {role: 'listitem', disabled: !local, onclick: () => local && rowSheet(r, refresh)},
-        h('span.vl-kind', r.kind === 'goal' ? (r.score || t('vl.kind.goal')) : t('vl.kind.' + r.kind)),
-        h('span.vl-text', rowText(r)),
-        h('span.vl-when', `P${r.period} ${r.clock}`),
-        h('span.vl-status.' + r.status, local ? t('vl.status.local') : t('vl.status.ho')));
-    }) : [h('p.muted.vl-empty', t('vl.empty'))]));
+    pbp.set(shown, state);
   }
   return {
     el, onChange: fn => listeners.add(fn),
     update(s) {
       col.update(s);
-      jerr.hidden = !s.journal_error;
+      notes.update(s, rows);
       const key = `${s.journal?.epoch}:${s.journal?.seq}:${s.journal?.pending || 0}:${s.ho?.stand || ''}:${s.ho?.linked ? 1 : 0}`;
       if (!el.hidden && key !== seen) { seen = key; refresh(); }
     },

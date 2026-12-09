@@ -13,6 +13,10 @@ never stored in the journal.
 """
 from __future__ import annotations
 
+from datetime import datetime
+
+from .wallclock import TZ
+
 ROW_TYPES = {"goal.mark": "goal", "penalty.start": "penalty", "timeout": "timeout", "goalie.change": "goalie",
              "period.start": "period", "period.end": "period", "game.end": "end"}
 
@@ -60,19 +64,36 @@ def _names(copy: dict | None) -> dict:
     return out
 
 
+def _tod(e: dict) -> str | None:
+    """The wall clock time of day (HH:MM, the board's Europe/Berlin) of an entry, the time hockey-online shows on its start and end marks;
+    None when the board's clock was not set (``wall_ok`` false)."""
+    if not e.get("wall_ok") or not e.get("wall"):
+        return None
+    try:
+        return datetime.fromisoformat(str(e["wall"]).replace("Z", "+00:00")).astimezone(TZ).strftime("%H:%M")
+    except ValueError:
+        return None
+
+
 def local_rows(entries: list[dict], period_s: float) -> list[dict]:
     rows: dict[str, dict] = {}
     order: list[str] = []
+    game_started = False
     for e in entries:
         t, b = e["type"], e.get("body") or {}
         if t in ROW_TYPES:
             kind = ROW_TYPES[t]
             row = {"id": e["id"], "source": "local", "kind": kind, "type": t, "side": b.get("team"),
                    "period": e["period"], "gs": e["gs"], "elapsed": e["elapsed"], "n": b.get("number"),
-                   "minutes": b.get("minutes"), "action": b.get("action"), "reason": b.get("reason"), "assists": [], "status": "local",
-                   "seq": e["seq"]}
+                   "minutes": b.get("minutes"), "pen_kind": b.get("kind"), "action": b.get("action"), "reason": b.get("reason"), "assists": [], "status": "local",
+                   "seq": e["seq"], "tod": _tod(e)}
             rows[e["id"]] = row
             order.append(e["id"])
+            if t == "period.start" and e["period"] == 1 and not game_started:      # the first period's start is also the game's start (hockey-online: "Spielbeginn")
+                game_started = True
+                gid = e["id"] + ".game"
+                rows[gid] = {**row, "id": gid, "type": "game.start"}
+                order.append(gid)
         elif t == "goal.revoke":
             for rid in reversed(order):
                 r = rows.get(rid)
@@ -112,7 +133,7 @@ def ho_rows(copy: dict | None, period_s: float) -> list[dict]:
         out.append({"id": f"ho_{e.get('kind')}_{e.get('id') or i}", "source": "ho", "kind": e.get("kind"), "type": None,
                     "side": e.get("side"), "period": p or e.get("period"), "gs": e["gs"], "elapsed": max(0, elapsed),
                     "n": e.get("n"), "name": e.get("name") or "", "minutes": (e.get("seconds") or 0) / 60 or None,
-                    "action": e.get("action"), "offence": e.get("offence"), "score": e.get("score"),
+                    "pen_kind": None, "action": e.get("action"), "offence": e.get("offence"), "score": e.get("score"),
                     "assists": e.get("assists") or [], "status": "ho"})
     return out
 
@@ -128,8 +149,13 @@ def build(entries: list[dict], copy: dict | None, period_s: float) -> list[dict]
             r["assists"] = [{"n": a["n"], "name": names.get((r["side"], a["n"]), "")} for a in r["assists"]]
     # at the same game second: period by period, and in a period its start, the events, its end, the game end (period
     # 1 ends at 1200 before period 2 starts at 1200)
-    edge = {"period.start": 0, "period.end": 2, "game.end": 3}
+    edge = {"game.start": -1, "period.start": 0, "period.end": 2, "game.end": 3}
     regular = ((copy or {}).get("live") or {}).get("periods") or ((copy or {}).get("report") or {}).get("periods") or 3
     rows.sort(key=lambda r: (r["gs"], _sort_period(r, regular), edge.get(r.get("type"), 1),
                              r["seq"] if r.get("seq") is not None else float("inf")))   # not on the card yet: last
+    score = {"home": 0, "guest": 0}          # the running score of the local goals (the journal stores none), in game order
+    for r in rows:
+        if r["source"] == "local" and r["kind"] == "goal" and r["side"] in score:
+            score[r["side"]] += 1
+            r["score"] = f"{score['home']}:{score['guest']}"
     return rows

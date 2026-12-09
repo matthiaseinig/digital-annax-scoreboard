@@ -1,5 +1,8 @@
 """Spielverlauf (stadionuhr/history.py, stadionuhr/api_history.py): local rows from the journal, hockey-online's
 rows from the game copy, names by number, corrections as journal entries."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -40,7 +43,7 @@ def test_local_rows_with_names_by_number_and_hockey_online_rows(rig):
     rows = [(x["source"], x["kind"], x["side"], x["clock"], x["n"], x["name"]) for x in r["rows"] if x["kind"] != "period"]
     assert rows == [("local", "goal", "home", "05:12", None, ""), ("local", "penalty", "guest", "05:12", 44, "Ole Bauer"),
                     ("ho", "goal", "guest", "05:00", 44, "Ole Bauer")]
-    assert r["rows"][0]["kind"] == "period" and r["rows"][0]["type"] == "period.start"
+    assert [x["type"] for x in r["rows"][:2]] == ["game.start", "period.start"]
     assert all(x["status"] == "local" for x in r["rows"] if x["source"] == "local")
 
 
@@ -130,8 +133,22 @@ def test_at_the_same_game_second_a_period_ends_before_the_next_one_starts():
     for order in (entries, entries[::-1]):        # whatever order the entries come in: game order out
         rows = history.build(order, None, 1200)
         assert [(r["type"], r["period"]) for r in rows] == [
-            ("period.start", 1), ("goal.mark", 1), ("period.end", 1), ("period.start", 2), ("goal.mark", 2),
+            ("game.start", 1), ("period.start", 1), ("goal.mark", 1), ("period.end", 1), ("period.start", 2), ("goal.mark", 2),
             ("period.end", 2), ("game.end", 2)]
+
+
+def test_ac10_game_start_and_period_marks_carry_the_wall_clock_time_of_day():
+    """AC10 (#279): the first period start also yields the game start mark (hockey-online: Spielbeginn); the marks carry HH:MM."""
+    from stadionuhr import history
+
+    def e(seq, type_, period, gs, wall_ok=True):
+        return {"id": f"suj_{seq:026d}", "seq": seq, "type": type_, "period": period, "gs": gs, "elapsed": gs - (period - 1) * 1200,
+                "wall": "2026-12-09T18:30:00.000Z", "wall_ok": wall_ok, "body": {}}
+    rows = history.build([e(1, "period.start", 1, 0), e(2, "period.end", 1, 1200), e(3, "period.start", 2, 1200), e(4, "game.end", 2, 2400, False)], None, 1200)
+    assert [r["type"] for r in rows] == ["game.start", "period.start", "period.end", "period.start", "game.end"]
+    assert len({r["id"] for r in rows}) == 5
+    want = datetime.fromisoformat("2026-12-09T18:30:00+00:00").astimezone(ZoneInfo("Europe/Berlin")).strftime("%H:%M")
+    assert [r["tod"] for r in rows] == [want, want, want, want, None]
 
 
 def test_hockey_online_overtime_and_shootout_labels_sort_after_the_regular_periods():
@@ -147,3 +164,45 @@ def test_hockey_online_overtime_and_shootout_labels_sort_after_the_regular_perio
     # OT is period 4, SO last, an unknown label after the local rows of that second
     assert [(r["source"], r["period"]) for r in rows] == [
         ("local", 3), ("ho", "OT"), ("local", 4), ("ho", "XYZ"), ("ho", "SO")]
+
+
+def test_local_goal_rows_carry_the_running_score_and_penalty_rows_their_kind(rig):
+    c, _, board = rig
+    c.post("/api/pregame/begin", json={"override": True}).raise_for_status()
+    for team in ("home", "guest", "home"):
+        c.post("/api/score", json={"team": team, "delta": 1}).raise_for_status()
+    c.post("/api/penalty/add", json={"team": "home", "minutes": 2, "number": 7, "double": True}).raise_for_status()
+    c.post("/api/penalty/add", json={"team": "guest", "minutes": 2, "number": 8, "misconduct": True}).raise_for_status()
+    rows = c.get("/api/history").json()["rows"]
+    assert [x["score"] for x in rows if x["kind"] == "goal"] == ["1:0", "1:1", "2:1"]
+    assert [x["pen_kind"] for x in rows if x["kind"] == "penalty"] == ["2+2", "2+10"]
+
+
+def _goal_scores(c):
+    return [(x["side"], x["score"]) for x in c.get("/api/history").json()["rows"] if x["kind"] == "goal"]
+
+
+def _at(board, c, team, sec, delta=1):
+    with board.lock:
+        board.clock.set_elapsed(sec)
+    c.post("/api/score", json={"team": team, "delta": delta}).raise_for_status()
+
+
+def test_running_score_follows_undo_delete_reorder_and_team_swap(rig):
+    c, _, board = rig
+    c.post("/api/pregame/begin", json={"override": True}).raise_for_status()
+    _at(board, c, "home", 100)
+    _at(board, c, "guest", 200)
+    _at(board, c, "home", 300)
+    assert _goal_scores(c) == [("home", "1:0"), ("guest", "1:1"), ("home", "2:1")]
+    c.post("/api/score", json={"team": "home", "delta": -1}).raise_for_status()          # undo: the board takes the last home goal back
+    assert _goal_scores(c) == [("home", "1:0"), ("guest", "1:1")]
+    rows = c.get("/api/history").json()["rows"]
+    first = next(x for x in rows if x["kind"] == "goal")
+    r = c.post(f"/api/history/{first['id']}/correct", json={"delta": 150}).json()["rows"]   # reorder: the home goal now after the guest goal
+    assert [(x["side"], x["score"]) for x in r if x["kind"] == "goal"] == [("guest", "0:1"), ("home", "1:1")]
+    r = c.post(f"/api/history/{first['id']}/correct", json={"team": "guest"}).json()["rows"]    # team swap
+    assert [(x["side"], x["score"]) for x in r if x["kind"] == "goal"] == [("guest", "0:1"), ("guest", "0:2")]
+    r = c.post(f"/api/history/{first['id']}/delete").json()["rows"]                              # delete
+    assert [(x["side"], x["score"]) for x in r if x["kind"] == "goal"] == [("guest", "0:1")]
+    assert c.get("/api/state").json()["home"]["score"] == 1                                       # the board keeps its score: the hint tells

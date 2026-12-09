@@ -20,6 +20,7 @@ import {trainingButton} from './trainingmode.js';
 import {isPristine} from './start.js';
 import {pregamePage} from './pregame.js';
 import {gameView, setGameView, verlaufView} from './verlauf.js';
+import {WIDE, gamePbp} from './game-pbp.js';
 import {testBand} from './testgame.js';
 import {goalPrompt} from './scorer.js';
 import {markGameKey} from './multifield.js';
@@ -379,26 +380,37 @@ export default {
     const ab = abortButton();
     const gm = gameModeButton();
     const tr = trainingButton();
+    const gp = gamePbp();   // the play-by-play between the teams on wide screens (game-pbp.js)
     const vl = verlaufView();   // the Verlauf sub view (verlauf.js), opened by its button in the action row, left by its back bar
     const verlaufBtn = h('button.btn.btn-large.g-verlauf', {onclick: () => setGameView('verlauf')}, icon('list', 22), h('span', t('vl.view.verlauf')));
+    // the Verlauf view (wide layout, game-pbp.css) has no Verlauf key: top left is the way back to the Zeitnehmer view, remembered like the Verlauf choice
+    const zeitBtn = h('button.btn.btn-large.g-zeit', {onclick: () => setGameView('spiel')}, icon('back', 22), h('span', t('vl.view.zeit')));
+    const wideMq = window.matchMedia(WIDE);
+    const onWide = () => { if (last) this_.update(last); };
+    wideMq.addEventListener('change', onWide);
     const setClock = h('button.btn.tk-setclock', {'aria-label': t('game.setClock'), title: t('game.setClock'), onclick: () => { if (state && state.phase !== 'final' && !state.pregame?.active) clockDialog(); }}, icon('stopwatch', 28));
     const band = testBand();   // TESTSPIEL / ÜBUNG with the Übung steps (testgame.js), in the flow above the pages
+    const ctl = h('div.tk-ctl', setClock, ab.el, lq.el);   // wide layout (game-pbp.js): these keys move to the key group left of the clock
     const card = h('div.tk-clock-card', {onclick: e => {      // #258: after a final a tap anywhere on the card (caption, label) is the key, except its controls
       if (tapDark && !e.target.closest('.tk-ctl') && !e.target.closest('.tk-clock-btn')) api('/api/board/time', {}).catch(() => {});
-    }}, h('div.tk-ctl', setClock, ab.el, lq.el), h('div.tk-head', phase, pp.el), clockBtn, sub);
+    }}, ctl, h('div.tk-head', phase, pp.el), clockBtn, sub);
+    const allPensBtn = h('button.btn.btn-large.g-all-pens', {onclick: () => ui.navigate('#penalties')}, icon('penalty', 22), h('span', t('game.allPenalties')));
+    const center = h('section.g-center',
+      h('div.g-center-actions',
+        periodBtn,
+        allPensBtn,
+        verlaufBtn, zeitBtn,
+        gm.el, tr.el),
+      card,
+      strip.el,
+      run, postg.el, fin.el);
+    gp.attach({ctl, card, setClock, abort: ab.el, actions: center.querySelector('.g-center-actions')});
     const page = h('div.page.page-game',
       banner.el,
       home.el,
-      h('section.g-center',
-        h('div.g-center-actions',
-          periodBtn,
-          h('button.btn.btn-large.g-all-pens', {onclick: () => ui.navigate('#penalties')}, icon('penalty', 22), h('span', t('game.allPenalties'))),
-          verlaufBtn,
-          gm.el, tr.el),
-        card,
-        strip.el,
-        run, postg.el, fin.el),
-      guest.el);
+      center,
+      guest.el,
+      gp.el);
     view.append(band.el, page, so.el, pre.el, vl.el);
     let last = null;
     vl.onChange(() => { vl.shown(); if (last) this_.update(last); });
@@ -417,9 +429,21 @@ export default {
         last = s;
         const shoot = s.phase === 'shootout';
         const fnow = s.phase === 'final', pgnow = !fnow && !shoot && !!s.pregame?.active;
-        const vlnow = !shoot && !pgnow && gameView() === 'verlauf';
+        // the Verlauf choice is the wide play-by-play layout on wide screens (page[data-view], game-pbp.css) and the Verlauf sub view below that
+        const vlnow = !shoot && !pgnow && gameView() === 'verlauf' && (!wideMq.matches || fnow);   // postgame has no wide Verlauf layout: its Verlauf choice is the sub view
         page.hidden = shoot || pgnow || vlnow; so.el.hidden = !shoot; pre.el.hidden = !pgnow; vl.el.hidden = !vlnow;
-        vl.update(s); band.update(s);
+        page.dataset.view = gameView();
+        page.dataset.mode = fnow ? 'final' : pgnow ? 'pregame' : 'play';
+        // the game-control keys of the Verlauf view say it short ("Strafen", "Modus", "Abbrechen"); the full text stays the name and the title (CSS: game-pbp.css)
+        const short = (el, full, shortText) => {
+          const lab = el.querySelector(':scope > span:not(.icon)');
+          if (!lab) return;
+          if (shortText) { lab.dataset.short = shortText; el.setAttribute('aria-label', full); el.title = full; } else { delete lab.dataset.short; el.removeAttribute('aria-label'); el.removeAttribute('title'); }
+        };
+        short(allPensBtn, t('game.allPenalties'), t('game.allPenaltiesShort'));
+        short(ab.el, t('abort.btn'), t('game.abortShort'));
+        short(gm.el, t('gmode.change'), gm.el.textContent.trim() === t('gmode.change') ? t('game.modeShort') : '');
+        vl.update(s); gp.update(s); band.update(s);
         view.classList.toggle('has-band', !band.el.hidden);
         so.update(s);
         pp.update(s);
@@ -432,7 +456,6 @@ export default {
         home.update(s); guest.update(s); banner.update(s);
         const fn = s.phase === 'final';
         const pg = !fn && !!s.pregame?.active;
-        page.dataset.mode = fn ? 'final' : pg ? 'pregame' : 'play';
         pp.el.hidden = pp.el.hidden || pg || (s.phase === 'intermission' && !s.timeout.active);   // no strength chip in pregame; in an intermission the label says "Pause" (issue #112)
         page.classList.toggle('ot-offer', fn && s.final_reason === 'period_end');
         fin.el.hidden = !fn;
@@ -474,7 +497,7 @@ export default {
         periodBtn.textContent = fn ? t('game.newGame') : pause ? t('game.nextPeriod') : t('game.endPeriod');
         periodBtn.hidden = resume || (!tr.el.hidden && isPristine(s));   // an untouched training keeps the row for Zurück ins Pregame next to Dauer und Hupe (nothing to end yet)
       },
-      destroy() { document.removeEventListener('keydown', onKey); pre.destroy(); view.classList.remove('has-band'); },
+      destroy() { document.removeEventListener('keydown', onKey); wideMq.removeEventListener('change', onWide); pre.destroy(); gp.destroy(); view.classList.remove('has-band'); },
     };
     return this_;
   },

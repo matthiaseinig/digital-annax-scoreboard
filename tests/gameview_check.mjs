@@ -64,6 +64,8 @@ async function fullGame(page) {
 }
 const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await new Promise(r => setTimeout(r, 40)); } return false; };
 const rect = (page, sel, nth = 0) => page.evaluate(([s, n]) => { const e = document.querySelectorAll(s)[n]; if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height}; }, [sel, nth]);
+// #269: from 1200x760 the running game has START in the top band over the columns (tests/game_pbp_269_check.mjs); the bottom-edge line is the old layout's
+const wideLayout = page => page.evaluate(() => !!document.querySelector('.g-pbp') && document.querySelector('.g-pbp').getClientRects().length > 0);
 const rects = (page, sel) => page.evaluate(s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length && !e.closest('[hidden]')).map(e => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, text: (e.textContent || '').trim().replace(/\s+/g, ' ')}; }), sel);
 // the keys of the action row relative to the row itself (a phone's page scrolls, the row's place in the window does not matter)
 const relRects = (page, row) => page.evaluate(sel => { const c = document.querySelector(sel).getBoundingClientRect(); return [...document.querySelectorAll(sel + ' .btn:not(.g-period)')].filter(e => e.getClientRects().length).map(e => { const r = e.getBoundingClientRect(); return {l: r.left - c.left, t: r.top - c.top, w: r.width, h: r.height}; }); }, row);
@@ -133,7 +135,7 @@ async function keyChecks(page, tag, phone, states) {
       if (!phone && state !== 'intermission') {
         const pens = await rects(page, '.page-game .g-actions .g-penalty'), ss = await rects(page, '.page-game .startstop');
         const bs = pens.concat(ss).map(b => b.b);
-        check(bs.length >= 3 && Math.max(...bs) - Math.min(...bs) <= 1, `${name}: the bottom edges stay aligned with START/STOP (${bs.map(Math.round).join(', ')})`);
+        check(bs.length >= 3 && (await wideLayout(page) ? pens.every(p => p.t >= ss[0].b) : Math.max(...bs) - Math.min(...bs) <= 1), `${name}: the bottom edges stay aligned with START/STOP, in the wide layout START is above the Strafe keys (${bs.map(Math.round).join(', ')})`);
         check(to.every((k, i) => k.b <= pens[i].b + 1), `${name}: timeout and goalie keys end on or above the Strafe line`);
       }
       if (lang === 'de' && (state === 'empty' || state === 'timeout') && phone) { await page.evaluate(() => document.querySelector('.page-game .g-actions .g-tg').scrollIntoView({block: 'center'})); await settle(page, 200); }
@@ -176,12 +178,16 @@ async function run(browser, base, size) {
     check(tops.size === 1, `${tag} 5: the action keys are in one row (tops ${[...tops]})`);
     // #202: START/STOP and the penalty keys (Strafe, Auszeit, both teams) end on one line, and nothing is below a 55 px target
     const bottoms = [...await rects(page, '.page-game .startstop'), ...await rects(page, '.page-game .g-actions .g-penalty')];
-    check(bottoms.length >= 3 && Math.max(...bottoms.map(b => b.b)) - Math.min(...bottoms.map(b => b.b)) <= 1, `${tag} 202: START/STOP and the Strafe keys have the same bottom edge (${bottoms.map(b => Math.round(b.b)).join(', ')})`);
+    const wide = await wideLayout(page);
+    if (wide) { const st = (await rects(page, '.page-game .startstop'))[0], pn = await rects(page, '.page-game .g-actions .g-penalty'); check(st && pn.length === 2 && pn.every(p => st.b <= p.t), `${tag} 202: wide layout: START/STOP is in the top band, above the Strafe keys`); }
+    else check(bottoms.length >= 3 && Math.max(...bottoms.map(b => b.b)) - Math.min(...bottoms.map(b => b.b)) <= 1, `${tag} 202: START/STOP and the Strafe keys have the same bottom edge (${bottoms.map(b => Math.round(b.b)).join(', ')})`);
     check(bottoms.every(b => b.h >= 55), `${tag} 202: START/STOP and the keys beside it keep 55 px (${bottoms.map(b => Math.round(b.h)).join(', ')})`);
     // the same during a timeout: AUSZEIT BEENDEN ends on the line of the Strafe keys (#208)
     await post(page, '/api/timeout', {team: 'home'}); await settle(page, 600);
     const tb = [...await rects(page, '.page-game .startstop.timeout'), ...await rects(page, '.page-game .g-actions .g-penalty')];
-    check(tb.length >= 3 && Math.max(...tb.map(b => b.b)) - Math.min(...tb.map(b => b.b)) <= 1 && tb.every(b => b.h >= 55), `${tag} 208: during a timeout AUSZEIT BEENDEN and the Strafe keys have the same bottom edge (${tb.map(b => Math.round(b.b)).join(', ')})`);
+    check(tb.length >= 3 && tb.every(b => b.h >= 55), `${tag} 208: during a timeout AUSZEIT BEENDEN and the Strafe keys are there and keep 55 px (${tb.map(b => Math.round(b.h)).join(', ')})`);
+    if (wide) check(tb[0].b <= tb[1].t, `${tag} 208: wide layout: AUSZEIT BEENDEN is in the top band, above the Strafe keys`);
+    else check(Math.max(...tb.map(b => b.b)) - Math.min(...tb.map(b => b.b)) <= 1, `${tag} 208: during a timeout AUSZEIT BEENDEN and the Strafe keys have the same bottom edge (${tb.map(b => Math.round(b.b)).join(', ')})`);
     await post(page, '/api/timeout/cancel'); await settle(page, 300);
   }
   await keyChecks(page, tag, phone, ['normal', 'empty', 'timeout', 'used', 'number']);
@@ -194,8 +200,12 @@ async function run(browser, base, size) {
   check(!!bulb && !!clock && clock.l < bulb.l, `${tag} 2/3: the clock button is on the left, the light bulb on the right of it (${clock && Math.round(clock.l)} < ${bulb && Math.round(bulb.l)})`);
   if (clock && bulb) {
     const card = await rect(page, '.page-game .tk-clock-card');
+    if (await wideLayout(page)) {     // #269: the keys sit in the top band's key group, left of the clock card
+      check(clock.r <= card.l && bulb.r <= card.l, `${tag} 2/3: wide layout: the clock and light keys are in the key group left of the clock card`);
+    } else {
     check(near(clock.l, card.l + (clock.l - card.l), 100) && clock.l - card.l < card.w / 3, `${tag} 2: the clock button is at the left end`);
     check(card.r - bulb.r < card.w / 3, `${tag} 3: the light bulb is at the right end`);
+    }
   }
   check(await page.evaluate(() => !document.querySelector('.page-game .light-quick-off')) && !(await page.evaluate(() => /Licht aus/.test(document.querySelector('.page-game').textContent))), `${tag} 3: no "Licht aus" in the game view`);
   await page.click('.page-game .tk-setclock');
@@ -278,14 +288,21 @@ async function run(browser, base, size) {
   const vb = await rect(page, `${row} .g-verlauf`), ap = await rect(page, `${row} .g-all-pens`);
   check(!!vb && !!ap && near(vb.t, ap.t, 1) && Math.abs(vb.l - ap.r) < 20, `${tag} 1: Verlauf sits next to Alle Strafen (Verlauf ${vb && Math.round(vb.l)},${vb && Math.round(vb.t)}; Alle Strafen right edge ${ap && Math.round(ap.r)},${ap && Math.round(ap.t)})`);
   await page.click(`${row} .g-verlauf`); await settle(page);
-  check(await page.evaluate(() => { const v = document.querySelector('.page-verlauf'); return !!v && !v.hidden && document.querySelector('.page-game').hidden; }), `${tag} 1: Verlauf opens its own sub view`);
-  const bar = await rect(page, '.page-verlauf .vl-bar'), back = await rect(page, '.page-verlauf .vl-back'), colv = await rect(page, '.page-verlauf .vl-col'), list = await rect(page, '.page-verlauf .vl-list');
-  check(!!bar && !!back && !!colv && !!list && bar.t <= colv.t && bar.t <= list.t && back.t < colv.t && back.b <= colv.t + 1, `${tag} 1: the back bar is at the TOP of the sub view (bar ${bar && Math.round(bar.t)}, content ${colv && Math.round(colv.t)})`);
-  check(await page.evaluate(() => getComputedStyle(document.querySelector('.page-verlauf .vl-back')).borderTopWidth === '0px'), `${tag} 1: the back button has no tile border`);
-  check(await page.evaluate(() => !document.querySelector('.page-verlauf .vl-seg, .page-verlauf .vl-switch')), `${tag} 1: the sub view has no Spiel/Verlauf switch`);
-  await shot(page, `verlauf-${tag}`);
-  await page.click('.page-verlauf .vl-back'); await settle(page);
-  check(await page.evaluate(() => !document.querySelector('.page-game').hidden && document.querySelector('.page-verlauf').hidden), `${tag} 1: the back button returns to the Spiel page`);
+  if (size.w >= 1200 && size.h >= 790) {   // #279: on the wide layout the Verlauf key opens the wide play-by-play view, its top left key goes back
+    check(await page.evaluate(() => { const v = document.querySelector('.page-verlauf'); return !!v && v.hidden && !document.querySelector('.page-game').hidden && document.querySelector('.g-pbp').getClientRects().length > 0 && document.querySelector('.g-verlauf').getClientRects().length === 0; }), `${tag} 1: Verlauf opens the wide play-by-play view (no sub view, no Verlauf key in it)`);
+    await shot(page, `verlauf-${tag}`);
+    await page.click('.g-zeit'); await settle(page);
+    check(await page.evaluate(() => !document.querySelector('.page-game').hidden && document.querySelector('.g-pbp').getClientRects().length === 0), `${tag} 1: the Zeitnehmer key returns to the classic Spiel page`);
+  } else {
+    check(await page.evaluate(() => { const v = document.querySelector('.page-verlauf'); return !!v && !v.hidden && document.querySelector('.page-game').hidden; }), `${tag} 1: Verlauf opens its own sub view`);
+    const bar = await rect(page, '.page-verlauf .vl-bar'), back = await rect(page, '.page-verlauf .vl-back'), colv = await rect(page, '.page-verlauf .vl-col'), list = await rect(page, '.page-verlauf .vl-list');
+    check(!!bar && !!back && !!colv && !!list && bar.t <= colv.t && bar.t <= list.t && back.t < colv.t && back.b <= colv.t + 1, `${tag} 1: the back bar is at the TOP of the sub view (bar ${bar && Math.round(bar.t)}, content ${colv && Math.round(colv.t)})`);
+    check(await page.evaluate(() => getComputedStyle(document.querySelector('.page-verlauf .vl-back')).borderTopWidth === '0px'), `${tag} 1: the back button has no tile border`);
+    check(await page.evaluate(() => !document.querySelector('.page-verlauf .vl-seg, .page-verlauf .vl-switch')), `${tag} 1: the sub view has no Spiel/Verlauf switch`);
+    await shot(page, `verlauf-${tag}`);
+    await page.click('.page-verlauf .vl-back'); await settle(page);
+    check(await page.evaluate(() => !document.querySelector('.page-game').hidden && document.querySelector('.page-verlauf').hidden), `${tag} 1: the back button returns to the Spiel page`);
+  }
   const back2 = await relRects(page, row);
   check(before.every((b, i) => near(b.l, back2[i].l) && near(b.t, back2[i].t) && near(b.w, back2[i].w)), `${tag} 1: the action keys did not move after the round trip (${fmt(before)} -> ${fmt(back2)})`);
 
