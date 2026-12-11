@@ -13,6 +13,7 @@ import {eisplanColumn} from './start-eisplan.js';
 import {markPregamePicked, pregameOpen} from './pregame-open.js';
 import {offerCheck} from './ho-offer.js';
 import {abortButton} from './abort-game.js';
+import {endMode} from './disco.js';
 
 const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'U11_TURNIER_GRUPPE', 'U11_TURNIER_PLATZ', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
 const FRIENDLY = ['FRIENDLY', 'FRIENDLY_SHORT'];
@@ -223,9 +224,10 @@ export default {
     let barTarget = '#game', saved = null, savedCard = null, latest = state;
     const barTitle = h('strong'), barLine = h('span.resume-score'), barSub = h('span.muted'), barKey = h('span');
     const barAbort = abortButton('.g-abort-bar');   // "Spiel abbrechen" (#207): only while a game runs, never for a music mode or the pregame
+    const barEnd = h('button.btn.btn-large.btn-danger.btn-end.resume-end', {type: 'button', hidden: true, onclick: () => endMode()}, icon('stop', 22), h('span', t('common.end')));   // #299: ends the running mode the way its page does
     const bar = h('div.resume-card.resume-running', {hidden: true},
       h('div.resume-info', barTitle, barLine, barSub),
-      h('div.resume-actions', barAbort.el, h('button.btn.btn-large.btn-primary', {onclick: () => ui.navigate(barTarget)}, icon('play'), barKey)));
+      h('div.resume-actions', barAbort.el, barEnd, h('button.btn.btn-large.btn-primary', {onclick: () => ui.navigate(barTarget)}, icon('play'), barKey)));
     resume.append(bar);
     const sync = () => {
       const s = latest;
@@ -248,6 +250,7 @@ export default {
         barKey.textContent = t('start.openGame');
       }
       barAbort.update(kind ? null : s);
+      barEnd.hidden = !kind;
       if (savedCard) savedCard.hidden = !bar.hidden || !!saved?.on_board;
     };
     sync();
@@ -379,7 +382,7 @@ export default {
       watch.observe(scroller()); watch.observe(resume); fit();
       // the Eisplan column: one tap starts the slot's mode the way its tile does (the same confirmation)
       if (gone) return;
-      eis = eisplanColumn({byKey: by, presetLabel, startPreset: applyPreset, startKind: enterMode});
+      eis = eisplanColumn({byKey: by, presetLabel, startPreset: applyPreset, startKind: enterMode, open: () => ui.navigate('#eisplan')});
       view.querySelector('.start-body').append(eis.el);
     })();
 

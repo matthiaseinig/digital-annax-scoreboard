@@ -474,6 +474,39 @@ def test_only_a_404_or_a_tiny_body_means_no_logo_anything_else_is_retried_later(
     assert not list((tmp_path / "hd-logos").glob("*.none")) and not list((tmp_path / "hd-logos").glob("*.png"))
 
 
+def test_261_a_failed_logo_is_not_requested_again_within_the_window_but_after_it(tmp_path):
+    clock = Clock()
+    net = Net({"/11.png": Resp(502, None, b"")})
+    ix = index(tmp_path, net, clock=clock)
+    for _ in range(3):
+        with pytest.raises(HdError) as e:
+            ix.logo(11)
+        assert e.value.status == 502
+    assert len(net.calls) == 1                                       # one upstream request for three renders
+    clock.t += hdindex.LOGO_FAIL_S + 1
+    with pytest.raises(HdError):
+        ix.logo(11)
+    assert len(net.calls) == 2                                       # retried after the window
+
+
+def test_261_a_success_clears_the_failure_and_a_404_is_still_the_none_marker(tmp_path):
+    clock = Clock()
+    answers = [Resp(502, None, b""), Resp(200, None, red_on_white())]
+    net = Net({"/11.png": lambda: answers.pop(0), "/12.png": Resp(404, None, b"")})
+    ix = index(tmp_path, net, clock=clock)
+    with pytest.raises(HdError):
+        ix.logo(11)
+    clock.t += hdindex.LOGO_FAIL_S + 1
+    assert ix.logo(11)                                               # success after the window
+    assert url_failed(ix) == {}                                      # nothing remembered as failed any more
+    assert ix.logo(12) is None and ix.logo(12) is None and len(net.calls) == 3
+    assert (tmp_path / "hd-logos" / "12.none").exists() and url_failed(ix) == {}
+
+
+def url_failed(ix):
+    return dict(ix._logo_failed)
+
+
 def test_a_404_and_a_tiny_body_write_the_none_marker(tmp_path):
     ix = index(tmp_path, Net({"/11.png": Resp(404, None, b""), "/12.png": Resp(200, None, b"\x89PNG" + b"x" * 90)}))
     assert ix.logo(11) is None and ix.logo(12) is None

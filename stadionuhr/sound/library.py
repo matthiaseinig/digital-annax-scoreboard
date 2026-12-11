@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import BinaryIO, Callable, Iterable
 
 from ..config import atomic_write_json
+from ..durable import fsync_dir
 from .errors import SoundError
 from .meta import clean_text, clean_track, probe_ms, read_cover, read_meta
 from .tags import MAX_COVER_BYTES, image_kind
@@ -354,7 +355,7 @@ class Library:
     def _store_cover(self, sid: str, src: Path, ext: str) -> dict:
         """Derive the cover of one song and store it as ``<id>.cover.<jpg|png>``. Returns the index fields: ``cover`` (the
         extension, "" without one), ``cover_v``, ``cover_sig`` and ``cover_why`` (see the module doc). Reads the picture
-        bounded, writes through a temp file."""
+        bounded, writes through a temp file, fsynced with its folder before the index can name it (#293)."""
         sig = _stamp(src)
         errors: list = []
         got, raw = None, None
@@ -377,7 +378,10 @@ class Library:
         dest = self.root / f"{sid}.cover.{kind}"
         tmp = self.root / f"{sid}.cover.part"
         try:
-            tmp.write_bytes(data)
+            with open(tmp, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
             os.chmod(tmp, 0o644)
             os.replace(tmp, dest)
         except OSError:
@@ -385,6 +389,7 @@ class Library:
                 tmp.unlink()
             out["cover_why"] = "error"
             return out
+        fsync_dir(self.root)
         return {**out, "cover": kind, "cover_v": hashlib.sha256(data).hexdigest()[:12], "cover_why": ""}
 
     def _cover_due(self, sid: str, v: dict, retry_errors: bool = True) -> bool:
@@ -501,7 +506,9 @@ class Library:
             raise SoundError("disk_full", "Zu wenig freier Speicher (mindestens 500 MB nötig).", 507)
 
     def add_stream(self, name: str, src: BinaryIO, max_bytes: int | None = None) -> dict:
-        """Store one file from a stream. Raises SoundError (too_large, bad_type, disk_full, library_full)."""
+        """Store one file from a stream. Raises SoundError (too_large, bad_type, disk_full, library_full). The file is
+        fsynced, renamed into place and its folder fsynced before the index names it (#293): a power cut never leaves an
+        entry that points at an empty or partial file."""
         max_bytes = max_bytes or MAX_FILE_BYTES
         self.check_space()
         with self._lock:
@@ -523,6 +530,8 @@ class Library:
                         head += chunk[:16 - len(head)]
                     out.write(chunk)
                     digest.update(chunk)
+                out.flush()
+                os.fsync(out.fileno())              # once per upload, after the last chunk
             ext = sniff(head)
             if ext is None or size < 16:
                 raise SoundError("bad_type", "Kein unterstütztes Audioformat (mp3, ogg, wav, m4a, flac).", 415)
@@ -530,6 +539,7 @@ class Library:
             dest = self.root / f"{sid}.{ext}"
             os.replace(tmp, dest)
             os.chmod(dest, 0o644)
+            fsync_dir(self.root)
         except BaseException:
             with contextlib.suppress(OSError):
                 os.remove(tmp)

@@ -5,6 +5,9 @@ const TYPE_KEY = {game: 'game', tournament: 'tournament', cup: 'tournament', tra
 /** Text key of the type badge of an entry (Spiel, Turnier, Training, Freier Lauf, Eisdisco, everything else "other"). */
 export const badgeKey = type => 'eplan.type.' + (TYPE_KEY[type] || 'other');
 
+/** Badge key of an entry (#307): an Eiskunstlauf entry (mode_kind figure, type training in the feed) has its own tag, every other entry follows its type. */
+export const entryBadgeKey = e => e?.mode_kind === 'figure' ? 'eplan.type.figure' : badgeKey(e?.type);
+
 /** "YYYY-MM-DD" plus n days (calendar arithmetic in UTC, never a time zone step). */
 export function shiftDay(iso, n) {
   const d = new Date(iso + 'T00:00:00Z');
@@ -109,4 +112,11 @@ export function startNameKey(entry) {
     return entry.mode === 'HOBBY_2X30' ? 'preset.HOBBY_2X30' : 'eplan.name.celtics';
   }
   return entry.home && entry.away ? 'eplan.name.game' : null;
+}
+
+/** The club of a game entry (#298): 'young' for the Young Celtics (youth presets), 'celtics' for every other game of the club, null for
+ * an entry that is no game. The rows colour the type tag and the team line by it. */
+export function clubOf(entry) {
+  const key = startNameKey(entry);
+  return key === 'eplan.name.young' ? 'young' : key === 'eplan.name.celtics' || key === 'eplan.name.game' ? 'celtics' : null;
 }

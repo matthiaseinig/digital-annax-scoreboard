@@ -96,7 +96,7 @@ the middle.
 | **Uhr stellen** (set clock) | corrects the game time |
 | **Spielmodus ändern** | opens the [Mode](#mode) page |
 | **Auszeit** (timeout, one per team) | starts the team's timeout; the button becomes **Auszeit beenden (30 s)** while it runs. The team header shows **Auszeit: 1** (timeouts left) |
-| **Torhüter** (goalie, next to Auszeit, half-height row) | opens the goalie change (**Goalie-Wechsel**: goalie on the ice, **Leeres Tor**, **Tor wieder belegen** (no known number), the team's goalies from the lineup, a number field); the button turns blue and reads **Tor leer** while the net is empty. Also available in the Verlauf |
+| **Torhüter** (goalie, next to Auszeit, half-height row) | opens the goalie change (**Torhüterwechsel**, no number: **Wechsel** and **Leeres Tor**, while the net is empty **Zurück ins Tor**; each is logged in the Verlauf, who it was is filled in later in hockey-online); the button turns blue and reads **Tor leer** while the net is empty. Also available in the Verlauf |
 | **Strafe** (penalty, one per team) | opens the penalty dialog ([Penalties](#penalties)); the penalty lines above show **#12 2:00** and so on |
 | **Alle Strafen** (all penalties) | opens the [penalties page](#penalties) |
 | **HUPE** | the horn on the board: it sounds as long as you hold the button (a quick tap gives a short blast; after 10 s of continuous sound it pauses) |

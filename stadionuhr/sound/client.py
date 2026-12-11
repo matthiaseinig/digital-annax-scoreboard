@@ -27,7 +27,7 @@ process's GIL or block the asyncio loop that sends the scoreboard telegrams. Thi
 * ``close()`` never blocks on the socket: it shuts down the sending side (EOF for the process, wakes a stuck writer),
   waits CLOSE_WAIT_S and then kills the process group.
 
-Only the stdlib, ``proto`` and ``errors`` are imported here.
+Only the stdlib, ``proto``, ``errors`` and ``..durable`` (stdlib only) are imported here.
 """
 
 from __future__ import annotations
@@ -46,6 +46,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from ..durable import atomic_write_bytes
 from . import proto
 from .bluetooth import silence_bluetooth_streams
 from .errors import SoundError
@@ -413,22 +414,10 @@ class SoundClient:
         return False
 
     def _write_lock_file(self, locked: bool) -> None:
-        """Atomic: a temp file in the same folder, fsync, rename. Raises OSError."""
-        import tempfile
-        self.data_dir.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=self.data_dir, prefix="." + LOCK_FILE + ".", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(json.dumps({"locked": locked}))
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, self.data_dir / LOCK_FILE)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        """Atomic and durable: a hidden temp file in the same folder, fsync, rename, fsync the folder (issue #275: a
+        power cut right after MUSIK STOPP must not bring the old state back). Raises OSError."""
+        atomic_write_bytes(self.data_dir / LOCK_FILE, json.dumps({"locked": locked}).encode("utf-8"),
+                           prefix="." + LOCK_FILE + ".")
 
     def _persist(self, locked: bool) -> int:
         """Under _lock_mu: hand the new state to the persister thread (it writes the newest one). Returns the number

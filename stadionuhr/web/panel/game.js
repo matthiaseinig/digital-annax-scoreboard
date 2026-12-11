@@ -84,6 +84,9 @@ function teamColumn(side) {
   const tenNum = h('span.g-ten-chip-num'), tenState = h('span.g-ten-chip-state');
   const tenChip = h('span.g-ten-chip', {hidden: true}, tenNum, tenState);
   const crest = h('img.g-crest', {alt: '', hidden: true});
+  // the team name chip of the wide Spiel layout under the Uebung/Testspiel band (game-pbp.css; shown only there): the name in the team colour, the timeouts left under it; opens the same dialog as the slab
+  const chipName = h('span.g-chip-name', teamName(side)), chipCount = h('span.g-chip-count');
+  const chip = h('button.g-chip', {type: 'button', 'aria-label': t('tedit.open', {team: teamName(side)}), onclick: () => teamEditDialog(side)}, chipName, chipCount);
   toBtn.addEventListener('click', () => {
     const s = state;
     if (s.timeout.active && s.timeout.team === side) post('/api/timeout/cancel');
@@ -95,7 +98,7 @@ function teamColumn(side) {
       crest, h('span.g-name-wrap', nameEl, timeouts)),
     h('div.g-score-row',
       markGameKey(h('button.btn.g-score-btn', {'aria-label': t('game.goalMinus', {team: teamName(side)}), onclick: () => post('/api/score', {team: side, delta: -1})}, icon('minus', 40))),
-      score,
+      score, chip,
       markGameKey(h('button.btn.g-score-btn.g-score-plus', {'aria-label': t('game.goalPlus', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(s => { setState(s); goalPrompt(side, s.goal_id, () => el.querySelector('.g-pens')); }).catch(() => {})}, icon('plus', 40)))),
     h('div.g-pens', ...pens.map((row, i) => h('div.g-pen-row', row, ms.tiles[i])),
       h('div.g-pen-row.g-pen-row-reserve', reserve, ms.tiles[2])),
@@ -139,6 +142,9 @@ function teamColumn(side) {
     }
     const per = s.timeout.per_team, left = Math.max(0, per - d.timeouts_used);
     timeouts.textContent = per ? t('game.timeoutsLeft', {n: left}) : '';
+    chipCount.textContent = timeouts.textContent;
+    chipName.textContent = teamName(side);
+    chip.setAttribute('aria-label', t('tedit.open', {team: teamName(side)}));
     const mine = s.timeout.active && s.timeout.team === side;
     fitName(nameEl, teamName(side), d.short, nameRoom);
     el.firstElementChild.setAttribute('aria-label', t('tedit.open', {team: teamName(side)}));
@@ -390,7 +396,7 @@ export default {
     wideMq.addEventListener('change', onWide);
     const setClock = h('button.btn.tk-setclock', {'aria-label': t('game.setClock'), title: t('game.setClock'), onclick: () => { if (state && state.phase !== 'final' && !state.pregame?.active) clockDialog(); }}, icon('stopwatch', 28));
     const band = testBand();   // TESTSPIEL / ÜBUNG with the Übung steps (testgame.js), in the flow above the pages
-    const ctl = h('div.tk-ctl', setClock, ab.el, lq.el);   // wide layout (game-pbp.js): these keys move to the key group left of the clock
+    const ctl = h('div.tk-ctl', setClock, verlaufBtn, lq.el);   // Uhr stellen, Verlauf, Licht: the row under the action row (#300); wide Verlauf view (game-pbp.js): this row moves to the key group right of the clock
     const card = h('div.tk-clock-card', {onclick: e => {      // #258: after a final a tap anywhere on the card (caption, label) is the key, except its controls
       if (tapDark && !e.target.closest('.tk-ctl') && !e.target.closest('.tk-clock-btn')) api('/api/board/time', {}).catch(() => {});
     }}, ctl, h('div.tk-head', phase, pp.el), clockBtn, sub);
@@ -399,12 +405,12 @@ export default {
       h('div.g-center-actions',
         periodBtn,
         allPensBtn,
-        verlaufBtn, zeitBtn,
+        ab.el, zeitBtn,   // Spiel abbrechen sits where the Verlauf key was; Verlauf is in the row under (#300)
         gm.el, tr.el),
       card,
       strip.el,
       run, postg.el, fin.el);
-    gp.attach({ctl, card, setClock, abort: ab.el, actions: center.querySelector('.g-center-actions')});
+    gp.attach({ctl, card});
     const page = h('div.page.page-game',
       banner.el,
       home.el,

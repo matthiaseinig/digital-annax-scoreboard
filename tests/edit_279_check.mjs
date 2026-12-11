@@ -69,7 +69,7 @@ async function run(browser, base) {
   check(await until(() => page.evaluate(() => !document.querySelector('.g-pbp .pbp-actions'))), 'goal: a second tap on the row closes the keys');
   await openActions(page, 'goal', 'home'); await page.keyboard.press('Escape');
   check(await until(() => page.evaluate(() => !document.querySelector('.g-pbp .pbp-actions'))), 'goal: Escape closes the keys');
-  await openActions(page, 'goal', 'home'); await page.mouse.click(640, 30);
+  await openActions(page, 'goal', 'home'); await page.mouse.click(...await page.evaluate(() => { for (let x = 1; x < innerWidth; x += 2) if (document.elementFromPoint(x, 30) === document.querySelector('#tabbar')) return [x, 30]; return [3, 3]; }));   // a point of the top bar's own background (#299: HUPE is wider, so the old fixed x hit it)
   check(await until(() => page.evaluate(() => !document.querySelector('.g-pbp .pbp-actions'))), 'goal: a tap elsewhere closes the keys');
   await openActions(page, 'goal', 'home');
   await page.click('.pbp-actions .pbp-edit');
@@ -83,7 +83,7 @@ async function run(browser, base) {
 
   // ---- goal: swap the team and set a number through the sheet ----
   await openActions(page, 'goal', 'home'); await page.click('.pbp-actions .pbp-edit'); await page.waitForSelector('.vl-sheet');
-  await page.click('.vl-sheet >> text=Team tauschen');
+  await page.click('.vl-sheet >> text=Team tauschen'); await page.click('.vl-sheet .vl-save');   // staged until Speichern (#301)
   check(await until(async () => (await rowsOf(page)).filter(r => r.kind === 'goal' && r.side === 'guest').length === 2), 'goal: "Team tauschen" moves the goal to the other team');
   check(await until(() => page.evaluate(() => { const e = document.querySelector('.g-pbp .vl-hint'); return !!e && !e.hidden && /Tafel zeigt 1:1, Verlauf ergibt /.test(e.textContent); })), 'goal: after the swap the wide view shows the score hint (#271)');
 
@@ -91,10 +91,10 @@ async function run(browser, base) {
   check(await openActions(page, 'penalty', 'home'), 'penalty: a tap on the tile shows Edit and Delete');
   await page.click('.pbp-actions .pbp-edit'); await page.waitForSelector('.vl-sheet');
   const before = (await rowsOf(page)).find(r => r.kind === 'penalty' && r.side === 'home');
-  await page.fill('.vl-sheet .vl-num', '12'); await page.click('.vl-sheet .vl-numrow .btn');
+  await page.fill('.vl-sheet .vl-num', '12'); await page.click('.vl-sheet .vl-save');
   check(await until(async () => (await rowsOf(page)).find(r => r.id === before.id)?.n === 12), 'penalty: the player number is changed');
   await openActions(page, 'penalty', 'home'); await page.click('.pbp-actions .pbp-edit'); await page.waitForSelector('.vl-sheet');
-  await page.click('.vl-sheet .vl-steps button:nth-child(4)');
+  await page.click('.vl-sheet .vl-steps button:nth-child(4)'); await page.click('.vl-sheet .vl-save');
   check(await until(async () => (await rowsOf(page)).find(r => r.id === before.id)?.gs === before.gs + 10), 'penalty: the time is moved by +10 s');
 
   // ---- delete with confirmation, for both kinds ----

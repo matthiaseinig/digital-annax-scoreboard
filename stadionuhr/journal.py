@@ -16,8 +16,8 @@ Entry (JSON Lines, ``<data>/journal/<epoch>.jsonl``; a test game: ``<data>/ho/te
 * Corrections name the corrected entry in ``target`` (the Spielverlauf's row sheet).
 
 Writing: under the Scoreboard lock (the caller holds it), so the order of the lines is the order of the actions; each
-line is flushed and fsynced before the action returns. ``seq`` is given when the line is on the card, so it is gapless
-on disk: a write that fails (full card) consumes no seq, the file is cut back to the last good line at once (and again
+line is flushed and fsynced before the action returns (the folder of a new journal file once, after its first line).
+``seq`` is given when the line is on the card, so it is gapless on disk: a write that fails (full card) consumes no seq, the file is cut back to the last good line at once (and again
 before the next append when that cut failed too), the entry waits in ``pending`` (the Verlauf shows it, ``head()``
 reports the error) and is written first by the next successful append. The action itself always happens on the board.
 A torn last line (power cut) is dropped at the next start; a bad line in the middle (left by an older build) is skipped
@@ -48,6 +48,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import atomic_write_json
+from .durable import fsync_dir
 from .journal_events import PenaltyRows, penalty_rows, relay_entry, relay_fields
 
 __all__ = ["Journal", "Ulid", "attach", "game_seconds", "relay_entry"]
@@ -114,6 +115,7 @@ class Journal:
         self.listeners: list[Callable[[dict], None]] = []
         self._hold: list[list[str]] = []      # open transactions: the ids each one added
         self._good: tuple[Path, int] | None = None   # (file, size up to the last good line)
+        self._new: Path | None = None         # a journal file this process created whose folder is not fsynced yet (#294)
         self._load()
 
     # ---- files ---------------------------------------------------------------------------------------------------
@@ -323,6 +325,8 @@ class Journal:
         if p.exists() and p.stat().st_size != good:
             os.truncate(p, good)                # a line left torn by a failed write (whose own cut failed)
         line = json.dumps(e, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+        if not p.exists():
+            self._new = p                       # its name lives in the folder: fsynced once its first line is on the card
         try:
             with open(p, "ab") as f:
                 f.write(line)
@@ -334,6 +338,9 @@ class Journal:
                     os.truncate(p, good)        # never a torn line in the middle of the file
             raise
         self._good = (p, good + len(line))
+        if self._new == p:
+            fsync_dir(p.parent)                 # once per new file (#294); a failure is logged, never raised
+            self._new = None
 
     @contextlib.contextmanager
     def transaction(self):

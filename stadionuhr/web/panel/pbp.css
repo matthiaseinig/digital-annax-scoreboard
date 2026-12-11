@@ -38,7 +38,7 @@ button.pbp-ev:active { background: var(--surface-sunk); }
 .pbp-goalie-mark > .icon:last-child svg { width: 22px; height: 22px; }
 /* period and time marks (hockey-online's real-time rows): a solid band across the whole list (the scoreboard colour a little lighter), the clock
    badge, the label centred, the wall clock time at the right edge; they cover the axis */
-.pbp-per { position: relative; z-index: 1; display: grid; grid-template-columns: 40px minmax(0, 1fr) 4.5rem; align-items: center; column-gap: 12px; margin: 6px 0; padding: 6px 10px;
+.pbp-per { position: relative; z-index: 1; display: grid; grid-template-columns: 40px minmax(0, 1fr) 6rem; align-items: center; column-gap: 12px; margin: 6px 0; padding: 6px 10px;
   background: color-mix(in srgb, var(--scoreboard, #000) 86%, var(--scoreboard-text, #f3f7fb)); color: var(--scoreboard-text, #f3f7fb); font: 900 1rem / 1.1 var(--display, var(--font-display)); }
 .pbp-per-badge { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-button); background: color-mix(in srgb, var(--scoreboard-text, #f3f7fb) 14%, transparent); }
 .pbp-per-label { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

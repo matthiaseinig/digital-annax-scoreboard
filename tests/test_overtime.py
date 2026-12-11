@@ -403,6 +403,7 @@ def test_api_game_end():
 
 def test_api_manual_period_end_horn_event():
     engine, c = make()
+    engine.step = lambda: None   # the lifespan's engine.run() also drains the board events (#310): keep the loop off them
     with c:
         c.post("/api/period/end")
         evs = engine.board.drain_events()

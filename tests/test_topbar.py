@@ -31,11 +31,12 @@ def test_hall_poll_needs_a_visible_button():
 def test_horn_is_as_big_as_the_other_bar_buttons_and_the_phone_keeps_the_status_row():
     css = (PANEL / "panel.css").read_text("utf-8")
     # owner decision 2026-11-27 (issue #105): HUPE has the bar's one button size (--tb-btn). #163: 60 px, so 8 px of air stay above and
-    # below in the 78 px bar; --tap-min on a small screen
+    # below in the 78 px bar; --tap-min on a small screen. #299: the same height, HUPE twice as wide
     assert "#tabbar { --tb-btn: 60px; }" in css
     assert "#tabbar { --tb-btn: var(--tap-min); }" in css
     assert re.search(r"--tabbar: 78px;", css)                          # the bar did not grow: no page loses height
-    assert re.search(r"#tabbar \.vol-btn[^{]*#tabbar \.g-horn-top \{ width: var\(--tb-btn\)", css)
+    assert re.search(r"#tabbar \.vol-btn[^{]*#tabbar \.shutdown-btn \{ width: var\(--tb-btn\)", css)
+    assert re.search(r"#tabbar \.g-horn-top \{ width: calc\(var\(--tb-btn\) \* 2\)", css)   # #299: HUPE alone is twice as wide, as tall as the rest
     assert not re.search(r"\.tab-status \{ display: none; \}", css)    # the phone portrait rule no longer hides it
 
 

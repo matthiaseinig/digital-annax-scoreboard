@@ -50,6 +50,7 @@ from typing import Any, Callable
 from . import godmode, protocol
 from .capture import JsonlWriter
 from .config import atomic_write_json
+from .durable import fsync_dir
 from .effects import EffectPlayer
 from .linetest import LineTest
 from .testmode import TestModeActive
@@ -1095,6 +1096,7 @@ class Engine:
     def _discard_locked(self) -> bool:
         try:
             self.autosave_path.replace(self.autosave_path.with_name("game.discarded.json"))
+            fsync_dir(self.autosave_path.parent)      # #275: a power cut must not bring the discarded game back
         except FileNotFoundError:
             return False
         except OSError:

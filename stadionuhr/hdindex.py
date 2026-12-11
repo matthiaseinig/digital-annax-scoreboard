@@ -66,6 +66,7 @@ MAX_DATA_BYTES = 4 * 1024 * 1024
 MAX_LOGO_BYTES = 200 * 1024
 MIN_LOGO_BYTES = 200             # hockeydata answers its "no logo" placeholder (95 bytes) as an image
 DEFAULT_RETRY_S = 60.0
+LOGO_FAIL_S = 60.0               # a failed logo request is not repeated for this long (per logo URL)
 KEY_TEST_INTERVAL_S = 10.0       # "Testen" in Admin: at most one request per this many seconds
 MAX_RETRY_S = 900.0
 DIVISIONS_FILE = Path(__file__).parent / "data" / "hd-divisions.json"
@@ -321,6 +322,7 @@ class HdIndex:
         self._logo_flights: dict[int, _Flight] = {}     # team id -> logo request in flight (under _logo_lock)
         self._leagues: dict[str, dict] = {}
         self._logo_mem: dict[int, bytes | None] = {}
+        self._logo_failed: dict[str, tuple[float, HdError]] = {}   # logo URL -> (until, error) (under _logo_lock)
         self._div = self._load_divisions(divisions_file)
         self._load()
 
@@ -651,6 +653,24 @@ class HdIndex:
         403, an error page) is an HdError and is not remembered."""
         hd = bool(self.key) and not self.key_rejected
         url = f"{HD_LOGO}{tid}.png" if hd else f"{self.ho_base}/logos/team/{tid}.png"
+        with self._logo_lock:
+            failed = self._logo_failed.get(url)
+            if failed is not None and self.clock() < failed[0]:
+                raise failed[1]                         # failed a moment ago: no new request yet
+        try:
+            data = self._fetch_logo_body(url)
+        except HdError as e:
+            with self._logo_lock:
+                now = self.clock()
+                for u in [u for u, (until, _) in self._logo_failed.items() if until <= now]:
+                    del self._logo_failed[u]
+                self._logo_failed[url] = (now + LOGO_FAIL_S, e)
+            raise
+        with self._logo_lock:
+            self._logo_failed.pop(url, None)
+        return data
+
+    def _fetch_logo_body(self, url: str) -> bytes | None:
         r = self._send(url, {"Accept": "image/png"}, MAX_LOGO_BYTES)
         if r.status == 404 or (r.status == 200 and len(r.body) < MIN_LOGO_BYTES):
             return None

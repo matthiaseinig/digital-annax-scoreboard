@@ -2446,7 +2446,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 /* every button of the bar has the same size (--tb-btn): HUPE is no bigger than the volume button (owner decision 2026-11-27, issue #105); it stays apart by its blue edge, tint and label.
    60 px (10 mm on the panel), not the 70 px of the keys on the pages: the bar keeps its height and the buttons get 8 px of air (#163) */
 #tabbar { --tb-btn: 60px; }
-#tabbar .vol-btn, #tabbar .hall-btn, #tabbar .tb-play, #tabbar .shutdown-btn, #tabbar .g-horn-top { width: var(--tb-btn); min-width: var(--tb-btn); min-height: var(--tb-btn); }
+#tabbar .vol-btn, #tabbar .hall-btn, #tabbar .tb-play, #tabbar .shutdown-btn { width: var(--tb-btn); min-width: var(--tb-btn); min-height: var(--tb-btn); }
 #tabbar .shutdown-btn { color: var(--ink-muted); }
 #tabbar .hall-btn .hall-btn-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #tabbar .g-horn-top { flex-direction: column; gap: 2px; padding: 2px 10px; font: 900 0.8rem / 1 var(--font-display); letter-spacing: 0.04em; }
@@ -2840,7 +2840,6 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 @media (max-width: 600px) and (orientation: portrait), (orientation: landscape) and (max-height: 430px) { .page-pen { scroll-padding-top: 96px; scroll-padding-bottom: 8px; } }
 .g-pens:has(> .sc-dock:not(.sc-dock-btn)) { min-height: 304px; }   /* the docked scorer pad is absolute inside .g-pens and needs its 304 px (as before #112); 330 pushed the Strafe key 13 px below the window at 1280x800 (tests/gameview_check.mjs scene 10) */
 .g-abort[hidden] { display: none; }
-.tk-ctl .g-abort { flex: 0 1 auto; margin-inline: auto; min-width: 0; padding: 2px 12px; gap: 8px; background: var(--surface-3); border: 2px solid var(--ink-muted); color: var(--ink); box-shadow: var(--shadow-1); font-size: clamp(.9rem, 2.2vh, 1.1rem); }   /* #207: beside the clock key, away from the period keys */
 .g-center-actions .g-period[hidden] { display: flex !important; visibility: hidden; }   /* a hidden Drittel beenden (manual mid-period break, untouched training) keeps its slot: the other keys never move */
 /* a phone: the keys of a Strafen slot keep their 70 px, so the 10-min tile lies under its slot as a bar */
 @media (max-width: 600px) and (orientation: portrait), (orientation: landscape) and (max-height: 430px) {
@@ -2981,11 +2980,11 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .cal-arrow { min-width: var(--tap-min); min-height: var(--tap-min); padding: 0; justify-content: center; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
 .cal-wd { text-align: center; color: var(--ink-muted); font: 800 0.75rem / 1.6 var(--font-body); text-transform: uppercase; }
-.cal-day { min-height: 40px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: var(--surface); color: var(--ink); font: 700 1rem / 1 var(--font-body); font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
+.cal-day { aspect-ratio: 1; min-height: 0; padding: 0; border: 1px solid transparent; border-radius: 12px; background: var(--surface); color: var(--ink); font: 700 1rem / 1 var(--font-body); font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
 .cal-day.is-out { background: transparent; color: var(--ink-muted); opacity: 0.55; }
 .cal-day.is-today { border-color: var(--blue-line); box-shadow: inset 0 0 0 1px var(--blue-line); }
 .cal-day.is-sel { background: var(--blue-line); color: var(--on-blue-line); border-color: transparent; }
-@media (max-height: 560px) { .cal-day { min-height: 30px; } .cal { padding: 6px; gap: 4px; } .cal-arrow { min-height: 40px; } }
+@media (max-height: 560px) { .cal { padding: 6px; gap: 4px; } .cal-arrow { min-height: 40px; } }
 @media (max-width: 699px) {
   .page-eisplan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .epl-side { overflow: visible; }
@@ -3003,11 +3002,15 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .page-eisplan .eis-teams, .dialog .eis-teams { display: block; }
 .page-eisplan .eis-head, .dialog .eis-head { flex-wrap: wrap; }
 .page-eisplan .eis-head .epl-mark, .dialog .eis-head .epl-mark { display: inline-flex; }
-.epl-start { width: auto; height: auto; min-width: var(--tap-min); padding: 0 14px; gap: 8px; font-weight: 800; white-space: normal; text-align: left; }
+.epl-action { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.epl-start-text { min-width: 0; max-width: 11em; text-align: right; font: 800 0.95rem / 1.15 var(--font-body); color: var(--ink); padding: 4px 0 4px 10px; border-left: 3px solid var(--blue-line); }   /* the label in front of the key, marked by a bar instead of a fill */
+.epl-start-text.is-off { opacity: 0.5; }
+.epl-start { flex: none; width: 72px; min-width: 72px; justify-content: flex-end; padding: 0 14px; }   /* #298: one width for every key, the play icon on its right */
 .epl-start[disabled] { opacity: 0.5; }
 @media (max-width: 900px) {
   .page-eisplan .eis-slot.has-start, .dialog .eis-slot.has-start { grid-template-columns: 62px minmax(0, 1fr); row-gap: 8px; }
-  .epl-start { grid-column: 1 / -1; width: 100%; justify-content: center; text-align: center; }
+  .epl-action { grid-column: 1 / -1; justify-content: space-between; }
+  .epl-start-text { max-width: none; text-align: left; flex: 1 1 auto; }
 }
 /* seven tabs (#193): the labels keep fitting at 1280 px with one chip in the status area: a little less air inside a tab */
 @media (min-width: 901px) { .tab { padding: 0 6px; gap: 4px; } }
@@ -3153,3 +3156,36 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .dialog-lcheck .dialog-actions { position: sticky; bottom: 0; z-index: 1; padding-top: 8px; background: var(--surface); }
 .dialog-lcheck .dialog-actions > .btn { flex: 1 1 140px; }
 .lcheck-reconnect[hidden] { display: none; }
+
+/* #298: the type tags of the Eisplan page and its day dialog. Eisdisco, Freier Lauf and Training take the colours of their Start tiles;
+   a game takes the club's colour: Celtics yellow, Young Celtics blue (the team line gets a dot in the same colour). */
+.page-eisplan, .epl-dialog { --club-celtics: #f2c100; --on-club-celtics: #1d1300; --club-young: #1d5bd6; --on-club-young: #ffffff; --disco-bg: #3b1a8c; }
+.page-eisplan .chip.epl-k-disco, .epl-dialog .chip.epl-k-disco { background: var(--disco-bg); color: #fff; border-color: transparent; }
+.page-eisplan .chip.epl-k-free, .epl-dialog .chip.epl-k-free { background: var(--free-bg); color: var(--free-ink); border-color: var(--free-line); }
+.page-eisplan .chip.epl-k-training, .epl-dialog .chip.epl-k-training { background: var(--training-bg); color: var(--training-ink); border-color: var(--training-line); }
+.page-eisplan .epl-club-celtics .chip.epl-k-game, .page-eisplan .epl-club-celtics .chip.epl-k-tournament, .epl-dialog .epl-club-celtics .chip.epl-k-game, .epl-dialog .epl-club-celtics .chip.epl-k-tournament { background: var(--club-celtics); color: var(--on-club-celtics); border-color: transparent; }
+.page-eisplan .epl-club-young .chip.epl-k-game, .page-eisplan .epl-club-young .chip.epl-k-tournament, .epl-dialog .epl-club-young .chip.epl-k-game, .epl-dialog .epl-club-young .chip.epl-k-tournament { background: var(--club-young); color: var(--on-club-young); border-color: transparent; }
+.page-eisplan .epl-club-celtics .eis-teams::before, .page-eisplan .epl-club-young .eis-teams::before, .epl-dialog .epl-club-celtics .eis-teams::before, .epl-dialog .epl-club-young .eis-teams::before { content: ""; display: inline-block; width: 0.6em; height: 0.6em; margin-right: 6px; border-radius: 50%; background: var(--club-celtics); }
+.page-eisplan .epl-club-young .eis-teams::before, .epl-dialog .epl-club-young .eis-teams::before { background: var(--club-young); }
+
+/* ---- #299: Start page. HUPE is twice as wide as the other top bar keys (same height); the Eisplan card's title row is a key; Beenden in the banner ---- */
+#tabbar .g-horn-top { width: calc(var(--tb-btn) * 2); min-width: calc(var(--tb-btn) * 2); min-height: var(--tb-btn); }
+button.start-eis-head { width: 100%; border: 0; border-bottom: 1px solid var(--border-soft); font: inherit; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+button.start-eis-head:focus-visible { outline: 3px solid var(--blue-line); outline-offset: -3px; }
+.resume-actions > .resume-end[hidden] { display: none; }
+
+/* Bearbeiten-Dialoge und Torhüterwechsel ohne Nummer (issue #301): the edit sheet stages its changes; its fields keep a gap of their own */
+.vl-sheet .dialog-body { display: grid; gap: var(--tap-gap); }
+.vl-sheet .vl-info { margin: 0; font-weight: 700; }
+.vl-sheet .dialog-actions { position: sticky; bottom: 0; z-index: 1; padding-top: 8px; background: var(--surface); }   /* Speichern stays in reach when the sheet scrolls (800x480) */
+.vl-sheet .dialog-actions > .btn { flex: 1 1 110px; }
+@media (max-height: 560px) { .vl-sheet .vl-note { display: none; } }
+
+/* ---- #307: the Celtics Start tile is yellow like the Celtics tag in the Eisplan; Eiskunstlauf has its own Eisplan tag (the rose of its Start tile) ---- */
+.tile-main { background: #f2c100; color: #1d1300; border-color: transparent; }
+.tile-main .tile-sub, .tile-main .tile-kicker, .tile-main .tile-desc, .tile-main .tile-desc li strong { color: #1d1300; opacity: 1; }
+.page-eisplan .chip.epl-k-figure, .epl-dialog .chip.epl-k-figure, .start-eisplan .chip.epl-k-figure { background: var(--figure-bg); color: var(--figure-ink); border-color: var(--figure-line); }
+
+/* #309: the double-width HUPE key only where the bar has room (it added a row to the phone bar and hid the TX aus warning); phones keep the normal key */
+@media (max-width: 700px) { #tabbar .g-horn-top { width: var(--tb-btn); min-width: var(--tb-btn); } }
+#tabbar:has(.chip-warn:not([hidden])) .g-horn-top { width: var(--tb-btn); min-width: var(--tb-btn); }   /* a warning chip needs its text: HUPE is normal width while one shows */

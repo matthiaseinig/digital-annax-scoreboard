@@ -43,7 +43,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
 import re
 import threading
 import time
@@ -55,6 +54,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import atomic_write_json
+from .durable import atomic_write_bytes
 from .state import DEFAULT_TEAM_COLORS, valid_color
 
 log = logging.getLogger(__name__)
@@ -143,12 +143,7 @@ def _write_backup_copy(path: Path) -> Path:
         if target.read_bytes() == data:        # this very content is kept already (a restart before the rewrite)
             return target
         target = path.with_name(f"{path.name}.{int(time.time())}.bak")
-    tmp = target.with_name(target.name + ".tmp")
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, target)
-    finally:
-        tmp.unlink(missing_ok=True)
+    atomic_write_bytes(target, data)
     return target
 
 
@@ -167,15 +162,7 @@ def _write_corrupt_copy(path: Path, data: bytes) -> Path:
     while target.exists():
         n += 1
         target = path.with_name(f"{path.name}.corrupt-{stamp}-{n}")
-    tmp = target.with_name(target.name + ".tmp")
-    try:
-        with open(tmp, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, target)
-    finally:
-        tmp.unlink(missing_ok=True)
+    atomic_write_bytes(target, data)
     return target
 
 

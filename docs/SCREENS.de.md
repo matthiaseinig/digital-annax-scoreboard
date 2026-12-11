@@ -95,7 +95,7 @@ Die Seite, auf der der Zeitnehmer lebt, der Tab **Spiel**. Layout: die Heimmanns
 | **Uhr stellen** | korrigiert die Spielzeit |
 | **Spielmodus ändern** | öffnet die Seite [Modus](#modus) |
 | **Auszeit** (eine pro Mannschaft) | startet die Auszeit der Mannschaft; der Button wird zu **Auszeit beenden (30 s)**, solange sie läuft. Der Mannschaftskopf zeigt **Auszeit: 1** (verbleibende Auszeiten) |
-| **Torhüter** (neben Auszeit, Zeile in halber Höhe) | öffnet den Torhüterwechsel (**Goalie-Wechsel**: Torhüter auf dem Eis, **Leeres Tor**, **Tor wieder belegen** (ohne bekannte Nummer), die Torhüter der Aufstellung, ein Nummernfeld); der Button wird blau und zeigt **Tor leer**, solange das Tor leer ist. Auch im Verlauf erreichbar |
+| **Torhüter** (neben Auszeit, Zeile in halber Höhe) | öffnet den Torhüterwechsel (**Torhüterwechsel**, ohne Nummer: **Wechsel** und **Leeres Tor**, bei leerem Tor **Zurück ins Tor**; jeder Schritt steht im Verlauf, wer es war, trägt man später in hockey-online nach); der Button wird blau und zeigt **Tor leer**, solange das Tor leer ist. Auch im Verlauf erreichbar |
 | **Strafe** (eine pro Mannschaft) | öffnet den Strafendialog ([Strafen](#strafen)); die Strafenzeilen darüber zeigen **#12 2:00** und so weiter |
 | **Alle Strafen** | öffnet die [Strafenseite](#strafen) |
 | **HUPE** | die Hupe an der Tafel: Sie ertönt, solange der Button gehalten wird (ein kurzes Tippen gibt einen kurzen Stoß; nach 10 s Dauerton pausiert sie) |

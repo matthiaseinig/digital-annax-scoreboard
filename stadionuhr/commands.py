@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 import uuid
@@ -11,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import protocol
+from .durable import atomic_write_bytes
 from .recorder import BadRequest, NotFound, Recorder
 
 FUNCTIONS = ("horn", "horn_long", "clock_start", "clock_stop", "period_next",
@@ -48,9 +48,7 @@ class CommandStore:
                 self._items = []
 
     def _save(self) -> None:
-        tmp = self.path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(self._items, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.path)
+        atomic_write_bytes(self.path, json.dumps(self._items, ensure_ascii=False, indent=1).encode("utf-8"))
 
     def list(self) -> list[dict]:
         with self._lock:

@@ -4,14 +4,40 @@
    (data-view="verlauf", the Verlauf key of the Zeitnehmer view), from 1200x790 up (the tablet's 1280x800 and larger; below that the columns do not fit);
    the Zeitnehmer view (the classic layout), 800x480, phones and the pregame/postgame pages keep their own layouts. The clock stays the biggest thing on
    the page (110 px and up). One grid of seven tracks (3 + 4.5 + 3 units): the band's keys and the columns share it. Loaded after panel.css. */
-.g-pbp, .g-zeit { display: none; }
+/* Zeitnehmer view, the keys at the top of the centre column (#300): row 1 Drittel beenden | Strafen | Spiel abbrechen | Modus (game.js), under it Uhr stellen
+   under the first key, Verlauf as wide as the two middle keys, Licht under the last (one track per key of row 1, the card's side padding cancelled), a
+   small gap between the rows, and the period/strength chip with the same air above (to that row) and below (to the digits). */
+.tk-clock-card > .tk-ctl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--tap-gap); margin-inline: -12px; }
+.tk-clock-card > .tk-ctl > .tk-setclock { grid-column: 1; justify-self: center; }
+.tk-clock-card > .tk-ctl > .g-verlauf { grid-column: 2 / 4; min-width: 0; padding-inline: 4px; background: var(--surface-3); border: 2px solid var(--ink-muted); color: var(--ink); box-shadow: var(--shadow-1); font-size: clamp(.9rem, 2.2vh, 1.15rem); }
+.tk-clock-card > .tk-ctl .light-quick-status { grid-column: 4; justify-self: center; margin-left: 0; }
+.g-center-actions .g-abort { min-width: 0; }
+@media (max-width: 600px) and (orientation: portrait) {
+  .tk-clock-card > .tk-ctl { grid-template-columns: var(--tap-crit) minmax(0, 1fr) var(--tap-crit); margin-inline: 0; }
+  .tk-clock-card > .tk-ctl > .g-verlauf { grid-column: 2; }
+  .tk-clock-card > .tk-ctl .light-quick-status { grid-column: 3; }
+  .view .page-game:not(.page-shootout) .g-center-actions .g-abort { order: 2; }   /* the place of the Verlauf key in the phone's two columns */
+}
+@media (min-width: 601px) {
+  .g-center > .tk-clock-card { margin-top: calc(var(--tap-gap) - var(--gap)); padding-top: 0; }
+  /* the chip's air: 12 px to the key row above (the pill is 2 px taller than its line) and 12 px to the top of the digits (the digits' own leading is about 0.115 em) */
+  .g-center > .tk-clock-card > .tk-head { margin-top: 10px; }
+  .g-center > .tk-clock-card .tk-clock { margin-top: calc(12px - 0.115em); }
+  @media (max-height: 560px) {   /* 800x480: the card has no room to spare (a timeout adds a line), the chip keeps a small even air */
+    .g-center > .tk-clock-card > .tk-head { margin-top: 2px; }
+    .g-center > .tk-clock-card .tk-clock { margin-top: 0; }
+  }
+}
+.g-pbp, .g-zeit, .g-chip { display: none; }
 @media (min-width: 1200px) and (min-height: 790px) {
-  .view .page-game[data-mode="play"][data-view="verlauf"] { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 4.5fr) repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(var(--tap-crit), auto) minmax(var(--tap-crit), auto) minmax(0, 1fr) var(--tap-crit); --slab-h: var(--tap-crit); --pen-h: var(--tap-crit); }
+  .view .page-game[data-mode="play"][data-view="verlauf"] { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 4.5fr) repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(var(--tap-crit), auto) minmax(var(--tap-crit), auto) minmax(0, 1fr) calc(var(--tap-crit) + var(--tap-gap) + 2px); --slab-h: var(--tap-crit); --pen-h: var(--tap-crit); }
   /* the top band: the centre section dissolves into the page grid; left the game-control keys (the way back to the Zeitnehmer view first), the clock in the
      middle track, right Uhr stellen, light and music. The Verlauf key is not there, the Zeitnehmer key is. */
   .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center { display: contents; }
   .view .page-game[data-mode="play"][data-view="verlauf"] .g-verlauf { display: none; }
   .view .page-game[data-mode="play"][data-view="verlauf"] .g-zeit { display: flex; order: -1; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-abort { order: 1; }   /* Abbrechen stays last of the band's keys */
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-center > .tk-clock-card, .view .page-game[data-mode="play"][data-view="verlauf"] .tk-clock-card > .tk-head, .view .page-game[data-mode="play"][data-view="verlauf"] .tk-clock-card .tk-clock { margin-top: 0; }
   .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .g-center-actions { grid-column: 1 / 4; grid-row: 1 / 3; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row; grid-auto-columns: auto; grid-auto-rows: minmax(var(--tap-crit), 1fr); gap: var(--gap); height: auto; padding: 0; }
   .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .g-center-actions .btn { flex-direction: column; gap: 2px; padding-inline: 4px; font-size: 0.95rem; line-height: 1.05; min-width: 0; }
   /* the short labels (Strafen, Modus, Abbrechen); the full text is the key's name and title (game.js) */
@@ -21,7 +47,13 @@
   .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .tk-ctl > .btn { flex: 1 1 0; }
   .view .page-game[data-mode="play"][data-view="verlauf"] .tk-setclock::after { content: attr(aria-label); margin-left: 8px; font-size: 0.95rem; font-weight: 700; }
   .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .sound-strip { grid-column: 5 / 8; grid-row: 2; min-width: 0; }
-  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .startstop { grid-column: 4; grid-row: 4; height: var(--tap-crit); min-height: 0; }
+  /* the music strip (issue #278): the time goes under the title (as in a narrow strip), so the title keeps the whole row beside the cover and the key; 40 characters show in full */
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .sound-strip .ss-status { grid-template-columns: var(--cv-strip) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; row-gap: 0; align-content: center; padding-inline: 8px; column-gap: 8px; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .sound-strip .ss-status .cover { grid-row: 1 / span 2; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .sound-strip .ss-text { align-self: end; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .sound-strip .ss-time { grid-column: 2; min-width: 0; text-align: right; font-size: 0.8rem; line-height: 1.1; }
+  .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .startstop { grid-column: 4; grid-row: 4; align-self: start; height: var(--tap-crit); min-height: 0; border-radius: var(--radius-button); font-size: clamp(1.6rem, 4vh, 2.2rem); }
+  /* #300: START / PAUSE sits exactly at the height of the two Strafe keys: the fourth row ends where the team cards' content ends (their padding and 2 px border below the key) and the key starts at its top, with the same corner radius as a Strafe key */
   /* the clock: its row is never shared; the phase label and the strength chip ellipsize in the line above it */
   .view .page-game[data-mode="play"][data-view="verlauf"] > .g-center > .tk-clock-card { grid-column: 4; grid-row: 1 / span 2; display: grid; grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto minmax(0, 1fr); align-items: center; column-gap: 8px; row-gap: 0; padding: 4px 10px; min-width: 0; }
@@ -37,8 +69,12 @@
   .view .page-game[data-mode="play"][data-view="verlauf"] > .g-guest { grid-column: 5 / 8; grid-row: 3 / 5; }
   .view .page-game[data-mode="play"][data-view="verlauf"] .g-team { gap: var(--tap-gap); padding: var(--tap-gap); }
   .view .page-game[data-mode="play"][data-view="verlauf"] .g-actions { gap: var(--tap-gap); }
-  .view .page-game[data-mode="play"][data-view="verlauf"] .g-score-row { --goal-btn: clamp(70px, 9vh, 110px); flex: 1 1 auto; }
-  .view .page-game[data-mode="play"][data-view="verlauf"] .g-team .g-score { font-size: clamp(56px, 9vh, 100px); }
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-score-row { --goal-btn: clamp(65px, 8.2vh, 110px); flex: 1 1 auto; }   /* 1280x800: the column's content fits its padding, so the Strafe key ends 10 px above the card's edge like START (#300) */
+  .view .page-game[data-mode="play"][data-view="verlauf"] .g-team .g-score { font-size: clamp(56px, 8.2vh, 100px); }
+  @media (max-height: 800px) {   /* the tablet: 7 more px for the column so that its Strafe key ends exactly where START does (#300) */
+    .view .page-game[data-mode="play"][data-view="verlauf"] .g-score-row { --goal-btn: 58px; }
+    .view .page-game[data-mode="play"][data-view="verlauf"] .g-team .g-score { font-size: 56px; }
+  }
   .view .page-game[data-mode="play"][data-view="verlauf"] .g-actions .g-penalty { min-height: var(--tap-crit); }
   /* the docked scorer pad (304 px, in place of the penalty rows) takes the team name's room while it is open */
   .view .page-game[data-mode="play"][data-view="verlauf"] .g-team:has(.g-pens > .sc-dock:not(.sc-dock-btn)) .g-slab { display: none; }
@@ -48,6 +84,20 @@
   .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-team .g-pens { flex: 1 1 auto; min-height: calc(3 * var(--pen-h) + 2 * var(--tap-gap)); overflow: visible; }
   .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-team:has(.g-pens > .sc-dock:not(.sc-dock-btn)) .g-score-row { display: none; }
   .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-score-row { --goal-btn: var(--tap-crit); }
+  /* ... instead of the slab a small team name chip sits in the score row beside the score (issue #278): name in the team colour, timeouts left under it, a tap opens the team dialog */
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-home .g-score-row { grid-template-columns: var(--goal-btn) minmax(0, 1fr) auto var(--goal-btn); }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-guest .g-score-row { grid-template-columns: var(--goal-btn) auto minmax(0, 1fr) var(--goal-btn); }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-chip { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; height: 56px; padding: 4px 10px; margin: 0 4px;
+    border: 0; border-radius: var(--radius-button); background: linear-gradient(100deg, var(--team-c) 55%, var(--team-c2)); color: var(--team-on); font: 900 1rem / 1.1 var(--font-display); letter-spacing: 0.02em; text-transform: uppercase; text-align: left; cursor: pointer; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-guest .g-chip { background: linear-gradient(260deg, var(--team-c) 55%, var(--team-c2)); text-align: right; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-chip > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-chip-count { font: 700 0.75rem / 1 var(--font-body); letter-spacing: 0; text-transform: none; opacity: 0.9; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-chip-count:empty { display: none; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-home .g-chip { grid-column: 2; grid-row: 1; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-home .g-score { grid-column: 3; grid-row: 1; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-guest .g-score { grid-column: 2; grid-row: 1; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-guest .g-chip { grid-column: 3; grid-row: 1; }
+  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-score-plus { grid-column: 4; grid-row: 1; }
   /* the play-by-play card between them */
   .view .page-game[data-mode="play"][data-view="verlauf"] > .g-pbp { grid-column: 4; grid-row: 3; display: flex; flex-direction: column; min-height: 0; padding: var(--gap);
     background: var(--frost); border: 2px solid var(--border-soft); border-radius: var(--radius-rink); box-shadow: var(--shadow-2); }
@@ -55,4 +105,15 @@
   .g-pbp > .pbp { flex: 1 1 0; gap: var(--tap-gap); }
   .g-pbp button.pbp-ev { min-height: var(--tap-crit); }
   .g-pbp .pbp-ev { --pbp-tile: 52px; }
+}
+
+/* Uhr stellen (#300, clockDialog in dialogs.js): the digit keys are big, rounded and nearly square so that they are easy to hit on the touch display; the
+   dialog grows for them and the time display gets a bit smaller. Only the clock dialog (the keypad of the other dialogs is unchanged); the 800x480 window
+   (under 700 px of height or width, the phone) keeps the compact sizes, where the dialog scrolls. */
+@media (min-height: 700px) and (min-width: 700px) {
+  .dialog-clock { --ck: clamp(72px, 10.5vh, 100px); width: min(600px, 96vw); }
+  .dialog-clock .clock-digits, .dialog-clock .clock-colon { font-size: clamp(2.8rem, 8.5vh, 4.6rem); }
+  .dialog-clock .clock-col .btn { min-height: 50px; }
+  .dialog-clock .clock-set .keypad { width: auto; grid-template-columns: repeat(3, calc(var(--ck) * 1.3)); gap: var(--tap-gap); }
+  .dialog-clock .clock-set .keypad .key { min-height: var(--ck); height: var(--ck); border-radius: 20px; font-size: 2.1rem; }
 }

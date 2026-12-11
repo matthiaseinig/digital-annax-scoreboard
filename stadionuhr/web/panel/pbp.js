@@ -19,6 +19,9 @@ import {icon} from './icons.js';
 const who = r => (r.n != null ? `#${r.n}${r.name ? ' ' + r.name : ''}` : (r.name || ''));
 const player = p => `#${p.n}${p.name ? ' ' + p.name : ''}`;
 
+/** What a goalie row says: "Tor leer", "Zurück ins Tor" (the net was empty), "Torhüterwechsel" (no number, #301) or, with a number (older rows), "Torhüter rein". */
+export const goalieWhat = r => (r.action === 'empty' || r.action === 'off' ? t('vl.goalieEmpty') : r.n != null ? t('vl.goalieIn') : r.back ? t('vl.goalieBack') : t('vl.goalieChange'));
+
 /** The text lines of an event: {main, sub}. */
 export function pbpText(r) {
   const w = who(r);
@@ -28,7 +31,7 @@ export function pbpText(r) {
   }
   if (r.kind === 'penalty') return {main: w || t('vl.kind.penalty'), sub: [r.minutes ? `${r.minutes} min` : '', r.offence || r.reason || ''].filter(Boolean).join(' · ')};
   if (r.kind === 'timeout') return {main: t('vl.timeout', {team: teamName(r.side)}), sub: ''};
-  if (r.kind === 'goalie') return {main: r.action === 'empty' || r.action === 'off' ? t('vl.goalieEmpty') : t('vl.goalieIn'), sub: w};
+  if (r.kind === 'goalie') return {main: goalieWhat(r), sub: w};
   return {main: '', sub: ''};
 }
 
@@ -80,11 +83,11 @@ function eventRow(r, {compact, onRow, tapCompact, actions, openId, setOpen}) {
 }
 
 // hockey-online's real-time rows (Timeline.tsx, real-time-rows.ts): a solid band across the list, the clock badge, the label ("Spielbeginn",
-// "Start 2. Drittel", "Ende 2. Drittel", "Spielende") centred and the wall clock time of day (HH:MM; the game clock while the board's clock is not set) at the right edge
+// "Start 2. Drittel", "Ende 2. Drittel", "Spielende") centred and the wall clock time of day (HH:MM) at the right edge; while the board's clock is not set (no tod) the period chip and the game clock ("P1 00:00"), never a bare game clock that reads like midnight (#281)
 function markRow(r) {
   const txt = r.kind === 'end' ? t(r.reason === 'aborted' ? 'vl.gameAborted' : 'vl.gameEnd') : r.type === 'game.start' ? t('vl.gameStart')
     : r.type === 'period.start' ? t('vl.periodStart', {n: r.period}) : t('vl.periodEnd', {n: r.period});
-  return h('div.pbp-per', {role: 'listitem', 'data-mark': r.type || r.kind}, h('span.pbp-per-badge', {'aria-hidden': 'true'}, icon('clock', 22)), h('span.pbp-per-label', txt), h('span.pbp-per-clock', r.tod || r.clock || ''));
+  return h('div.pbp-per', {role: 'listitem', 'data-mark': r.type || r.kind}, h('span.pbp-per-badge', {'aria-hidden': 'true'}, icon('clock', 22)), h('span.pbp-per-label', txt), h('span.pbp-per-clock', r.tod || [pbpPeriod(r.period).chip, r.clock].filter(Boolean).join(' ')));
 }
 
 export function pbpList({compact = false, newestFirst = true, onRow = null, tapCompact = false, actions = null} = {}) {

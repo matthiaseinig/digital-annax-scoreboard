@@ -94,7 +94,9 @@ def local_rows(entries: list[dict], period_s: float) -> list[dict]:
                 gid = e["id"] + ".game"
                 rows[gid] = {**row, "id": gid, "type": "game.start"}
                 order.append(gid)
-        elif t == "goal.revoke":
+        elif t == "goal.revoke" and e.get("target") in rows:
+            rows[e["target"]]["deleted"] = True              # the goal the board took back, even when its row was already deleted (#282)
+        elif t == "goal.revoke":                                   # no target, or one this list never had: the team's latest goal, as before
             for rid in reversed(order):
                 r = rows.get(rid)
                 if r and r["kind"] == "goal" and r["side"] == b.get("team") and not r.get("deleted"):
@@ -115,7 +117,13 @@ def local_rows(entries: list[dict], period_s: float) -> list[dict]:
             r["assists"] = [{"n": n} for n in (b.get("assists") or []) if isinstance(n, int)] if r["n"] is not None else []
         elif t == "row.delete" and e.get("target") in rows:
             rows[e["target"]]["deleted"] = True
-    return [rows[i] for i in order if not rows[i].get("deleted")]
+    out = [rows[i] for i in order if not rows[i].get("deleted")]
+    empty = {"home": False, "guest": False}        # a goalie "in" after the team's "empty" is "Zurück ins Tor", else a plain change (#301)
+    for r in out:
+        if r["kind"] == "goalie" and r["side"] in empty:
+            r["back"] = r["action"] != "empty" and empty[r["side"]]
+            empty[r["side"]] = r["action"] == "empty"
+    return out
 
 
 def ho_rows(copy: dict | None, period_s: float) -> list[dict]:

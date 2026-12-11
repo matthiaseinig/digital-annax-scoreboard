@@ -84,7 +84,7 @@ async function run(browser, base, size) {
   check(g.pbp.vis && g.list, `${tag}: the play-by-play (compact) is in the Spiel page`);
   check(g.home.r <= g.pbp.l + 1 && g.pbp.r <= g.guest.l + 1 && g.home.l < g.pbp.l && g.pbp.l < g.guest.l, `${tag}: three columns: home keys left, play-by-play in the middle, guest keys right`);
   check(Math.abs((g.pbp.l + g.pbp.r) / 2 - size.w / 2) < 6, `${tag}: the play-by-play is centred (${Math.round((g.pbp.l + g.pbp.r) / 2)} of ${size.w / 2})`);
-  check(Math.abs(g.home.t - g.pbp.t) < 2 && Math.abs(g.guest.t - g.pbp.t) < 2 && Math.abs(g.home.b - g.start.b) < 2 && Math.abs(g.guest.b - g.start.b) < 2 && g.pbp.b <= g.start.t + 1, `${tag}: the three columns share their top, the side columns end with START`);
+  check(Math.abs(g.home.t - g.pbp.t) < 2 && Math.abs(g.guest.t - g.pbp.t) < 2 && Math.abs(g.strafe.b - g.start.b) < 2 && g.start.b <= g.home.b && g.home.b - g.start.b < 14 && Math.abs(g.home.b - g.guest.b) < 2 && g.pbp.b <= g.start.t + 1, `${tag}: the three columns share their top, START ends with the Strafe key (#300) inside the side columns' bottom edge`);
   check(g.card.b <= g.home.t + 1 && g.period.b <= g.home.t + 1 && g.setClock.b <= g.home.t + 1, `${tag}: the clock and the keys of the band are above the columns`);
   check(Math.abs((g.clock.l + g.clock.r) / 2 - size.w / 2) <= 4, `${tag} AC2: the clock is centred on the page (${Math.round((g.clock.l + g.clock.r) / 2)} of ${size.w / 2})`);
   check(g.card.b - g.card.t < 200, `${tag}: the clock card is compact (${Math.round(g.card.b - g.card.t)} px high)`);
@@ -123,8 +123,9 @@ async function run(browser, base, size) {
   await page.click('.g-pbp .pbp-actions .pbp-edit');
   check(await until(() => page.evaluate(() => !!document.querySelector('.vl-sheet'))), `${tag} AC6: Edit opens the edit sheet`);
   check(await page.evaluate(() => document.querySelectorAll('.vl-sheet .vl-steps button').length === 4 && !document.querySelector('.vl-sheet .btn-danger')), `${tag} AC6: the sheet has the time steps (delete is on the row)`);
-  await page.click('.vl-sheet .vl-steps button:nth-child(4)');   // +10 s: the sheet closes and the list repaints
-  check(await until(() => page.evaluate(() => !document.querySelector('.vl-sheet'))), `${tag}: a change closes the sheet`);
+  await page.click('.vl-sheet .vl-steps button:nth-child(4)');   // +10 s is staged (#301); Speichern applies it, closes the sheet and the list repaints
+  await page.click('.vl-sheet .vl-save');
+  check(await until(() => page.evaluate(() => !document.querySelector('.vl-sheet'))), `${tag}: Speichern closes the sheet`);
   check(errors.length === 0, `${tag}: no page errors (${errors.join('; ')})`);
   await ctx.close();
 }

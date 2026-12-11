@@ -2,7 +2,7 @@
 // ("Eisdisco starten", ...) for an entry that starts something (suggested mode and both teams, after a confirmation, never during a game). The operator
 // panel only: the board and the fan display never see the plan (titles hold booking and teacher names).
 import {api, h, hasKey, onState, openDialog, setState, state, t, toast, ui} from './core.js';
-import {badgeKey, dayMarks, offerPlan, shiftDay, startNameKey, timeLabel} from './eisplan-math.js';
+import {dayMarks, entryBadgeKey, offerPlan, shiftDay, startNameKey, timeLabel} from './eisplan-math.js';
 import {eisplanRow} from './eisplan-row.js';
 import {monthCalendar} from './eisplan-calendar.js';
 import {icon} from './icons.js';
@@ -78,10 +78,12 @@ function entryRow(e, marks, i, close, date) {
   const key = startNameKey(e);
   const label = key ? t('start.eisStartMode', {mode: t(key)}) : '';
   const endLabel = key ? t('eplan.endStart', {name: t(key)}) : '';
-  const btn = key ? h('button.btn.eis-start.epl-start', {onclick: () => adopt(e, close, date)}, icon('play', 24), h('span.epl-start-text', label)) : null;
+  // #298: every key is the same width with the play icon at its right; the label stands in front of it, highlighted, so its length does not show
+  const btn = key ? h('button.btn.eis-start.epl-start', {'aria-label': label, onclick: () => adopt(e, close, date)}, icon('play', 24)) : null;
+  const text = key ? h('span.epl-start-text', label) : null;
   const row = eisplanRow({entry: e, current: marks.current === i, next: marks.next === i,
-    note: e.faceoff ? t('eplan.faceoff', {time: timeLabel(e.faceoff)}) : '', action: btn});
-  return {row, btn, label, endLabel};
+    note: e.faceoff ? t('eplan.faceoff', {time: timeLabel(e.faceoff)}) : '', action: key ? h('span.epl-action', text, btn) : null});
+  return {row, btn, text, label, endLabel};
 }
 
 /** The day view: the day's entries with the day buttons and a start button per entry that starts something ("Eisdisco starten", ...),
@@ -101,8 +103,10 @@ function dayView(closeAll, {onLabel = null} = {}) {
     const ends = !!state?.journal?.test;          // a test or practice game runs: "Testspiel beenden, ... starten"
     const ok = ends || (!!state?.pregame?.active && isPristine(state));
     for (const r of rows) {
+      const label = ends ? r.endLabel : r.label;
       r.btn.disabled = !ok; r.btn.title = ok ? '' : t('eplan.cannot.running');
-      r.btn.querySelector('.epl-start-text').textContent = ends ? r.endLabel : r.label;
+      r.btn.setAttribute('aria-label', label); r.text.textContent = label;
+      r.text.classList.toggle('is-off', !ok);
     }
   };
   async function load() {
@@ -172,7 +176,7 @@ export function eisplanCard() {
     const marks = dayMarks(data.entries, Date.now());
     const i = marks.current >= 0 ? marks.current : marks.next;
     const e = i >= 0 ? data.entries[i] : null;
-    line.textContent = e ? `${t(marks.current >= 0 ? 'eplan.mark.current' : 'eplan.mark.next')}: ${timeLabel(e.start)} ${t(badgeKey(e.type))} ${e.home && e.away ? e.home + ' - ' + e.away : e.title}`
+    line.textContent = e ? `${t(marks.current >= 0 ? 'eplan.mark.current' : 'eplan.mark.next')}: ${timeLabel(e.start)} ${t(entryBadgeKey(e))} ${e.home && e.away ? e.home + ' - ' + e.away : e.title}`
       : t(data.entries.length ? 'eplan.allDone' : data.covered ? 'eplan.empty' : 'eplan.notCovered');
   };
   async function reload() {

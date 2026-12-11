@@ -169,7 +169,7 @@ async function run(browser, base, size) {
   const txt = acts.map(a => a.text).join(' | ');
   check(acts.some(a => /Alle Strafen/.test(a.text)), `${tag} 5: "Alle Strafen" is in the top action row (${txt})`);
   check(acts.some(a => /Drittel beenden/.test(a.text)) && acts.some(a => /Spielmodus/.test(a.text)), `${tag} 5: Drittel beenden and Spielmodus share the row`);
-  check(acts.some(a => /^Verlauf$/.test(a.text)), `${tag} 1: "Verlauf" is a fixed button in the action row`);
+  check((await rects(page, '.page-game .tk-ctl .btn')).some(a => /^Verlauf$/.test(a.text)), `${tag} 1 (#300): "Verlauf" is a fixed button in the row under the action keys`);
   check(!acts.some(a => /Uhr stellen/.test(a.text)), `${tag} 2: no "Uhr stellen" key in the action row`);
   check(await page.evaluate(() => !document.querySelector('.vl-switch, .vl-seg')) , `${tag} 1: no Spiel/Verlauf switch`);
   check(await page.evaluate(() => !document.querySelector('.g-pen-extra')), `${tag} 5: the "Alle Strafen" link is gone from the team columns`);
@@ -285,9 +285,9 @@ async function run(browser, base, size) {
   await fullGame(page); await page.reload(); await page.waitForSelector('#app[data-role]'); await settle(page, 900);
 
   // ---- 1: the Verlauf sub view -----------------------------------------------------------------------------------------------
-  const vb = await rect(page, `${row} .g-verlauf`), ap = await rect(page, `${row} .g-all-pens`);
-  check(!!vb && !!ap && near(vb.t, ap.t, 1) && Math.abs(vb.l - ap.r) < 20, `${tag} 1: Verlauf sits next to Alle Strafen (Verlauf ${vb && Math.round(vb.l)},${vb && Math.round(vb.t)}; Alle Strafen right edge ${ap && Math.round(ap.r)},${ap && Math.round(ap.t)})`);
-  await page.click(`${row} .g-verlauf`); await settle(page);
+  const vb = await rect(page, '.tk-ctl .g-verlauf'), ap = await rect(page, `${row} .g-all-pens`), abx = await rect(page, `${row} .g-abort`);
+  check(!!vb && !!ap && !!abx && (size.w <= 600 ? vb.w > 0 : vb.t >= ap.b && near(vb.l, ap.l, 1) && near(vb.r, abx.r, 1)), `${tag} 1 (#300): Verlauf sits under Alle Strafen and Spiel abbrechen, as wide as both (Verlauf ${vb && Math.round(vb.l)}..${vb && Math.round(vb.r)}; keys above ${ap && Math.round(ap.l)}..${abx && Math.round(abx.r)})`);
+  await page.click('.tk-ctl .g-verlauf'); await settle(page);
   if (size.w >= 1200 && size.h >= 790) {   // #279: on the wide layout the Verlauf key opens the wide play-by-play view, its top left key goes back
     check(await page.evaluate(() => { const v = document.querySelector('.page-verlauf'); return !!v && v.hidden && !document.querySelector('.page-game').hidden && document.querySelector('.g-pbp').getClientRects().length > 0 && document.querySelector('.g-verlauf').getClientRects().length === 0; }), `${tag} 1: Verlauf opens the wide play-by-play view (no sub view, no Verlauf key in it)`);
     await shot(page, `verlauf-${tag}`);

@@ -8,7 +8,6 @@ modules use through ``get`` / ``set`` / ``update``. Writes are atomic (temp file
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import hashlib
 import hmac
@@ -16,13 +15,13 @@ import json
 import logging
 import os
 import secrets
-import tempfile
 import threading
 import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable
 
+from .durable import atomic_write_bytes
 from .presets import Preset
 
 log = logging.getLogger(__name__)
@@ -46,19 +45,8 @@ OVERRIDE_MAX_LEN = 128                   # longer input is refused before hashin
 
 
 def atomic_write_json(path: Path, obj: Any) -> None:
-    """Write JSON to a temp file in the same folder, fsync, then rename over the target."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(obj, f, indent=2, ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.remove(tmp)
-        raise
+    """Write JSON to a temp file in the same folder, fsync, rename over the target, fsync the folder (durable.py)."""
+    atomic_write_bytes(path, json.dumps(obj, indent=2, ensure_ascii=False).encode("utf-8"))
 
 
 def hash_token(token: str) -> str:

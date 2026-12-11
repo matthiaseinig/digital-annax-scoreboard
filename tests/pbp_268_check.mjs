@@ -118,7 +118,7 @@ async function run(browser, base, size, scheme) {
   // an edit of assists alone repaints an open list
   const gid = await page.evaluate(() => fetch('/api/history').then(r => r.json()).then(d => d.rows.find(x => x.kind === 'goal' && x.source === 'local').id));
   await post(page, '/api/goal/scorer', {goal_id: gid, scorer: 19, assists: [7, 8]});
-  check(await until(() => page.evaluate(() => /#7/.test(document.querySelector('.pbp').textContent) && /#8/.test(document.querySelector('.pbp').textContent)), 5000) || size.w >= 1200, `${tag}: an assists-only edit repaints the open list (the wide view's compact list has no assist line)`);
+  check(await until(() => page.evaluate(() => [...document.querySelectorAll('.pbp .pbp-ev')].some(e => /#7/.test(e.getAttribute('aria-label')) && /#8/.test(e.getAttribute('aria-label'))))), `${tag} #282: an assists-only edit repaints the goal tile (its spoken label names #7 and #8, at every width)`);
 
   if (scheme === 'dark' && !wide) {   // the wide view has no filters, order key or row sheet in this form: edit_279_check.mjs covers its edit and delete
     // filter: Tore keeps goals (and the separators)
@@ -229,8 +229,21 @@ async function marks(browser, base, size) {
     return [...p.el.querySelectorAll('.pbp-per')].map(e => ({label: e.querySelector('.pbp-per-label').textContent, time: e.querySelector('.pbp-per-clock').textContent, badge: !!e.querySelector('.pbp-per-badge svg'), bg: getComputedStyle(e).backgroundColor, w: e.getBoundingClientRect().width, listW: p.el.getBoundingClientRect().width}));
   });
   check(JSON.stringify(got.map(x => x.label)) === JSON.stringify(['Spielbeginn', 'Start 1. Drittel', 'Ende 1. Drittel', 'Start 2. Drittel', 'Ende 2. Drittel']), `${tag} AC10: game start, period starts and ends in game order (${got.map(x => x.label).join(' | ')})`);
-  check(got.every(x => /^\d\d:\d\d$/.test(x.time) && x.badge), `${tag} AC10: each mark has the clock badge and its time (${got.map(x => x.time).join(' ')})`);
+  check(got.every(x => /^(P\d )?\d\d:\d\d$/.test(x.time) && x.badge), `${tag} AC10: each mark has the clock badge and its time or, on the mock's unsynchronised clock, period and game clock (${got.map(x => x.time).join(' ')})`);
   check(got.every(x => x.w >= x.listW - 20 && x.bg !== 'rgba(0, 0, 0, 0)'), `${tag} AC10: the marks are solid bands across the list`);
+  // #281: without a synchronised clock (no tod) a mark shows the period chip and the game clock, never a bare 00:00 that reads like midnight
+  const nowall = await page.evaluate(async () => {
+    const mod = await import(new URL('./pbp.js', [...document.scripts].find(s => /panel\/.*app\.js/.test(s.src)).src).href);
+    const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:520px;height:300px;display:flex;flex-direction:column';
+    document.body.append(host);
+    const p = mod.pbpList({newestFirst: false}); host.append(p.el);
+    const mark = (id, type, period, clock, tod) => ({id, source: 'local', kind: type === 'game.end' ? 'end' : 'period', type, period, clock, tod, gs: 0, elapsed: 0});
+    p.set([mark('a', 'game.start', 1, '00:00', null), mark('b', 'period.end', 2, '20:00', null), mark('c', 'period.start', 1, '00:00', '18:30')], {home: {}, guest: {}});
+    const out = [...p.el.querySelectorAll('.pbp-per-clock')].map(e => ({t: e.textContent, fits: e.scrollWidth <= e.clientWidth + 1}));
+    host.remove(); p.destroy();
+    return out;
+  });
+  check(JSON.stringify(nowall.map(x => x.t)) === JSON.stringify(['P1 00:00', 'P2 20:00', '18:30']) && nowall.every(x => x.fits), `${tag} #281: a mark without a time of day shows period and game clock, with one it shows the time (${nowall.map(x => x.t).join(' | ')})`);
   await post(page, '/api/game/end');
   const end = await page.evaluate(async () => { const d = await fetch('/api/history').then(r => r.json()); return d.rows.map(r => r.type || r.kind); });
   check(end[0] === 'game.start' && end.at(-1) === 'game.end', `${tag} AC10: the journal rows run from the game start to the game end (${end.join(' ')})`);
@@ -238,6 +251,53 @@ async function marks(browser, base, size) {
   const endLabel = await until(() => page.evaluate(() => [...document.querySelectorAll('.pbp-per .pbp-per-label')].some(e => e.textContent === 'Spielende')), 4000);
   check(endLabel, `${tag} AC10: "Spielende" is in the list`);
   await shot(page, `marks-${size.w}x${size.h}`);
+  await ctx.close();
+}
+
+// #273 / #282: the score hint of the Verlauf, and the board's minus key after a goal row was deleted
+async function hint273(browser, base, size) {
+  const wide = size.w >= 1200 && size.h >= 790;
+  const tag = `${size.w}x${size.h} hint`;
+  const hintSel = wide ? '.g-pbp .vl-hint' : '.page-verlauf .vl-hint';
+  const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true});
+  await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); localStorage.setItem('stadionuhr.game.view', 'verlauf'); } catch { /* none */ } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(`${base}/panel#game`); await page.waitForSelector('#app[data-role]');
+  await post(page, '/api/admin/unlock', {pin: '0000'}).catch(() => {});
+  const goals = () => page.evaluate(() => fetch('/api/history').then(r => r.json()).then(d => d.rows.filter(x => x.source === 'local' && x.kind === 'goal')));
+  // #273 item 1: board 2:0 and an empty list (the component's seam; the mock always writes goal rows): the hint says so; board 0:0 and no goals: no hint
+  const empty = await page.evaluate(async () => {
+    const mod = await import(new URL('./verlauf.js', [...document.scripts].find(s => /panel\/.*app\.js/.test(s.src)).src).href);
+    const n = mod.listNotes(), st = (a, b) => ({home: {score: a}, guest: {score: b}, journal: {epoch: 1, seq: 1}});
+    n.update(st(2, 0), [], mod.journalKey(st(2, 0)));
+    const shown = {hidden: n.els[1].hidden, text: n.els[1].textContent};
+    n.update(st(0, 0), [], mod.journalKey(st(0, 0)));
+    return {shown, hiddenAtZero: n.els[1].hidden};
+  });
+  check(!empty.shown.hidden && /Tafel zeigt 2:0, Verlauf ergibt 0:0/.test(empty.shown.text) && empty.hiddenAtZero, `${tag} #273: a board that is not 0:0 with an empty list shows the hint, 0:0 hides it (${empty.shown.text})`);
+  await post(page, '/api/reset'); await post(page, '/api/practice/stop').catch(() => {});
+  await page.reload(); await page.waitForSelector('#app[data-role]');
+  // item 3: the hint is a status region
+  check(await page.evaluate(q => document.querySelector(q).getAttribute('role') === 'status', hintSel), `${tag} #273: the hint has role=status`);
+  // item 2: a goal from another device: the hint never flashes a score computed with the old rows
+  await post(page, '/api/reset'); await post(page, '/api/pregame/begin'); await post(page, '/api/clock/start'); await post(page, '/api/clock/stop');
+  await post(page, '/api/score', {team: 'home', delta: 1});
+  await page.reload(); await page.waitForSelector('#app[data-role]');
+  check(await until(async () => (await goals()).length === 1 && await page.evaluate(q => document.querySelector(q).hidden, hintSel)), `${tag} #273: board and list agree before the goal`);
+  await page.evaluate(q => { window.__hints = []; new MutationObserver(() => { const e = document.querySelector(q); if (!e.hidden) window.__hints.push(e.textContent); }).observe(document.querySelector(q), {attributes: true, childList: true, characterData: true, subtree: true}); }, hintSel);
+  await post(page, '/api/score', {team: 'home', delta: 1});   // the other device
+  await page.waitForTimeout(1200);
+  const seen = await page.evaluate(() => window.__hints);
+  check(seen.length === 0 && await page.evaluate(q => document.querySelector(q).hidden, hintSel), `${tag} #273: no hint flashes after a goal from another device (${seen.join(' / ')})`);
+  // #282: delete the 2:0 tile, then the board's minus key: the 1:0 goal stays in the list
+  const second = (await goals()).find(x => x.score === '2:0');
+  await post(page, `/api/history/${second.id}/delete`);
+  await post(page, '/api/score', {team: 'home', delta: -1});
+  check(await until(async () => (await goals()).map(x => x.score).join() === '1:0'), `${tag} #282: after deleting the 2:0 goal the minus key leaves the 1:0 goal in the list (${(await goals()).map(x => x.score).join()})`);
+  check(await until(() => page.evaluate(q => document.querySelector(q).hidden && [...document.querySelectorAll('.pbp .pbp-goal')].some(e => e.textContent.trim() === '1:0'), hintSel)), `${tag} #282: the 1:0 tile is on screen and the hint is hidden (board 1:0)`);
+  check(errors.length === 0, `${tag}: no page errors (${errors.join('; ')})`);
   await ctx.close();
 }
 
@@ -256,6 +316,7 @@ async function main() {
     browser = await loadPlaywright().chromium.launch({headless: true});
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}, {w: 390, h: 844}]) for (const scheme of ['dark', 'light']) await run(browser, base, size, scheme);
     await compact(browser, base);
+    for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) await hint273(browser, base, size);
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) await marks(browser, base, size);
     await fetch(`${base}/api/reset`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
   } finally {

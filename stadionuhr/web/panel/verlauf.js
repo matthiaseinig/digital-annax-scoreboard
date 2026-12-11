@@ -13,7 +13,7 @@ import {markGameKey} from './multifield.js';
 import {markTestLocked} from './testmode.js';
 import {icon} from './icons.js';
 import {closeGoalPrompt, goalPrompt, scorerSheet} from './scorer.js';
-import {pbpList} from './pbp.js';
+import {goalieWhat, pbpList} from './pbp.js';
 
 const VIEW_KEY = 'stadionuhr.game.view';
 const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
@@ -38,7 +38,7 @@ function rowText(r) {
   }
   if (r.kind === 'penalty') return `${r.minutes ? r.minutes + "'" : ''} ${teamName(r.side)}${who ? ' · ' + who : ''}`.trim();
   if (r.kind === 'timeout') return t('vl.timeout', {team: teamName(r.side)});
-  if (r.kind === 'goalie') return `${teamName(r.side)} · ${r.action === 'empty' || r.action === 'off' ? t('vl.goalieEmpty') : t('vl.goalieIn')}${who ? ' · ' + who : ''}`;
+  if (r.kind === 'goalie') return `${teamName(r.side)} · ${goalieWhat(r)}${who ? ' · ' + who : ''}`;
   return '';
 }
 
@@ -48,28 +48,51 @@ export async function deleteRow(r, refresh, close) {
   try { await api(`/api/history/${encodeURIComponent(r.id)}/delete`, {}, {quiet: true}); refresh(); close?.(); } catch { toast(t('vl.failed'), 'bad'); }
 }
 
-/** The edit sheet of a local row: goal: scorer and assists, time, team, number; penalty: time, team, number; others: time, team.
- * ``del`` false: no Delete key (the play-by-play of the Verlauf view has its own, #279). */
+/** The edit sheet of a local row: goal: scorer and assists, time, team, number; penalty: time, team, number; timeout and goalie change: time, team
+ * (no player; a goalie change shows what happened). Nothing is applied until Speichern (#301): the title shows the resulting row, Abbrechen
+ * and the close key drop the changes. ``del`` false: no Delete key (the play-by-play of the Verlauf view has its own, #279). */
 export function rowSheet(r, refresh, {del = true} = {}) {
+  const player = r.kind === 'goal' || r.kind === 'penalty';
   openDialog({
     title: `${rowText(r)} · ${r.period}. ${t('vl.period')} ${r.clock}`,
     className: 'dialog-small vl-sheet',
     body: (el, close) => {
-      const send = async body => {
+      let delta = 0, side = r.side, n = r.n ?? null;
+      const len = state?.clock?.period_length || 3600;
+      const el0 = Number.isFinite(r.elapsed) ? r.elapsed : 0;
+      const header = () => el.parentElement.querySelector('h2');
+      const paint = () => {
+        const sec = Math.floor(Math.max(0, Math.min(len, el0 + delta)));
+        const clock = delta === 0 ? r.clock : `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+        const now = {...r, side, n};
+        header().textContent = `${rowText(now)} · ${r.period}. ${t('vl.period')} ${clock}`;
+        save.disabled = delta === 0 && side === r.side && n === (r.n ?? null);
+      };
+      const save = h('button.btn.btn-large.btn-blue.vl-save', {onclick: async () => {
+        const body = {};
+        if (delta !== 0) body.delta = delta;
+        if (side !== r.side) body.team = side;
+        if (player && n !== (r.n ?? null)) body.number = n;
         try { await api(`/api/history/${encodeURIComponent(r.id)}/correct`, body, {quiet: true}); refresh(); close(); }
         catch { toast(t('vl.failed'), 'bad'); }
-      };
-      const num = h('input.text-input.vl-num', {type: 'number', min: 0, max: 999, inputmode: 'numeric', value: r.n ?? '', placeholder: t('vl.numberOptional'), 'aria-label': t('vl.numberOptional')});
+      }}, t('common.save'));
+      const step = d => { delta += d; paint(); };
+      const swap = h('button.btn.btn-large.vl-swap', {onclick: () => { side = side === 'home' ? 'guest' : 'home'; paint(); }}, t('vl.swapTeam'));
+      const num = h('input.text-input.vl-num', {type: 'number', min: 0, max: 999, inputmode: 'numeric', value: r.n ?? '', placeholder: t('vl.numberOptional'), 'aria-label': t('vl.numberOptional'),
+        oninput: () => { n = num.value === '' ? null : Math.max(0, Math.min(999, parseInt(num.value, 10) || 0)); paint(); }});
       el.append(
+        ...(r.kind === 'goalie' ? [h('p.vl-info', {role: 'status'}, t('vl.goalieInfo', {what: goalieWhat(r), team: teamName(r.side)}))] : []),
         ...(r.kind === 'goal' ? [h('button.btn.btn-large', {onclick: () => { close(); scorerSheet(r, refresh); }}, t('sc.edit'))] : []),
         h('span.field-label', t('vl.time')),
-        h('div.vl-steps', ...[-10, -1, 1, 10].map(d => h('button.btn.btn-large', {onclick: () => send({delta: d})}, (d > 0 ? '+' : '') + d + ' s'))),
-        h('button.btn.btn-large', {onclick: () => send({team: r.side === 'home' ? 'guest' : 'home'})}, t('vl.swapTeam')),
-        h('div.vl-numrow', num, h('button.btn', {onclick: () => send({number: num.value === '' ? null : Math.max(0, Math.min(999, parseInt(num.value, 10) || 0))})}, t('common.ok'))),
-        h('p.muted', t('vl.localOnly')),
+        h('div.vl-steps', ...[-10, -1, 1, 10].map(d => h('button.btn.btn-large', {onclick: () => step(d)}, (d > 0 ? '+' : '') + d + ' s'))),
+        swap,
+        ...(player ? [h('div.vl-numrow', num)] : []),
+        h('p.muted.vl-note', t('vl.localOnly')),
         h('div.dialog-actions',
           ...(del ? [h('button.btn.btn-large.btn-danger', {onclick: () => deleteRow(r, refresh, close)}, t('vl.delete'))] : []),
-          h('button.btn.btn-large', {onclick: () => close()}, t('common.close'))));
+          h('button.btn.btn-large', {onclick: () => close()}, t('common.cancel')),
+          save));
+      paint();
     },
   });
 }
@@ -157,18 +180,24 @@ function clockColumn() {
   };
 }
 
+/** What the list's rows depend on: when it changes, the rows have to be fetched again. */
+export const journalKey = s => `${s.journal?.epoch}:${s.journal?.seq}:${s.journal?.pending || 0}:${s.ho?.stand || ''}:${s.ho?.linked ? 1 : 0}`;
+
 /** The two notes above a play-by-play list (the Verlauf sub view and the wide Verlauf view share them): the board's score and the
- *  list's running score differ (a deleted or swapped row), and the journal card is full (rows wait). */
+ *  list's running score differ (a deleted or swapped row), and the journal card is full (rows wait). ``rowsKey`` is the journalKey the
+ *  rows were fetched at: while the board is ahead of the rows (a goal from another device), the score hint keeps its last text
+ *  instead of comparing the new score with old rows (#273). */
 export function listNotes() {
-  const hint = h('p.vl-hint', {hidden: true});
+  const hint = h('p.vl-hint', {hidden: true, role: 'status'});
   const jerr = h('p.vl-jerr', {hidden: true, role: 'alert'}, t('vl.journalError'));
   return {
     els: [jerr, hint],
-    update(s, rows) {
+    update(s, rows, rowsKey) {
       jerr.hidden = !s.journal_error;
+      if (rowsKey !== journalKey(s)) return;
       const goals = rows.filter(r => r.source === 'local' && r.kind === 'goal'), last = goals.length ? goals[goals.length - 1].score : '0:0';
       const board = `${s.home.score}:${s.guest.score}`;
-      hint.hidden = !rows.length && !goals.length || last === board;
+      hint.hidden = last === board;   // no rows and a board that is not 0:0 differ too (#273)
       if (!hint.hidden) hint.textContent = t('vl.scoreHint', {board, list: last});
     },
   };
@@ -177,7 +206,7 @@ export function listNotes() {
 /** The Verlauf view (shown instead of the Spiel page while the switch says Verlauf). */
 export function verlaufView() {
   const col = clockColumn();
-  let rows = [], filter = 'all', newest = true, seen = null, loading = false;
+  let rows = [], rowsKey = null, filter = 'all', newest = true, seen = null, loading = false, again = false;
   const pbp = pbpList({newestFirst: true, onRow: r => rowSheet(r, refresh)});   // the play-by-play component (pbp.js)
   const list = pbp.el;
   list.classList.add('vl-list');
@@ -191,11 +220,14 @@ export function verlaufView() {
   const el = h('div.page.page-verlauf', {hidden: true}, bar, col.el, h('section.vl-main', head, ...notes.els, list));
 
   async function refresh() {
-    if (loading) return;
+    if (loading) { again = true; return; }
     loading = true;
-    try { rows = (await api('/api/history', undefined, {quiet: true})).rows; } catch { /* keep the last list */ }
+    const k = seen;
+    try { rows = (await api('/api/history', undefined, {quiet: true})).rows; rowsKey = k; } catch { /* keep the last list */ }
     loading = false;
     paintList();
+    if (state) notes.update(state, rows, rowsKey);
+    if (again) { again = false; refresh(); }
   }
   function paintList() {
     for (const [k, b] of Object.entries(fbtns)) { b.classList.toggle('selected', k === filter); b.setAttribute('aria-pressed', String(k === filter)); }
@@ -206,8 +238,8 @@ export function verlaufView() {
     el, onChange: fn => listeners.add(fn),
     update(s) {
       col.update(s);
-      notes.update(s, rows);
-      const key = `${s.journal?.epoch}:${s.journal?.seq}:${s.journal?.pending || 0}:${s.ho?.stand || ''}:${s.ho?.linked ? 1 : 0}`;
+      notes.update(s, rows, rowsKey);
+      const key = journalKey(s);
       if (!el.hidden && key !== seen) { seen = key; refresh(); }
     },
     shown() { seen = null; },

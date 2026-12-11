@@ -206,3 +206,16 @@ def test_running_score_follows_undo_delete_reorder_and_team_swap(rig):
     r = c.post(f"/api/history/{first['id']}/delete").json()["rows"]                              # delete
     assert [(x["side"], x["score"]) for x in r if x["kind"] == "goal"] == [("guest", "0:1")]
     assert c.get("/api/state").json()["home"]["score"] == 1                                       # the board keeps its score: the hint tells
+
+
+def test_issue_282_minus_after_a_deleted_goal_row_hides_only_the_goal_the_board_took_back(rig):
+    """#282: board 2:0, the 2:0 tile deleted in the Verlauf; the board's minus takes that same goal back, so the 1:0 tile stays."""
+    c, _, board = rig
+    c.post("/api/pregame/begin", json={"override": True}).raise_for_status()
+    _at(board, c, "home", 100)
+    _at(board, c, "home", 200)
+    second = next(x for x in c.get("/api/history").json()["rows"] if x["kind"] == "goal" and x["score"] == "2:0")
+    c.post(f"/api/history/{second['id']}/delete").raise_for_status()
+    c.post("/api/score", json={"team": "home", "delta": -1}).raise_for_status()
+    assert c.get("/api/state").json()["home"]["score"] == 1
+    assert _goal_scores(c) == [("home", "1:0")]

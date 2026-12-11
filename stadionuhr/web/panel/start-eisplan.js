@@ -14,18 +14,18 @@ const berlinToday = () => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Be
 const fetchDay = date => api('/api/eisplan?date=' + date, undefined, {quiet: true});
 
 // the calendar leaf of the header: month above, day of the month below, the weekday beside it
-function calendarHead(now = new Date()) {
+function calendarHead(open, now = new Date()) {
   const loc = lang === 'de' ? 'de-DE' : 'en-GB', tz = 'Europe/Berlin';
   const fmt = o => new Intl.DateTimeFormat(loc, {timeZone: tz, ...o}).format(now);
-  return h('div.start-eis-head',
+  return h('button.start-eis-head', {type: 'button', onclick: open, 'aria-label': t('start.eisOpen'), title: t('start.eisOpen')},     // #299: the title row opens the Eisplan view
     h('span.eis-leaf', {'aria-hidden': 'true'}, h('span.eis-leaf-month', fmt({month: 'short'}).replace('.', '')), h('span.eis-leaf-day', fmt({day: 'numeric'}))),
     h('div.start-eis-text', h('h2.start-eis-title', t('start.eisTitle')), h('span.start-eis-date', fmt({weekday: 'long'}))));
 }
 
-/** eisplanColumn({byKey, presetLabel, startPreset, startKind}) -> {el, destroy()}. ``byKey``: preset key to preset of this clock. */
-export function eisplanColumn({byKey, presetLabel, startPreset, startKind}) {
+/** eisplanColumn({byKey, presetLabel, startPreset, startKind, open}) -> {el, destroy()}. ``byKey``: preset key to preset of this clock. */
+export function eisplanColumn({byKey, presetLabel, startPreset, startKind, open}) {
   const body = h('div.start-eis-body');
-  let head = calendarHead(), headDate = berlinToday();
+  let head = calendarHead(open), headDate = berlinToday();
   const el = h('section.start-eisplan', {'aria-label': t('eplan.title')}, head, body);
   let today = null, tomorrow = null, failed = false, tomorrowFailed = false, dead = false, loading = false, loadedDate = '';
 
@@ -40,7 +40,7 @@ export function eisplanColumn({byKey, presetLabel, startPreset, startKind}) {
     return eisplanRow({entry: e, current, action: btn});
   };
   const paint = () => {
-    if (headDate !== berlinToday()) { const next = calendarHead(); head.replaceWith(next); head = next; headDate = berlinToday(); }      // past midnight the leaf shows the new day
+    if (headDate !== berlinToday()) { const next = calendarHead(open); head.replaceWith(next); head = next; headDate = berlinToday(); }      // past midnight the leaf shows the new day
     if (failed && !today) { body.replaceChildren(h('p.muted.eis-hint', t('eplan.loadFailed'))); return; }
     if (!today) { body.replaceChildren(h('p.muted.eis-hint', t('eplan.loading'))); return; }
     if (today.configured === false) { body.replaceChildren(h('p.muted.eis-hint.eis-none', t('start.eisNone'))); return; }

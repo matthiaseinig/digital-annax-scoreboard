@@ -48,7 +48,6 @@ import hashlib
 import io
 import json
 import logging
-import os
 import re
 import stat
 import tempfile
@@ -65,6 +64,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import crests as crests_mod
 from .config import atomic_write_json, last_minute_interval_s, migrate_hd_key
+from .durable import atomic_write_bytes
 
 log = logging.getLogger(__name__)
 
@@ -955,17 +955,7 @@ class Restorer:
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.remove(tmp)
-        raise
+    atomic_write_bytes(path, data)
 
 
 def install(app: FastAPI, *, engine, config, auth, data_dir, sound, lights, teams,
