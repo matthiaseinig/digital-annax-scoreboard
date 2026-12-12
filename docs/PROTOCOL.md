@@ -209,6 +209,16 @@ time telegram left the line). The value is the remaining time at the instant of 
 hundredth, so 0.00 appears only when less than a hundredth is left. 55 ms is not a multiple of 10 ms, so the hundredths
 digit keeps changing. To confirm on the board: the layout, and that the board keeps up with this rate.
 
+Stopped in the last minute (#329, not captured): the stop telegram blinks so that the standing time is not read as a
+time of day. 0.5 s the stop telegram as above, 0.5 s the same telegram with the four clock digits and [9] blank:
+`a?947=???4?002` / `a????=?????002`, one telegram per phase change (two per second, far below the paced rate). Blank
+is `?` (0x3F), the code the controller sends for a dark digit (the leading blank, and the T1 clear `a??????????`); no
+native blink is captured (the single `B0` telegram after a period end and with SHIFT+T2 is not understood), so the
+blink is sent. Status 002 (red lamp) and the timeout markers stay in both phases; score and penalty telegrams are not
+touched. Starting the clock ends it at once: the paced last-minute telegrams take over, again never sooner than
+`last_minute_interval_ms` after the last time telegram. Static as before: a stop above one minute, 0.00 (a period
+end, also after "undo period end") and the final time of a game.
+
 Still open: the dark repeat (`B0 B0 B0 B0`) after a period end, the meaning of `=` and of the remaining `?` positions
 (the XD bytes [3..4] and [7..8]), and the hundreds digit of the score. The timeout and the XD 280 line are captured.
 

@@ -114,7 +114,7 @@ def test_the_end_of_the_timeout_releases_without_resuming(tmp_path):
     g.feed()
     assert svc.snapshot()["timeout_hold"] is False
     g.time(5000)
-    assert svc.mixer.voices == [] and len(started(svc)) == 1       # nothing resumed, nothing started (no stoppage music)
+    assert svc.mixer.voices == [] and len(started(svc)) == 1       # nothing resumed (before the first faceoff: no stoppage music, #339)
     svc.player_play()                                              # the operator restarts it
     assert svc.snapshot()["music"]["playing"] and len(started(svc)) == 2
 

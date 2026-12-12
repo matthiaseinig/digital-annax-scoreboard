@@ -12,8 +12,10 @@ Every step builds the wanted telegrams from one state snapshot and queues those 
   ``last_minute_interval_ms``, hard floor LAST_MINUTE_MIN_S), its value taken on the TX thread at the instant it goes
   out and rounded down to the hundredth; an identical telegram is skipped. Other jobs on the line (score, horns) go
   out in between, so they are never starved, and a horn blast never piles up stale clock values. Stop telegram when
-  stopped. Timeout and intermission countdowns run on the main clock. While no game is running (idle clock,
-  docs/SPEC.md 4.8) the main clock shows
+  stopped; stopped inside the last minute of a live period (#329) the stop telegram blinks, BLINK_S with the time and
+  BLINK_S with blank clock digits (one telegram per phase change, so two per second), until the clock starts again;
+  above the last minute, at 0.00 (a period end) and after the game it stays static. Timeout and intermission
+  countdowns run on the main clock. While no game is running (idle clock, docs/SPEC.md 4.8) the main clock shows
   the time of day HH:MM: two telegrams (40 ms apart) at each minute change, nothing in between (2 per minute). A period end sends the captured sequence ("e" if the end horn is wanted, stop,
   dark repeat). Pregame (docs/SPEC.md 4.11): mode "clock" is the idle clock above; mode "countdown" shows the warm-up
   countdown on the main clock like a game clock (running telegrams twice per new second, a stop telegram while it
@@ -219,6 +221,7 @@ class Engine:
     LAST_MINUTE_MAX_S = 0.1      # ... and the slowest allowed interval
     LAST_MINUTE_LOCK_S = 0.02    # the paced sender waits at most this long for the board lock, else it skips a turn
     LAST_MINUTE_RETRY_S = 0.01   # a paced turn that sent nothing (same telegram, lock busy, phase over) tries again then
+    BLINK_S = 0.5                # #329: a stopped last-minute clock, this long the time, this long blank (godmode "blink")
 
     def __init__(self, transport: Transport, board: Scoreboard, capture_path: str | Path | None = None,
                  auto_send: bool = False, extra_lines: dict[str, Transport] | None = None,
@@ -293,6 +296,9 @@ class Engine:
         self._lastmin_at = -math.inf            # instant the last last-minute telegram was built (right before its write)
         self._time_sent_end = -math.inf         # instant any other time telegram had left the line (TX thread)
         self._lastmin_writing = False           # the paced telegram is on the wire (its on_sent is not "another")
+        # Blink of a stopped last-minute clock (#329): the stop telegram it shows and the step instant it first did
+        self._blink_frame: bytes | None = None
+        self._blink_from = -math.inf
         # Horn blasts on the XP line, one at a time: the next is submitted when the previous one has left the line
         # (TxQueue completion), with the pause as delay, so the pause holds whatever was queued ahead of a blast.
         self._horn_lock = threading.Lock()
@@ -670,7 +676,8 @@ class Engine:
     # ---- wanted telegrams (call under the board lock) ----------------
     def _time_frame(self, now: float | None = None) -> tuple[bytes, str, int]:
         """(telegram, kind, clock seconds shown) at ``now`` (the step's tick instant). Kinds: idle, post (postgame time
-        of day), break, timeout, pregame (warm-up countdown running), tenths, running, stopped."""
+        of day), break, timeout, pregame (warm-up countdown running), lastmin, running, stopped, lastmin_stop (stopped
+        in the last minute of a live period with time left: the step makes it blink, #329)."""
         b, c = self.board, self.board.clock
         idle = self.idle_hhmm()
         if idle is not None:
@@ -711,8 +718,26 @@ class Engine:
             return protocol.encode_time(shown, home_timeout=marks[0], guest_timeout=marks[1]), "running", shown
         # stop telegram: tenths of the stop moment in [9]; in the last minute seconds, tenth and hundredth of it
         if tenths:
-            return protocol.encode_time_stopped(rem, None, False, *marks, last_minute=True), "stopped", shown
+            frame = protocol.encode_time_stopped(rem, None, False, *marks, last_minute=True)
+            # #329: it blinks while the period can go on (phase "game", more than 0.00 left); 0.00 at a period end, a
+            # break without countdown and the final time stay static
+            blink = b.phase == "game" and protocol.last_minute_hundredths(rem) > 0
+            return frame, "lastmin_stop" if blink else "stopped", shown
         return protocol.encode_time_stopped(shown, int(secs * 10) % 10, False, *marks), "stopped", shown
+
+    def _blink_phase(self, time_frame: tuple[bytes, str, int], now: float) -> tuple[bytes, str, int]:
+        """The step's time frame with the blink of a stopped last-minute clock applied (#329, call under the board lock):
+        from the step that first shows a stop telegram, BLINK_S that telegram, BLINK_S the same with blank clock digits,
+        and so on. A new stop telegram (another time set, a timeout marker) starts again with the time."""
+        frame, kind, shown = time_frame
+        if kind != "lastmin_stop":
+            self._blink_frame = None
+            return time_frame
+        if frame != self._blink_frame:
+            self._blink_frame, self._blink_from = frame, now
+        if int((now - self._blink_from) / self.BLINK_S + 1e-9) % 2:
+            frame = protocol.blank_clock_digits(frame)
+        return frame, kind, shown
 
     @staticmethod
     def _board_rows(t) -> tuple[str, str]:
@@ -1089,7 +1114,14 @@ class Engine:
             log.warning("unreadable autosave %s", self.autosave_path)
             return None
 
+    @staticmethod
+    def saved_ended(d: dict) -> bool:
+        """A save of a game ended by "Spiel beenden" (#331): over, nothing to resume ("Spiel fortsetzen")."""
+        final = d.get("final")
+        return d.get("phase") == "final" and isinstance(final, dict) and final.get("reason") == "end_game"
+
     def saved_summary(self) -> dict | None:
+        """The stored game for the Start page and "Verwerfen"; ``ended``: a game ended by "Spiel beenden" (#331)."""
         d = self._read_saved()
         if d is None:
             return None
@@ -1101,7 +1133,7 @@ class Engine:
         out = {"id": self._save_id(d), "saved_at": d.get("saved_at"), "preset": d["preset"],
                "preset_label": preset.label if preset else d["preset"],
                "period": d["period"], "periods": s["periods"], "phase": d["phase"], "clock": fmt_clock(shown),
-               "home": d["home"]["score"], "guest": d["guest"]["score"]}
+               "home": d["home"]["score"], "guest": d["guest"]["score"], "ended": self.saved_ended(d)}
         out.update({k: d[k] for k in ("home_name", "home_short", "guest_name", "guest_short") if k in d})   # newer saves
         return out
 
@@ -1172,8 +1204,9 @@ class Engine:
             return self._discard_locked()
 
     def restore_saved(self) -> bool:
+        """"Spiel fortsetzen": load the stored game. A game ended by "Spiel beenden" is not resumed (#331): False."""
         d = self._read_saved()
-        if d is None:
+        if d is None or self.saved_ended(d):
             return False
         sid = self._save_id(d)
         if not self.restore_state(d, persist=False):
@@ -1219,7 +1252,7 @@ class Engine:
             god_src = self.god.source
             god_frame = self.god.frame_at(now)      # None outside god mode; pure, never waits
             if sending and god_frame is None:
-                time_frame = self._time_frame(now)
+                time_frame = self._blink_phase(self._time_frame(now), now)
                 # the last minute begins before the next step: the paced chain is armed for that instant (#259)
                 arm_in = self._lastmin_arm_in(now) if time_frame[1] == "running" else None
                 no_game = self.no_game()

@@ -61,6 +61,9 @@ XD 280 (penalties, own cable), measured 2026-11-21:
   a5999?=????001 = "59:99". Stop: the measured stop layout with the same four digits and the tenth in [9]:
   a?947=???4?002. Sent at most every ``last_minute_interval_ms`` (config, 50..100 ms, default 55), the value is the
   remaining time at the instant of sending, rounded down to the hundredth.
+  Stopped in the last minute (#329, not captured): the stop telegram blinks, 0.5 s as is, 0.5 s with the four clock
+  digits and [9] blank ("?", the captured dark digit), status 002 and the markers unchanged: a?947=???4?002 /
+  a????=?????002. Never at 0.00 (a period end stays static) and never after the game.
 
 Still hypotheses: [9] of the stop telegram as the tenths of the stop moment, the dark repeat after a period end as
 the board's blink phase, the last-minute layout above (seconds, tenth and hundredth on the four clock digits, and
@@ -256,6 +259,19 @@ def encode_time_stopped(seconds: float, digit9: int | None = 0, dark: bool = Fal
         digit9 = last_minute_hundredths(seconds) % 100 // 10
     out[9] = encode_digit(digit9)
     _set_timeout_markers(out, home_timeout, guest_timeout)
+    return bytes(out)
+
+
+def blank_clock_digits(frame: bytes) -> bytes:
+    """A time telegram with its four clock digits and [9] blank ("?"), everything else as is: the status (red lamp)
+    and the "timeout taken" markers stay. The off phase of a stopped clock blinking in the last minute (#329). "?" is
+    the code the original controller sends for a dark digit (the leading blank of every time telegram, and T1 clear
+    a??????????, captures/2026-11-21_ascii_korrekte_polaritaet.md); no native blink of the board is captured."""
+    if len(frame) != 15 or frame[0] != TIME_HEADER or frame[-1] != ETX:
+        raise ProtocolError(f"not a time telegram: {frame!r}")
+    out = bytearray(frame)
+    out[1:5] = bytes([BLANK]) * 4
+    out[9] = BLANK
     return bytes(out)
 
 

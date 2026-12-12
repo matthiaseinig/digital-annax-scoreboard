@@ -167,9 +167,10 @@ def test_end_period_in_final_keeps_the_reason():
 
 
 def test_end_game_in_final_keeps_the_existing_reason():
-    b = finished(2, 1)          # decided by the score: nothing awaits a decision
+    b = finished(2, 1)          # decided by the score: "Spiel beenden" still ends it for good (#331), the exits close
+    at = b.final_at
     b.end_game()
-    assert b.final_reason == "period_end"
+    assert b.final_reason == "end_game" and b.final_at == at     # its postgame time runs on from the period end
     b = finished()              # tied: "Spiel beenden" is the explicit end of a game that awaited a decision
     b.end_game()
     assert b.final_reason == "end_game" and not b.decision_pending

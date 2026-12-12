@@ -67,7 +67,7 @@ function teamColumn(side) {
   const pens = [0, 1].map(penRow);
   const reserve = penRow(RESERVE);
   const ms = misconductTiles(side);   // the 10-min tiles sit at the right end of penalty rows 1, 2 and the reserve row (#249)
-  const toBtn = markGameKey(h('button.btn.btn-large.g-timeout'));
+  const toBtn = markGameKey(h('button.btn.btn-large.g-timeout.btn-timeout'));
   const toIcon = icon('timeout', 26), toLabel = h('span');
   toBtn.append(toIcon, toLabel);
   const fitTimeout = watchKey(toBtn, toIcon, toLabel);

@@ -87,6 +87,10 @@ export function isPristine(s) {
     ![...s.home.penalties, ...s.guest.penalties].some(p => p.remaining > 0);
 }
 
+/** The game on the board was ended by "Spiel beenden" (#331): over, the Start page shows no running game and a new mode
+ * starts without the reset question (the journal and the history keep the ended game). */
+export const gameEnded = s => !!s && s.phase === 'final' && s.final_reason === 'end_game';
+
 export async function loadPresets() {
   const builtIn = await api('/api/presets').catch(() => []);
   let custom = [];
@@ -100,7 +104,7 @@ export async function loadPresets() {
 /** Apply a preset (built-in or saved custom). Asks first if a game is running. */
 export async function applyPreset(p, referenceMs) {
   if (testKind(state)) { if (!await confirmEndTest()) return false; }
-  else if (state && !isPristine(state) && !(await confirmDialog(t('start.resetConfirm', {mode: presetLabel(p)}), {danger: true, ok: t('start.resetOk')}))) return false;
+  else if (state && !isPristine(state) && !gameEnded(state) && !(await confirmDialog(t('start.resetConfirm', {mode: presetLabel(p)}), {danger: true, ok: t('start.resetOk')}))) return false;
   try {
     let s = await api('/api/preset', {key: p.key});
     if (p.horns) s = await api('/api/horns', p.horns);
@@ -120,7 +124,7 @@ export async function enterMode(kind) {
   const now = state?.disco;
   if (now?.active && (now.kind || 'disco') === kind) { ui.navigate(page); return; }
   if (!now?.active && testKind(state)) { if (!await confirmEndTest()) return; }
-  else if (!now?.active && state && !isPristine(state) && !(await confirmDialog(t(kind + '.resetConfirm'), {danger: true, ok: t('start.resetOk')}))) return;
+  else if (!now?.active && state && !isPristine(state) && !gameEnded(state) && !(await confirmDialog(t(kind + '.resetConfirm'), {danger: true, ok: t('start.resetOk')}))) return;
   try {
     if (kind === 'disco' && await checkBeforeStart('disco') === null) return;     // the light check (#243): dismissed = do not start, the old music keeps playing
     if (now?.active) await soundCall('/api/sound/stop', {layer: 'music'}).catch(() => {});
@@ -233,7 +237,7 @@ export default {
       const s = latest;
       const kind = s?.disco?.active ? s.disco.kind || 'disco' : null;
       const prep = !!s?.pregame?.active;      // the pregame of a picked mode (or a started warm-up countdown): the same bar, named for what it is
-      const game = s && !kind && (!isPristine(s) || pregameOpen(s));
+      const game = s && !kind && !gameEnded(s) && (!isPristine(s) || pregameOpen(s));   // #331: an ended game is no game
       bar.hidden = !kind && !game;
       if (kind) {
         barTarget = modeHash(kind);
@@ -474,7 +478,7 @@ export const customPage = {
     };
     const start = async () => {
       if (testKind(state)) { if (!await confirmEndTest()) return; }
-      else if (state && !isPristine(state) && !(await confirmDialog(t('start.resetConfirm', {mode: body().label}), {danger: true, ok: t('start.resetOk')}))) return;
+      else if (state && !isPristine(state) && !gameEnded(state) && !(await confirmDialog(t('start.resetConfirm', {mode: body().label}), {danger: true, ok: t('start.resetOk')}))) return;
       // works with or without saving: a base mode, then this game's settings
       try {
         await api('/api/preset', {key: p.key || 'FRIENDLY'});

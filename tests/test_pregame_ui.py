@@ -45,27 +45,38 @@ def test_changed_scripts_parse(name):
     assert out.returncode == 0, out.stderr
 
 
-def green_classes():
-    """Class names whose CSS rule paints a background with the start green or the ok green."""
+def green_compounds():
+    """For every CSS selector that paints a background with the start green or the ok green: the class set of its
+    subject (the last compound selector). A button is green only if it carries all classes of one such set, so a
+    shared class like btn-blue in a context rule (.g-actions .g-timeout.btn-blue) does not count by itself."""
     css = (PANEL / "panel.css").read_text("utf-8")
-    out = set()
-    for block in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
-        sel, body = block
+    out = []
+    for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
         if re.search(r"background[^;]*var\(--(start-green|ok)\)", body):
-            out |= set(re.findall(r"\.([A-Za-z0-9_-]+)", sel))
+            for one in sel.split(","):
+                subject = re.split(r"[\s>+~]+", one.strip())[-1]
+                classes = frozenset(re.findall(r"\.([A-Za-z0-9_-]+)", subject))
+                if classes:
+                    out.append(classes)
     return out
+
+
+def green_classes():
+    """Class names that make a button green on their own (a one-class subject)."""
+    return {next(iter(c)) for c in green_compounds() if len(c) == 1}
 
 
 def test_spiel_beginnen_is_the_only_green_button_of_the_pregame_page():
     src = (PANEL / "pregame.js").read_text("utf-8")
-    button_classes = set()
-    for spec in re.findall(r"h\('button((?:\.[\w-]+)+)'", src):
-        button_classes |= set(spec.strip(".").split("."))
-    assert "pg-begin" in button_classes
+    buttons = [set(spec.strip(".").split(".")) for spec in re.findall(r"h\('button((?:\.[\w-]+)+)'", src)]
+    assert any("pg-begin" in b for b in buttons)
     greens = green_classes()
     assert "pg-begin" in greens and "startstop" in greens           # the detector sees the real green rules
+    compounds = green_compounds()
+    green_buttons = [b for b in buttons if any(c <= b for c in compounds)]
     # the music's play key is green by the owner's rule "play always green, pause or stop always red" (#168); it is red as .is-pause
-    assert button_classes & greens == {"pg-begin", "pg-play"}, sorted(button_classes & greens)
+    marks = sorted({k for b in green_buttons for k in b & {"pg-begin", "pg-play"}})
+    assert marks == ["pg-begin", "pg-play"] and all(b & {"pg-begin", "pg-play"} for b in green_buttons), green_buttons
     css = (PANEL / "panel.css").read_text("utf-8")
     assert re.search(r"\.pg-play\.is-pause:not\(:disabled\)[^{]*\{[^}]*background: var\(--goal-red\)", css)
     # the music transport of the page is never the green play button of the Musik tab (.tp-play)

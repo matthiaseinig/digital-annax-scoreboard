@@ -730,12 +730,16 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         summary). A save without activity for more than 4 h (clock synchronised, engine.discard_saved_if_stale) is
         discarded here: (True, None). No save, a discarded or an unreadable one: (False, None). Else its summary with
         ``on_board``: a game is on the board, so the start page shows no resume card (start.js; "Spiel abbrechen" is the
-        way to remove it) and "Verwerfen" must state ``live: true`` (DELETE /api/game/saved)."""
+        way to remove it) and "Verwerfen" must state ``live: true`` (DELETE /api/game/saved). A game ended by "Spiel
+        beenden" (#331) is offered only while it is on the board (for "Verwerfen"); after a restart it is nothing to
+        resume: (False, None), the file stays on the card."""
         if engine.discard_saved_if_stale():
             return True, None
         s = engine.saved_summary()
         if s is not None:
             s["on_board"] = engine.game_on_board()
+            if s["ended"] and not s["on_board"]:
+                return False, None
         return False, s
 
     def resume_offered() -> bool:

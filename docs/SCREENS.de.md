@@ -385,7 +385,9 @@ mit der Hupe, oder früher mit **Auszeit beenden**. Die verbleibenden Auszeiten 
 jetzt beenden?"). Die Pausenuhr läuft; **Nächstes Drittel** und **START** starten das nächste Drittel. Zu früh beendet? **Drittelende
 rückgängig** bringt das Drittel zurück, die Uhr steht am Ende: die Zeit korrigieren, dann starten. Steht es nach dem letzten Drittel
 unentschieden, fragt die App **Unentschieden: Verlängerung oder Penaltyschießen?** (Verlängerung mit Minuten oder **Sudden Death**,
-oder Penaltyschießen); **Spiel beenden** schließt das Spiel ab.
+oder Penaltyschießen); **Spiel beenden** schließt das Spiel endgültig ab: Verlängerung, Penaltyschießen und **Drittelende rückgängig**
+gibt es nur davor. Danach zeigt Start kein laufendes Spiel und bietet nichts zum Fortsetzen an, auch nach einem Neustart; der Verlauf
+behält das Spiel.
 
 **Spiel abbrechen.** **Spiel abbrechen** (neben der Uhr-Taste auf der Seite Spiel und auf der roten Leiste "Spiel läuft" auf Start) fragt
 "Spiel abbrechen? Das Spiel wird sofort beendet und entfernt: Die Tafel zeigt wieder die Uhrzeit, ein Fortsetzen ist nicht mehr

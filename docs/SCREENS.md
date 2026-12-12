@@ -384,7 +384,8 @@ horn, or earlier with **Auszeit beenden**. The remaining timeouts show in the te
 beenden?"). The break clock runs; **Nächstes Drittel** and **START** start the next period. Ended too early? **Drittelende rückgängig**
 brings the period back with the clock stopped at the end: correct the time, then start. When the score is tied after the last
 period the app asks **Unentschieden: Verlängerung oder Penaltyschießen?** (overtime with minutes or **Sudden Death**, or shootout);
-**Spiel beenden** (end game) closes the game.
+**Spiel beenden** (end game) closes the game for good: overtime, the shootout and **Drittelende rückgängig** are offered only before
+it. Afterwards Start shows no running game and offers nothing to resume, also after a restart; the history keeps the game.
 
 **Abort the game.** **Spiel abbrechen** (beside the clock key on the Spiel page, and on the red "Spiel läuft" bar on Start) asks "Spiel
 abbrechen? Das Spiel wird sofort beendet und entfernt: Die Tafel zeigt wieder die Uhrzeit, ein Fortsetzen ist nicht mehr möglich." and

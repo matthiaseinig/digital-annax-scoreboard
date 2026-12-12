@@ -591,12 +591,15 @@ def test_end_game_on_a_tied_final_records_a_real_end_without_a_horn():
     r, at, ver = b.final_reason, b.final_at, b.version
     b.end_game()                                # any other final keeps its state: a no-op
     assert (b.final_reason, b.final_at, b.version) == (r, at, ver)
-    a = Scoreboard()
+    e = Engine(MockTransport(), Scoreboard())
+    a = e.board
     a.begin_game()
     a.home.score = 2
     a._finish("period_end")
+    assert not e.game_blocks_update()
     a.end_game()
-    assert a.final_reason == "period_end"      # decided by the score: the reason stays
+    assert a.final_reason == "end_game"        # decided by the score: "Spiel beenden" ends it for good too (#331)
+    assert not e.game_blocks_update()          # and the update gate stays open
 
 
 @pytest.mark.parametrize("preset,blocks", [("DEB_SENIOR", True), ("DEB_U13", False), ("TRAINING", False)])

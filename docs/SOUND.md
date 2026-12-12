@@ -100,7 +100,7 @@ snapshot after start plays nothing.
 | A penalty is **newly** added (running, waiting, 2+2 as one, 10 min) | `penalty_home` / `penalty_guest`; not when a penalty only comes back (revoking the release by a goal, `undo_release`) or moves up from the queue |
 | Timeout begins | `timeout_home` / `timeout_guest` |
 | Timeout is running (snapshot `timeout.active`, from start to end or cancel via `/api/timeout/cancel`) | **Timeout hold**, see below: music off, nothing starts by itself; the timeout jingle (`timeout_home` / `timeout_guest`) plays |
-| Clock starts | in a period of the game (phase game, no Eisdisco, Freier Lauf or Training): **every music** fades out, however it was started (auto event, Musik page, playlist row, search, tile), and nothing waiting (queued event songs, a lead-in combo's song, background music) follows; effects play on. While the game clock runs, music started by hand (tile, Play, Next, Prev, search, a manual event song) is refused with 409 `clock_running` (issue #324: the game clock has priority). Otherwise (Eisdisco and its modes): all tiles with `stop_at_faceoff` and the intermission/stoppage music fade out (`fade_out_ms`, otherwise 1.5 s); then `period_start`, if the clock has run from 0:00 (first start of a period) or if Start was pressed during the intermission (next period and running clock in one step) |
+| Clock starts | in a period of the game (phase game, no Eisdisco, Freier Lauf or Training): **every music** fades out, however it was started (auto event, Musik page, playlist row, search, tile), and nothing waiting (queued event songs, a lead-in combo's song, background music) follows; effects play on. While the game clock runs, music started by hand (tile, Play, Next, Prev, search, a manual event song) is refused with 409 `clock_running` (issue #324: the game clock has priority). The start also resets the music to the normal game mode (issue #339): no manual state of the Musik tab survives it (the player's source and its place in the list, a search song's follow-up, the operator's pause), so the next clock stop in the period starts the stoppage music and the Musik tab acts as if nobody had touched it; MUSIK STOPP is no such state and stays until MUSIK START. Otherwise (Eisdisco and its modes): all tiles with `stop_at_faceoff` and the intermission/stoppage music fade out (`fade_out_ms`, otherwise 1.5 s); then `period_start`, if the clock has run from 0:00 (first start of a period) or if Start was pressed during the intermission (next period and running clock in one step) |
 | Clock stops during play (time > 0, period not over, no timeout) | `stoppage`: music of the playlist; when a track ends, the next one follows as long as the stoppage lasts |
 | Period ends | `period_end` |
 | Intermission begins (time runs) | `intermission`: music, one track after the other |
@@ -138,13 +138,15 @@ not the background music (`stoppage`, `intermission`).
 When a timeout begins (home or guest), the music fades out in 0.4 s and no music starts any more until the timeout is over.
 
 * **What stops:** the whole music layer (player, playlist, USB, event songs, background music; waiting songs and the stoppage music are dropped) and the
-  phone's Bluetooth stream (ramp to 0, not abrupt). Effects (horn) remain allowed.
+  phone's Bluetooth stream (ramp to 0, not abrupt). Effects (horn) remain allowed. Like the clock start, the timeout resets the music to the normal game mode (issue #339): whatever was done on the Musik tab before, after the timeout the next clock start and stop work as usual.
 * **Timeout jingle:** whatever is bound to `timeout_home` / `timeout_guest` keeps playing (announcement, not background music), effect or song. It opens nothing else.
 * **Locked during the timeout:** `player/play`, `/next`, `/prev`, `disco` calls, `play` of a song and `play_event` (except the timeout events) answer with **423** and
   code `timeout` ("Auszeit: Die Musik bleibt aus." / "Timeout: the music stays off."); no automatic music (`stoppage`, goal, penalty, period, follow-up track of a track that ends).
-* **End:** with the end of the timeout (expiry, cancel `/api/timeout/cancel`, clock start) the hold is over. **Nothing restarts by itself**: the music stays
-  off, the operator starts it (Play). The stoppage music does not kick in after the timeout either. A timeout jingle that is still running then is faded out
-  (0.4 s) with the end of the timeout: it plays at most until the end of the timeout.
+* **End:** with the end of the timeout (expiry, cancel `/api/timeout/cancel`, clock start) the hold is over. **The game goes on in its normal mode**
+  (owner decision 2026-12-12, issue #339; it replaces the earlier rule "nothing restarts by itself"): if the timeout runs out or is cancelled while the clock
+  still stands inside the period, the stoppage music starts as in any stoppage (after `stoppage_delay_s`, from the next song of its playlist). If the
+  timeout ends with the clock start, the music stays off (the game clock has priority, issue #324). Nothing that played before the timeout resumes, and
+  MUSIK STOPP still wins. A timeout jingle that is still running then is faded out (0.4 s) with the end of the timeout: it plays at most until the end of the timeout.
 * **MUSIK STOPP before the timeout:** the music halted by it is discarded when the timeout begins. MUSIK START during the timeout does not resume it, and afterwards
   nothing continues either (only the timeout jingle may continue).
 * **Bluetooth stream after the timeout:** stays silent until the clock runs again. The state is derived only from the snapshots (reader thread, in order of arrival; a
@@ -214,7 +216,9 @@ gone); the Bluetooth stream is muted immediately (on the level thread).
 While locked: `play`, `play_event`, `test_tone` answer **423 `locked`**, automatic events and background music play nothing.
 The lock persists across clock start, intermissions and **restart of the service**, until `POST /api/sound/unlock` (button **MUSIK START**).
 `unlock` `{"resume": true}` (default, body may be missing): the paused music continues from the remembered position, with a 1 s fade-in
-(`{"ok", "locked": false, "resumed": bool}`); `resume: false` discards it. If nothing was paused, it only unlocks; otherwise unlocking starts nothing by itself.
+(`{"ok", "locked": false, "resumed": bool}`); `resume: false` discards it. If nothing was paused, it only unlocks; otherwise unlocking starts nothing by itself, with one exception (owner decision 2026-12-12,
+issue #339): in a stoppage (clock stopped inside the period, no timeout) MUSIK START with nothing to resume starts the stoppage music at once, without
+the stoppage delay. The lock itself stays over clock start and clock stop; only MUSIK START lifts it.
 A clock start (faceoff) ends a paused tile with `stop_at_faceoff` or intermission music as usual. After a restart of the service the paused music is gone (only the lock stays).
 There is no built-in "horn" special case (the rink horn is attached to the scoreboard, not to the sound).
 

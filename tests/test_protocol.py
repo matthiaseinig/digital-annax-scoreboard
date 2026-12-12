@@ -294,3 +294,10 @@ def test_encode_timeout_is_byte_identical_for_all_values():
             for guest in (False, True):
                 assert protocol.encode_timeout(remaining, home, guest) == \
                     _encode_timeout_reference(remaining, home, guest), (remaining, home, guest)
+
+
+def test_329_blank_clock_digits_keeps_lamp_and_markers():
+    on = protocol.encode_time_stopped(9.47, last_minute=True, home_timeout=True)
+    assert on == b"a?947=?8?4?102\x03"
+    assert protocol.blank_clock_digits(on) == b"a????=?8???102\x03"   # "?" = dark digit, as in T1 clear
+    assert protocol.blank_clock_digits(protocol.encode_time_stopped(41.38, last_minute=True)) == b"a????=?????002\x03"

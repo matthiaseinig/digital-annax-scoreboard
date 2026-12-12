@@ -1550,15 +1550,17 @@ class Scoreboard:
             self.touch()
 
     def end_game(self) -> None:
-        """Final without further changes (ends a running overtime or shootout). On a final that still awaits a decision
-        (tied after a period end: overtime or a shootout may follow) it is the explicit end: the reason becomes
-        "end_game", the tie is decided, and the postgame display times from now. No horn. Any other final is over
-        already: its reason stays."""
+        """Final without further changes (ends a running overtime or shootout). On a final after a period end (the only
+        one that still has exits: overtime, shootout, "Drittelende rückgängig") it is the explicit end (#331): the reason
+        becomes "end_game", tied or decided, so the game is over (the Start page shows it no more, a restart does not
+        offer it). A tie is decided by it and its postgame display times from now; a decided final keeps the postgame
+        time it has run since the period end. No horn. Any other final is over already: its reason stays."""
         with self.lock:
             if self.phase == "final":
-                if self.decision_pending:
+                if self.final_reason == "period_end":
+                    if self.decision_pending:
+                        self.final_at = time.monotonic()
                     self.final_reason = "end_game"
-                    self.final_at = time.monotonic()
                     self.touch()
                 return
             self.clock.stop()

@@ -2,8 +2,10 @@
 
 Rules (docs/SOUND.md): an auto event plays the next tile of its bound playlist; the game clock starting in a period fades
 out every music, and music started by hand is refused while it runs (issue #324; elsewhere the clock starting fades out
-tiles with ``stop_at_faceoff`` and the stoppage and intermission music); the clock stopping starts the stoppage music (if bound and on);
-MUSIK STOPP stops everything within 0.5 s and locks all music and effects until it is unlocked (also across restarts).
+tiles with ``stop_at_faceoff`` and the stoppage and intermission music); the clock stopping starts the stoppage music (if bound and on),
+and so does the end of a timeout with the clock still stopped (owner 2026-12-12, issue #339);
+MUSIK STOPP stops everything within 0.5 s and locks all music and effects until it is unlocked (also across restarts); MUSIK
+START in a stoppage with nothing to resume starts the stoppage music at once (issue #339).
 An event song is never cut by background music or by a later event song (they wait for it), except by a goal of the
 other team. An event may have a lead-in effect (``lead_id``): it plays first and the song follows, after it ended
 (``combo`` "after") or with it (``together``, the lead-in ducks the song), ``gap_ms`` later. The song of a combo obeys
@@ -593,7 +595,7 @@ class SoundService:
             events = [TIMEOUT_BEGIN] + events
         elif not active and self._tmo:
             self._tmo = False
-            log.info("sound: timeout over, music stays off")
+            log.info("sound: timeout over")
             events = events + [TIMEOUT_END]
         if self._ext_quiet and not self._ext_quiet_keep(state):
             self._ext_quiet = False
@@ -648,10 +650,14 @@ class SoundService:
                 self._combo = None                     # a pending goal/penalty combo song never starts in a timeout
             # held music (MUSIK STOPP before the timeout) goes too: MUSIK START in the timeout must not bring it back
             self.mixer.stop_where(lambda v: v.layer == "music" and v.origin not in TIMEOUT_ORIGINS, TIMEOUT_FADE_MS)
+            self._normal_mode()                        # issue #339: after the timeout the game music is in its normal mode
         elif ev == TIMEOUT_END:
-            # nothing resumes; a timeout jingle that still plays ends with the timeout
+            # a timeout jingle that still plays ends with the timeout; nothing that played before resumes
             self._pending = collections.deque(p for p in self._pending if p[0] not in TIMEOUT_EVENTS)
             self.mixer.stop_where(lambda v: v.origin in TIMEOUT_ORIGINS, TIMEOUT_FADE_MS)
+            # owner 2026-12-12 (issue #339): the timeout ran out or was cancelled with the clock still stopped: the game
+            # goes on in its normal mode, the stoppage music starts as in any stoppage (a clock start ends it: no music)
+            self._stoppage_begins(state, avail)
         elif ev == EXT_QUIET_END:
             pass                            # only wakes the worker to publish the external level
         elif ev == "clock_start" and self._game_clock_runs(state):
@@ -663,6 +669,7 @@ class SoundService:
             self._combo = None
             self.mixer.stop_where(lambda v: v.origin == "preview", PREVIEW_STOP_MS)
             self.mixer.fade_where(lambda v: v.layer == "music", FACEOFF_FADE_MS)
+            self._normal_mode()                 # issue #339: no manual music state survives the faceoff
         elif ev == "clock_start":
             self._stoppage_due = None
             self._pending_bg = None
@@ -672,11 +679,7 @@ class SoundService:
             self.mixer.stop_where(lambda v: v.origin == "preview", PREVIEW_STOP_MS)
             self.mixer.fade_where(lambda v: v.track.stop_at_faceoff or v.origin in CONTINUOUS, FACEOFF_FADE_MS)
         elif ev == "clock_stop":
-            if self.detector.in_play(state):
-                if self.stoppage_delay_s > 0:
-                    self._stoppage_due = self.clock() + self.stoppage_delay_s
-                elif avail:
-                    self._play_event("stoppage", auto=True)
+            self._stoppage_begins(state, avail)
         elif ev == "intermission_end":
             if self._pending_bg == "intermission":
                 self._pending_bg = None
@@ -687,6 +690,27 @@ class SoundService:
             self._play_event("intermission", auto=True)
         else:
             self._play_event(ev, auto=True)
+
+    def _stoppage_begins(self, state: dict, avail: bool) -> None:
+        """The clock stands inside the period (a whistle, or the end of a timeout): the stoppage music starts after
+        ``stoppage_delay_s`` (a quick faceoff stays silent)."""
+        if not self.detector.in_play(state):
+            return
+        if self.stoppage_delay_s > 0:
+            self._stoppage_due = self.clock() + self.stoppage_delay_s
+        elif avail:
+            self._play_event("stoppage", auto=True)
+
+    def _normal_mode(self) -> None:
+        """Issue #339: the game clock's start in a period and a timeout end every manual music state (the music itself
+        stopped already), so the next clock stop plays the stoppage music and the Musik tab acts as if the operator had
+        never touched it: the player's source (playlist or USB queue), its place in it (history, current track, the
+        repeat-off pass), a search song's follow-up and the operator's pause. The playlists' rotation is the game's own
+        and stays; MUSIK STOPP is no music state of the player and stays too (it needs MUSIK START)."""
+        self._src = {}
+        self._history, self._cur_tile, self._pass = [], None, None
+        self._once_follow = True
+        self.mixer.user_paused = False
 
     def _track(self, tile: dict) -> Track | None:
         path = self.library.path(tile["sound_id"]) if tile["sound_id"] else None
@@ -1282,16 +1306,19 @@ class SoundService:
                 return None
             if self._pass is None or self._pass["id"] != pl["id"]:
                 self._begin_pass(pl)
+            # this pick's pass: a timeout handled inside the pick (inline) resets the player (_normal_mode, issue #339)
+            # and its start is refused anyway
+            left = self._pass["left"]
             tiles = {t["id"]: t for t in self.board["tiles"]}
             repeat = pl.get("repeat", True)
             for _ in range(len(pl["tile_ids"])):
-                only = None if repeat else self._pass["left"] & set(pl["tile_ids"])
+                only = None if repeat else left & set(pl["tile_ids"])
                 if only is not None and not only:
                     return None
                 tid = self.rotation.next_tile(pl, only)
                 if tid is None:
                     return None
-                self._pass["left"].discard(tid)
+                left.discard(tid)
                 track = self._track(tiles[tid])
                 if track:
                     return tiles[tid], track
@@ -1698,7 +1725,8 @@ class SoundService:
     def unlock_music(self, resume: bool = True) -> dict:
         """MUSIK START: unlock; the music that MUSIK STOPP paused goes on from where it stopped (fade in
         RESUME_FADE_MS), or is dropped with ``resume=False``. Nothing else starts by itself."""
-        if self.locked:
+        was = self.locked
+        if was:
             log.info("sound unlocked")
         self.locked = False
         self.bt.unlock(resume)
@@ -1706,7 +1734,10 @@ class SoundService:
         def run() -> int:
             if self._tmo:            # a timeout runs: the music that MUSIK STOPP held is dropped, never resumed
                 self.mixer.stop_where(lambda v: v.held and v.layer == "music" and v.origin not in TIMEOUT_ORIGINS, 0)
-            return self.mixer.resume_held(RESUME_FADE_MS) if resume else (self.mixer.drop_held() and 0)
+            n = self.mixer.resume_held(RESUME_FADE_MS) if resume else (self.mixer.drop_held() and 0)
+            if not n and was:
+                self._stoppage_now()
+            return n
         try:
             resumed = self._call(run, prio=True)
         except SoundError:
@@ -1717,6 +1748,20 @@ class SoundService:
         if not ok:
             out.update(persisted=False, warning=PERSIST_WARNING)
         return out
+
+    def _stoppage_now(self) -> None:
+        """MUSIK START with nothing to resume, in a stoppage (owner 2026-12-12, issue #339): the stoppage music starts at
+        once, without the stoppage delay. Outside a stoppage (clock running, timeout, intermission, Eisdisco) nothing starts."""
+        s = self._state
+        if self.locked or self._tmo or s is None or not EventDetector.in_play(s) or not self.available():
+            return
+        if any(v.layer == "music" and v.fade is None for v in self.mixer.voices):
+            return
+        self._stoppage_due = None                       # it starts now, not again when the delay of the stop runs out
+        try:
+            self._play_event("stoppage", auto=True)
+        except SoundError as e:
+            self._auto_error("stoppage", e.code)
 
     def set_volume(self, master: float | None = None, music: float | None = None) -> dict:
         """Applies at the next tick; the snapshot shows the new levels at once (no wait for the worker)."""

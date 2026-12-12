@@ -91,13 +91,14 @@ def test_P3_musik_stopp_then_start_during_goal_song_no_stoppage(tmp_path):
     assert names(svc) == ["c", "b"], names(svc)
 
 
-def test_P3b_musik_stopp_drop_during_goal_song_no_stoppage(tmp_path):
+def test_P3b_musik_stopp_drop_during_goal_song_then_the_stoppage_music(tmp_path):
+    """MUSIK START that drops the held goal song, in a stoppage: the stoppage music starts at once (owner 2026-12-12, #339)."""
     svc, g = game(tmp_path)
     stop_then_goal(svc, g, 0)
     svc.lock_music()
     svc.unlock_music(resume=False)
-    g.time(15_000)
-    assert names(svc) == ["c", "b"], names(svc)
+    g.time(5_000)
+    assert names(svc) == ["c", "b", "c"], names(svc)
 
 
 def test_P4_end_period_during_goal_song_no_stoppage(tmp_path):

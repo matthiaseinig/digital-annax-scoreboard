@@ -617,3 +617,139 @@ def test_real_threads_random_operations_keep_every_rule(count_down):
         win = [f for s, f in a if sm < s < nxt]
         if win and nxt - sm > 0.12:
             assert win[-1].endswith(b"002\x03"), (nxt - sm, win[-1])
+
+
+# ---- #329: a stopped clock in the last minute blinks its digits -----------------------------------------------------
+# Blank digits are "?" (0x3F), the code the original controller sends for a dark digit (the leading blank in every
+# time telegram, and T1 "clear": a??????????, captures/2026-11-21_ascii_korrekte_polaritaet.md). No native blink is
+# captured, so the engine alternates the stop telegram with a copy whose clock digits and [9] are blank, 0.5 s each.
+
+def _blank(frame):
+    """``frame`` with the four clock digits and [9] blank, everything else (lamp, timeout markers) as is."""
+    return frame[:1] + b"????" + frame[5:9] + b"?" + frame[10:]
+
+
+def stop_after(ft, b, e, q, start, run_s):
+    """Start at ``start`` left, run ``run_s``, stop between two steps; returns (stop instant, time left at the stop)."""
+    t_end = start_at(ft, b, start)
+    run(ft, e, q, run_s)
+    ft.t += 0.007
+    b.stop_clock()
+    return ft.t, t_end - ft.t
+
+
+@pytest.mark.parametrize("count_down", [True, False])
+def test_329_stop_in_the_last_minute_blinks_time_and_blank_every_half_second(sim, count_down):
+    ft, b, e, q = sim
+    if count_down:
+        stop_at, left = stop_after(ft, b, e, q, 34.5, 0.23)
+    else:
+        t_end = ft.t + count_up(b, b.clock.period_length - 34.5)
+        run(ft, e, q, 0.23)
+        ft.t += 0.007
+        b.stop_clock()
+        stop_at, left = ft.t, t_end - ft.t
+    run(ft, e, q, 3.0)
+    after = [(s, f) for s, f in a_frames(q["xp"]) if s >= stop_at]
+    h = protocol.last_minute_hundredths(left)
+    on = f"a{h // 100}{h % 100:02d}=???{h % 100 // 10}?002\x03".encode()
+    assert after[0][1] == on                                  # the stop telegram first, as before #329
+    assert [f for _, f in after] == [on if i % 2 == 0 else _blank(on) for i in range(len(after))]   # time, blank, ...
+    assert len(after) >= 6                                    # 3 s: about six half seconds
+    gaps = [y - x for (x, _), (y, _) in zip(after, after[1:])]
+    assert all(abs(g - 0.5) <= 1e-6 for g in gaps), gaps      # 0.5 s on, 0.5 s off (on the 50 ms step grid)
+    assert all(f.endswith(b"002\x03") for _, f in after)      # the red stop lamp stays on in both phases
+
+
+def test_329_start_ends_the_blink_at_once_and_resumes_the_hundredths(sim):
+    ft, b, e, q = sim
+    stop_at, left = stop_after(ft, b, e, q, 34.5, 0.23)
+    run(ft, e, q, 0.7)                                        # the board is in the blank phase now
+    blinks = [(s, f) for s, f in a_frames(q["xp"]) if s >= stop_at]
+    assert blinks[-1][1][1:5] == b"????"
+    blink_end = blinks[-1][0] + len(blinks[-1][1]) * protocol.BYTE_S
+    want = protocol.last_minute_hundredths(left)
+    b.start_clock()
+    start = ft.t
+    t_end = start + left
+    run(ft, e, q, 1.5)
+    resumed = [(s, f) for s, f in a_frames(q["xp"]) if s > blinks[-1][0]]
+    assert resumed and all(last_minute_value(f) is not None for _, f in resumed)   # no blank, no stop telegram
+    assert resumed[0][0] - start <= STEP_S + e._lastmin_interval() + 1e-6          # at once
+    assert resumed[0][0] - blink_end >= e._lastmin_interval() - 1e-6              # the floor after a blink telegram
+    v0 = last_minute_value(resumed[0][1])
+    assert v0 <= want and want - v0 <= 10                     # goes on from the stop moment
+    assert all(last_minute_value(f) / 100 <= t_end - s + 1e-9 for s, f in resumed)
+    starts = [s for s, _ in resumed]
+    assert min(y - x for x, y in zip(starts, starts[1:])) >= e._lastmin_interval() - 1e-6
+
+
+def test_329_stop_above_one_minute_stays_static(sim):
+    ft, b, e, q = sim
+    stop_at, _ = stop_after(ft, b, e, q, 90.0, 0.23)
+    run(ft, e, q, 3.0)
+    after = [f for s, f in a_frames(q["xp"]) if s >= stop_at]
+    assert after == [protocol.encode_time_stopped(90, 7)]     # one stop telegram (1:30 counting down, tenth 7), static
+
+
+@pytest.mark.parametrize("final", [False, True])
+def test_329_period_end_at_0_00_stays_static(sim, final):
+    ft, b, e, q = sim
+    b.intermission_s = 0                                      # no break countdown: the board keeps the 0:00
+    if final:
+        b.periods = 1                                         # the game ends: the final time stays
+    start_at(ft, b, 1.0)
+    run(ft, e, q, 4.0)
+    xp = q["xp"].log
+    i = next(i for i, (_, _, f) in enumerate(xp) if f == b"e\x03")
+    after = [f for _, _, f in xp[i + 1:] if f[:1] == b"a"]
+    assert after and after[0] == b"a?000=???0?002\x03"
+    assert all(f[1:5] != b"????" for f in after)              # 0.00 at the end never blinks
+    assert len(after) == 2                                    # the captured end sequence only: stop and dark repeat
+
+
+def test_329_undo_of_a_period_end_keeps_0_00_static(sim):
+    ft, b, e, q = sim
+    b.intermission_s, b.periods = 0, 1
+    start_at(ft, b, 1.0)
+    run(ft, e, q, 1.5)
+    assert b.phase == "final"
+    b.undo_period_end()                                       # phase "game" again, the clock stopped at 0.00
+    mark = ft.t
+    run(ft, e, q, 2.0)
+    after = [f for s, f in a_frames(q["xp"]) if s >= mark]
+    assert all(f[1:5] != b"????" for f in after)              # 0.00 never blinks, also in a live period
+
+
+def test_329_a_sudden_death_goal_in_the_last_minute_keeps_the_final_time_static(sim):
+    ft, b, e, q = sim
+    b.periods = 1
+    start_at(ft, b, 0.5)
+    run(ft, e, q, 1.0)                                        # the period and the game end tied
+    b.start_overtime(minutes=5)
+    start_at(ft, b, 40.0)
+    run(ft, e, q, 0.3)
+    b.set_score("home", b.home.score + 1)                     # sudden death: the game is over at 39.7 left
+    assert b.phase == "final" and not b.clock.running
+    mark = ft.t
+    run(ft, e, q, 2.0)
+    after = [f for s, f in a_frames(q["xp"]) if s >= mark]
+    assert after and all(f[1:5] != b"????" for f in after)    # the final time stands still
+
+
+def test_329_score_penalties_and_lamps_stay_steady_while_the_clock_blinks(sim):
+    ft, b, e, q = sim
+    b.set_clock_display(34.5)                                 # first: a penalty is locked to the game time
+    b.add_penalty("home", 2, 17)
+    b.home.timeouts_used = 1                                  # the "timeout taken" marker is a lamp too
+    run(ft, e, q, 0.1)
+    stop_at, _ = stop_after(ft, b, e, q, 34.5, 0.23)
+    run(ft, e, q, 3.0)
+    after = [f for s, f in a_frames(q["xp"]) if s >= stop_at]
+    assert len(after) >= 6 and {f[1:5] == b"????" for f in after} == {True, False}   # it blinks
+    assert {f[5:9] + f[10:] for f in after} == {b"=?8?" + b"?102\x03"}             # marker and stop lamp steady
+    scores = [f for s, _, f in q["xp"].log if f[:1] == b"b" and s >= stop_at]
+    assert scores == []                                       # the score is not touched by the blink
+    pens = [f for s, _, f in q["xd"].log if s >= stop_at]
+    assert pens and len(set(pens)) == 2                       # g and h, the same picture all the time
+    assert all(f[5:7] == b"?2" for f in pens if f[:1] == b"g")

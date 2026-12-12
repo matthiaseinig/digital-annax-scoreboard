@@ -484,6 +484,9 @@ def _entries(name: str, before: dict, after: dict, args: dict, journal: Journal)
         pass                                                # the request ended the last period's game: no next period
     elif name == "abort_game":
         pass                                                # its game.end (with the reason) is the one below
+    elif name == "end_game" and before["final"]:
+        pass                                                # "Spiel beenden" after a decided final (#331): its game.end
+                                                            # was written at the period end, once per game
     elif name == "goal":
         out.insert(0, ("goal.mark" if args.get("delta", 1) > 0 else "goal.revoke", {"team": args.get("team")}, None))
     else:

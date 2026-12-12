@@ -396,8 +396,14 @@ def test_pending_stoppage_music_is_dropped_by_lock_and_by_leaving_the_period(tmp
     g.time(4000)
     assert started_tiles(svc) == []
     svc.unlock_music()
+    assert started_tiles(svc) == ["c"]         # MUSIK START in the stoppage: its music at once (owner 2026-12-12, #339)
     g.time(4000)
-    assert started_tiles(svc) == []             # unlocking starts nothing by itself
+    assert started_tiles(svc) == ["c"]         # the dropped stoppage timer does not start it a second time
+    svc.lock_music()
+    g.do(g.b.start_clock)
+    svc.unlock_music()
+    g.time(4000)
+    assert started_tiles(svc) == ["c"]         # the clock runs: MUSIK START starts nothing
 
 
 # ---- MUSIK STOPP pauses the music, MUSIK START goes on --------------------------------------------------------------------

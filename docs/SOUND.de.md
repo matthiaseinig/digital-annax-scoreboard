@@ -98,7 +98,7 @@ Snapshot nach dem Start spielt nichts.
 | Strafe kommt **neu** dazu (laufend, wartend, 2+2 als eine, 10 min) | `penalty_home` / `penalty_guest`; nicht, wenn eine Strafe nur zurückkommt (Rücknahme der Befreiung durch ein Tor, `undo_release`) oder aus der Warteschlange nachrückt |
 | Auszeit beginnt | `timeout_home` / `timeout_guest` |
 | Auszeit läuft (Snapshot `timeout.active`, Beginn bis Ende oder Abbruch über `/api/timeout/cancel`) | **Auszeit-Halt**, siehe unten: Musik aus, nichts startet von selbst; der Auszeit-Jingle (`timeout_home` / `timeout_guest`) spielt |
-| Uhr startet | alle Kacheln mit `stop_at_faceoff` und die Pausen-/Unterbrechungsmusik blenden aus (`fade_out_ms`, sonst 1,5 s); danach `period_start`, wenn die Uhr bei 0:00 gelaufen ist (erster Start eines Drittels) oder wenn Start in der Pause gedrückt wurde (nächstes Drittel und laufende Uhr in einem Schritt) |
+| Uhr startet | in einem Drittel des Spiels (Phase game, kein Eisdisco, Freier Lauf oder Training): **jede Musik** blendet aus, wie auch immer sie gestartet wurde (automatisches Ereignis, Musik-Reiter, Playlist-Zeile, Suche, Kachel), und nichts Wartendes (Ereignis-Songs in der Warteschlange, der Song eines Vorspanns, Hintergrundmusik) folgt; Effekte spielen weiter. Solange die Spieluhr läuft, wird von Hand gestartete Musik (Kachel, Play, Weiter, Zurück, Suche, ein manueller Ereignis-Song) mit 409 `clock_running` abgelehnt (Issue #324: die Spieluhr hat Vorrang). Der Start setzt die Musik außerdem auf den normalen Spielmodus zurück (Issue #339): kein manueller Zustand des Musik-Reiters überlebt ihn (die Quelle des Players und seine Stelle in der Liste, die Fortsetzung nach einem Suchtitel, die Pause des Bedieners), so dass der nächste Uhrstopp im Drittel die Unterbrechungsmusik startet und der Musik-Reiter sich verhält, als hätte niemand eingegriffen; MUSIK STOPP ist kein solcher Zustand und bleibt bis MUSIK START. Sonst (Eisdisco und seine Modi): alle Kacheln mit `stop_at_faceoff` und die Pausen-/Unterbrechungsmusik blenden aus (`fade_out_ms`, sonst 1,5 s); danach `period_start`, wenn die Uhr bei 0:00 gelaufen ist (erster Start eines Drittels) oder wenn Start in der Pause gedrückt wurde (nächstes Drittel und laufende Uhr in einem Schritt) |
 | Uhr stoppt im Spiel (Zeit > 0, Drittel nicht zu Ende, keine Auszeit) | `stoppage`: Musik der Playlist; endet ein Titel, folgt der nächste, solange die Unterbrechung dauert |
 | Drittel endet | `period_end` |
 | Pause beginnt (Zeit läuft) | `intermission`: Musik, ein Titel folgt dem anderen |
@@ -136,13 +136,16 @@ nicht die Hintergrundmusik (`stoppage`, `intermission`).
 Beginnt eine Auszeit (Heim oder Gast), blendet die Musik in 0,4 s aus und es startet keine Musik mehr, bis die Auszeit vorbei ist.
 
 * **Was stoppt:** die ganze Musik-Ebene (Player, Playlist, USB, Ereignis-Songs, Hintergrundmusik; wartende Songs und die Unterbrechungsmusik entfallen) und der
-  Bluetooth-Strom des Handys (Rampe auf 0, nicht hart). Effekte (Hupe) bleiben erlaubt.
+  Bluetooth-Strom des Handys (Rampe auf 0, nicht hart). Effekte (Hupe) bleiben erlaubt. Wie der Uhrstart setzt die Auszeit die Musik auf den normalen Spielmodus zurück (Issue #339): was vorher auf dem Musik-Reiter geschah, nach der Auszeit laufen der nächste Uhrstart und -stopp wie gewohnt.
 * **Auszeit-Jingle:** was an `timeout_home` / `timeout_guest` gebunden ist, spielt weiter (Ansage, keine Hintergrundmusik), Effekt oder Song. Es öffnet nichts anderes.
 * **Gesperrt in der Auszeit:** `player/play`, `/next`, `/prev`, `disco`-Aufrufe, `play` eines Songs und `play_event` (außer den Auszeit-Ereignissen) antworten mit **423** und
   Code `timeout` ("Auszeit: Die Musik bleibt aus."); keine automatische Musik (`stoppage`, Tor, Strafe, Drittel, Folgetitel eines endenden Titels).
-* **Ende:** mit dem Ende der Auszeit (Ablauf, Abbruch `/api/timeout/cancel`, Start der Uhr) ist der Halt vorbei. **Nichts läuft von selbst wieder an**: die Musik bleibt
-  aus, der Bediener startet sie (Play). Auch die Unterbrechungsmusik setzt nach der Auszeit nicht ein. Ein Auszeit-Jingle, der dann noch läuft, wird mit dem Ende der
-  Auszeit ausgeblendet (0,4 s): er spielt höchstens bis zum Ende der Auszeit.
+* **Ende:** mit dem Ende der Auszeit (Ablauf, Abbruch `/api/timeout/cancel`, Start der Uhr) ist der Halt vorbei. **Das Spiel läuft im normalen Modus weiter**
+  (Entscheidung des Betreibers 2026-12-12, Issue #339; sie ersetzt die frühere Regel "nichts läuft von selbst wieder an"): läuft die Auszeit ab oder wird sie
+  abgebrochen, während die Uhr im Drittel noch steht, startet die Unterbrechungsmusik wie in jeder Unterbrechung (nach `stoppage_delay_s`, mit dem nächsten Song
+  ihrer Playlist). Endet die Auszeit mit dem Start der Uhr, bleibt die Musik aus (die Spieluhr hat Vorrang, Issue #324). Was vor der Auszeit lief, wird nicht
+  fortgesetzt, und MUSIK STOPP gewinnt weiterhin. Ein Auszeit-Jingle, der dann noch läuft, wird mit dem Ende der Auszeit ausgeblendet (0,4 s): er spielt
+  höchstens bis zum Ende der Auszeit.
 * **MUSIK STOPP vor der Auszeit:** die dabei angehaltene Musik wird mit dem Beginn der Auszeit verworfen. MUSIK START während der Auszeit setzt sie nicht fort, auch danach
   läuft nichts weiter (nur der Auszeit-Jingle darf fortgesetzt werden).
 * **Bluetooth-Strom nach der Auszeit:** bleibt stumm, bis die Uhr wieder läuft. Der Zustand wird nur aus den Snapshots abgeleitet (Lesethread, in Ankunftsreihenfolge; ein später
@@ -212,7 +215,9 @@ weg); der Bluetooth-Strom wird sofort stumm (auf dem Pegel-Thread).
 Solange gesperrt: `play`, `play_event`, `test_tone` antworten **423 `locked`**, automatische Ereignisse und Hintergrundmusik spielen nichts.
 Die Sperre bleibt über Uhr-Start, Pausen und **Neustart des Dienstes**, bis `POST /api/sound/unlock` (Taste **MUSIK START**).
 `unlock` `{"resume": true}` (Vorgabe, Body darf fehlen): die pausierte Musik läuft von der gemerkten Position weiter, mit 1 s Einblenden
-(`{"ok", "locked": false, "resumed": bool}`); `resume: false` verwirft sie. War nichts pausiert, wird nur entsperrt; sonst startet Entsperren nichts von selbst.
+(`{"ok", "locked": false, "resumed": bool}`); `resume: false` verwirft sie. War nichts pausiert, wird nur entsperrt; sonst startet Entsperren nichts von selbst, mit einer Ausnahme (Entscheidung des Betreibers
+2026-12-12, Issue #339): in einer Unterbrechung (Uhr steht im Drittel, keine Auszeit) startet MUSIK START, wenn nichts fortzusetzen ist, sofort die
+Unterbrechungsmusik, ohne die Verzögerung. Die Sperre selbst bleibt über Uhrstart und Uhrstopp bestehen; nur MUSIK START hebt sie auf.
 Ein Uhr-Start (Anpfiff) beendet eine pausierte Kachel mit `stop_at_faceoff` oder Pausenmusik wie sonst. Nach einem Neustart des Dienstes ist die pausierte Musik weg (nur die Sperre bleibt).
 Einen eingebauten "Horn"-Sonderfall gibt es nicht (das Spielfeld-Horn hängt an der Anzeigetafel, nicht am Sound).
 

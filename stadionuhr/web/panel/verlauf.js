@@ -139,7 +139,7 @@ function penaltyRows() {
 function clockColumn() {
   const team = side => {
     const name = h('span.vl-team-name'), score = h('output.vl-score', '0');
-    const plus = markGameKey(h('button.btn.vl-plus', {'aria-label': t('vl.goalFor', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(s => { setState(s); goalPrompt(side, s.goal_id, () => document.querySelector('.vl-main')); }).catch(() => {})}, icon('plus', 28)));
+    const plus = markGameKey(h('button.btn.vl-plus.btn-primary', {'aria-label': t('vl.goalFor', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(s => { setState(s); goalPrompt(side, s.goal_id, () => document.querySelector('.vl-main')); }).catch(() => {})}, icon('plus', 28)));
     return {el: h('div.vl-team', name, score, plus), update(s) { name.textContent = s[side].short || teamName(side); score.textContent = String(s[side].score); }};
   };
   const home = team('home'), guest = team('guest');
@@ -156,9 +156,9 @@ function clockColumn() {
   const pens = penaltyRows();   // the slots go in each team's action column
   const goalies = [];
   const perTeam = side => { const gk = goalieButton(side); goalies.push(gk); return h('div.vl-actions-team', h('strong', teamName(side)), pens.el[side],
-    markGameKey(h('button.btn.vl-act', {onclick: () => post('/api/timeout', {team: side})}, icon('timeout', 22), h('span', t('vl.timeoutBtn')))),
+    markGameKey(h('button.btn.vl-act.btn-timeout', {onclick: () => post('/api/timeout', {team: side})}, icon('timeout', 22), h('span', t('vl.timeoutBtn')))),
     gk.el,
-    markGameKey(h('button.btn.vl-act', {onclick: () => penaltyDialog(side)}, icon('penalty', 22), h('span', t('vl.penaltyBtn'))))); };
+    markGameKey(h('button.btn.vl-act.btn-penalty', {onclick: () => penaltyDialog(side)}, icon('penalty', 22), h('span', t('vl.penaltyBtn'))))); };
   const acts = h('div.vl-actions', perTeam('home'), perTeam('guest'));
   const el = h('section.vl-col', h('div.vl-teams', home.el, guest.el), h('div.vl-clockbox', phase, clock), run,
     h('div.vl-row', period, setClock), acts);
