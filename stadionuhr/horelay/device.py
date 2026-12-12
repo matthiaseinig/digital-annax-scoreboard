@@ -48,7 +48,6 @@ import contextlib
 import json
 import logging
 import math
-import os
 import re
 import threading
 import unicodedata
@@ -59,8 +58,9 @@ from datetime import datetime, timezone
 from typing import Callable
 from urllib.parse import urlsplit
 
+from ..hdindex import ho_base
 from .protocol import TOKEN_RE
-from .service import ANSWER_MAX, DEFAULT_BASE, HttpAnswer, _loopback, allowed_base, check_base
+from .service import ANSWER_MAX, HttpAnswer, _loopback, allowed_base, check_base
 
 log = logging.getLogger(__name__)
 
@@ -175,7 +175,7 @@ class HoDevice:
     def __init__(self, config, *, base: str | None = None, send: Sender = default_send,
                  mono: Callable[[], float] = time.monotonic, limits: tuple[tuple[int, float], ...] = ENROLL_LIMITS):
         self.config = config
-        self.base = check_base(base or os.environ.get("STADIONUHR_HO_BASE") or DEFAULT_BASE)
+        self.base = check_base(base or ho_base())
         self.send, self.mono, self.limits = send, mono, tuple(limits)
         self._lock = threading.Lock()            # one enroll or revoke at a time
         self._attempts: collections.deque[float] = collections.deque()

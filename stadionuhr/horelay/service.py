@@ -38,7 +38,6 @@ import hashlib
 import ipaddress
 import json
 import logging
-import os
 import secrets
 import threading
 import time
@@ -56,14 +55,14 @@ from .outbox import Outbox
 from .session import AnchorState, Session, SessionEnd
 from .timesync import OffsetEstimator
 from .ulid import new_entry_id
-from ..hdindex import DEFAULT_HO_BASE
+from ..hdindex import DEFAULT_HO_BASE, explicit_ho_base, ho_base
 
 log = logging.getLogger(__name__)
 
 SECTION = "ho_relay"
 STRAY_TRIES = 20                      # connects to end a link that was not taken (end_stray)
 STRAY_SESSION_S = 15.0                # one such session: welcome, end, ended
-DEFAULT_BASE = DEFAULT_HO_BASE                    # STADIONUHR_HO_BASE overrides it
+DEFAULT_BASE = DEFAULT_HO_BASE                    # production; ho_base() (STADIONUHR_HO_BASE) overrides it
 ALLOWED_HOSTS = frozenset({urlsplit(DEFAULT_HO_BASE).hostname})   # the host the P1 client (stadionuhr/ho) talks to
 REDEEM_PATH = "/api/tk/v1/redeem"
 REDEEM_TIMEOUT_S = 10.0
@@ -126,6 +125,15 @@ def check_base(base: str) -> str:
     return f"{u.scheme}://{u.netloc}"
 
 
+def allowed_hosts() -> frozenset:
+    """Production only; plus the host of STADIONUHR_HO_BASE when the operator set it explicitly (a staging e2e)."""
+    try:
+        extra = urlsplit(explicit_ho_base() or "").hostname
+    except ValueError:
+        extra = None
+    return ALLOWED_HOSTS | {extra} if extra else ALLOWED_HOSTS
+
+
 def allowed_base(base: object) -> str | None:
     """A stored base the token may be sent to: an https origin (no port, path or user) on an allowed hockey-online host."""
     if not isinstance(base, str):
@@ -135,7 +143,7 @@ def allowed_base(base: object) -> str | None:
         port = u.port
     except ValueError:
         return None
-    if (u.scheme != "https" or u.hostname not in ALLOWED_HOSTS or port is not None or u.path not in ("", "/")
+    if (u.scheme != "https" or u.hostname not in allowed_hosts() or port is not None or u.path not in ("", "/")
             or u.query or u.fragment or u.username is not None or u.password is not None):
         return None
     return f"https://{u.hostname}"
@@ -227,7 +235,7 @@ class HoRelay:
         # after a restart with a stored game that is not resumed yet: the fresh board is no game, no anchor of it goes
         # out (the clock is not even sampled) until the game is resumed or a new one starts (server.py AnchorHold)
         self._anchor_hold = anchor_hold or (lambda: False)
-        self.base = check_base(base or os.environ.get("STADIONUHR_HO_BASE") or DEFAULT_BASE)
+        self.base = check_base(base or ho_base())
         self.ws_base = check_base(ws_base) if ws_base else self.base
         self.http_post, self.ws_connect = http_post, ws_connect
         self.sample_s, self.backoff = sample_s, tuple(backoff)

@@ -235,7 +235,8 @@ export function verlaufView() {
     pbp.set(shown, state);
   }
   return {
-    el, onChange: fn => listeners.add(fn),
+    // returns the unsubscribe: the Spiel page calls it when it goes (#317: each mount of it stayed here, alive and updated on every switch)
+    el, onChange: fn => { listeners.add(fn); return () => listeners.delete(fn); },
     update(s) {
       col.update(s);
       notes.update(s, rows, rowsKey);

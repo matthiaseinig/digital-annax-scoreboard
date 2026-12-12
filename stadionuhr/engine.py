@@ -21,9 +21,11 @@ Every step builds the wanted telegrams from one state snapshot and queues those 
   ``postgame_delay_s`` (or the operator asks), the main clock shows the time of day, the score stays, the penalty
   rows go blank.
 * Score and period digit ("b", XP line): on change.
-* Penalties ("g" home, "h" guest, XD line): on change, i.e. once per second while penalties run. Penalty times are
-  locked to the game clock (state.py), and one step reads the clock once: the XD rows change in the same step as the
-  clock second.
+* Penalties ("g" home, "h" guest, XD line): on change, and again at least once per second while any penalty runs or
+  waits (#318), as the original controller does (captures/2026-11-21_xd280.md): a row in whole minutes does not change
+  for up to a minute, so a lost telegram (a third penalty that moved up) would leave the board behind until then. With
+  no penalty left the clearing telegram goes once, as before. Penalty times are locked to the game clock (state.py),
+  and one step reads the clock once: the XD rows change in the same step as the clock second.
 * Horns: "e" (automatic, timed by the board) for the other automatic horns, an "f" stream for the manual horn.
   The HUPE button holds the horn (HornLeases): while any operator's lease is alive the engine keeps the XP line fed
   with back-to-back "f" ETX in chunks of HOLD_CHUNK_S, each chunk handed to the TX thread when the previous one has
@@ -73,6 +75,7 @@ class BoardTimeRefused(PermissionError):
 SAVED_MAX_AGE_S = 4 * 3600   # a saved game with no activity for this long is discarded (game.discarded.json)
 AUTOSAVE_EXTRA_KEYS = ("home_name", "home_short", "guest_name", "guest_short")   # what autosave_extra may add
 MAX_CLOCK_S = 99 * 60 + 59   # four clock digits
+PEN_REPEAT_S = 1.0           # the XD penalty telegrams go again after this long while a penalty runs or waits (#318)
 
 
 class HornLeases:
@@ -274,6 +277,7 @@ class Engine:
                                   blocked=lambda: self.board_mute or self.line_test_on or self.test_mode_on)
                     for name, line in self.lines.items()}
         self._last: dict[str, Any] = {}    # last queued frame(s) per kind: "time", "score", "pen"
+        self._pen_sent_at = -math.inf       # step instant the penalty telegrams were last queued (repeat, #318)
         self._time_kind: str | None = None  # kind of the last queued time telegram
         self._clock_running = False         # clock state at the previous step (period end detection)
         self._end_horn = False              # the state sounded a period end of a running clock: "e" goes first
@@ -726,6 +730,14 @@ class Engine:
         operator's indicator lights lamp 1 while no misconduct runs."""
         manual = t.ten_min_manual and not t.lamp(0) and not t.lamp(1)
         return t.lamp_lit(0, running) or manual, t.lamp_lit(1, running)
+
+    def _pens_live(self, blank: bool = False) -> bool:
+        """A penalty runs or waits (a row, the queue, a 10-min misconduct) and the board shows the penalty rows: the
+        XD telegrams then go at least once per second (#318). ``blank`` as in ``_pen_frames``."""
+        if self.disco or blank or self.score_dark():
+            return False
+        return any(any(p.active for p in t.penalties) or t.queue or any(m > 0 for m in t.misconducts)
+                   for t in (self.board.home, self.board.guest))
 
     def _pen_frames(self, blank: bool = False) -> tuple[bytes, ...]:
         """XD 280 g/h: the minor and major rows and the two 10-min lamps (``_lamps``). ``blank``: the postgame board (no
@@ -1216,7 +1228,9 @@ class Engine:
                 # without the time of day) blank the score digits and the period
                 score = (protocol.encode_score_blank() if self.disco or self.score_dark() or no_game
                          else protocol.encode_score(b.home.score, b.guest.score, b.period))
-                pens = self._pen_frames(self.postgame_board(now) or no_game) if xd is not None and xd.tx_enabled else None
+                pen_blank = self.postgame_board(now) or no_game
+                pens = self._pen_frames(pen_blank) if xd is not None and xd.tx_enabled else None
+                pen_live = pens is not None and self._pens_live(pen_blank)
         was_running, self._clock_running = self._clock_running, running
         if self._loop is None:
             self.autosave()   # direct callers; run() saves in an executor
@@ -1283,8 +1297,9 @@ class Engine:
         if disco:                                   # Eisdisco: no period-end sequence (the time of day stays)
             self._end_horn = False
         self._time_step(*time_frame, period_end=was_running and expired and not running and not disco, arm_in=arm_in)
-        if pens is not None and pens != self._last.get("pen"):
-            self._last["pen"] = pens
+        if pens is not None and (pens != self._last.get("pen")
+                                 or (pen_live and now - self._pen_sent_at >= PEN_REPEAT_S - 1e-6)):
+            self._last["pen"], self._pen_sent_at = pens, now
             self._submit("xd", list(pens), 0.014)   # h 14 ms after g, as captured
         if score != self._last.get("score"):        # the XP 280 sends the score only on change
             self._last["score"] = score

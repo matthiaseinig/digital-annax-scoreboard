@@ -30,7 +30,7 @@ from typing import NamedTuple
 from urllib.parse import urlencode, urlsplit
 
 from .. import crests
-from ..hdindex import DEFAULT_HO_BASE, parse_retry_after
+from ..hdindex import ho_base, parse_retry_after
 
 REQUEST_TIMEOUT = 10.0
 MAX_JSON_BYTES = 4 * 1024 * 1024
@@ -98,9 +98,9 @@ class HoHttp:
 
 
 class HoClient:
-    def __init__(self, base: str = DEFAULT_HO_BASE, *, http: Callable[..., HoResp] | None = None,
+    def __init__(self, base: str | None = None, *, http: Callable[..., HoResp] | None = None,
                  clock: Callable[[], float] = time.monotonic):
-        self.base = base.rstrip("/")
+        self.base = (base or ho_base()).rstrip("/")
         self.http = http or HoHttp(urlsplit(self.base).hostname or "")
         self.clock = clock
         self.blocked_until = 0.0               # every kind (a 429)

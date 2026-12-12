@@ -179,11 +179,12 @@ def test_the_engine_sends_the_blink_on_the_xd_line(monkeypatch):
             ft.t += STEP
             e.step()
         deadline = __import__("time").time() + 2
-        while __import__("time").time() < deadline and len([f for f in xd.sent if f[:1] == b"g"]) < 21:
+        while __import__("time").time() < deadline and len([f for f in xd.sent if f[:1] == b"g"]) < 22:
             __import__("time").sleep(0.02)
         home = [f for f in xd.sent if f[:1] == b"g"]
-        assert home[0] == g(l1=True)
-        assert home[1:] == [g(), g(l1=True)] * 9 + [g()]     # 10 dark halves, 9 lit ones, then dark (expired)
+        # lit at 0 s, again once per second while it runs (#318) at 1 s and 2 s (the first lit half of the blink)
+        assert home[:3] == [g(l1=True)] * 3
+        assert home[3:] == [g(), g(l1=True)] * 9 + [g()]     # 10 dark halves, 9 lit ones, then dark (expired)
     finally:
         e.close()
 

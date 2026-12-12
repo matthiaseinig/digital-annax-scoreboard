@@ -6,7 +6,8 @@ import {onState, state, t, toast} from './core.js';
 import {multiOn} from './fields-math.js';
 
 let on = multiOn(state);
-const keys = new Set();
+// the marked keys (class mf-key) are found in the page when the flag toggles, never kept in a list: a list held every key of
+// every page mounted since the start, and with each key its whole removed page (#317)
 
 function paint(btn) {
   btn.classList.toggle('mf-locked', on);
@@ -18,7 +19,7 @@ onState(s => {
   if (next === on) return;
   on = next;
   document.documentElement.toggleAttribute('data-multi-field', on);
-  keys.forEach(k => (k.isConnected ? paint(k) : keys.delete(k)));
+  document.querySelectorAll('.mf-key').forEach(paint);
 });
 
 /** For keys that act on pointerdown (repeat on hold): runs fn unless the keys are locked, then it says why (once per press). */
@@ -39,7 +40,6 @@ export function markGameKey(el) {
     e.stopImmediatePropagation();
     toast(t('multi.hint'), 'bad mf-hint');
   }, true);
-  keys.add(el);
   paint(el);
   return el;
 }

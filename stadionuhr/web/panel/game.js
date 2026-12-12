@@ -419,7 +419,7 @@ export default {
       gp.el);
     view.append(band.el, page, so.el, pre.el, vl.el);
     let last = null;
-    vl.onChange(() => { vl.shown(); if (last) this_.update(last); });
+    const offView = vl.onChange(() => { vl.shown(); if (last) this_.update(last); });
 
     const onKey = e => {
       if (e.code !== 'Space' || dialogOpen() || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -503,7 +503,7 @@ export default {
         periodBtn.textContent = fn ? t('game.newGame') : pause ? t('game.nextPeriod') : t('game.endPeriod');
         periodBtn.hidden = resume || (!tr.el.hidden && isPristine(s));   // an untouched training keeps the row for Zurück ins Pregame next to Dauer und Hupe (nothing to end yet)
       },
-      destroy() { document.removeEventListener('keydown', onKey); wideMq.removeEventListener('change', onWide); pre.destroy(); gp.destroy(); view.classList.remove('has-band'); },
+      destroy() { offView(); document.removeEventListener('keydown', onKey); wideMq.removeEventListener('change', onWide); pre.destroy(); gp.destroy(); view.classList.remove('has-band'); },
     };
     return this_;
   },

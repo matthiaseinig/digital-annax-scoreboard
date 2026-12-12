@@ -7,7 +7,10 @@ import {icon} from './icons.js';
 export const testActive = s => !!(s === undefined ? state : s)?.test_mode?.active;
 
 let on = testActive();
-const keys = new Set();
+// The marked keys are found in the page when the test mode toggles, never kept in a list: a list held every HUPE and START key
+// of every page mounted since the start (it was emptied only on a toggle), and with each key its whole removed page, its
+// listeners and closures. After hours of use the panel answered taps slowly (#317).
+const KEY_ATTR = 'data-tm-key';
 
 function paint(el) {
   el.classList.toggle('tm-locked', on);
@@ -18,7 +21,7 @@ onState(s => {
   const next = testActive(s);
   if (next === on) return;
   on = next;
-  keys.forEach(k => (k.isConnected ? paint(k) : keys.delete(k)));
+  document.querySelectorAll(`[${KEY_ATTR}]`).forEach(paint);
 });
 
 /** Marks a key that would send (HUPE, START): greyed and answering with the hint while the test mode is on. A press never reaches
@@ -29,7 +32,7 @@ export function markTestLocked(el) {
   el.addEventListener('pointerdown', e => { if (on) stop(e); }, true);
   el.addEventListener('click', e => { if (on) { stop(e); toast(t('tm.locked'), 'bad mf-hint'); } }, true);
   el.addEventListener('keydown', e => { if (on && isKey(e)) { stop(e); if (!e.repeat) toast(t('tm.locked'), 'bad mf-hint'); } }, true);
-  keys.add(el);
+  el.setAttribute(KEY_ATTR, '');
   paint(el);
   return el;
 }

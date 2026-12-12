@@ -57,6 +57,18 @@ HD_DATA = "https://api.hockeydata.net/data/ebel/"
 HD_LOGO = "https://api.hockeydata.net/img/icehockey/ebel/team-logos/"
 HD_REFERER = "deb-online.live"
 DEFAULT_HO_BASE = "https://my.hockeyonline.app"
+HO_BASE_ENV = "STADIONUHR_HO_BASE"
+
+
+def explicit_ho_base() -> str | None:
+    """The base the operator set in STADIONUHR_HO_BASE (a staging e2e), else None."""
+    return os.environ.get(HO_BASE_ENV, "").strip() or None
+
+
+def ho_base() -> str:
+    """The one hockey-online base of this device: STADIONUHR_HO_BASE when set, else production. Every hockey-online
+    request (reads, hdindex, relay, enrollment, offers) takes its base from here."""
+    return explicit_ho_base() or DEFAULT_HO_BASE
 SCHEDULE_OPTIONS = '{"semantic":true,"noScorers":true}'
 
 MAX_LEAGUES = 100
@@ -300,7 +312,7 @@ class _KeyRejected(Exception):
 
 
 class HdIndex:
-    def __init__(self, path: Path | None = None, *, key: str | None = None, ho_base: str = DEFAULT_HO_BASE,
+    def __init__(self, path: Path | None = None, *, key: str | None = None, ho_base: str | None = None,
                  http: Callable[..., Resp] | None = None, clock: Callable[[], float] = time.time,
                  logo_dir: Path | None = None, divisions_file: Path = DIVISIONS_FILE,
                  key_source: Callable[[], str] | None = None):
@@ -311,7 +323,7 @@ class HdIndex:
         self._fixed_key, self._key_source = key, key_source
         self._rejected_key: str | None = None           # the key hockeydata refused; a different key is tried again
         self._last_test = float("-inf")
-        self.ho_base = ho_base.rstrip("/")
+        self.ho_base = (ho_base or globals()["ho_base"]()).rstrip("/")
         ho_host = urlsplit(self.ho_base).hostname or ""
         self.http = http or HdHttp({"api.hockeydata.net", ho_host})
         self.clock = clock

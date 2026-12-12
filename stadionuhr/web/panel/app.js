@@ -41,11 +41,12 @@ if (new URLSearchParams(location.search).has('mock')) await import('./mock.js');
 const fsApi = () => document.documentElement.requestFullscreen ? {on: () => document.documentElement.requestFullscreen({navigationUI: 'hide'}), off: () => document.exitFullscreen(), el: () => document.fullscreenElement}
   : document.documentElement.webkitRequestFullscreen ? {on: () => document.documentElement.webkitRequestFullscreen(), off: () => document.webkitExitFullscreen(), el: () => document.webkitFullscreenElement} : null;
 
-/** The fullscreen buttons of the board view (also a "second screen" button where the browser can place windows). */
+/** The fullscreen buttons of the board view (also a "second screen" button where the browser can place windows). Returns
+ * {el, stop}: stop() takes the document listeners off again when the page goes (#317: they kept every board page alive). */
 function fullscreenControls() {
   const fs = fsApi();
   const wrap = h('div.board-tools');
-  if (!fs) return wrap;
+  if (!fs) return {el: wrap, stop: () => {}};
   const label = h('span');
   const ic = h('span.icon');
   const btn = h('button.btn.board-fs', {onclick: () => { if (fs.el()) fs.off(); else Promise.resolve(fs.on()).catch(() => {}); }}, ic, label);
@@ -57,6 +58,10 @@ function fullscreenControls() {
   sync();
   document.addEventListener('fullscreenchange', sync);
   document.addEventListener('webkitfullscreenchange', sync);
+  const stop = () => {
+    document.removeEventListener('fullscreenchange', sync);
+    document.removeEventListener('webkitfullscreenchange', sync);
+  };
   wrap.append(btn);
   // Window Management API (Chrome): put the board fullscreen on the other monitor
   if (window.screen?.isExtended && window.getScreenDetails) {
@@ -68,13 +73,13 @@ function fullscreenControls() {
       } catch { /* permission denied: the normal button still works */ }
     }}, icon('board', 22), h('span', t('board.secondScreen'))));
   }
-  return wrap;
+  return {el: wrap, stop};
 }
 
 const boardPage = {
   mount(view, _param, {viewer = false} = {}) {
     const b = createBoard();
-    const tools = fullscreenControls();
+    const {el: tools, stop} = fullscreenControls();
     if (viewer) tools.classList.add('viewer-tools');
     else tools.prepend(h('button.btn.board-fs.board-back', {'aria-label': t('common.back'), onclick: () => ui.navigate('#more')}, icon('back'), h('span', t('common.back'))));
     const page = h('div.page-board' + (viewer ? '.viewer' : ''), b.el, tools,
@@ -83,7 +88,7 @@ const boardPage = {
     b.el.addEventListener('click', () => { const fs = fsApi(); if (fs && !fs.el()) Promise.resolve(fs.on()).catch(() => {}); });
     view.append(page);
     if (state) b.update(state);
-    return {update: b.update};
+    return {update: b.update, destroy: stop};
   },
 };
 
