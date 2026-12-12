@@ -74,8 +74,9 @@ exchanges the board as one frame of at most 4 MB (requests) and 32 MB (answers);
 ```
 
 * `mode`: `cycle` (in order, round and round) or `shuffle` (random, none twice until all have been played). The position is remembered **per playlist** and survives restart and editing (`soundboard-rotation.json`, tile IDs).
-* Events: `goal_home`, `goal_guest`, `penalty_home`, `penalty_guest`, `timeout_home`, `timeout_guest`, `period_start`, `period_end`, `game_end`, `intermission` (background music), `stoppage` (music while the clock is stopped during play).
-* `auto` (default): on for `goal_*`, `penalty_*`, `period_end`; off for the rest. `auto: false` means: only by hand via `play_event`.
+* Events: `goal_home`, `goal_guest`, `penalty_home`, `penalty_guest`, `timeout_home`, `timeout_guest`, `period_start`, `period_end`, `game_end` (Spielende), `intermission` (background music), `stoppage` (music while the clock is stopped during play), and since issue #349 `game_win` (Sieg: the song of a home win), `postgame` (background music after the game) and `pregame` (background music before the first faceoff). See "Game end" below.
+* `auto` (default): on for `goal_*`, `penalty_*`, `period_end`, `game_win`, `postgame`; off for the rest. `auto: false` means: only by hand via `play_event`.
+* **Shuffle and repeat by default (issue #349):** the lists bound to `intermission`, `stoppage`, `pregame` and `postgame` shuffle and repeat unless the operator chose otherwise. A list gets the default when it is bound to one of these events (`PUT /api/sound/events/{event}` with a new `playlist_id`), and once on the first start after the update for the lists an existing board binds to them (a `soundboard.json` saved before #349, recognised by the missing new events; also a restored backup of such a board). The operator's own choice wins: once shuffle or repeat of a list was set (`PUT /api/sound/playlists/{id}` with `shuffle` or `repeat`), the list carries `"order_set": true` and keeps its order when it is bound again. A whole board written with `PUT /api/sound/board` (the board editor, the music sync, an import) keeps the order it names.
 * Missing parts are not guessed: an event without a playlist plays nothing; tiles without a sound are skipped.
 
 ### Lead-in sound (goal combination) and start time
@@ -105,11 +106,44 @@ snapshot after start plays nothing.
 | Period ends | `period_end` |
 | Intermission begins (time runs) | `intermission`: music, one track after the other |
 | Intermission ends (time expired or clock starts) | the intermission music fades out |
-| Game ends | `period_end` (only if caused by the end of a period) and `game_end` |
+| Last period ends | `period_end` (only if caused by the end of a period) |
+| The game is over (once per game, see "Game end") | home win: `game_win`, otherwise `game_end`; then `postgame` |
 
-Pregame and postgame phases (docs/SPEC.md 4.11) trigger nothing: the warm-up countdown is not the game clock (no `clock_start`, no `period_start`,
+Pregame and postgame phases (docs/SPEC.md 4.11) trigger nothing else: the warm-up countdown is not the game clock (no `clock_start`, no `period_start`,
 no stoppage music, its horn at 0:00 is just a horn event), and the board's switch to the time of day after the game plays nothing.
-In both phases, music runs through the player with a simple pause, never MUSIK STOPP.
+In both phases, music runs through the player with a simple pause, never MUSIK STOPP. The `pregame` list has no automatic start: `play_event`
+plays it by hand, and it goes on one song after the other while the pregame lasts.
+
+### Game end: win song, then the postgame list (issue #349)
+
+Owner decision 2026-12-12 (building on #167 point 3).
+
+* **When:** once per game, when the game is over for good: phase `final` for any reason but an abort (`aborted`, #207, plays nothing), and no
+  tie that still waits for its decision. That is the end of the last period with a decided score, a sudden-death goal, the end of the shootout, or
+  "Spiel beenden" (#331: final with reason `end_game`, also on a tie). A tied end of the last period plays nothing yet (overtime, a shootout or
+  "Spiel beenden" follow); a later "Spiel beenden" of a decided final changes only its reason and plays nothing again.
+* **Home win** (home score above guest score; the shootout winner's goal is in the score):
+  1. the **Torjubel** light (role `celebration`, the same as on a home goal, docs/LIGHTS.md) for 5 s, then off (no goal light: no faceoff
+     follows). Only when the light runs automatically for this game and "Heimtor: Torjubel" is on, with the same blocks as a goal. A Torjubel that
+     already runs from a sudden-death or shootout goal of the same moment stays on and ends 5 s after the game end.
+     At the same moment the **scoreboard** shows its own Torjubel (the `celebrate` effect of the lab page) once in full (about 7 s), then exactly the final score
+     again (issue #354, the engine, from the same game end). Only on a board the engine drives anyway: not with "Tafel nicht ansteuern", in the
+     test mode or the line test, in Eisdisco, multi-field mode or Gott-Modus, and never over a lab effect that is playing. An undo of the period
+     end (or a new game) while it runs ends it at once.
+  2. the **win song**: the next song of the list bound to `game_win` (Sieg). It is an event song: it waits behind a running goal song (a
+     sudden-death goal), and it replaces the song of `period_end` that the end of the last period started a moment before. A board without a win
+     list (or with `auto` off for it) plays the `game_end` list instead, as before.
+  3. the **postgame list** (`postgame`): background music, it waits for the win song and then plays one song after the other while the game is
+     final (also once the board shows the time of day), until a new game, an Eisdisco or the operator's own music.
+* **Home loss, or a tie ended with "Spiel beenden"**: no light, no win song. The `game_end` list plays if one is bound (a board from before #349;
+  none by default), then, or at once, the postgame list.
+* **MUSIK STOPP** holds as everywhere: under the lock nothing starts, and MUSIK START does not start the win song or the postgame list later.
+* **Never twice:** undoing the period end ("Drittelende rückgängig") or the sudden-death goal and ending again, restoring or importing a finished
+  game (a jump), and a restart or update of the sound process in the postgame (its first snapshot is already final) play nothing and light
+  nothing. Only a new game (the untouched board or the pregame) arms the game end again. Limit: the outcome of the first end counts; a correction
+  after an undo that turns a loss into a win does not play the win song.
+* Both the sound process and the light service detect this in their own `EventDetector` (`sound/events.py`, `game_end`, `outcome`) from the same
+  snapshots.
 
 A new song replaces the running one (which fades out with its `fade_out_ms`, otherwise 0.8 s). Effects run on top of the music; `music_bed` decides between pause and ducking.
 At most **4 effects** at the same time (loops count); a fifth fades out the oldest in 0.15 s.
@@ -117,13 +151,13 @@ At most **4 effects** at the same time (loops count); a fifth fades out the olde
 ### Event songs are not cut off (operator decision)
 
 An **event song** is a song (music layer) that an automatic event has started (goal, penalty, timeout, period start, period end, game end),
-not the background music (`stoppage`, `intermission`).
+not the background music (`stoppage`, `intermission`, `postgame`, `pregame`).
 
 * **Background music never interrupts a running event song.** If the stoppage or intermission music comes due while one is running, it waits and starts
   when the song ends, but only if its situation still holds: stoppage (clock stopped within the period) or intermission respectively. If the clock has started in the meantime, it is dropped.
-* **A second event song queues up behind the first** (e.g. `game_end` right after the sudden-death goal, a second goal of the same team), at most 2 waiting.
+* **A second event song queues up behind the first** (e.g. `game_end` or `game_win` right after the sudden-death goal, a second goal of the same team), at most 2 waiting.
   Exception: a **goal of the other team** cuts it off (the event of the running song belongs to one team, the goal to the other; events without a team such as
-  `period_end` are not cut off).
+  `period_end` are not cut off), and the **win song** (`game_win`) cuts the song of `period_end` (issue #349: at the end of the last period the win song comes first).
 * **Background music an event song replaces comes back.** If the stoppage music already plays when an event song (goal, penalty,
   period end, timeout) starts (always the case with `stoppage_delay_s` 0 and a goal entered a few seconds after the clock stopped),
   the event song replaces it, and the stoppage music follows after the song as long as the clock is still stopped within the period
@@ -245,7 +279,7 @@ Numbers that are out of range are rejected by the input with 422 (volume 0 to 1)
 | `GET /api/sound/library/{id}/cover` | the stored cover (JPEG or PNG, cached for a day); 404 `not_found` without one, see [Song covers](#song-covers) |
 | `GET/PUT /api/sound/disco`, `POST /api/sound/disco/play`, `/pause`, `/next` | Eisdisco playlist and playback (older route), see "Eisdisco" |
 | `GET /api/sound/playlists`, `POST /api/sound/playlists` `{"name"}`, `PUT/DELETE /api/sound/playlists/{id}` | playlists, see "Music and playlists" |
-| `PUT /api/sound/events/{event}` `{"playlist_id", "auto"?}` | bind an event to a playlist (for the game settings, next step); 409 `bad_binding` for `eisdisco` |
+| `PUT /api/sound/events/{event}` `{"playlist_id", "auto"?}` | bind an event to a playlist (operator, no PIN: Musik, "Playlisten für Ereignisse"; issue #350); 409 `bad_binding` for `eisdisco` |
 | `POST /api/sound/player/play` `{"playlist_id"?, "usb"?, "tile_id"?}` or `{"sound_id"}` (alone), `/pause`, `/next`, `/prev` | the music player, see "Music and playlists" |
 | `GET /api/sound/external`, `POST /api/sound/external/{prev\|playpause\|next}` | external source, see "External devices" |
 | `GET /api/sound/bluetooth`, `POST /api/sound/bluetooth/pairing` `{"on"}`, `POST /api/sound/bluetooth/confirm` `{"id", "accept"}` | Bluetooth: status with known devices, pairing on/off, answer to the pairing request, see "Bluetooth" |
@@ -329,8 +363,13 @@ The state that the panel receives anyway additionally has:
 
 **Rights:** Every operator (without admin PIN) may create, rename, change and delete any playlist, including the Eisdisco playlist, upload tracks and
 take them from the USB stick into the library. Admin remains only for deleting sounds from the library, the board as a whole (`PUT /api/sound/board`,
-import) and the system settings (output, restoring backups). Binding the game events to playlists stays open to operators,
-but only from the game settings page (next step; the API `PUT /api/sound/events/{event}` exists).
+import) and the system settings (output, restoring backups). Binding the game events to playlists is open to operators too (issue #350):
+the Musik page has the key "Playlisten für Ereignisse" in the list's header (`#sound/events`), one row per event the server knows
+(`board.events`, in its order, so new events appear without a panel change): the playlist or "Nichts", Automatisch, Zufall and Wiederholen of
+that playlist (they belong to the playlist, so every event on it shares them), the lead-in sound. Each change is one call (`PUT /events/{event}`
+or `PUT /playlists/{id}`) and is stored at once in `soundboard.json` (it survives a restart and an update). Admin, Sounds, Ereignisse shows the
+same rows plus the stoppage delay (admin only). Who may change it: operator and admin; a viewer (guest, display) gets 401, a trainer phone 403
+(`tests/test_event_playlists_350.py`).
 
 * **Playlists:** `GET /api/sound/playlists` returns every playlist as `{"id", "name", "tracks": [{"tile_id", "sound_id", "name", "title", "artist",
   "duration_ms", "cover", "missing"}], "shuffle", "repeat", "bound": [event]}`; the Eisdisco playlist and the Freier Lauf playlist are always in it, at the very front in this order (empty until they are changed for the first time).
@@ -356,7 +395,7 @@ but only from the game settings page (next step; the API `PUT /api/sound/events/
   "Speichern" first reads the list again and merges: the order and deletions of the edit mode for the songs still on the device, songs another panel added meanwhile appended at the
   end, songs another panel removed dropped; then one `PUT`. If that fails, the edit mode stays open with the draft and the reason is shown. A list that comes from the settings file
   (it has a stored `rank`) shows a hint in the edit mode: a new order is put back by the next music sync, because the settings file is the source.
-  The playlists of the game events (goal, penalty, faceoff ...) are listed too, in the group Spiel (issue #179); binding them stays in the game settings. The earlier tile wall of the
+  The playlists of the game events (goal, penalty, faceoff ...) are listed too, in the group Spiel (issue #179); binding them is "Playlisten für Ereignisse" (see Rights above). The earlier tile wall of the
   events has been removed from the Musik page.
 * **Volume:** Exactly one control, the master volume, in the header bar (speaker button with percent; a tap opens the crescendo wedge, which closes after 4 s or on a tap beside it). The Eismeister (ice master) page uses the same header button (issue #50); the trainer phone has the same button in its Musik card (issue #75). On the music pages (Musik, Eisdisco, Freier Lauf, Eiskunstlauf, Training) there is no control of its own. The music level
   (songs against effects) is a setting under Mehr, Sound, Ausgabe (More, Sound, Output). A state from the server never overwrites a value that the finger is currently setting:

@@ -6,7 +6,8 @@ names are separated by ``;`` or ``,``. A schedule row matches when one name, fol
 are the divisions to watch, at most ``MAX_LEAGUES``.
 
 Request budget: one conditional schedule request per watched league and day at most every ``CACHE_S`` (15 minutes), however
-often the panel asks; a 304 keeps the parsed rows; a new day drops the cache; a refused read (429, 5xx, timeout) keeps the
+often the panel asks (the offers' discovery may ask for a shorter ``max_age`` while a game is expected and a field is free,
+at least ``MIN_AGE_S``: stadionuhr/horelay/offer_fields.py, #322); a 304 keeps the parsed rows; a new day drops the cache; a refused read (429, 5xx, timeout) keeps the
 stale rows of that league (marked ``stale``) and backs off in the client (client.py). A league that fails for any reason
 (a refused read, a bad answer) never breaks the list of the others; its error is remembered for ``NEGATIVE_S`` (5 minutes)
 so the league is not asked again meanwhile. Nothing is sent without leagues.
@@ -30,6 +31,7 @@ VENUE_MAX = 120
 MAX_LEAGUES = 6
 CACHE_S = 900.0
 NEGATIVE_S = 300.0            # a failed league is not asked again for this long
+MIN_AGE_S = 60.0              # the shortest max_age a caller may ask for (the gateway's edge TTL with live games)
 
 
 def today_berlin() -> str:
@@ -91,7 +93,7 @@ class TodayGames:
         self._bad: dict[int, dict] = {}          # division -> {day, until, error}: the negative cache of a failed league
         self._mu = threading.Lock()              # one refresh sequence at a time: concurrent panels cost one request
 
-    def _league(self, division: int, day: str) -> tuple[list[dict], HoError | None]:
+    def _league(self, division: int, day: str, max_age: float = CACHE_S) -> tuple[list[dict], HoError | None]:
         """The rows of one league and its error (None when fine). Never raises: whatever goes wrong with this league is
         its error, the cached rows (if any) stay."""
         now = self.clock()
@@ -103,7 +105,7 @@ class TodayGames:
             held = self._cache.get(division)
             return (held["rows"] if held and held["day"] == day else []), bad["error"]
         try:
-            return self._fetch(division, day, now)
+            return self._fetch(division, day, now, max_age)
         except HoError as e:
             err = e
         except Exception:                                   # a bad answer of one league must not break the others
@@ -112,12 +114,12 @@ class TodayGames:
         held = self._cache.get(division)
         return (held["rows"] if held and held["day"] == day else []), err
 
-    def _fetch(self, division: int, day: str, now: float) -> tuple[list[dict], None]:
+    def _fetch(self, division: int, day: str, now: float, max_age: float = CACHE_S) -> tuple[list[dict], None]:
         held = self._cache.get(division)
         if held and held["day"] != day:
             held = self._cache.pop(division)
             held = None
-        if held and now - held["at"] < CACHE_S:
+        if held and now - held["at"] < max_age:
             return held["rows"], None
         status, data, etag = self.client.schedule(division, day_from=day, day_to=day, etag=held["etag"] if held else None)
         if status == 304 and held:
@@ -127,14 +129,16 @@ class TodayGames:
         self._cache[division] = {"day": day, "at": now, "etag": etag if status == 200 else None, "rows": rows}
         return rows, None
 
-    def games(self, wanted: list[str], leagues: list[int]) -> dict:
+    def games(self, wanted: list[str], leagues: list[int], max_age: float = CACHE_S) -> dict:
         """{date, games, stale, errors}: today's games of the watched leagues whose venue matches ``wanted``, by start.
-        HoError when every league failed and none has a cached list."""
+        HoError when every league failed and none has a cached list. ``max_age``: how old the cached rows of a league may
+        be (CACHE_S at most, MIN_AGE_S at least, 0 for one forced conditional read: "Mit Hockey Online verbinden")."""
+        max_age = 0.0 if max_age <= 0 else min(CACHE_S, max(MIN_AGE_S, float(max_age)))
         day = self.today()
         games, errors, cached = [], [], 0
         with self._mu:
             for division in leagues[:MAX_LEAGUES]:
-                rows, err = self._league(division, day)
+                rows, err = self._league(division, day, max_age)
                 if err is not None:
                     errors.append({"division": division, "code": err.code, "message": err.message,
                                    "retry_after": err.retry_after})

@@ -1,7 +1,7 @@
 // Sound: the Musik tab (the central music player, player.js) and the pieces the Spiel and start pages share (the compact
 // strip: MUSIK STOPP on the Spiel page, the plain Play/Pause on the start page). Contract: docs/SOUND.md. The snapshot's
 // `sound` block drives everything live; board and library are read once per visit.
-import {api, h, state, t, toast} from './core.js';
+import {api, h, state, t, toast, ui} from './core.js';
 import {icon} from './icons.js';
 import {coverThumb} from './cover.js';
 import {eisdiscKeyOf, modeKeyOf, musikKeyOf, oneLine, playAction, showsPause} from './player-math.js';
@@ -158,7 +158,9 @@ export function soundStrip({extra = null, plainWhen = null} = {}) {
 }
 
 // ---- the page: the central music player (docs/SOUND.md "Musik und Playlists") ---------------------------------------
-// The game event playlists (Tor, Strafe, Bully ...) are set in the game settings, not here. The volume is the button in the top bar (volume-button.js); no page has its own slider.
+// The game event playlists (Tor, Strafe, Unterbrechung, Pause ...) are set on their own page, reached from here by the labelled button
+// "Playlisten für Ereignisse" (#sound/events, sound-events.js, operator without PIN; issue #350). The volume is the button in the top bar
+// (volume-button.js); no page has its own slider.
 
 export default {
   async mount(view) {
@@ -166,7 +168,11 @@ export default {
     // the volume key sits with the transport keys (issue #109), the top bar's stays too; the Musik tab names its own memory key (masterVolume ``musik``)
     const vol = volumeButton({label: t('sound.volume'), onInput: v => masterVolume(v, {musik: true})});
     // outside any mode nothing is saved under the last game mode (issue #29); ``route``: the top bar follows this player's selection
-    const player = musicPlayer({tag: musikKeyOf, route: 'sound', extra: [vol.el], search: true});
+    // Playlisten für Ereignisse (issue #350): in the list's header, with its words at every width (the source row and the controls column
+    // have no room left at 800x480)
+    const events = h('button.btn.ev-lists-open', {type: 'button', title: t('sound.evPage.openSub'), onclick: () => ui.navigate('#sound/events')},
+      icon('goal', 22), h('span', t('sound.evPage.open')));
+    const player = musicPlayer({tag: musikKeyOf, route: 'sound', extra: [vol.el], search: true, headExtra: [events]});
     const banner = h('div.sound-locked-banner', {hidden: true, role: 'status'}, icon('lock', 28), h('span', t('sound.lockedBanner')));
     // two columns (issue #109): the controls left (one third, never scrolled away), the playlist and the source settings right (two thirds,
     // the list scrolls inside its card); phones stack them, controls first

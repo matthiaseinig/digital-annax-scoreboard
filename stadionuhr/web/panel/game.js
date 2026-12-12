@@ -10,6 +10,7 @@ import {fitName} from './fitname.js';
 import {icon} from './icons.js';
 import {goalieButton} from './goalie.js';
 import {abortButton} from './abort-game.js';
+import {playerName} from './roster-names.js';
 import {watchKey} from './keyfit.js';
 import {soundStrip} from './sound.js';
 import {lightQuick} from './light.js';
@@ -25,6 +26,8 @@ import {testBand} from './testgame.js';
 import {goalPrompt} from './scorer.js';
 import {markGameKey} from './multifield.js';
 import {markTestLocked, testBlocks} from './testmode.js';
+import {offerMark} from './ho-offer.js';
+import {hoSheet} from './ho.js';
 
 const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
 
@@ -114,7 +117,7 @@ function teamColumn(side) {
       row.setAttribute('aria-label', on ? t('pen.openEdit') : t('pen.freeSlot'));
       const q = c => row.querySelector(c);
       q('.g-pen-num').textContent = on ? (p.number != null ? '#' + p.number : t('game.noNumber')) : '-';
-      q('.g-pen-name').textContent = on && p.name ? p.name : '';
+      q('.g-pen-name').textContent = on ? p.name || playerName(side, p.number) : '';
       q('.g-pen-time').textContent = on ? mmss(p.remaining) : '';
       const tags = on ? [...extra] : [];
       if (on && p.follow > 0) tags.push('+' + mmss(p.follow));
@@ -393,10 +396,13 @@ export default {
     wideMq.addEventListener('change', onWide);
     const setClock = h('button.btn.tk-setclock', {'aria-label': t('game.setClock'), title: t('game.setClock'), onclick: () => { if (state && state.phase !== 'final' && !state.pregame?.active) clockDialog(); }}, icon('stopwatch', 28));
     const band = testBand();   // TESTSPIEL / ÜBUNG with the Übung steps (testgame.js), in the flow above the pages
+    // #322 (main loop decision 3): in a game the offer dialog never opens by itself; the "HO" mark at the clock shows that
+    // something is pending, and a tap opens the dialog while the clock is stopped
+    const hoInd = offerMark({openSheet: hoSheet});
     const ctl = h('div.tk-ctl', setClock, verlaufBtn, lq.el);   // Uhr stellen, Verlauf, Licht: the row under the action row (#300); wide Verlauf view (game-pbp.js): this row moves to the key group right of the clock
     const card = h('div.tk-clock-card', {onclick: e => {      // #258: after a final a tap anywhere on the card (caption, label) is the key, except its controls
       if (tapDark && !e.target.closest('.tk-ctl') && !e.target.closest('.tk-clock-btn')) api('/api/board/time', {}).catch(() => {});
-    }}, ctl, h('div.tk-head', phase, pp.el), clockBtn, sub);
+    }}, ctl, h('div.tk-head', phase, pp.el, hoInd.el), clockBtn, sub);
     const allPensBtn = h('button.btn.btn-large.g-all-pens', {onclick: () => ui.navigate('#penalties')}, icon('penalty', 22), h('span', t('game.allPenalties')));
     const center = h('section.g-center',
       h('div.g-center-actions',
@@ -455,7 +461,7 @@ export default {
         tr.update(s);
         ab.update(s);
         if (!tr.el.hidden && !isPristine(s)) gm.el.hidden = true;   // mid-game the centre row has room for one of the two: in a training "Dauer und Hupe" takes "Spielmodus ändern" (Modus page still changes the mode); the untouched game keeps "Zurück ins Pregame"
-        home.update(s); guest.update(s); banner.update(s);
+        home.update(s); guest.update(s); banner.update(s); hoInd.update(s);
         const fn = s.phase === 'final';
         const pg = !fn && !!s.pregame?.active;
         pp.el.hidden = pp.el.hidden || pg || (s.phase === 'intermission' && !s.timeout.active);   // no strength chip in pregame; in an intermission the label says "Pause" (issue #112)

@@ -150,34 +150,37 @@ class EffectPlayer:
         self.error: str | None = None
 
     def play(self, name: str, loops: int = 0, speed: float = 1.0,
-             max_duration_s: float = MAX_DURATION_S) -> None:
+             max_duration_s: float = MAX_DURATION_S) -> threading.Event:
+        """Play ``name`` (a running effect is stopped first). Returns this run's own stop flag: setting it ends this run
+        within one hold without waiting (the engine's win Torjubel, issue #354), and never a later run."""
         if name not in EFFECTS:
             raise KeyError(name)
         speed = max(0.1, min(speed, 1.0))
         self._deadline_s = max(1.0, min(max_duration_s, MAX_DURATION_S))
         self.stop()
         steps = EFFECTS[name]()
-        self._stop.clear()
+        self._stop = stop = threading.Event()
         self.current, self.error = name, None
-        self._thread = threading.Thread(target=self._run, args=(steps, loops, speed), daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(steps, loops, speed, stop), daemon=True)
         self._thread.start()
+        return stop
 
-    def _run(self, steps: list[Step], loops: int, speed: float) -> None:
+    def _run(self, steps: list[Step], loops: int, speed: float, stop: threading.Event) -> None:
         n = 0
         deadline = time.monotonic() + self._deadline_s
         shown: dict[tuple[str, int], bytes] = {}   # the telegram last sent per line and header: unchanged ones are not repeated
         try:
-            while not self._stop.is_set() and (loops == 0 or n < loops):
+            while not stop.is_set() and (loops == 0 or n < loops):
                 shown.clear()                      # every picture is fully resent at least once per cycle
                 for outs, hold in steps:
-                    if self._stop.is_set() or time.monotonic() >= deadline:
+                    if stop.is_set() or time.monotonic() >= deadline:
                         return
                     due = [(line, data) for line, data in outs if shown.get((line, data[0])) != data]
                     for line, data in due:
                         self._send(data, line)
                         shown[(line, data[0])] = data
                     left = max(0.0, deadline - time.monotonic())   # never run past the duration cap
-                    self._stop.wait(min(left, max(MIN_HOLD_S * max(1, len(due)), hold / speed)))
+                    stop.wait(min(left, max(MIN_HOLD_S * max(1, len(due)), hold / speed)))
                 n += 1
         except Exception as e:  # noqa: BLE001
             self.error = str(e)

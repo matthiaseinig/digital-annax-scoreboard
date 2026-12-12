@@ -596,16 +596,16 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     # are plain attribute reads: multi() asks clock_running under board.lock (engine tick, gated routes).
     from .horelay.fields import HoFields
 
-    def offer_link_active() -> bool:
-        """Field A holds, takes or is offered a link of a device offer (offers are a single-field feature): no second
-        field meanwhile. Plain attribute reads of HoOffers, no lock (asked under the fields' pairing lock)."""
-        o = ho_offers
-        return o is not None and o.link_or_offer_active()
     anchor_hold = AnchorHold(lambda: ho_fields.resample())    # set in the lifespan (a stored game not resumed yet)
     ho_fields = HoFields(config, data_dir, board=board, wallclock=engine.wallclock,
-                         clock_running=lambda: board.clock.running, offer_link_active=offer_link_active,
+                         clock_running=lambda: board.clock.running,
                          relay_kw=ho_relay_kw, anchor_hold=anchor_hold.held)
     ho_relay = ho_fields.relay("A")     # the link of before: /api/ho/relay/*, the offers, the backup's ho_relay
+    # tk.v3 game info of field A (#335, stadionuhr/horelay/gameinfo.py): team heads, crests and player names from the
+    # host; its hooks are wired with the crest library below
+    from .horelay.gameinfo import GameInfo
+    relay_info = GameInfo(None if data_dir is None else Path(data_dir) / "ho-relay" / "gameinfo.json")
+    ho_relay.game_info_listeners.append(relay_info.on_frame)
     board.game_events_locked = ho_fields.multi          # goals, penalties, timeouts: 409 multi_field (state.py)
     engine.multi_field_count = ho_fields.count          # state()["multi_field"]["count"]; engine.score_dark stays the
                                                         # board predicate, so keys, board and state() agree
@@ -631,7 +631,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     def after_restore() -> None:
         ho_fields.status()                  # the fields re-read count and links
         if ho_offers is not None:
-            ho_offers.on_restore()          # more fields now: an offer and its link on field A end
+            ho_offers.on_restore()          # a field that is not set up any more withdraws its offer (#322)
     restore_hold = _RestoreHold(after_restore)      # cleared after a restore
     _start_clock = board.start_clock
 
@@ -659,6 +659,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
 
     def journal_new_game() -> None:
         engine.board_mute = journal.board_mute     # a new game ends "Tafel nicht ansteuern"
+        # the last game's hockey-online data is over, unless a v3 link holds it (its host sends the next game's)
+        relay_info.on_new_game(paired=ho_relay.paired, v3=ho_relay.speaks_info())
         if ho_offers is not None:
             ho_offers.on_new_game()                # an open offer is withdrawn (never waits for the network)
     attach_journal(board, journal, on_new_game=journal_new_game)
@@ -789,6 +791,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         ho_service.start()         # one daemon thread, reads only while a hockey-online game is linked (stadionuhr/ho)
         task = asyncio.create_task(engine.run())
         ho_fields.start()          # one thread per field, only while paired (stadionuhr/horelay)
+        if ho_offers is not None:
+            ho_offers.start()      # the 10 s discovery of the venue's game (#322): local, the schedule's cache only
         hold_watch = asyncio.create_task(watch_anchor_hold()) if anchor_hold.held() else None
         yield
         rot_stop.set()
@@ -796,6 +800,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if hold_watch is not None:
             hold_watch.cancel()
         await asyncio.to_thread(ho_fields.close, 2.0)
+        relay_info.close()
         if ho_offers is not None:
             await asyncio.to_thread(ho_offers.close, 2.0)
         resume.on_shutdown()       # the update's restart: the marker with the latest state (otherwise nothing)
@@ -3062,7 +3067,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     def crest_in_use() -> set[str]:
         """Crest ids that must not be pruned: the crests of both teams in the game and of every library team."""
         import hashlib
-        used = set(library.crest_ids()) | ho_service.crest_ids()
+        used = set(library.crest_ids()) | ho_service.crest_ids() | relay_info.crest_ids()
         for side in ("home", "guest"):
             logo = current_logo(side)
             if logo:
@@ -3137,6 +3142,51 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     ho_hooks = ServerHoHooks()
     ho_hooks.library = library
     ho_service = HoService(data_dir, client=HoClient(http=ho_http), hooks=ho_hooks)
+
+    # ---- hockey-online relay, tk.v3 game info (#335): the hooks of stadionuhr/horelay/gameinfo.py -----------
+    class RelayInfoHooks:
+        """Crests come through a client of their own (the allowlisted hockey-online host, https, no redirects, 1 MB;
+        its back-off never holds the P1 reads back); the board takes team data only from field A with one field."""
+        logos = HoClient(http=ho_http)
+
+        def enabled(self) -> bool:
+            return not ho_fields.multi()
+
+        def fetch_logo(self, path: str) -> bytes | None:
+            return self.logos.crest(path)
+
+        def store_crest(self, data: bytes) -> str | None:
+            return crest_keep(data, "image/png")
+
+        def crest_exists(self, cid: str) -> bool:
+            return crest_exists(cid)
+
+        def apply_team(self, side: str, name: str, short: str, bg: str | None) -> None:
+            with board.lock:
+                if bg:
+                    board.set_team_color(side, bg)
+                kw: dict = {"ho_team_id": None} if team_cfg(side).get("name") != name else {}   # another team
+                if bg:      # hockey-online's game colour: a one-game colour on a library club (like a P1 link)
+                    kw.update(jersey="custom" if library.key_for(name) else None, color_custom=True, color_auto=False)
+                team_update(side, name=name, short=short, **kw)
+                board.touch()
+
+        def apply_crest(self, side: str, cid: str) -> None:
+            data, ctype = crest_read(cid)
+            with board.lock:
+                write_team_logo(side, data, ctype)
+                board.touch()
+
+        def clear_crest(self, side: str) -> None:
+            with board.lock:
+                clear_team_logo(side)
+                board.touch()
+
+        def changed(self) -> None:
+            with board.lock:
+                board.touch()
+
+    relay_info.hooks = RelayInfoHooks()
 
     @op.post("/api/team/{side}/logo")
     async def team_logo_put(side: str, file: UploadFile = File(...)):
@@ -3382,12 +3432,15 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 raise HTTPException(503, {"code": "journal_error", "message": "Die Speicherkarte nimmt gerade nichts an: "
                                           "die laufende Übung bleibt, es wurde nichts verbunden. Bitte gleich noch "
                                           "einmal versuchen."})
+            relay_info.on_other_game(copy)           # the relay's data of another game is over (#335)
             return
         keep = {t.get("crest") for t in (copy.get("teams") or {}).values() if isinstance(t, dict) and t.get("crest")}
         end_test_game(reset=True, keep_crests=keep)
+        relay_info.on_other_game(copy)
     todays = hovenue.TodayGames(ho_service.client)         # one schedule cache for the connect sheet and the offers
     install_ho(app, ho_service, auth, state=state, library=library,
-               before_link=ho_before_link, on_read=ho_read_done, config=config, todays=todays)
+               before_link=ho_before_link, on_read=ho_read_done, config=config, todays=todays,
+               relay_roster=relay_info.players)
     # "Tafel nicht ansteuern": game-scoped (kept with the game's journal across a restart, a new game ends it), never
     # the TX setting (TX is always on); engine.board_mute holds back every telegram and horn frame
     engine.board_mute = journal.board_mute
@@ -3496,12 +3549,14 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     _state_before_ho = engine.state
     engine.state = lambda: {**_state_before_ho(), "ho": ho_service.status(), "journal": journal.head(),
                             "goalies": journal.goalies(), "board_mute": journal.board_mute,
-                            "journal_error": journal.error or journal.pointer_error}   # entries wait for the card
+                            "journal_error": journal.error or journal.pointer_error,   # entries wait for the card
                                                                                            # (journal.head()["pending"])
+                            "ho_info": relay_info.summary()}       # tk.v3 game info of the relay (#335), no names
     app.state.journal = app_journal
 
     from .api_history import install as install_history
-    install_history(app, board=board, journal=journal, ho=ho_service, auth=auth, state=state)
+    install_history(app, board=board, journal=journal, ho=ho_service, auth=auth, state=state,
+                    more_names=relay_info.names)
 
     @app.get("/api/journal", dependencies=[Depends(auth.require_operator)])
     def journal_list(after: int = 0):
@@ -3519,17 +3574,34 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     ho_device = HoDevice(config, **(ho_device_kw or {}))
     install_ho_device(app, ho_device, auth)        # Admin > System, "HockeyOnline-Gerät" (issue #194)
     app.state.ho_device = ho_device
-    from .horelay.offer import HoOffers, local_team
+    from .horelay.offer import local_team
+    from .horelay.offer_fields import HoOfferFields
     from .horelay.offer_api import install as install_ho_offers
 
-    def offer_games() -> list:
+    def offer_games(max_age: float = hovenue.CACHE_S) -> list:
+        """Today's games at the venue: the Spielort setting's names and the venue strings the device was enrolled with
+        (hockey-online checks the game against those, #322). ``max_age``: the discovery's cadence (offer_fields.py)."""
         cfg = hovenue.read(config)
-        return todays.games(hovenue.names(cfg["venue"]), [x["id"] for x in cfg["leagues"]])["games"]
+        wanted = hovenue.names(cfg["venue"]) + [n for v in ho_device.status()["venue"] for n in hovenue.names(v)]
+        return todays.games(list(dict.fromkeys(wanted)), [x["id"] for x in cfg["leagues"]], max_age=max_age)["games"]
 
-    def offer_read_link(uuid: str, *, force: bool = False, mine: str | None = None) -> bool:
+    def board_fresh() -> bool:
+        """The pregame, or no period played yet: the only time HockeyOnline's teams may reach the board by an offer."""
+        return board.pregame_active or board.is_pristine()
+
+    def default_names() -> bool:
+        """The board still shows the default team names (none typed, or "Heim"/"Gast", "Home"/"Guest")."""
+        return all(" ".join(str(team_cfg(side).get("name") or "").split()).casefold() in ("", *names)
+                   for side, names in (("home", ("heim", "home")), ("guest", ("gast", "guest"))))
+
+    def offer_read_link(uuid: str, *, force: bool = False, mine: str | None = None, background: bool = False) -> bool:
         """The read side by the offered uuid (what POST /api/ho/game does). A game linked already stays, unless the
         operator picked this one (``force``: a pick, also after "Anderes Spiel") or the linked one is the uuid the offers
-        linked before (``mine``). True when the read side is on ``uuid`` now."""
+        linked before (``mine``). True when the read side is on ``uuid`` now. Linking applies HockeyOnline's teams to the
+        board, so (#322, main loop decision 2; the promise of stadionuhr/ho/service.py): never once a period was played,
+        and for an offer nobody tapped (``background``: the 10 s tick, the venue's game) only over the default names."""
+        if not board_fresh() or (background and not default_names()):
+            return False
         cur = ho_service.ref
         if cur is not None:
             now = str(cur.get("uuid") or "").lower()
@@ -3554,14 +3626,17 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         with board.lock:
             board.touch()
 
-    ho_offers = HoOffers(ho_device, ho_relay, games=offer_games, synced=lambda: bool(engine.wallclock.synced()),
-                         teams=lambda: (local_team(team_cfg("home"), library), local_team(team_cfg("guest"), library)),
-                         allowed=lambda: not journal.test and not engine.disco and not ho_fields.multi_setting(),
-                         clubs=lambda: eisplan_service.aliases.index(), link_read=offer_read_link, unlink_read=offer_read_unlink,
-                         on_change=offer_changed, config=config, **(ho_offer_kw or {}))
-    install_ho_offers(app, ho_offers, auth)        # the pregame card: offer, collect, hand to the relay (issue #196)
+    # one HoOffers per field (#322, hockey-online D156): field A is the offer of before; a code on a field withdraws that
+    # field's offer (offer_fields.py hooks every relay's on_pair); the discovery ticks every 10 s from the lifespan
+    ho_offers = HoOfferFields(ho_device, ho_fields, games=offer_games, synced=lambda: bool(engine.wallclock.synced()),
+                              teams=lambda: (local_team(team_cfg("home"), library), local_team(team_cfg("guest"), library)),
+                              allowed=lambda: not journal.test and not engine.disco,
+                              clubs=lambda: eisplan_service.aliases.index(), link_read=offer_read_link,
+                              unlink_read=offer_read_unlink, on_change=offer_changed, config=config,
+                              board_fresh=board_fresh, **(ho_offer_kw or {}))
+    install_ho_offers(app, ho_offers, auth)        # the pregame card and the game view's dialog (issues #196, #322)
     app.state.ho_offers = ho_offers
-    ho_relay.on_pair.append(ho_offers.on_code_link)     # a code pairing withdraws the open offer
+    ho_fields.on_count.append(ho_offers.on_count)       # a field that falls away withdraws its offer
     _state_before_offers = engine.state
     engine.state = lambda: {**_state_before_offers(), "ho_offer": ho_offers.status()}
     from .api_netpin import install as install_netpin

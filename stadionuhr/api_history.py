@@ -66,14 +66,17 @@ class CorrectBody(BaseModel):
     number: int | None = Field(None, ge=0, le=999)
 
 
-def install(app: FastAPI, *, board, journal, ho, auth: Auth, state) -> None:
+def install(app: FastAPI, *, board, journal, ho, auth: Auth, state, more_names=None) -> None:
+    """``more_names(copy)``: {(side, number): name} beside the hockey-online game copy ``copy`` (the relay's rosters of
+    that game, #335)."""
     deps = [Depends(auth.require_operator)]
 
     def view() -> dict:
         with board.lock:
             entries, head, plen = journal.entries(), journal.head(), board._regular_length or board.clock.period_length
         game = ho.game()
-        return {"head": head, "rows": history.build(entries, game, plen), "linked": game is not None}
+        extra = more_names(game) if more_names is not None else None
+        return {"head": head, "rows": history.build(entries, game, plen, extra), "linked": game is not None}
 
     def multi_gate(what: str) -> None:
         """Multi-field mode (#217): history edits belong to the Spielbericht. 409 {"code": "multi_field", "message"}."""
@@ -132,6 +135,7 @@ def install(app: FastAPI, *, board, journal, ho, auth: Auth, state) -> None:
             if board.pregame_active or board.phase != "game" or board.clock.expired():
                 raise HTTPException(409, {"code": "goalie_not_now", "message": "Torhüterwechsel nur während eines "
                                           "Drittels (nicht vor dem Spiel, in der Pause, bei 00:00 oder danach)."})
+            board.stop_for_game_event()      # #355: a goalie change stops the running clock (journal: clock.run first)
             entry: dict = {"team": body.team, "action": body.action}
             if body.number is not None:
                 entry["number"] = body.number

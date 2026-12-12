@@ -1644,7 +1644,7 @@ class Scoreboard:
             t = self.team(team)
             if t.timeouts_used >= self.timeouts_per_team:
                 raise ValueError("no timeout left" if self.timeouts_per_team else "no timeouts in this game mode")
-            self.clock.stop()
+            self._stop_for_event(pause=True)        # #355: the one stop of game events; a timeout is a pause
             t.timeouts_used += 1
             self.timeout_team = "home" if t is self.home else "guest"
             self.timeout.start(self.timeout_s)
@@ -1652,6 +1652,8 @@ class Scoreboard:
 
     def goal(self, team: str, delta: int = 1) -> None:
         with self.lock:
+            if delta > 0:
+                self._stop_for_event()
             t, o = self.team(team), self.other(team)
             before = t.score
             t.score = max(0, min(99, t.score + delta))  # two digits on the board
@@ -1663,6 +1665,30 @@ class Scoreboard:
                 self._revoke(t, before - t.score)
             self._score_changed(t, t.score - before)
             self.touch()
+
+    def _stop_for_event(self, pause: bool = False) -> bool:
+        """Issue #355: a game event the operator enters (a goal, a penalty, a goalie change, a timeout) stops the running
+        game clock at the moment it is entered, the stop of the Start/Stop key (stop_clock: the clock stands, nothing
+        else; engine, sound and relay see a normal stop, the journal writes its ``clock.run``). True when it stopped it.
+        Only the game clock: the intermission, timeout and warm-up countdowns are other clocks. Never while recorded
+        actions are played again (a clock set), never a correction or an undo (their actions do not call it).
+        Not in a running-time mode (Bruttospielzeit, presets.py: the clock never stops for play) and not a clock that
+        has run out (the next tick ends the period as always), unless ``pause``: a timeout is an explicit pause and
+        stops the clock as it always did."""
+        if not self.clock.running or self._replaying:
+            return False
+        now = time.monotonic()
+        if not pause and (self.preset.running_time or self.clock.expired(now)):
+            return False
+        self.clock.stop(now)
+        return True
+
+    def stop_for_game_event(self) -> None:
+        """The stop of a game event that is recorded outside the board's actions (the goalie change, api_history.py);
+        the journal wraps it (``clock.run`` when it stopped the clock)."""
+        with self.lock:
+            if self._stop_for_event():
+                self.touch()
 
     def _goal_release(self, t: Team, o: Team, auto: bool) -> None:
         """A goal of ``t``: undo only ever applies to the release of the latest goal; a power-play goal ends the shortest
@@ -2025,6 +2051,7 @@ class Scoreboard:
                     raise ValueError("slot: a 10-min misconduct has no penalty clock")
                 if t.penalties[slot].active:
                     raise ValueError(f"slot {slot + 1} is taken")
+            self._stop_for_event()                          # #355: a penalty stops the running clock (not in a replay)
             self._begin()
             now = self._last_elapsed if self._replaying else self._pen_time()    # (a replay is at the action's own time)
             now_s = math.floor(now + EPS)                    # the game second of the call (hockey-online: whole seconds)

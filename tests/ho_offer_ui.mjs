@@ -1,5 +1,6 @@
 // Rendered check of the offer card on the pregame hub (issue #196, web/panel/ho-offer.js) at 1280x800 (the 10.1" panel) and
-// 800x480 (the fallback size): offered, waiting, linked, propose, choose (with long names and many candidates) and refused.
+// 800x480 (the fallback size): linked and the refusals of hockey-online. Since #322 offered, waiting, propose, choose and a
+// declined offer are the game view's dialog (tests/ho_connect_322_check.mjs): the card shows none of them.
 // The card is painted from state.ho_offer; the real mock server never offers (no device is enrolled), so the state frames of
 // its WebSocket are rewritten here and the offer routes are stubbed. At every state: the card is whole inside the window's
 // width, nothing in it is cut off sideways, every control is at least 55 x 55 px with at least 8 px between controls, the
@@ -40,15 +41,13 @@ const SCENES = {
   'choose-many': {...BASE, phase: 'choose', decision: 'choose', candidates: Array.from({length: 8}, (_, i) => game(i + 1, 'EV Nordstadt ' + i, 'EC Südhafen ' + i, {time: `1${i}:30`}))},
   refused: {...BASE, phase: 'refused', refused: {code: 'declined', home: 'EV Nordstadt', guest: 'EC Südhafen', time: '19:30'}},
   'refused-window': {...BASE, phase: 'refused', refused: {code: 'not_in_window', home: LONG, guest: 'EC Südhafen', time: '19:30'}},
+  'refused-taken': {...BASE, phase: 'refused', refused: {code: 'taken', home: 'EV Nordstadt', guest: 'EC Südhafen', time: '19:30'}},
 };
+const IN_DIALOG = new Set(['offered', 'offered-long', 'waiting', 'propose', 'choose', 'choose-many', 'refused']);   // #322
 const WORDS = {
-  offered: ['Angeboten: EV Nordstadt gegen EC Südhafen, 19:30', 'Anderes Spiel', 'Nicht anbieten'],
-  waiting: ['Punktrichter hat angenommen'],
   linked: ['Verbunden mit dem Punktrichter: EV Nordstadt gegen EC Südhafen, 19:30'],
-  propose: ['Gefunden: EV Nordstadt gegen EHC Fremd, 19:30', 'Anbieten', 'Nicht anbieten'],
-  choose: ['Welches Spiel anbieten?', '17:00  EV Nordstadt U13 - EC Südhafen U13', 'Nicht anbieten'],
-  refused: ['Der Punktrichter hat abgelehnt', 'Mit Code verbinden bleibt möglich', 'Mit Code verbinden'],
-  'refused-window': ['Erst 90 Minuten vor Spielbeginn möglich'],
+  'refused-window': ['Erst 90 Minuten vor Spielbeginn möglich', 'Mit Code verbinden', 'Spiel suchen'],
+  'refused-taken': ['Ein anderes Gerät wurde verbunden', 'Mit Code verbinden bleibt möglich', 'Mit Code verbinden'],
 };
 
 function loadPlaywright() {
@@ -166,11 +165,11 @@ async function main() {
         await page.waitForTimeout(300);
       };
       const check = async name => {
-        const hiddenExpected = name === 'hidden';
+        const hiddenExpected = name === 'hidden' || IN_DIALOG.has(name);
         const r = await page.evaluate(MEASURE, {min: MIN, gap: MIN_GAP, hiddenExpected});
         for (const b of r.bad) findings.push(`${w}x${hgt} ${name}: ${b}`);
-        if (hiddenExpected) baseline = r;
-        else if (r.mid !== baseline.mid || r.begin !== baseline.begin) findings.push(`${w}x${hgt} ${name}: the centre column moved (middle ${baseline.mid} -> ${r.mid}, Spiel beginnen ${baseline.begin} -> ${r.begin})`);
+        if (name === 'hidden') baseline = r;
+        else if (!hiddenExpected && r.mid !== baseline.mid || r.begin !== baseline.begin) findings.push(`${w}x${hgt} ${name}: the centre column moved (middle ${baseline.mid} -> ${r.mid}, Spiel beginnen ${baseline.begin} -> ${r.begin})`);
         const flat = (r.text || '').replace(/\s+/g, ' ');
         for (const word of /-long|-many/.test(name) ? [] : WORDS[name] || []) {
           if (hgt < 600 && /Mit Code verbinden bleibt|Der Punktrichter nimmt|Dieses Spiel anbieten/.test(word)) continue;     // the small line is dropped on the small screen
@@ -182,15 +181,10 @@ async function main() {
       };
       for (const name of Object.keys(SCENES)) { await show(name); await check(name); }
       // the buttons call the routes
-      await show('offered');
-      await page.click('.ho-offer-dismiss');
+      await show('refused-window');
+      await page.click('.ho-offer-search');
       await page.waitForTimeout(150);
-      await page.click('.ho-offer-another').catch(() => {});
-      await show('choose');
-      await page.click('.ho-offer-cand >> nth=1');
-      await show('propose');
-      await page.click('.ho-offer-pick');
-      await show('refused');
+      await show('refused-taken');
       await page.click('.ho-offer-code');
       await page.waitForSelector('.ho-sheet', {timeout: 3000}).catch(() => findings.push(`${w}x${hgt}: "Mit Code verbinden" opens no sheet`));
       // every trigger reaches the Pi in every phase (the Pi decides whether the game changed), and a trigger that comes
@@ -213,7 +207,7 @@ async function main() {
       await trigger(['mode'], ['eisplan', 1767000000001]);
       const both = calls.slice(k).filter(c => c.startsWith('POST /api/ho/offer/check'));
       if (both.length !== 2 || !both[1].includes('"eisplan"')) findings.push(`${w}x${hgt}: two triggers at once did not both reach the Pi (${both.join(' | ')})`);
-      const want = ['POST /api/ho/offer/dismiss {}', 'POST /api/ho/offer/another {}', `POST /api/ho/offer/pick {"uuid":"${U(2)}"}`, `POST /api/ho/offer/pick {"uuid":"${U(1)}"}`];
+      const want = ['POST /api/ho/offer/check {"trigger":"search"}'];
       for (const x of want) if (!calls.includes(x)) findings.push(`${w}x${hgt}: no call "${x}" (calls: ${calls.join(' | ')})`);
       for (const e of errors) findings.push(`${w}x${hgt}: page error ${e}`);
       await ctx.close();

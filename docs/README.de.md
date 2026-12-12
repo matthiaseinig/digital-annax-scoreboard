@@ -37,6 +37,7 @@ Beginne mit der [Projekt-README](../README.md), um zu erfahren, was die StadionU
 | Dokument | English | Was es ist |
 |---|---|---|
 | [API.de.md](API.de.md) | [API.md](API.md) | Die HTTP-API für Skripte: Rollen, API-Tokens, jede Route, die hockey-online-Relay-Routen |
+| [HO-RELAY-GAMEINFO.md](HO-RELAY-GAMEINFO.md) | nur Englisch | Vorschlag für das hockey-online-Relay-Protokoll tk.v3: Spielinfos (Teamnamen, Farben, Wappen, Spieler) zur Uhr und Uhrinfos zurück, mit Testvektoren in [ho-relay-gameinfo-vectors.json](ho-relay-gameinfo-vectors.json) |
 | [REMOTE-WEBRTC.md](REMOTE-WEBRTC.md) | nur Englisch | Prototyp einer Fernsteuerung über einen WebRTC-Datenkanal (noch nicht eingebunden) |
 | [SIGNAL-ASSISTANT.de.md](SIGNAL-ASSISTANT.de.md) | [SIGNAL-ASSISTANT.md](SIGNAL-ASSISTANT.md) | Der Signalassistent: andere Steuergeräte und unbekannte Tasten aufzeichnen, ZIP-Export |
 

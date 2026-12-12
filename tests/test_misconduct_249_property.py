@@ -16,8 +16,13 @@ replay from the checkpoint gives the live board.
 import random
 
 import pytest
+from clock_fakes import faceoff_after_event  # noqa: F401 (the fixture)
 
 from stadionuhr.state import LAMP_GAP_S, Scoreboard, Team
+
+# since #355 a penalty or a goal stops the running clock at the host's time; this test ticks with its own instants, so the
+# entry is followed by the faceoff at the same instant, at the test's own time (tests/clock_fakes.py, #363)
+pytestmark = pytest.mark.usefixtures("faceoff_after_event")
 
 SIDES = ("home", "guest")
 STEP = 0.05

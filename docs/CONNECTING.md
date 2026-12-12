@@ -257,20 +257,50 @@ until the operator blocks it. Without enrollment nothing changes: the code per g
 
 **Link without a code (offers).** An enrolled StadionUhr offers itself to the matching hockey-online game; nobody types a
 code. It looks for the game when you adopt an Eisplan entry or tap **Start** in the Eisplan column of the Start page, when a
-mode tile switches to a game mode, and when the pregame page opens. It compares the two teams and the start time with
-today's games at this rink (the **Spielort** and the watched leagues in Admin > Datenquellen, the same list as **Heute in ...**)
-and needs a synchronised clock. What you see in the first column of the pregame page:
+mode tile switches to a game mode, when the pregame page opens, and by itself every 10 seconds (#322: no tap needed, pregame
+and during the game). It compares the two teams and the start time with today's games at this rink (the **Spielort** and the
+venue names the device was enrolled with, the watched leagues in Admin > Datenquellen, the same list as **Heute in ...**) and needs
+a synchronised clock. The pregame shows a dialog over the top of its middle column, **Spiel auf Hockey Online gefunden im
+<Stadion>**; it is not modal and leaves the setup row and **Spiel beginnen** free. Once the game began the dialog never opens by
+itself: a small **HO** mark beside the strength chip shows that something is pending (blue: a game found, yellow: waiting for the
+scorekeeper, red: declined), and a tap on it opens the dialog while the clock is stopped. While the clock runs the mark cannot be
+tapped, and an open dialog closes at once when the clock starts (main loop decisions after the review of PR #346).
 
-- **One strong match:** the offer goes out at once and the card reads **Angeboten: A gegen B, 19:30**, with **Anderes Spiel**
-  (withdraws the offer and lists the other games) and **Nicht anbieten** (withdraws it; the game is not offered again by itself).
-  The scorekeeper accepts in the hockey-online app (the app shows the device name and the venue). Then the card reads
-  **Verbunden mit dem Punktrichter** and the StadionUhr is linked exactly as after a typed code (nothing from before the link is sent).
-  Offer early: the link only carries what happens after it.
-- **One weak match or several games:** the card lists them. One tap on a game offers it; nothing is offered by itself.
-- **No game at all, or a clock that is not synchronised:** the card stays away. Use the code path.
-- **Refused:** the card says why (the venue does not fit this device, the game is not within 90 minutes before its start, hockey-online
-  cannot verify the game, too many offers today, the scorekeeper declined, another device was linked). **Mit Code verbinden** stays possible.
-  **Spiel suchen** (also in the HockeyOnline sheet) lists the games again.
+- **The venue's game:** one strong match of the two teams, or (owner decision 2026-12-12) the venue's game offers itself at
+  once. In the pregame (or before the first period) that is, at the device's venue: a live game that started within the last
+  30 minutes (the scorekeeper often starts on hockey-online first); else the game scheduled next within 90 minutes (a live game
+  that started longer ago loses to it: at a changeover the previous game may still be live on HockeyData; two scheduled games
+  within 15 minutes of each other are no clear game); else a live game that started within the last 4 hours. Once a period was
+  played, only the live game the board's teams match. A dismissed or declined game never blocks the next one; the dialog reads **Wartet auf den Punktrichter** with
+  **Abbrechen** (withdraws the offer; not offered again by itself) and **Code eingeben**. The scorekeeper accepts in the
+  hockey-online app with one click (the app shows the device name and the venue). Then the dialog closes, the pregame card reads
+  **Verbunden mit dem Punktrichter**, and the StadionUhr is linked exactly as after a typed code (nothing from before the link is
+  sent). Offer early: the link only carries what happens after it.
+- **Several games, no clear one:** the dialog lists them, each with **Stadionuhr verbinden** (one tap offers it). **Abbrechen**
+  closes the dialog for these games (nothing is sent; they are neither listed nor offered by themselves again).
+- **Declined by the scorekeeper:** **Punktrichter hat abgelehnt** with **Erneut anbieten** (a new offer) and **Abbrechen**.
+- **Mit Hockey Online verbinden** in the Modus menu (**Spielmodus ändern**, also while the game runs) reads the schedule again (at
+  most once every 30 seconds) and offers the venue's game, or lists the games; a dismissed or declined game is only listed, a tap
+  offers it. The clock, the score and the mode stay.
+- **Team names:** an offer nobody tapped (the 10 second look, the venue's game) never changes the board's names: hockey-online's
+  teams are taken only by a tap, or in the pregame over the default names (**Heim**/**Gast**). Once a period was played, no
+  offer touches the names.
+- **No game at all, or a clock that is not synchronised:** no dialog. Use the code path (**Code eingeben**, or the sheet).
+- **Refused by hockey-online:** the pregame card says why (the venue does not fit this device, the game is not within 90 minutes
+  before its start, hockey-online cannot verify the game, too many offers today, another device was linked). **Mit Code verbinden**
+  stays possible. **Spiel suchen** (also in the HockeyOnline sheet) lists the games again. The 10 second look does not post a
+  refused game again for 5 minutes (one that did not get through: 1 minute).
+- **More than one field (Anzahl Felder 2 or 3, hockey-online D156):** the offers are per field. Nothing is offered by itself (the
+  board's teams name no field's game); the dialog lists the games with one button per free field (**Feld B**), and each offer
+  names its field. A field with a link, an open offer or an ending link is not free; a game offered on one field is not listed for
+  another. **Neues Spiel** withdraws the open offers and ends no link; a field that falls away withdraws its offer. A
+  hockey-online without per-field offers refuses them: then the fields use the code for 10 minutes (one field keeps working
+  as before).
+
+The schedule is read at most every 15 minutes, and every minute only while a field is free and a game at the venue is expected
+(starting within 90 minutes, or live); the 10 second look itself uses the stored list and sends nothing. An open offer is asked
+every 10 seconds; with two or three fields each is asked every 16 or 24 seconds (at most 7.5 requests a minute), and a
+**Retry-After** of hockey-online holds the next request back.
 
 While an offer is open the StadionUhr asks hockey-online every 10 seconds (an offer lives at most 2 hours); the link is handed over
 once. If that answer is lost, or the offer is gone, the card just disappears and the code path works as before. A reset or a new game

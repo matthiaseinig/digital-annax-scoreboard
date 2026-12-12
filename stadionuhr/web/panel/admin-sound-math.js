@@ -20,6 +20,13 @@ export function entryOf(tile, snd) {
   return {title, artist, start, length, missing: !!tile && !!tile.sound_id && !snd};
 }
 
+/** The game events in the server's order: the keys of the board's ``events`` (sound/board.py EVENTS), so an event the server adds
+ * (Sieg, Postgame, issue #349) gets its row without a change here. */
+export const eventNames = board => Object.keys(board?.events || {});
+
+/** An event's readable name for an event without its own label: "post_game" -> "Post game". */
+export const plainEventName = ev => { const s = String(ev).replace(/_/g, ' ').trim(); return s ? s[0].toUpperCase() + s.slice(1) : '-'; };
+
 /** The events a playlist plays at, in the order of ``events`` (the board's event names). */
 export const eventsOf = (board, playlistId) => Object.keys(board.events || {}).filter(e => board.events[e]?.playlist_id === playlistId);
 

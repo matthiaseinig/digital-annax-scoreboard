@@ -73,11 +73,12 @@ export const newId = (prefix, taken) => {
 // ---- small saves: one playlist, one event (the answer is applied to the local board, nothing else is rebuilt) ----------------
 const withPlaylist = (id, fn) => ({...sound.board, playlists: sound.board.playlists.map(p => (p.id === id ? fn(p) : p))});
 
-/** PUT /api/sound/playlists/{id} (name, tile_ids, add_sound_ids, shuffle); the local playlist follows the answer. A new tile
+/** PUT /api/sound/playlists/{id} (name, tile_ids, add_sound_ids, shuffle, repeat); the local playlist follows the answer. A new tile
  * (add_sound_ids) also reads the board once, because the server made its tiles. */
 export async function savePlaylist(id, body) {
   const view = await soundCall('/api/sound/playlists/' + encodeURIComponent(id), body, {method: 'PUT'});
-  sound.board = withPlaylist(id, p => ({...p, name: view.name, tile_ids: view.tracks.map(x => x.tile_id), mode: view.shuffle ? 'shuffle' : 'cycle'}));
+  sound.board = withPlaylist(id, p => ({...p, name: view.name, tile_ids: view.tracks.map(x => x.tile_id), mode: view.shuffle ? 'shuffle' : 'cycle',
+    repeat: view.repeat !== false}));
   // a tile this page does not know (made by add_sound_ids, or by a song another panel added to the list): read the board again
   const known = new Set(sound.board.tiles.map(x => x.id));
   if (body.add_sound_ids?.length || view.tracks.some(x => !known.has(x.tile_id))) sound.board = await api('/api/sound/board', undefined, {quiet: true});

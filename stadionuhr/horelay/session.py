@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from . import protocol as p
+from .gameinfo import clock_info_frame
 from .outbox import Outbox
 from .timesync import OffsetEstimator
 
@@ -78,7 +79,8 @@ class Session:
                  last_stop: Callable[[], int | None], status: Callable[..., None], ending: Callable[[], bool],
                  ping_first_s: float = 1.0, ping_every_s: float = 30.0, ack_timeout_s: float = 10.0,
                  mono: Callable[[], float] = time.monotonic, pacer: Pacer | None = None, link_id: str | None = None,
-                 multi: Callable[[], bool] = lambda: False, host_mode: Callable[[object], bool] | None = None):
+                 multi: Callable[[], bool] = lambda: False, host_mode: Callable[[object], bool] | None = None,
+                 game_info: Callable[[dict], None] | None = None, clock_info: Callable[[], dict | None] | None = None):
         self.conn, self.outbox, self.est = conn, outbox, estimator
         self._multi = multi                 # more than one field paired: only period start and end go out (spec 2.1a)
         # the host's mode to the outbox (HoRelay: with the journal's current Pi game, under the scoreboard lock)
@@ -104,6 +106,11 @@ class Session:
         self.end_at: float | None = None    # when the outstanding `end` went out (no `ended` yet)
         self.ended_by: str | None = None
         self._send_lock = asyncio.Lock()
+        # tk.v3 (docs/HO-RELAY-GAMEINFO.md): the host's game-info and roster frames go to ``game_info``; the clock's
+        # counting direction goes out as clock-info after the welcome and on every change
+        self._game_info = game_info or (lambda _m: None)
+        self._clock_info = clock_info or (lambda: None)
+        self.clock_info_sent: dict | None = None
 
     # ---- outside --------------------------------------------------------------------------------------------------
     def wake(self, anchor_changed: bool = False) -> None:
@@ -162,6 +169,7 @@ class Session:
                     await self._send(p.dumps({"t": "end"}))
                 continue
             await self._send_anchor()
+            await self._send_clock_info()
             await self._send_entries()
             if self.pull_due:
                 self.pull_due = False
@@ -180,6 +188,15 @@ class Session:
         rev = self.outbox.next_rev(self.welcome_rev)
         self.anchor_sent, self.anchor_dirty = rev, False
         await self._send(p.anchor_frame(rev, a.running, a.gs_at(mono), at_server, self._last_stop()))
+
+    async def _send_clock_info(self) -> None:
+        if self.version < p.INFO_VERSION:
+            return                          # an older relay refuses the type: never sent there
+        info = self._clock_info()
+        if info is None or info == self.clock_info_sent:
+            return
+        self.clock_info_sent = info
+        await self._send(clock_info_frame(self.outbox.next_rev(), info))
 
     async def _send_entries(self) -> None:
         if self._multi() and any(e["type"] not in p.V1_TYPES for e in self.outbox.queued()):
@@ -335,6 +352,9 @@ class Session:
             self._status(mode=m["mode"])
             if self._host_mode(m["mode"]):
                 self.inflight.clear()          # the next game: the old one's entries never go again, a new epoch
+        elif t in ("game-info", "roster"):
+            if self.version >= p.INFO_VERSION:
+                self._game_info(m)
         elif t == "pong":
             self.est.add(m["c"], m["s"], self.mono() * 1000)
             b = self.est.best
@@ -353,6 +373,7 @@ class Session:
                     self._reopen_end()                      # an unanswered end goes again (END_RETRIES, paced)
                     if self.anchor_sent is not None and self.anchor_acked != self.anchor_sent:
                         self.anchor_dirty = True
+                    self.clock_info_sent = None             # a dropped clock-info goes again (no answer to tell)
                     self.pull_due = True
             else:
                 log.warning("relay error %s", json.dumps(m["code"])[:60])

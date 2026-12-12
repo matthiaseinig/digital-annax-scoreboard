@@ -8,10 +8,11 @@ import {mergeEdit, orderedLists} from './player-math.js';
 import {trackDrag} from './list-drag.js';
 import {createPlaylist, deletePlaylist, promptDialog, saveBoard, savePlaylist, segs, soundById, soundName} from './admin-sound-common.js';
 import {entryOf, eventsOf, filterBy, moved} from './admin-sound-math.js';
+import {eventLabel} from './admin-sound-events.js';
 import {tileDialog} from './admin-sound-tile.js';
 import {vlist} from './admin-sound-vlist.js';
 
-const evNames = pid => eventsOf(sound.board, pid).map(e => t('sound.ev.' + e));
+const evNames = pid => eventsOf(sound.board, pid).map(eventLabel);
 const tileIndex = () => new Map(sound.board.tiles.map(x => [x.id, x]));
 const lengthOf = e => (e.length == null ? '-:--' : mmssMs(e.length));
 

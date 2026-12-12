@@ -347,6 +347,7 @@ def test_unsynced_clock_postgame_keeps_the_final_time_and_blanks_the_penalties(m
     run(e, mono, 5)
     b.goal("home")
     b.add_penalty("guest", 2, 4)
+    b.start_clock()                                               # the faceoff (#355: the goal stopped the clock)
     run(e, mono, 1)
     b.end_game()
     run(e, mono, 61)
@@ -651,6 +652,7 @@ def tied_final(b, e, mono, penalty=False):
     b.start_clock()
     if penalty:
         b.add_penalty("home", 2, 7)
+        b.start_clock()                                # the faceoff (#355: the penalty stopped the clock)
     run(e, mono, 2)
     assert b.phase == "final" and b.final_reason == "period_end"
 

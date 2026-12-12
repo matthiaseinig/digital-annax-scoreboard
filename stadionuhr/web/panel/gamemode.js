@@ -4,6 +4,7 @@
 import {api, confirmDialog, h, openDialog, setState, t, toast} from './core.js';
 import {icon} from './icons.js';
 import {isPristine, loadPresets, presetLabel, presetSummary} from './start.js';
+import {connectEntry} from './ho-offer.js';
 
 // the server answers a refusal as {code, message} (state.py Refused); each code has its own text
 const CODES = ['clock_running', 'game_over', 'periods', 'not_pristine'];
@@ -24,7 +25,9 @@ function modeDialog() {
     title: t('gmode.title'), className: 'dialog-wide dialog-gmode',
     body: (el, close) => {
       const grid = h('div.pg-sheet-mode-grid', h('p.muted', t('gmode.loading')));
-      el.append(grid, h('div.dialog-actions', h('button.btn.btn-large', {onclick: () => close()}, t('common.cancel'))));
+      const ho = connectEntry(close);       // #322: "Mit Hockey Online verbinden" while the game runs (the clock stays)
+      el.append(...[ho ? h('div.gmode-ho', ho) : null, grid].filter(Boolean),
+        h('div.dialog-actions', h('button.btn.btn-large', {onclick: () => close()}, t('common.cancel'))));
       loadPresets().then(({builtIn, custom}) => grid.replaceChildren(...[...builtIn, ...custom].map(p =>
         h('button.btn.pg-sheet-mode-btn', {onclick: async () => { if (await changeMode(p)) close(); }},
           h('strong', presetLabel(p)), h('small.muted', presetSummary(p)))))).catch(() => {});

@@ -142,9 +142,9 @@ def test_api_routes_write_entries_and_refusals_do_not(tmp_path):
         c.post("/api/timeout", json={"team": "guest"}).raise_for_status()
         c.post("/api/timeout/cancel").raise_for_status()
         r = c.get("/api/journal").json()
-        assert [e["type"] for e in r["entries"]] == ["pregame.begin", "period.start", "clock.run", "goal.mark",
-                                                     "timeout", "timeout.cancel"]
-        assert c.get("/api/state").json()["journal"]["seq"] == 6
-        assert [e["seq"] for e in c.get("/api/journal", params={"after": 4}).json()["entries"]] == [5, 6]
+        assert [e["type"] for e in r["entries"]] == ["pregame.begin", "period.start", "clock.run", "clock.run",
+                                                     "goal.mark", "timeout", "timeout.cancel"]   # the goal stopped it (#355)
+        assert c.get("/api/state").json()["journal"]["seq"] == 7
+        assert [e["seq"] for e in c.get("/api/journal", params={"after": 5}).json()["entries"]] == [6, 7]
         c.post("/api/reset").raise_for_status()
         assert c.get("/api/journal").json()["entries"] == []

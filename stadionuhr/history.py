@@ -146,9 +146,10 @@ def ho_rows(copy: dict | None, period_s: float) -> list[dict]:
     return out
 
 
-def build(entries: list[dict], copy: dict | None, period_s: float) -> list[dict]:
-    """All rows, game order (oldest first); the panel shows newest first by default."""
-    names = _names(copy)
+def build(entries: list[dict], copy: dict | None, period_s: float, more_names: dict | None = None) -> list[dict]:
+    """All rows, game order (oldest first); the panel shows newest first by default. ``more_names``: {(side, number):
+    name} of another source (the relay's rosters, #335); the copy's lineups win where both name a number."""
+    names = {**(more_names or {}), **_names(copy)}
     rows = local_rows(entries, period_s) + ho_rows(copy, period_s)
     for r in rows:
         r["clock"] = mmss(r["elapsed"])

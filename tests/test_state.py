@@ -3,9 +3,14 @@ import random
 import time
 
 import pytest
+from clock_fakes import faceoff_after_event  # noqa: F401 (the fixture)
 
 from stadionuhr.presets import PRESETS
 from stadionuhr.state import Scoreboard
+
+# #355: a penalty or a goal stops the running clock. Tests about penalty timing on a running clock that tick with their
+# own time take the faceoff at once after such an entry, at the test's own time (tests/clock_fakes.py, #363)
+ON_A_RUNNING_CLOCK = pytest.mark.usefixtures("faceoff_after_event")
 
 
 def run(board, start, seconds, step=0.5):
@@ -180,6 +185,7 @@ def test_powerplay_goal_on_double_minor_starts_second_part():
     assert p.active and p.remaining == 120 and p.follow == 0
 
 
+@ON_A_RUNNING_CLOCK
 def test_two_misconduct_rows_per_team():
     b = Scoreboard()
     b.add_penalty("home", 10, 3)
@@ -437,6 +443,7 @@ def test_undo_release_after_ticks_restores_the_waiting_misconduct():
     assert rows(b)[0]["remaining"] == left
 
 
+@ON_A_RUNNING_CLOCK
 def test_a_10_counts_at_once_whatever_other_minors_of_the_player_run_or_come_later():
     b = Scoreboard()
     t = started(b)
@@ -471,6 +478,7 @@ def test_a_2_and_a_10_of_one_player_entered_in_the_same_game_second_are_one_call
         assert any(r["lamp"] and r["number"] == 17 for r in rows(b)) and b.guest.ten_min
 
 
+@ON_A_RUNNING_CLOCK
 def test_minor_after_a_counting_misconduct_does_not_pause_it():
     b = Scoreboard()
     b.add_penalty("guest", 10, 17)
@@ -597,6 +605,7 @@ def test_undo_release_keeps_an_unnumbered_ten_entered_after_the_release():
     assert b.guest.misconduct_remaining == 600 and b.snapshot()["guest"]["ten_min"]
 
 
+@ON_A_RUNNING_CLOCK
 def test_undo_release_does_not_rewind_a_ten_that_was_counting_before():
     b = Scoreboard()
     b.add_penalty("guest", 10, 7)
@@ -691,6 +700,7 @@ class Sync:
         return self.now
 
 
+@ON_A_RUNNING_CLOCK
 def test_penalties_added_apart_tick_in_the_same_ticks_as_the_clock():
     b = Scoreboard()
     started(b, 0.0)
@@ -716,6 +726,7 @@ def test_penalties_added_apart_tick_in_the_same_ticks_as_the_clock():
     assert b.guest.misconducts[0] > 0 and b.guest.mis_meta[0]["number"] == 9
 
 
+@ON_A_RUNNING_CLOCK
 def test_count_down_with_tenths_in_the_last_minute_stays_locked():
     b = Scoreboard()
     b.clock.count_down = True
@@ -890,7 +901,9 @@ def test_manual_period_end_while_running_runs_the_penalties_on_in_the_phase_of_t
     b._last_elapsed = 700.0
     started(b)
     b.tick(now=33.37)
+    ft.t = 33.37
     b.add_penalty("home", 10, 4)                      # at 12:13.37: 9:59.63 left, ends at 22:13 of the clock
+    b.start_clock()                                   # the faceoff (#355: the penalty stopped the clock)
     b.tick(now=33.98)
     ft.t = 34.01
     b.end_period(now=34.01)                           # caught up to 12:14.01, then on to 20:00 (#206)
@@ -995,6 +1008,7 @@ def test_start_after_manual_end_period_intermission_still_advances():
     assert b.period == 2
 
 
+@ON_A_RUNNING_CLOCK
 def test_penalty_keeps_running_across_manual_intermission_resume():
     b = Scoreboard()
     t = started(b)
@@ -1008,8 +1022,7 @@ def test_penalty_keeps_running_across_manual_intermission_resume():
     assert b.period == 1 and b.phase == "game" and b.clock.running
     assert b.home.penalties[0].remaining == before and b.home.penalties[0].active
     b._last_elapsed = b.clock.elapsed()
-    now = time.monotonic()
-    run(b, now, 10, step=1)
+    run(b, t, 10, step=1)                             # on from the resume, at the test's own time (#363)
     assert b.home.penalties[0].remaining < before
 
 

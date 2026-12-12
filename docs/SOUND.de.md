@@ -72,8 +72,9 @@ tauscht das Board als einen Rahmen von höchstens 4 MB (Anfragen) und 32 MB (Ant
 ```
 
 * `mode`: `cycle` (der Reihe nach, im Kreis) oder `shuffle` (zufällig, keine zweimal, bis alle gespielt sind). Die Position wird **pro Playlist** gemerkt und überlebt Neustart und Bearbeitung (`soundboard-rotation.json`, Kachel-IDs).
-* Ereignisse: `goal_home`, `goal_guest`, `penalty_home`, `penalty_guest`, `timeout_home`, `timeout_guest`, `period_start`, `period_end`, `game_end`, `intermission` (Hintergrundmusik), `stoppage` (Musik, solange die Uhr im Spiel steht).
-* `auto` (Vorgabe): an für `goal_*`, `penalty_*`, `period_end`; aus für den Rest. `auto: false` heißt: nur per `play_event` von Hand.
+* Ereignisse: `goal_home`, `goal_guest`, `penalty_home`, `penalty_guest`, `timeout_home`, `timeout_guest`, `period_start`, `period_end`, `game_end` (Spielende), `intermission` (Hintergrundmusik), `stoppage` (Musik, solange die Uhr im Spiel steht) und seit Issue #349 `game_win` (Sieg: der Song eines Heimsiegs), `postgame` (Hintergrundmusik nach dem Spiel) und `pregame` (Hintergrundmusik vor dem ersten Bully). Siehe "Spielende" unten.
+* `auto` (Vorgabe): an für `goal_*`, `penalty_*`, `period_end`, `game_win`, `postgame`; aus für den Rest. `auto: false` heißt: nur per `play_event` von Hand.
+* **Zufall und Wiederholen als Vorgabe (Issue #349):** Die Listen, die an `intermission`, `stoppage`, `pregame` und `postgame` hängen, laufen zufällig und wiederholt, solange der Bediener nichts anderes gewählt hat. Eine Liste bekommt die Vorgabe, wenn sie an eines dieser Ereignisse gebunden wird (`PUT /api/sound/events/{event}` mit neuer `playlist_id`), und einmal beim ersten Start nach dem Update für die Listen, die ein bestehendes Board daran bindet (eine vor #349 gespeicherte `soundboard.json`, erkannt an den fehlenden neuen Ereignissen; auch eine wiederhergestellte Sicherung eines solchen Boards). Die eigene Wahl des Bedieners gilt: Sobald Zufall oder Wiederholen einer Liste gesetzt wurde (`PUT /api/sound/playlists/{id}` mit `shuffle` oder `repeat`), trägt die Liste `"order_set": true` und behält ihre Reihenfolge, wenn sie neu gebunden wird. Ein ganzes Board über `PUT /api/sound/board` (Board-Editor, Musik-Abgleich, Import) behält die Reihenfolge, die es nennt.
 * Fehlende Teile werden nicht erraten: Ereignis ohne Playlist spielt nichts; Kacheln ohne Ton werden übersprungen.
 
 ### Vorspann-Sound (Tor-Kombination) und Startzeit
@@ -103,11 +104,44 @@ Snapshot nach dem Start spielt nichts.
 | Drittel endet | `period_end` |
 | Pause beginnt (Zeit läuft) | `intermission`: Musik, ein Titel folgt dem anderen |
 | Pause endet (Zeit abgelaufen oder Uhr startet) | die Pausenmusik blendet aus |
-| Spiel endet | `period_end` (nur wenn durch das Drittelende) und `game_end` |
+| Letztes Drittel endet | `period_end` (nur wenn durch das Drittelende) |
+| Das Spiel ist aus (einmal pro Spiel, siehe "Spielende") | Heimsieg: `game_win`, sonst `game_end`; danach `postgame` |
 
-Vor- und Nachspielphase (docs/SPEC.md 4.11) lösen nichts aus: der Aufwärm-Countdown ist nicht die Spieluhr (kein `clock_start`, kein `period_start`,
+Vor- und Nachspielphase (docs/SPEC.md 4.11) lösen sonst nichts aus: der Aufwärm-Countdown ist nicht die Spieluhr (kein `clock_start`, kein `period_start`,
 keine Unterbrechungsmusik, seine Hupe bei 0:00 ist nur ein Hupenereignis), und der Wechsel der Tafel auf die Uhrzeit nach dem Spiel spielt nichts.
-Musik läuft in beiden Phasen über den Player mit einfacher Pause, nie MUSIK STOPP.
+Musik läuft in beiden Phasen über den Player mit einfacher Pause, nie MUSIK STOPP. Die `pregame`-Liste startet nicht von selbst: `play_event`
+spielt sie von Hand, und solange das Pregame dauert, folgt ein Song dem anderen.
+
+### Spielende: Siegessong, dann die Postgame-Liste (Issue #349)
+
+Owner-Entscheidung 2026-12-12 (baut auf #167 Punkt 3 auf).
+
+* **Wann:** einmal pro Spiel, wenn das Spiel endgültig aus ist: Phase `final` aus jedem Grund außer einem Abbruch (`aborted`, #207, spielt nichts),
+  und kein Unentschieden, das noch auf seine Entscheidung wartet. Das ist das Ende des letzten Drittels mit entschiedenem Stand, ein Sudden-Death-Tor,
+  das Ende des Penaltyschießens oder "Spiel beenden" (#331: final mit Grund `end_game`, auch bei Gleichstand). Ein Gleichstand am Ende des letzten
+  Drittels spielt noch nichts (Verlängerung, Penaltyschießen oder "Spiel beenden" folgen); ein späteres "Spiel beenden" nach entschiedenem Ende ändert
+  nur den Grund und spielt nichts erneut.
+* **Heimsieg** (Heimtore über Gasttoren; das Tor des Penalty-Siegers zählt im Stand):
+  1. das **Torjubel**-Licht (Rolle `celebration`, dasselbe wie bei einem Heimtor, docs/LIGHTS.de.md) für 5 s, dann aus (kein Torlicht: es folgt
+     kein Bully). Nur wenn das Licht in diesem Spiel automatisch läuft und "Heimtor: Torjubel" an ist, mit denselben Sperren wie bei einem Tor.
+     Ein Torjubel, der von einem Sudden-Death- oder Penaltytor desselben Moments schon läuft, bleibt an und endet 5 s nach dem Spielende.
+     Im selben Moment zeigt die **Anzeigetafel** ihren eigenen Torjubel (den Effekt `celebrate` der Labor-Seite) einmal ganz (etwa 7 s), danach wieder genau
+     den Endstand (Issue #354, die Engine, aus demselben Spielende). Nur auf einer Tafel, die die Engine ohnehin ansteuert: nicht bei "Tafel nicht
+     ansteuern", im Testmodus oder Leitungstest, in Eisdisco, Mehrfeld-Modus oder Gott-Modus, und nie über einen laufenden Labor-Effekt. Ein
+     Rückgängig des Drittelendes (oder ein neues Spiel) beendet ihn sofort.
+  2. der **Siegessong**: der nächste Song der Liste an `game_win` (Sieg). Er ist ein Ereignis-Song: Er wartet hinter einem laufenden Torsong
+     (Sudden-Death-Tor) und löst den Song von `period_end` ab, den das Ende des letzten Drittels einen Moment vorher gestartet hat. Ein Board ohne
+     Siegesliste (oder mit `auto` aus dafür) spielt stattdessen wie bisher die `game_end`-Liste.
+  3. die **Postgame-Liste** (`postgame`): Hintergrundmusik, sie wartet auf den Siegessong und spielt dann einen Song nach dem anderen, solange das
+     Spiel final ist (auch wenn die Tafel schon die Uhrzeit zeigt), bis zu einem neuen Spiel, einer Eisdisco oder eigener Musik des Bedieners.
+* **Heimniederlage oder ein mit "Spiel beenden" beendetes Unentschieden**: kein Licht, kein Siegessong. Die `game_end`-Liste spielt, wenn eine
+  gebunden ist (ein Board von vor #349; standardmäßig keine), danach oder sofort die Postgame-Liste.
+* **MUSIK STOPP** gilt wie überall: Unter der Sperre startet nichts, und MUSIK START startet Siegessong und Postgame-Liste nicht nachträglich.
+* **Nie zweimal:** Drittelende oder Sudden-Death-Tor rückgängig machen und erneut beenden, ein beendetes Spiel wiederherstellen oder importieren
+  (ein Sprung) und ein Neustart oder Update des Soundprozesses im Postgame (sein erster Schnappschuss ist schon final) spielen und schalten nichts.
+  Erst ein neues Spiel (die unberührte Tafel oder das Pregame) macht das Spielende wieder scharf. Grenze: Es zählt das Ergebnis des ersten Endes;
+  eine Korrektur nach einem Rückgängig, die aus einer Niederlage einen Sieg macht, spielt den Siegessong nicht.
+* Soundprozess und Lichtdienst erkennen das je in ihrem eigenen `EventDetector` (`sound/events.py`, `game_end`, `outcome`) aus denselben Schnappschüssen.
 
 Ein neuer Song löst den laufenden ab (dieser blendet mit seinem `fade_out_ms`, sonst 0,8 s aus). Effekte laufen über der Musik; `music_bed` bestimmt Pause oder Absenken.
 Höchstens **4 Effekte** gleichzeitig (Schleifen zählen mit); ein fünfter blendet den ältesten in 0,15 s aus.
@@ -115,13 +149,13 @@ Höchstens **4 Effekte** gleichzeitig (Schleifen zählen mit); ein fünfter blen
 ### Ereignis-Songs werden nicht abgeschnitten (Entscheidung des Betreibers)
 
 Ein **Ereignis-Song** ist ein Song (Musik-Ebene), den ein automatisches Ereignis gestartet hat (Tor, Strafe, Auszeit, Drittelbeginn, Drittelende, Spielende),
-nicht die Hintergrundmusik (`stoppage`, `intermission`).
+nicht die Hintergrundmusik (`stoppage`, `intermission`, `postgame`, `pregame`).
 
 * **Hintergrundmusik unterbricht nie einen laufenden Ereignis-Song.** Fällt die Unterbrechungs- oder Pausenmusik an, während er läuft, wartet sie und startet,
   wenn er endet, aber nur, wenn ihre Lage noch besteht: Unterbrechung (Uhr steht im Drittel) beziehungsweise Pause. Ist die Uhr inzwischen angelaufen, entfällt sie.
-* **Ein zweiter Ereignis-Song reiht sich hinter dem ersten ein** (z. B. `game_end` direkt nach dem Sudden-Death-Tor, ein zweites Tor desselben Teams), höchstens 2 warten.
+* **Ein zweiter Ereignis-Song reiht sich hinter dem ersten ein** (z. B. `game_end` oder `game_win` direkt nach dem Sudden-Death-Tor, ein zweites Tor desselben Teams), höchstens 2 warten.
   Ausnahme: ein **Tor des anderen Teams** schneidet ab (das Ereignis des laufenden Songs gehört einem Team, das Tor dem anderen; Ereignisse ohne Team wie
-  `period_end` werden nicht abgeschnitten).
+  `period_end` werden nicht abgeschnitten), und der **Siegessong** (`game_win`) löst den Song von `period_end` ab (Issue #349: am Ende des letzten Drittels kommt der Siegessong zuerst).
 * **Hintergrundmusik, die ein Ereignis-Song ablöst, kommt zurück.** Spielt die Unterbrechungsmusik schon, wenn ein Ereignis-Song (Tor,
   Strafe, Drittelende, Auszeit) startet (mit `stoppage_delay_s` 0 und einem Tor, das einige Sekunden nach dem Uhrstopp eingegeben wird,
   immer der Fall), ersetzt der Ereignis-Song sie, und die Unterbrechungsmusik folgt nach dem Song, solange die Uhr noch im Drittel steht
@@ -244,7 +278,7 @@ Zahlen, die außerhalb liegen, lehnt die Eingabe mit 422 ab (Lautstärke 0 bis 1
 | `GET /api/sound/library/{id}/cover` | das gespeicherte Cover (JPEG oder PNG, einen Tag im Cache); 404 `not_found` ohne Cover, siehe [Titelbilder](#titelbilder) |
 | `GET/PUT /api/sound/disco`, `POST /api/sound/disco/play`, `/pause`, `/next` | Eisdisco-Playlist und Wiedergabe (älterer Weg), siehe "Eisdisco" |
 | `GET /api/sound/playlists`, `POST /api/sound/playlists` `{"name"}`, `PUT/DELETE /api/sound/playlists/{id}` | Playlists, siehe "Musik und Playlists" |
-| `PUT /api/sound/events/{event}` `{"playlist_id", "auto"?}` | Ereignis an eine Playlist binden (für die Spiel-Einstellungen, nächster Schritt); 409 `bad_binding` für `eisdisco` |
+| `PUT /api/sound/events/{event}` `{"playlist_id", "auto"?}` | Ereignis an eine Playlist binden (Bedienrolle, ohne PIN: Musik, „Playlisten für Ereignisse“; Issue #350); 409 `bad_binding` für `eisdisco` |
 | `POST /api/sound/player/play` `{"playlist_id"?, "usb"?}`, `/pause`, `/next`, `/prev` | der Musik-Player, siehe "Musik und Playlists" |
 | `GET /api/sound/external`, `POST /api/sound/external/{prev\|playpause\|next}` | externe Quelle, siehe "Externe Geräte" |
 | `GET /api/sound/bluetooth`, `POST /api/sound/bluetooth/pairing` `{"on"}`, `POST /api/sound/bluetooth/confirm` `{"id", "accept"}` | Bluetooth: Status mit bekannten Geräten, Koppeln an/aus, Antwort auf die Kopplungsanfrage, siehe "Bluetooth" |
@@ -328,8 +362,13 @@ Der Zustand, den das Panel ohnehin bekommt, hat zusätzlich:
 
 **Rechte:** Jeder Bediener (ohne Admin-PIN) darf jede Playlist anlegen, umbenennen, ändern und löschen, auch die Eisdisco-Playlist, Titel hochladen und
 vom USB-Stick in die Bibliothek übernehmen. Admin bleibt nur für das Löschen von Tönen der Bibliothek, das Board als Ganzes (`PUT /api/sound/board`,
-Import) und die Systemeinstellungen (Ausgabe, Sicherungen zurückholen). Die Bindung der Spielereignisse an Playlists bleibt für Bediener offen,
-aber nur von der Seite der Spiel-Einstellungen aus (nächster Schritt; die API `PUT /api/sound/events/{event}` steht).
+Import) und die Systemeinstellungen (Ausgabe, Sicherungen zurückholen). Auch die Bindung der Spielereignisse an Playlists dürfen Bediener (Issue #350):
+die Seite Musik hat im Kopf der Liste die Taste „Playlisten für Ereignisse“ (`#sound/events`), eine Zeile je Ereignis, das der Server kennt
+(`board.events`, in seiner Reihenfolge, neue Ereignisse erscheinen ohne Änderung am Panel): die Playlist oder „Nichts“, Automatisch, Zufall und
+Wiederholen dieser Playlist (sie gehören zur Playlist, alle Ereignisse darauf teilen sie), der Vorspann-Sound. Jede Änderung ist ein Aufruf
+(`PUT /events/{event}` oder `PUT /playlists/{id}`) und steht sofort in `soundboard.json` (übersteht Neustart und Update). Admin, Sounds,
+Ereignisse zeigt dieselben Zeilen und dazu die Verzögerung der Unterbrechungsmusik (nur Admin). Wer ändern darf: Bediener und Admin; ein
+Betrachter (Gast, Anzeige) bekommt 401, ein Trainer-Handy 403 (`tests/test_event_playlists_350.py`).
 
 * **Playlists:** `GET /api/sound/playlists` liefert jede Playlist als `{"id", "name", "tracks": [{"tile_id", "sound_id", "name", "title", "artist",
   "duration_ms", "cover", "missing"}], "shuffle", "repeat", "bound": [Ereignis]}`; die Eisdisco-Playlist und die Playlist Freier Lauf stehen immer darin, in dieser Reihenfolge ganz vorn (leer, bis sie zum ersten Mal geändert werden).
@@ -356,7 +395,7 @@ aber nur von der Seite der Spiel-Einstellungen aus (nächster Schritt; die API `
   inzwischen hinzugefügt hat, hinten angehängt, Titel, die ein anderes Panel entfernt hat, fallen weg; dann ein `PUT`. Schlägt er fehl, bleibt der Bearbeiten-Modus mit dem Entwurf offen
   und der Grund wird gezeigt. Eine Liste aus der Einstellungsdatei (sie hat einen gespeicherten `rank`) zeigt im Bearbeiten-Modus einen Hinweis: Der nächste Musik-Abgleich stellt die
   Reihenfolge wieder her, denn die Einstellungsdatei ist die Quelle.
-  Die Playlists der Spielereignisse (Tor, Strafe, Bully ...) stehen dort auch, in der Gruppe Spiel (Issue #179); sie zu binden bleibt in den Spiel-Einstellungen. Die frühere Kachelwand der
+  Die Playlists der Spielereignisse (Tor, Strafe, Bully ...) stehen dort auch, in der Gruppe Spiel (Issue #179); gebunden werden sie unter „Playlisten für Ereignisse“ (siehe Rechte oben). Die frühere Kachelwand der
   Ereignisse ist von der Musik-Seite entfernt.
 * **Lautstärke:** Genau ein Regler, die Gesamtlautstärke, in der Kopfleiste (Lautsprecher-Knopf mit Prozent; ein Tipp öffnet den Crescendo-Keil, er schließt nach 4 s oder bei einem Tipp daneben). Die Eismeister-Seite nutzt denselben Knopf der Kopfleiste (Issue #50); das Trainer-Handy hat denselben Knopf in seiner Musik-Karte (Issue #75). Auf den Musikseiten (Musik, Eisdisco, Freier Lauf, Eiskunstlauf, Training) gibt es keinen eigenen Regler. Der Musikpegel
   (Lieder gegen Effekte) ist eine Einstellung unter Mehr, Sound, Ausgabe. Ein Zustand vom Server überschreibt nie einen Wert, den der Finger gerade setzt:

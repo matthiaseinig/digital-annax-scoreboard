@@ -8,6 +8,7 @@ import {icon} from './icons.js';
 import {applyTeamColor} from './teamcolor.js';
 import {oskEnabled} from './osk.js';
 import {markGameKey, unlessLocked} from './multifield.js';
+import {playerName} from './roster-names.js';
 
 /** Time adjust steps of the edit dialogs, in seconds. */
 const ADJ_STEPS = [-60, -10, -1, 1, 10, 60];
@@ -154,7 +155,7 @@ export function penaltyEditDialog(team, slot) {
         const p = penOf(team, slot, s);
         if (!p || !(p.remaining > 0)) { close(); return; }
         num.textContent = p.number != null ? '#' + p.number : t('game.noNumber');
-        name.textContent = p.name || '';
+        name.textContent = p.name || playerName(team, p.number);
         time.textContent = mmss(p.remaining);
         const tg = [];
         if (typeof slot !== 'number') tg.push(t('pen.waiting'));
@@ -216,7 +217,7 @@ export function misconductDialog(team, row) {
         const r = s[team].misconduct_rows[row];
         if (!(r.remaining > 0)) { close(); return; }
         num.textContent = r.number != null ? '#' + r.number : t('game.noNumber');
-        name.textContent = r.name || '';
+        name.textContent = r.name || playerName(team, r.number);
         time.textContent = mmss(r.remaining);
         tags.textContent = r.waiting ? t('pen.waiting') : '';
         bar.firstChild.style.width = Math.round(Math.max(0, Math.min(1, r.remaining / Math.max(r.length || r.remaining, r.remaining))) * 100) + '%';

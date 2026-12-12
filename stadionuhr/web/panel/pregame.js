@@ -9,7 +9,7 @@ import {eisplanCard} from './eisplan.js';
 import {applyChoice, checkBeforeStart, gameUsesLight} from './lightcheck.js';
 import {hoBegin, hoCard, hoSheet, paintBegin} from './ho.js';
 import {markTestLocked} from './testmode.js';
-import {offerCard, offerCheck} from './ho-offer.js';
+import {offerCard, offerCheck, offerDialog} from './ho-offer.js';
 import {icon} from './icons.js';
 import {connText, errText, hallSet, hallText, masterSwitch, press, rememberScene, sceneButton, sceneOfferButton} from './light.js';
 import {pushHall} from './hall.js';
@@ -285,7 +285,8 @@ export function pregamePage() {
 
   // the middle (teams to Eisplan) scrolls when the screen is short; the setup row and "Spiel beginnen" keep their place below it
   const mid = h('div.pg-mid', h('div.pg-teams', home.el, score, guest.el), clash.el, clockCard, actions, eis.el);
-  const centre = h('section.pg-centre', mid, setup, beginBox);
+  const hoDlg = offerDialog({openSheet: hoSheet, limit: () => setup});   // #322: over the top of the middle, never over the setup row or "Spiel beginnen"
+  const centre = h('section.pg-centre', mid, setup, beginBox, hoDlg.el);
   music.el.prepend(offer.el);      // the music column scrolls on small screens; the centre column has no room (clock, setup row, Spiel beginnen)
   const el = h('div.page.page-pregame', {hidden: true}, music.el, centre, light.el);
   music.reload();
@@ -302,7 +303,7 @@ export function pregamePage() {
       wasOn = on;
       if (!pg?.active) { clock.disabled = true; clock.classList.remove('tap'); return; }   // the hidden card is no key (#258)
       music.update(s); light.update(s); eis.update();
-      home.update(s); guest.update(s); clash.update(s); ho.update(s); offer.update(s); paintBegin(begin, s);
+      home.update(s); guest.update(s); clash.update(s); ho.update(s); offer.update(s); hoDlg.update(s); paintBegin(begin, s);
       score.textContent = `${s.home.score}:${s.guest.score}`;
       for (const [k, b] of Object.entries(segs)) { b.classList.toggle('selected', pg.mode === k); b.setAttribute('aria-pressed', String(pg.mode === k)); }
       const st = pg.countdown.state, running = st === 'running';

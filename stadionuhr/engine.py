@@ -57,6 +57,7 @@ from .config import atomic_write_json
 from .durable import fsync_dir
 from .effects import EffectPlayer
 from .linetest import LineTest
+from .sound.events import EventDetector, game_over, outcome
 from .testmode import TestModeActive
 from .state import Scoreboard, fmt_clock, penalty_display
 from .transport import Transport, TxBlocked, TxQueue
@@ -78,6 +79,8 @@ SAVED_MAX_AGE_S = 4 * 3600   # a saved game with no activity for this long is di
 AUTOSAVE_EXTRA_KEYS = ("home_name", "home_short", "guest_name", "guest_short")   # what autosave_extra may add
 MAX_CLOCK_S = 99 * 60 + 59   # four clock digits
 PEN_REPEAT_S = 1.0           # the XD penalty telegrams go again after this long while a penalty runs or waits (#318)
+WIN_BOARD_S = 15.0           # a home win: the board's Torjubel plays once in full (about 7 s, loops=1); this cap only guards it (owner 2026-12-12, #354)
+WIN_BOARD_EFFECT = "celebrate"   # the lab page's Torjubel (effects.py)
 
 
 class HornLeases:
@@ -323,6 +326,9 @@ class Engine:
         self._error_logged_at = -math.inf
         self._effect_dirty = False         # an effect ended: a dark board gets its dark telegrams again
         self.effects = EffectPlayer(self._effect_send, self._effect_ended)
+        # Issue #354: the game end of #349 (sound/events.py), fed the snapshots run() publishes, as sound and light are
+        self._game_end = EventDetector()
+        self._win_stop: threading.Event | None = None   # the stop flag of the win Torjubel while it may still run
         # Autosave: data/game.json on every change (at most every autosave_interval_s), every 10 s while running.
         self.autosave_path = Path(autosave_path) if autosave_path else None
         self.autosave_interval_s = autosave_interval_s
@@ -1357,18 +1363,47 @@ class Engine:
                 if self.board.version != self._last_version or now - last_pub >= 0.2:
                     self._last_version = self.board.version
                     last_pub = now
-                    # the clock at the step's instant: the panel shows it with the penalty times of that tick
-                    self._publish_now = self._step_now
-                    try:
-                        st = self.state()
-                    finally:
-                        self._publish_now = None
-                    self._publish({"type": "state", "state": st})
+                    self._publish_state()
             except Exception:  # the board must keep running; log at most every 5 s
                 if time.monotonic() - self._error_logged_at >= 5:
                     self._error_logged_at = time.monotonic()
                     log.exception("engine step failed")
             await asyncio.sleep(0.05)
+
+    def _publish_state(self) -> None:
+        """Publish the state at the step's instant (the panel shows the clock with the penalty times of that tick); the
+        board's win Torjubel looks at the same snapshot right after (issue #354)."""
+        self._publish_now = self._step_now
+        try:
+            st = self.state()
+        finally:
+            self._publish_now = None
+        self._publish({"type": "state", "state": st})
+        self._win_board(st)
+
+    def _win_board(self, st: dict) -> None:
+        """Issue #354: a home win shows the board's Torjubel (effects ``celebrate``) for WIN_BOARD_S, beside the light's
+        (#349); when it ends, the next step sends score and penalties again (``_effect_ended``) and the clock goes on
+        as before. The trigger is #349's own: ``game_end`` of the EventDetector (sound/events.py) on the snapshots the
+        engine publishes, the ones sound and light get, so it comes once per game and never after an undo, a restore,
+        an import or a restart. Only on a board the engine drives anyway: not while it is muted, in a test, the line
+        test, Eisdisco, multi-field mode or Gott-Modus, and never over an effect from the lab. A win Torjubel still
+        running when the game is no longer over (an undo, a new game) or the clock runs ends at once (its own flag:
+        no wait on the event loop, a lab effect is never cut)."""
+        events = self._game_end.feed(st)
+        stop = self._win_stop
+        if stop is not None and (stop.is_set() or self.effects.current != WIN_BOARD_EFFECT):
+            stop = self._win_stop = None        # ended by itself, or stopped or replaced from elsewhere
+        if stop is not None and (not game_over(st) or (st.get("clock") or {}).get("running")):
+            stop.set()
+            self._win_stop = None
+        if "game_end" not in events or outcome(st) != "win":
+            return
+        if (not self._sending() or self.disco or self.god.active or self.score_dark()
+                or self.effects.current is not None):
+            log.info("board: no Torjubel for the home win (the board is not the engine's to take now)")
+            return
+        self._win_stop = self.effects.play(WIN_BOARD_EFFECT, loops=1, max_duration_s=WIN_BOARD_S)
 
     def state(self) -> dict:
         b = self.board

@@ -227,6 +227,7 @@ def test_score_penalties_and_horn_are_not_starved(sim):
     ft, b, e, q = sim
     t_end = start_at(ft, b, 20.0)
     b.add_penalty("home", 1, 17)                          # 1:00: the XD row shows seconds, a change per second
+    b.start_clock()                                       # the faceoff after the penalty (#355 stops the clock)
     goals = []
 
     def events(t):

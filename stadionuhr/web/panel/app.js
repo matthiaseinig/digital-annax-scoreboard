@@ -14,6 +14,7 @@ import {adminHome, apiPage, networkPage, remotePage, systemPage, testmodePage} f
 import {overridePage} from './override.js';
 import {soundsAdminPage} from './admin-sound.js';
 import sound from './sound.js';
+import soundEvents from './sound-events.js';
 import {labPage} from './lab.js';
 import light from './light.js';
 import {lightAdminPage} from './admin-light.js';
@@ -98,6 +99,7 @@ const ROUTES = {
   game: {page: game, tab: 'game'},
   penalties: {page: penalties, tab: null},   // no tab: reached from the Spiel page
   sound: {page: sound, tab: 'sound'},
+  'sound/events': {page: soundEvents, tab: 'sound'},   // Playlisten für Ereignisse, from the Musik tab (issue #350), operator without PIN
   light: {page: light, tab: 'light'},
   eisplan: {page: eisplan, tab: 'eisplan'},   // the Eisplan tab after Licht (#193)
   disco: {page: disco, tab: null},

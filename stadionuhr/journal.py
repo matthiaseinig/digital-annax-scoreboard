@@ -436,7 +436,10 @@ SIMPLE = {
     "undo_attempt": "shootout.undo", "finish_shootout": "shootout.finish", "end_game": "game.end",
     "change_preset": "preset.change", "change_preset_midgame": "preset.change", "next_period": "period.next",
 }
-SPECIAL = ("start_clock", "stop_clock", "end_period", "goal", "abort_game")
+SPECIAL = ("start_clock", "stop_clock", "end_period", "goal", "abort_game", "stop_for_game_event")
+# actions that stop the running game clock as part of a game event (#355): their stop is a ``clock.run`` as the Start/Stop
+# key writes it, first, at the same game time as the event's own entry
+EVENT_STOPS = ("goal", "add_penalty", "call_timeout", "stop_for_game_event")
 
 
 def _live(p: dict) -> bool:
@@ -489,8 +492,14 @@ def _entries(name: str, before: dict, after: dict, args: dict, journal: Journal)
                                                             # was written at the period end, once per game
     elif name == "goal":
         out.insert(0, ("goal.mark" if args.get("delta", 1) > 0 else "goal.revoke", {"team": args.get("team")}, None))
+    elif name == "stop_for_game_event":
+        pass                                                # only its clock.run below
     else:
         out.append((SIMPLE[name], args, None))
+    if name in EVENT_STOPS and before["running"] and not after["running"] and not ended:
+        # the event stopped the clock (#355); a sudden-death goal ends the period instead (its period.end: a clock end
+        # writes no clock.run either)
+        out.insert(0, ("clock.run", {"running": False}, None))
     if name not in ("end_game",) and after["final"] and not before["final"]:
         out.append(("game.end", {"reason": "aborted"} if name == "abort_game" else {}, None))
     return out

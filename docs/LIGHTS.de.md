@@ -77,7 +77,12 @@ Aufräumaktion des Pi beim Wiederverbinden und die Grenze von drei Pi-Szenen fas
   der während der Torjubel-Haltezeit ausgeschaltete Hauptschalter auch das Torlicht stoppen, das darauf folgen würde.
 * Einstellungen: Torjubel 1 bis 60 s (8), Obergrenze Torlicht 5 bis 300 s (60), "Heimtor: Torjubel", "Heimtor: danach Torlicht",
   "Gasttor: Torlicht", "Verlängerung" (wie das letzte Drittel oder gewechselt).
-* Strafen, Auszeiten, Pausen und das Spielende schalten nichts: Die Show hat dafür keine Touch-Taste (offene
+* **Heimsieg** (Issue #349, Owner 2026-12-12): Endet das Spiel mit einem Heimsieg (einmal pro Spiel, docs/SOUND.de.md "Spielende"),
+  "Torjubel" für 5 s, dann aus; danach kein Torlicht. Nur mit "Heimtor: Torjubel" an und denselben Sperren wie bei einem Tor (also nicht
+  mehr, sobald die Tafel nach dem Spiel die Uhrzeit zeigt: mit einer Nachspiel-Verzögerung von 0 gibt es kein Siegeslicht). Ein Torjubel,
+  der von einem Sudden-Death- oder Penaltytor desselben Moments schon läuft, bleibt an und endet 5 s nach dem Spielende. Niederlage oder
+  Unentschieden schalten nichts.
+* Strafen, Auszeiten und Pausen schalten nichts: Die Show hat dafür keine Touch-Taste (offene
   Fragen).
 
 ### Gemerkte Szene pro Modus (angeboten, nie gedrückt)

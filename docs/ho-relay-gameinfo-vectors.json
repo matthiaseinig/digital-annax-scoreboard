@@ -1,0 +1,34 @@
+{
+  "doc": "Test vectors of docs/HO-RELAY-GAMEINFO.md (tk.v3 game-info, roster, clock-info). valid: frames both sides accept (\"clean\": the names a receiver reads after removing control and format characters and collapsing whitespace); invalid: frames both sides refuse whole, with the reason. Keys a receiver does not know are ignored.",
+  "valid": [
+    {"name": "game-info, both teams, one logo", "frame": {"t": "game-info", "rev": 1797000000000, "game": "6f1c2a3e-4b5d-4e6f-8a7b-9c0d1e2f3a4b", "home": {"name": "EV Füssen", "short": "EVF", "bg": "#c8102e", "ink": "#ffffff", "logo": "/logos/team/62649.png"}, "guest": {"name": "ESV Türkheim", "short": "ESVT", "bg": "#08255a", "ink": "#ffffff", "logo": null}, "rosters": 2}},
+    {"name": "game-info, nothing but names", "frame": {"t": "game-info", "rev": 1, "game": "g1", "home": {"name": "Heim", "short": null, "bg": null, "ink": null, "logo": null}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}},
+    {"name": "game-info, uploaded logo", "frame": {"t": "game-info", "rev": 2, "game": "g1", "home": {"name": "Heim", "short": "H", "bg": "#000000", "ink": "#ffffff", "logo": "/logos/up/12/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.png"}, "guest": {"name": "Gast", "short": "G", "bg": "#ffffff", "ink": "#000000", "logo": null}, "rosters": 0}},
+    {"name": "roster, home, one part", "frame": {"t": "roster", "rev": 1797000000000, "team": "home", "part": 1, "parts": 1, "players": [{"n": 1, "name": "Max Keller", "pos": "G"}, {"n": 17, "name": "Lukas Brandl", "pos": "F"}, {"n": 4, "name": "Jonas Weiß", "pos": "D"}]}},
+    {"name": "roster, guest, one part", "frame": {"t": "roster", "rev": 1797000000000, "team": "guest", "part": 1, "parts": 1, "players": [{"n": 30, "name": "Tim Huber", "pos": "G"}, {"n": 9, "name": "Felix Maier", "pos": null}]}},
+    {"name": "clock-info, counting down", "frame": {"t": "clock-info", "rev": 42, "dir": "down", "periodS": 1200}},
+    {"name": "clock-info, counting up", "frame": {"t": "clock-info", "rev": 43, "dir": "up", "periodS": 900}},
+    {"name": "game-info, a name with control, bidi and format characters and runs of spaces", "frame": {"t": "game-info", "rev": 3, "game": "g1", "home": {"name": "\u202eEV\u0007  Füssen\u200b ", "short": null, "bg": null, "ink": null, "logo": null}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}, "clean": {"home": "EV Füssen"}},
+    {"name": "game-info and roster with keys the receiver does not know (ignored)", "frame": {"t": "game-info", "rev": 3, "game": "g1", "home": {"name": "Heim", "short": null, "bg": null, "ink": null, "logo": null, "jersey": "dark"}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0, "venue": "Eisstadion"}},
+    {"name": "roster with a key the receiver does not know (ignored)", "frame": {"t": "roster", "rev": 1, "team": "home", "part": 1, "parts": 1, "note": "x", "players": [{"n": 7, "name": "A", "pos": null, "captain": true}]}}
+  ],
+  "invalid": [
+    {"reason": "logo is an absolute URL", "frame": {"t": "game-info", "rev": 3, "game": "g1", "home": {"name": "Heim", "short": null, "bg": null, "ink": null, "logo": "https://evil.example/x.png"}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}},
+    {"reason": "logo is SVG", "frame": {"t": "game-info", "rev": 3, "game": "g1", "home": {"name": "Heim", "short": null, "bg": null, "ink": null, "logo": "/logos/team/1.svg"}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}},
+    {"reason": "colour not #rrggbb", "frame": {"t": "game-info", "rev": 3, "game": "g1", "home": {"name": "Heim", "short": null, "bg": "red", "ink": null, "logo": null}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}},
+    {"reason": "name empty", "frame": {"t": "game-info", "rev": 3, "game": "g1", "home": {"name": "", "short": null, "bg": null, "ink": null, "logo": null}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}},
+    {"reason": "a team key missing", "frame": {"t": "game-info", "rev": 3, "game": "g1", "home": {"name": "Heim", "short": null, "bg": null, "ink": null}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}},
+    {"reason": "game with a character outside [A-Za-z0-9_-]", "frame": {"t": "game-info", "rev": 3, "game": "g 1", "home": {"name": "Heim", "short": null, "bg": null, "ink": null, "logo": null}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}},
+    {"reason": "rev 0", "frame": {"t": "game-info", "rev": 0, "game": "g1", "home": {"name": "Heim", "short": null, "bg": null, "ink": null, "logo": null}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}},
+    {"reason": "roster: number above 99", "frame": {"t": "roster", "rev": 1, "team": "home", "part": 1, "parts": 1, "players": [{"n": 100, "name": "X", "pos": null}]}},
+    {"reason": "roster: number twice", "frame": {"t": "roster", "rev": 1, "team": "home", "part": 1, "parts": 1, "players": [{"n": 7, "name": "A", "pos": null}, {"n": 7, "name": "B", "pos": null}]}},
+    {"reason": "roster: part above parts", "frame": {"t": "roster", "rev": 1, "team": "home", "part": 2, "parts": 1, "players": []}},
+    {"reason": "roster: unknown position", "frame": {"t": "roster", "rev": 1, "team": "home", "part": 1, "parts": 1, "players": [{"n": 7, "name": "A", "pos": "C"}]}},
+    {"reason": "roster: team away (the wire says guest)", "frame": {"t": "roster", "rev": 1, "team": "away", "part": 1, "parts": 1, "players": []}},
+    {"reason": "clock-info: direction sideways", "frame": {"t": "clock-info", "rev": 1, "dir": "sideways", "periodS": 1200}},
+    {"reason": "clock-info: period too short", "frame": {"t": "clock-info", "rev": 1, "dir": "up", "periodS": 30}},
+    {"reason": "name of nothing but format characters (empty once cleaned)", "frame": {"t": "game-info", "rev": 3, "game": "g1", "home": {"name": "\u200b\u202e", "short": null, "bg": null, "ink": null, "logo": null}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}},
+    {"reason": "logo path with a trailing newline (matched in full)", "frame": {"t": "game-info", "rev": 3, "game": "g1", "home": {"name": "Heim", "short": null, "bg": null, "ink": null, "logo": "/logos/team/1.png\n"}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}},
+    {"reason": "rev not an integer", "frame": {"t": "game-info", "rev": 1.0, "game": "g1", "home": {"name": "Heim", "short": null, "bg": null, "ink": null, "logo": null}, "guest": {"name": "Gast", "short": null, "bg": null, "ink": null, "logo": null}, "rosters": 0}}
+  ]
+}

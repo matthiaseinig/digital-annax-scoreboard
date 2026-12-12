@@ -73,8 +73,8 @@ def parse_pi(frame, version=1):
     if not isinstance(o, dict) or not isinstance(o.get("t"), str):
         return ("error", "bad-frame")
     t = o["t"]
-    if t not in ("entry", "anchor", "pull", "result", "mode", "ping", "end"):
-        return ("error", "bad-frame")
+    if t not in ("entry", "anchor", "pull", "result", "mode", "ping", "end") and not (t == "clock-info" and version >= 3):
+        return ("error", "bad-frame")          # tk.v3 (docs/HO-RELAY-GAMEINFO.md): clock-info only on a v3 socket
     if t in ("result", "mode"):
         return ("error", "role")
     if t == "entry":
@@ -102,6 +102,10 @@ def parse_pi(frame, version=1):
         return o if ok else ("error", "invalid")
     if t == "ping":
         return o if _only(o, ("t", "c")) and _int_in(o["c"], 0, MAX_SAFE) else ("error", "invalid")
+    if t == "clock-info":
+        ok = (_only(o, ("t", "rev", "dir", "periodS")) and _int_in(o["rev"], 1, MAX_INT) and o["dir"] in ("up", "down")
+              and _int_in(o["periodS"], 60, 3600))
+        return o if ok else ("error", "invalid")
     return o if _only(o, ("t",)) else ("error", "invalid")
 
 
@@ -136,6 +140,9 @@ class Room:
     refuse_anchors: int = 0                           # the next anchors are answered anchor-time (a bad offset estimate)
     game: int = 0                                     # the host's game: hockey-online's next game by its modes
     games: dict = field(default_factory=dict)         # (epoch, seq) -> the host game the entry was stored in
+    game_info: dict | None = None                     # tk.v3: the host's latest game-info (latest wins) ...
+    rosters: list = field(default_factory=list)       # ... and the roster frames of its rev, in the order stored
+    clock_info: dict | None = None                    # tk.v3: the Pi's latest clock-info
 
 
 class FakeRelay:
@@ -147,6 +154,7 @@ class FakeRelay:
         self.handshakes: list[dict] = []       # {path, headers}
         self.switched_off = False
         self.v2 = False                        # the relay selects tk.v2 when offered (TK_RELAY_V2 "on"), else tk.v1
+        self.v3 = False                        # the relay selects tk.v3 when offered (proposal TK_RELAY_V3, #335)
         self.refuse_ws = False                 # offline: the WebSocket server answers 503
         self.refuse_status: int | None = None  # the handshake is refused with this HTTP status (401 of a proxy)
         self.refuse_links: set = set()         # these links are offline (their handshake answers 503), the others not
@@ -209,6 +217,29 @@ class FakeRelay:
 
     def host_mode(self, mode: str, link_id: str | None = None):
         self._call(self._mode(self.room(link_id), mode))
+
+    def host_game_info(self, info: dict, rosters: tuple = (), link_id: str | None = None):
+        """The host's tk.v3 game-info and its roster frames (docs/HO-RELAY-GAMEINFO.md section 4): stored when it is
+        another game or a higher rev, forwarded to a v3 Pi; a roster of another rev is ignored."""
+        self._call(self._game_info(self.room(link_id), info, rosters))
+
+    async def _game_info(self, room: Room, info: dict, rosters):
+        cur = room.game_info
+        if cur is not None and cur["game"] == info["game"] and info["rev"] <= cur["rev"]:
+            return
+        room.game_info, room.rosters = info, []
+        if room.version >= 3:
+            await self._send_pi(room, info)
+        for r in rosters:
+            if r["rev"] != info["rev"]:
+                continue
+            room.rosters.append(r)
+            if room.version >= 3:
+                await self._send_pi(room, r)
+
+    def send_pi(self, obj: dict, link_id: str | None = None):
+        """Any frame straight to the Pi's socket, whatever its version (a relay that breaks its own rules)."""
+        self._call(self._send_pi(self.room(link_id), obj))
 
     def end_by_host(self, link_id: str | None = None):
         self._call(self._end(self.room(link_id), "host"))
@@ -311,6 +342,8 @@ class FakeRelay:
     # ---- WebSocket --------------------------------------------------------------------------------------------------
     async def _start_ws(self):
         def select(_conn, offered):
+            if self.v3 and "tk.v3" in offered:
+                return "tk.v3"
             if self.v2 and "tk.v2" in offered:
                 return "tk.v2"
             return "tk.v1" if "tk.v1" in offered else None
@@ -371,12 +404,15 @@ class FakeRelay:
         room.connects += 1
         if old is not None:
             await old.close(4001, "replaced")
-        room.version = 2 if conn.subprotocol == "tk.v2" else 1
+        room.version = {"tk.v3": 3, "tk.v2": 2}.get(conn.subprotocol, 1)
         await self._send_pi(room, {"t": "welcome", "v": room.version, "role": "pi",
                                    "linkId": room.welcome_link_id or room.link_id, "future": True,
                                    "serverNow": self.now_ms(),
                                    "peer": room.host_present, "epoch": room.epoch, "lastSeq": room.last_seq,
                                    "anchor": room.anchor, "mode": room.mode})
+        if room.version >= 3 and room.game_info is not None:       # the stored game info replayed after the welcome
+            for f in [room.game_info, *room.rosters]:
+                await self._send_pi(room, f)
         try:
             async for frame in conn:
                 await self._message(room, conn, frame)
@@ -439,6 +475,10 @@ class FakeRelay:
             return await self._send_pi(room, {"t": "results", "epoch": m["epoch"], "results": results})
         if t == "end":
             return await self._end(room, "pi")
+        if t == "clock-info":                   # latest wins by rev, forwarded to the (virtual) host
+            if room.clock_info is None or m["rev"] > room.clock_info["rev"]:
+                room.clock_info = m
+                room.host_frames.append(m)
 
     async def _entry(self, room: Room, e: dict):
         """Section 4.2, the rules in the spec's order; the first row that matches answers."""

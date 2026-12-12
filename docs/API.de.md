@@ -336,7 +336,7 @@ an und nur bei gestoppter Uhr wieder aus. Mit mehr als einem eingestellten Feld 
 | Methode | Pfad | Rolle | Hinweise |
 |---|---|---|---|
 | GET | `/api/ho/fields` | operator | `{count, max, multi, fields: [{field, paired, state, since, peer_mode, open_entries, free}]}` für die eingestellten Felder (und jedes Feld, dessen Verbindung noch endet). Nie ein Token |
-| POST | `/api/ho/fields/count` | Operator-Login (403 für einen API-Token), gleiche Origin | `{count}` (1 bis 3), "Anzahl Felder"; antwortet mit dem Felder-Status. 409 `clock_running` (nur bei gestoppter Uhr), 409 `offer_link` (Feld A hat, übernimmt oder bietet eine Verbindung eines Geräte-Angebots), 422 `bad_count`/`bad_body`. Wegfallende Felder werden entkoppelt |
+| POST | `/api/ho/fields/count` | Operator-Login (403 für einen API-Token), gleiche Origin | `{count}` (1 bis 3), "Anzahl Felder"; antwortet mit dem Felder-Status. 409 `clock_running` (nur bei gestoppter Uhr), 422 `bad_count`/`bad_body`. Wegfallende Felder werden entkoppelt und nehmen ihre Geräte-Angebote zurück (#322: Angebote halten die Anzahl nicht mehr fest) |
 | POST | `/api/ho/fields/{A,B,C}/pair` | Operator-Login (403 für einen API-Token), gleiche Origin | `{code}` wie `/api/ho/relay/pair`, für dieses Feld; antwortet mit dem Verbindungsstatus des Felds. 409 `field_off` (Feld nicht eingestellt), 409 `link_in_use` (ein anderes Feld hat diese Verbindung), 404 `bad_field` |
 | POST | `/api/ho/fields/{A,B,C}/unpair` | Operator-Login (403 für einen API-Token), gleiche Origin | wie `/api/ho/relay/unpair`, für dieses Feld |
 
@@ -367,9 +367,11 @@ Kandidaten-Spiele (öffentliche Spielplandaten) und nie einen Token. Fehler antw
 |---|---|---|---|
 | GET | `/api/ho/offer` | operator (ein Token darf lesen) | der Status |
 | POST | `/api/ho/offer/check` | Operator-Login (403 für einen API-Token), gleiche Origin | `{trigger: "eisplan" \| "mode" \| "pregame" \| "search", reference_ms?}`: das Spiel abgleichen und bei einem starken Treffer anbieten (`search` listet nur); `reference_ms` ist Anpfiff oder Beginn aus dem Eisplan. Antwortet mit dem Status. Nichts passiert und nichts wird gesendet, solange nicht angemeldet, in einem Test- oder Übungsspiel, in einem Disco-Modus, bei bestehender Verbindung oder 10 Minuten nach `offers-off` von hockey-online |
-| POST | `/api/ho/offer/pick` | Operator-Login (403 für einen API-Token), gleiche Origin | `{uuid}` eines Kandidaten des Status; 409 `not_candidate`, 409 `busy` |
+| POST | `/api/ho/offer/pick` | Operator-Login (403 für einen API-Token), gleiche Origin | `{uuid, field?}` eines Kandidaten des Status; bei mehr als einem Feld ist `field` (`A`, `B`, `C`) nötig (409 `field_needed`, 409 `field_off` für ein nicht eingestelltes Feld); 409 `not_candidate`, 409 `busy` |
 | POST | `/api/ho/offer/another` | Operator-Login (403 für einen API-Token), gleiche Origin | "Anderes Spiel": nimmt das offene Angebot zurück (das Spiel wird nicht von selbst wieder angeboten) und listet die Kandidaten |
-| POST | `/api/ho/offer/dismiss` | Operator-Login (403 für einen API-Token), gleiche Origin | "Nicht anbieten": nimmt das offene Angebot zurück (nicht von selbst wieder angeboten) oder blendet die Liste aus |
+| POST | `/api/ho/offer/dismiss` | Operator-Login (403 für einen API-Token), gleiche Origin | `{field?}`. "Nicht anbieten" / "Abbrechen": nimmt das offene Angebot zurück (nicht von selbst wieder angeboten) oder schließt die Spiele des Dialogs (weder wieder gelistet noch von selbst angeboten); mit `field` nur Angebot oder Ablehnung dieses Feldes |
+| POST | `/api/ho/offer/again` | Operator-Login (403 für einen API-Token), gleiche Origin | `{field?}`. "Erneut anbieten": bietet das vom Punktrichter abgelehnte Spiel neu an; 409 `not_candidate`, 409 `busy` |
+| POST | `/api/ho/offer/connect` | Operator-Login (403 für einen API-Token), gleiche Origin | "Mit Hockey Online verbinden" (Modus-Menü, #322): liest den Spielplan neu (höchstens alle 30 s) und bietet das Spiel des Spielorts an oder listet die Spiele (ein abgebrochenes oder abgelehntes nur in der Liste); berührt die Uhr nie. Antwortet mit dem Status. `pick` lehnt ein auf einem anderen Feld verbundenes Spiel ab: 409 `other_field` |
 
 Ein Reset oder ein neues Spiel nimmt das Angebot zurück und beendet eine Verbindung, die ein Angebot gemacht hat (keine Route nötig).
 Jeder Auslöser wird in jeder Phase gesendet: Ein `check`, dessen Spiel nicht das angebotene oder verbundene ist (Eisplan-Übernahme,

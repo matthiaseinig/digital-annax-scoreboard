@@ -473,10 +473,12 @@ def test_xd_penalty_telegrams_change_in_the_same_step_as_the_clock_second(monkey
             ft.advance(0.05)
             e.step()
         b.add_penalty("home", 1, 17)                       # 1:00: the XD row shows seconds from the start
+        b.start_clock()                                    # the faceoff after the penalty (#355 stops the clock)
         for _ in range(9):
             ft.advance(0.031)
             e.step()
         b.add_penalty("guest", 1, 8)                       # added at another sub-second phase
+        b.start_clock()
         e.step()                                           # (its own XD change: the new row appears)
         both = mismatched = 0
         last = (e._last.get("time"), e._last.get("pen"))

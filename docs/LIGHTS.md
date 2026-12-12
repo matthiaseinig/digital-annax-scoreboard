@@ -77,7 +77,12 @@ reconnect cleanup and the limit of three Pi scenes never touch it (a tap on a li
   the master switch turned off during the Torjubel hold also stop the goal light that would follow it.
 * Settings: Torjubel 1 to 60 s (8), goal light cap 5 to 300 s (60), "Heimtor: Torjubel", "Heimtor: danach Torlicht",
   "Gasttor: Torlicht", "Verlängerung" (like the last period, or switched).
-* Penalties, timeouts, intermissions and the game end switch nothing: the show has no Touch button for them (open
+* **Home win** (issue #349, owner 2026-12-12): when the game is over with a home win (once per game, docs/SOUND.md "Game end"),
+  "Torjubel" for 5 s, then off; no goal light after it. Only with "Heimtor: Torjubel" on and the same blocks as a goal (so not
+  once the board shows the time of day after the game: with a postgame delay of 0 there is no win light). A Torjubel already
+  running from a sudden-death or shootout goal of the same moment stays on and ends 5 s after the game end. A loss or a tie
+  lights nothing.
+* Penalties, timeouts and intermissions switch nothing: the show has no Touch button for them (open
   questions).
 
 ### Remembered scene per mode (offered, never pressed)

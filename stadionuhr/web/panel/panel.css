@@ -471,6 +471,7 @@ label.check input { width: 26px; height: 26px; }
 .ho-dot.ok { background: var(--ok, #1f9d55); }
 .ho-dot.warn { background: var(--warn, #e0a100); }
 .ho-dot.bad { background: var(--bad, #c8102e); }
+.ho-dot.info { background: var(--blue-line, #2f6fd6); }
 .ho-band { flex: none; background: #f08a00; color: #000; font-weight: 800; letter-spacing: 0.08em; padding: 2px 10px; border-radius: 6px; text-align: center; }
 .ho-status { display: flex; gap: 8px; align-items: center; }
 .ho-crest-error { color: var(--warn, #f0b400); font-weight: 600; margin: 0; }
@@ -499,6 +500,39 @@ label.check input { width: 26px; height: 26px; }
 .ho-offer.is-busy { opacity: .6; pointer-events: none; }
 @media (max-height: 560px), (max-width: 900px) { .ho-offer { padding: 6px 8px; gap: 6px; } .ho-offer-list { max-height: 40vh; } .ho-offer-sub { display: none; } }
 @media (max-width: 700px) and (orientation: portrait) { .ho-offer-list { max-height: none; } }
+/* #322: "Spiel auf Hockey Online gefunden" in the game view. Not modal: it lies over the top of the centre column (the
+   action rows and the clock face in a game, the teams and the clock in the pregame) and never reaches Start/Stop, the
+   music strip's keys, "Spiel beginnen" or the setup row; its list scrolls inside. */
+.g-center, .pg-centre { position: relative; }
+.ho-dlg { position: absolute; z-index: 30; inset: 0 0 auto 0; max-height: 58%; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px;
+  border: 2px solid var(--focus); border-radius: var(--radius-rink, 12px); background: var(--surface); box-shadow: 0 8px 24px #0009; overflow: hidden; }
+.ho-dlg[hidden] { display: none; }
+.ho-dlg > * { flex: none; }
+.ho-dlg.is-busy { opacity: .6; pointer-events: none; }
+.ho-dlg-title { font-weight: 800; font-size: 0.95rem; line-height: 1.15; overflow-wrap: anywhere; }
+.ho-dlg > .ho-dlg-body { flex: 1 1 auto; min-height: 60px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; }
+.ho-dlg-row, .ho-dlg-cand { flex: none; display: grid; gap: 4px 8px; min-width: 0; align-items: center; }
+.ho-dlg-cand { grid-template-columns: minmax(0, 1fr) auto; padding-top: 6px; border-top: 1px solid var(--border-soft); }
+.ho-dlg-cand:first-child { border-top: 0; padding-top: 0; }
+.ho-dlg-text { display: grid; min-width: 0; }
+.ho-dlg-game { min-width: 0; overflow-wrap: anywhere; font-weight: 600; line-height: 1.15; }
+.ho-dlg-league { min-width: 0; overflow-wrap: anywhere; }
+.ho-dlg-state { display: flex; align-items: center; gap: 6px; color: var(--ink-muted); font-weight: 700; }
+.ho-dlg-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.ho-dlg-fields { display: grid; grid-auto-flow: column; gap: 8px; }
+.ho-dlg .btn, .ho-dlg-modal .ho-dlg-body .btn, .ho-dlg-modal .ho-dlg-actions .btn { min-height: 56px; min-width: 56px; padding: 4px 10px; line-height: 1.1; }
+.ho-dlg-modal .dialog-body { display: flex; flex-direction: column; gap: 8px; }
+.ho-dlg-modal .ho-dlg-body { display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; overscroll-behavior: contain; }
+.ho-dlg-connect { max-width: 9.5em; }
+.gmode-ho { display: grid; margin-bottom: var(--gap); }
+/* the "HO" mark at the clock (#322): a small key beside the strength chip; a tap opens the offer dialog while the clock is
+   stopped (disabled while it runs) */
+.tk-head > .ho-ind { grid-row: 1; grid-column: 3; margin-left: 8px; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; min-width: 64px;
+  padding: 2px 12px; border: 2px solid var(--focus); border-radius: var(--radius-pill); background: #1d2b3c; color: var(--scoreboard-text);
+  font: 800 0.9rem / 1.2 var(--font-display); cursor: pointer; touch-action: manipulation; }
+.tk-head > .ho-ind:disabled { border-color: transparent; cursor: default; }
+.tk-head > .ho-ind[hidden] { display: none; }
+.tk-head:has(> .ho-ind:not([hidden])) { grid-template-columns: auto auto auto; }
 .pg-begin-hint { margin: 0; text-align: center; color: var(--ink-muted); font-size: 0.85rem; font-weight: 600; }
 /* small screens (800x480) and the Testspiel band: narrower side columns, and each column scrolls instead of letting
    "Spiel beginnen" slide over the setup row or cutting "Licht aus" off */
@@ -1015,6 +1049,8 @@ body:has(.osk-full) .toast { z-index: 400; }
 .g-slab .g-crest { flex: none; height: clamp(44px, 7.5vh, 60px); width: clamp(44px, 7.5vh, 60px); object-fit: contain; filter: drop-shadow(0 1px 2px #0006); }
 .g-name-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 auto; }
 .g-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(1.4rem, 4.4vh, 2.3rem); line-height: 1.1; }
+/* the dots of a capital umlaut (TÜRKHEIM) reach above the 1.1 line box: clip, not hidden, keeps them (#335) */
+.g-name:not(.fit-clamp) { overflow: clip; overflow-clip-margin: 0.2em; }
 .g-actions .g-timeout { gap: 10px; }
 .g-center-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr); }
 .g-horn { gap: 10px; font: 900 clamp(1.15rem, 3.2vh, 1.6rem) / 1 var(--font-display); letter-spacing: 0.04em; text-transform: uppercase; }
@@ -1106,6 +1142,9 @@ body:has(.osk-full) .toast { z-index: 400; }
 
 /* ---- Admin Sounds ---- */
 .page-sound-admin { display: flex; flex-direction: column; gap: var(--gap); }
+/* Playlisten für Ereignisse (issue #350): the long title wraps beside Back on a phone and the header keeps its height */
+.page-ev-lists > .page-head { flex: none; flex-wrap: nowrap; }
+.page-ev-lists > .page-head h1 { min-width: 0; overflow-wrap: anywhere; }
 .sd-tabs { flex: none; flex-wrap: wrap; }
 .sd-notices { display: flex; flex: none; align-items: center; gap: 12px; padding: 10px 14px; border: 2px solid var(--boards-yellow);
   border-radius: var(--radius-button); background: color-mix(in srgb, var(--boards-yellow) 18%, var(--surface)); }
@@ -1747,6 +1786,8 @@ body:has(.osk-full) .toast { z-index: 400; }
 .src-group .pl-picker[hidden], .src-tab[hidden] { display: none; }
 .src-connect { margin-left: auto; }
 .src-search { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap-min); }
+.ev-lists-open { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap-min); text-align: left; line-height: 1.15; }   /* Playlisten für Ereignisse (issue #350): in the list's header, always with its words */
+.pl-head .ev-lists-open[hidden] { display: none; }
 .pl-box { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1 1 auto; }
 .pl-box[hidden] { display: none; }
 .pl-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -1920,8 +1961,9 @@ body:has(.osk-full) .toast { z-index: 400; }
   .music-left .tp-title { font-size: 1.15rem; }
   .music-left .tp-bar { margin-top: 2px; }
   .music-left .tp-time, .music-left .tp-artist { min-height: 0; }
-  .music-cols .pl-head .btn:not(.pl-discard):not(.pl-save) > span:not(.icon), .music-cols .src-connect > span:not(.icon), .music-cols .src-search > span:not(.icon), .music-cols .src-tab > span:not(.icon) { display: none; }   /* icon buttons (aria-label, title): the list header is one row */
+  .music-cols .pl-head .btn:not(.pl-discard):not(.pl-save):not(.ev-lists-open) > span:not(.icon), .music-cols .src-connect > span:not(.icon), .music-cols .src-search > span:not(.icon), .music-cols .src-tab > span:not(.icon) { display: none; }   /* icon buttons (aria-label, title): the list header is one row */
   .music-cols .pl-head .btn, .music-cols .src-connect, .music-cols .src-search, .music-cols .src-tab { min-width: var(--tap-min); padding: 6px 12px; }
+  .music-cols .pl-head .ev-lists-open { padding: 6px 12px; }
   .music-cols .player-panel { padding: 8px; gap: 8px; }
   .music-left .sound-locked-banner { padding: 6px 10px; }
   .music-cols .ext-box { padding: 0; gap: 6px; justify-content: flex-start; align-items: stretch; text-align: left; }   /* the Bluetooth box: compact, so a connected phone and Disconnect stay whole above Zurueck */

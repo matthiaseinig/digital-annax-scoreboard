@@ -815,3 +815,37 @@ def test_all_off_switches_the_bench_light_off(rig):
     r = _bench_rig(rig)
     assert r.svc._op_all_off(r.clk.t, r.settings.get()) == {"switched_off": 1}
     assert r.on() == [] and not r.svc.manual
+
+
+def _played(home, guest, phase="game"):
+    """A game under way in the last period (no longer the untouched board), or over by "Spiel beenden"."""
+    s = snap(home=home, guest=guest, period=3, phase=phase)
+    s["pristine"] = False
+    s["final_reason"] = "end_game" if phase == "final" else None
+    return s
+
+
+def _final(home, guest):
+    return _played(home, guest, "final")
+
+
+def test_ac1_349_a_home_win_runs_the_torjubel_for_5_s_then_off_and_a_loss_runs_nothing(rig):
+    r = rig()
+    r.feed(_played(2, 1))                       # the score before the end (a jump from the baseline: no goal light)
+    assert r.on() == []
+    r.feed(_final(2, 1))                        # "Spiel beenden": a home win
+    assert r.on() == ["Torjubel"]
+    r.at(4.9)
+    assert r.on() == ["Torjubel"]
+    r.at(0.1)
+    assert r.on() == []                         # off after 5 s, no goal light: the game is over
+    r.at(60)
+    assert r.on() == [] and r.svc.owned == set()
+    r.feed(_final(2, 1))
+    r.feed(_played(2, 1))                       # "Drittelende rückgängig" shape and a second end: nothing again
+    r.feed(_final(2, 1))
+    assert r.on() == []
+    r2 = rig()
+    r2.feed(_played(1, 2))
+    r2.feed(_final(1, 2))                       # a home loss
+    assert r2.on() == []

@@ -14,10 +14,11 @@ from stadionuhr.sound.errors import SoundError
 SID = "0" * 32
 
 
-def test_defaults_auto_on_for_goal_penalty_period_end_only():
+def test_defaults_auto_on_for_goal_penalty_period_end_win_and_postgame_only():
     ev = default_board()["events"]
     assert set(ev) == set(EVENTS)
-    assert {k for k, v in ev.items() if v["auto"]} == {"goal_home", "goal_guest", "penalty_home", "penalty_guest", "period_end"}
+    assert {k for k, v in ev.items() if v["auto"]} == {"goal_home", "goal_guest", "penalty_home", "penalty_guest", "period_end",
+                                                       "game_win", "postgame"}      # issue #349: they play nothing until bound
     assert not ev["stoppage"]["auto"] and not ev["intermission"]["auto"]
     assert all(v["playlist_id"] is None for v in ev.values())
 

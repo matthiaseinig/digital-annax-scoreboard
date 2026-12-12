@@ -7,7 +7,8 @@ Schema ``stadionuhr-soundboard`` v1::
                     "gain", "loop", "kind": "song|effect", "music_bed": "pause|duck|none", "stop_at_faceoff",
                     "origin": null | "playlist:<id>"}],
      "playlists": [{"id", "name", "tile_ids": [], "mode": "cycle|shuffle", "repeat": true,
-                    "rank": 0..9999 (optional), "group": "spiel|eisdisco|weitere|eigene" (optional)}],
+                    "rank": 0..9999 (optional), "group": "spiel|eisdisco|weitere|eigene" (optional),
+                    "order_set": true (optional: the operator chose shuffle or repeat)}],
      "events":    {"goal_home": {"playlist_id": null, "auto": true, "lead_id": null, "combo": "after|together",
                                  "gap_ms": 0}, ...}}
 
@@ -37,11 +38,18 @@ from .errors import SoundError
 
 FORMAT = "stadionuhr-soundboard"
 HOCKEY_FORMAT = "hockeyonline-soundboard"
+# Issue #349: ``game_win`` (Sieg: the song of a home win), ``postgame`` (background music while the game is over) and
+# ``pregame`` (background music before the first faceoff, played by hand) came after the others; ``game_end`` stays the
+# song of every game end (a board that binds only it plays it as before), a win plays ``game_win`` instead when bound.
 EVENTS = ("goal_home", "goal_guest", "penalty_home", "penalty_guest", "timeout_home", "timeout_guest",
-          "period_start", "period_end", "game_end", "intermission", "stoppage")
+          "period_start", "period_end", "game_end", "intermission", "stoppage", "game_win", "postgame", "pregame")
+NEW_EVENTS_349 = ("game_win", "postgame", "pregame")      # a saved board without them is from before issue #349
 COMBOS = ("after", "together")
 MAX_GAP_MS = 2000
-AUTO_DEFAULT = {"goal_home", "goal_guest", "penalty_home", "penalty_guest", "period_end"}
+AUTO_DEFAULT = {"goal_home", "goal_guest", "penalty_home", "penalty_guest", "period_end", "game_win", "postgame"}
+# The lists of these events shuffle and repeat unless the operator chose their order (issue #349, AC6): ``order_set``
+# on a playlist marks the operator's own choice of shuffle or repeat.
+SHUFFLE_DEFAULT = ("intermission", "stoppage", "pregame", "postgame")
 COLORS = ("red", "orange", "yellow", "green", "teal", "blue", "indigo", "purple", "pink", "grey")
 ICONS = ("horn", "megaphone", "music", "goal", "penalty", "timeout", "goalie", "period")
 # 1000 tiles: one song in several playlists needs one tile per playlist (each with its own start point); the owner's
@@ -256,6 +264,8 @@ def normalize_board(raw: Any, now: int | None = None, cleared: list[str] | None 
             entry["rank"] = rank
         if isinstance(group, str) and group in GROUPS:
             entry["group"] = group
+        if p.get("order_set") is True:
+            entry["order_set"] = True
         lists.append(entry)
     if len({p["id"] for p in lists}) != len(lists):
         raise _bad("doppelte Playlist-ID")
@@ -293,6 +303,25 @@ def normalize_board(raw: Any, now: int | None = None, cleared: list[str] | None 
     adopt_legacy(tiles_raw, tiles, lists)
     return {"format": FORMAT, "v": 1, "updated_at": int(time.time()) if now is None else now,
             "tiles": tiles, "playlists": lists, "events": events}
+
+
+def order_defaults(board: dict, events: tuple[str, ...] = SHUFFLE_DEFAULT) -> tuple[dict, list[str]]:
+    """Issue #349 (AC6): the playlists bound to ``events`` (by default the background music: intermission, stoppage,
+    pregame, postgame) shuffle and repeat unless the operator chose their order (``order_set``). Returns the board (a
+    new dict when something changed) and the ids of the lists it changed."""
+    bound = {b["playlist_id"] for e, b in board["events"].items() if e in events and b.get("playlist_id")}
+    changed = [p["id"] for p in board["playlists"] if p["id"] in bound and not p.get("order_set")
+               and (p["mode"] != "shuffle" or p.get("repeat", True) is not True)]
+    if not changed:
+        return board, []
+    lists = [{**p, "mode": "shuffle", "repeat": True} if p["id"] in changed else p for p in board["playlists"]]
+    return {**board, "playlists": lists}, changed
+
+
+def from_before_349(raw: Any) -> bool:
+    """A board saved before issue #349: its events lack the new ones (every later save writes all of them)."""
+    ev = raw.get("events") if isinstance(raw, dict) else None
+    return isinstance(ev, dict) and not any(e in ev for e in NEW_EVENTS_349)
 
 
 def check_offsets(board: dict, previous: dict | None, duration_ms: Callable[[str], int | None]) -> None:

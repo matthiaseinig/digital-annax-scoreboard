@@ -701,15 +701,20 @@ def test_lowering_the_count_ends_the_fields_that_fall_away(fake, rig, tmp_path):
     assert e.value.code == "field_off"
 
 
-def test_more_than_one_field_refused_while_a_holds_an_offer_link(fake, rig, tmp_path):
+def test_offers_never_hold_the_count_and_a_change_tells_the_offers(fake, rig, tmp_path):
+    """#322 (D156): offers are per field, so an offer or an offer link no longer refuses more fields; a real change
+    tells the offers (a field that went withdraws its offer), a repeat of the same count does not."""
     g = Game(tmp_path)
     hf = rig(g, offer=lambda: True)
-    with pytest.raises(RelayError) as e:
-        hf.set_count(2)
-    assert (e.value.code, e.value.status) == ("offer_link", 409) and hf.count() == 1
+    told = []
+    hf.on_count.append(lambda: told.append(hf.count()))
+    hf.set_count(2)
+    hf.set_count(2)
+    hf.set_count(1)
+    assert hf.count() == 1 and told == [2, 1]
     with pytest.raises(RelayError) as e:
         hf.set_count(4)
-    assert e.value.code == "bad_count"
+    assert e.value.code == "bad_count" and told == [2, 1]
 
 
 def test_the_same_link_is_refused_on_a_second_field(fake, rig, tmp_path):

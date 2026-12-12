@@ -199,6 +199,14 @@ Intermission 15 min unless stated. All values can be changed in the UI.
   in period 2); a save keeps both, an older save works them out from the time left.
 * Two running penalties per team, more wait in a queue and move up when a slot frees.
 * A power-play goal ends the shortest running minor of the team that conceded.
+* A game event entered by the operator stops the running game clock at the moment it is entered (#355): a goal (plus
+  one: panel, Spielverlauf, remote), a new penalty (panel, remote), a goalie change (`/api/goalie`: empty net, goalie
+  back) and a timeout (as before). It is the same stop as the Start/Stop key (stoppage music after the event song, the
+  stop anchor to hockey-online, the last-minute blink) and the journal writes the key's `clock.run` first, then the
+  event's entry at the same game time. Not in a running-time mode (Bruttospielzeit: U7 to U11, Training; a timeout is
+  an explicit pause and still stops), not a clock that has just run out (the period ends by the clock), never while
+  recorded penalty actions are played again after a clock set. A stopped clock stays as it is; minus one, a typed
+  score, penalty corrections, clears and undo, goalie-entry corrections and undo never stop or start the clock.
 * 10-min misconduct runs on game time and lights the "10 Min" indicator; it is never on a penalty row (#249).
 * 10-min rules as in hockey-online (`penalty-model.ts` `takesSlot`, `disciplinary.ts` `disciplinaryStart`, `servesBefore`,
   `sameCall`; #203): a 10 never takes a penalty slot and always counts in the state. A **call** is every penalty of one

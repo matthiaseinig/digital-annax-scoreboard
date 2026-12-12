@@ -116,6 +116,7 @@ def test_period_end_intermission_and_game_end(tmp_path):
     g.do(g.b.start_clock)         # next period
     g.b.period = g.b.periods
     g.feed()                      # the engine publishes the period change (set_period) on its own
+    g.do(g.b.goal, "guest")       # decided (a tie waits for overtime, a shootout or "Spiel beenden", issue #349)
     g.do(g.b.end_period)          # the last period: final
     assert started_tiles(svc)[-2:] == ["a", "c"]
 

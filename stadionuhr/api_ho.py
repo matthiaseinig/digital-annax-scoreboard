@@ -67,7 +67,7 @@ def ho_problem(err: HoError) -> HTTPException:
 
 
 def install(app: FastAPI, svc: HoService, auth: Auth, *, state, library=None, on_test_link=None,
-            before_link=None, on_read=None, config=None, todays=None) -> None:
+            before_link=None, on_read=None, config=None, todays=None, relay_roster=None) -> None:
     """``before_link(test)``: before any read (may refuse with an HTTPException); ``on_read(test, copy)``: once the read
     worked and before the link is applied (a real game ends a running test game there; may refuse too)."""
     deps = [Depends(auth.require_operator)]
@@ -150,7 +150,10 @@ def install(app: FastAPI, svc: HoService, auth: Auth, *, state, library=None, on
         if side not in ("home", "guest"):
             raise HTTPException(404, "unknown team")
         game = svc.game() or {}
-        return {"side": side, "players": (game.get("lineups") or {}).get(side, []), "linked": bool(game)}
+        players = (game.get("lineups") or {}).get(side, [])
+        if not players and relay_roster is not None:
+            players = relay_roster(side, game or None)   # the relay's lineup (#335) of this game, if the copy has none
+        return {"side": side, "players": players, "linked": bool(game)}
 
     @app.post("/api/teams/{club_id}/field-from-ho", dependencies=deps)
     def field_from_ho(club_id: str, body: FieldBody):

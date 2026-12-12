@@ -1,8 +1,9 @@
 """Remote timekeeper relay, protocols tk.v1 and tk.v2, as the Pi sees it (the relay protocol of hockey-online; slice P2a,
 and the v2 events of StadionUhr #63 / hockey-online #1844).
 
-The Pi offers ``tk.v2`` then ``tk.v1``; the relay's welcome says which one the session speaks (``v`` 1 or 2). Both share
-one envelope; v2 only adds entry types (``V2_TYPES``): goals, penalties, timeouts and goalkeeper changes. A v2 entry
+The Pi offers ``tk.v3``, ``tk.v2`` then ``tk.v1``; the relay's welcome says which one the session speaks (``v`` 1 to 3).
+All share one envelope; v2 only adds entry types (``V2_TYPES``): goals, penalties, timeouts and goalkeeper changes; v3
+(proposal, docs/HO-RELAY-GAMEINFO.md) adds the host's ``game-info`` and ``roster`` and the Pi's ``clock-info``. A v2 entry
 goes out only on a v2 session; on a v1 session the outbox holds it (docs/API.md, "hockey-online relay link").
 
 Pure functions and constants only: the shapes the Pi sends and the server messages it accepts. Anything the relay sends
@@ -15,10 +16,14 @@ import json
 import re
 from typing import Any
 
+from .gameinfo import parse_frame as parse_info_frame
+
 PROTOCOL = "tk.v1"
 PROTOCOL_V2 = "tk.v2"
-SUBPROTOCOLS = (PROTOCOL_V2, PROTOCOL)  # offered in this order: the relay picks v2 only when it speaks it
-VERSIONS = (1, 2)
+PROTOCOL_V3 = "tk.v3"                  # v2 plus game info, rosters and clock info (docs/HO-RELAY-GAMEINFO.md, #335)
+SUBPROTOCOLS = (PROTOCOL_V3, PROTOCOL_V2, PROTOCOL)  # offered in this order: the relay picks the newest it speaks
+VERSIONS = (1, 2, 3)
+INFO_VERSION = 3                       # the first version with game-info, roster and clock-info
 MAX_FRAME_BYTES = 4096                 # incoming frames at the relay; the Pi never sends more
 MAX_SERVER_FRAME = 4096                # every frame the relay sends to the Pi is at most this long (spec 4)
 MAX_RESULTS = 25                       # a ``results`` answer carries at most this many (pull again from the last seq + 1)
@@ -249,6 +254,8 @@ def _check(m: dict) -> bool:   # noqa: C901 - one flat table of shapes reads bet
         return {"c", "s"} <= keys and _int_in(m["c"], 0, MAX_SAFE_INT) and _int_in(m["s"], 0, MAX_SAFE_INT)
     if t == "ended":
         return "by" in keys and m["by"] in ("host", "pi", "relay")
+    if t in ("game-info", "roster"):     # tk.v3 (gameinfo.py): read strictly, a frame that does not fit is dropped whole
+        return parse_info_frame(m) is not None
     if t == "error":     # ``rate`` names the dropped entry or result in ``id`` when it carried one
         return ("code" in keys and isinstance(m["code"], str)
                 and ("id" not in m or (isinstance(m["id"], str) and ENTRY_ID_RE.fullmatch(m["id"]) is not None)))

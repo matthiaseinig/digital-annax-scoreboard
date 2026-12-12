@@ -40,6 +40,7 @@ linked in the "Deutsch" column and by the language switch on line 1 of every fil
 | Document | Deutsch | What it is |
 |---|---|---|
 | [API.md](API.md) | [API.de.md](API.de.md) | The HTTP API for scripts: roles, API tokens, every route, the hockey-online relay routes |
+| [HO-RELAY-GAMEINFO.md](HO-RELAY-GAMEINFO.md) | | Proposal for the hockey-online relay protocol tk.v3: game info (team names, colours, crests, players) to the clock and clock info back, with test vectors in [ho-relay-gameinfo-vectors.json](ho-relay-gameinfo-vectors.json) |
 | [REMOTE-WEBRTC.md](REMOTE-WEBRTC.md) | | Prototype of a remote control over a WebRTC data channel (not wired in yet) |
 | [SIGNAL-ASSISTANT.md](SIGNAL-ASSISTANT.md) | [SIGNAL-ASSISTANT.de.md](SIGNAL-ASSISTANT.de.md) | The signal assistant: record other controllers and unknown keys, ZIP export |
 

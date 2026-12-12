@@ -11,6 +11,9 @@ same bank, so at most one runs.
 * Home goal: "Torjubel" (role ``celebration``) for ``celebration_s``, then the goal light of the scored goal until
   the next faceoff (``clock_start``), at most ``goal_light_cap_s``, then off. Guest goal: the goal light only (when
   ``guest_goal_light``). A new goal replaces a running sequence; a faceoff ends it.
+* Home win (issue #349, the game end of ``sound/events.py``, once per game): "Torjubel" for ``WIN_CELEBRATION_S``, then
+  off (no goal light: no faceoff follows). Only with ``home_celebration``, like a home goal; the same blocks apply. A
+  Torjubel that already runs (a sudden-death or shootout goal in the same snapshot) stays on and ends with the win's.
 
 ``GoalRules`` returns actions ``("on"|"off", role)``; the service maps roles to Touch buttons and decides what may be
 sent (ownership, late drop). Ported from hockey-online's Daslight analyser with the owner's
@@ -21,6 +24,8 @@ from __future__ import annotations
 
 import copy
 from typing import Any
+
+from ..sound.events import outcome
 
 LEFT, RIGHT = "left", "right"
 CELEBRATION = "celebration"
@@ -46,6 +51,7 @@ GAME_CHECK_ROLES = ("celebration", "goal_left", "goal_right", "light_center", "b
 LIGHT_PRESETS = ("DEB_SENIOR", "BEV_BAYERNLIGA", "FRIENDLY", "FRIENDLY_SHORT")
 TIME_LIMITS = {"celebration_s": (1.0, 60.0), "goal_light_cap_s": (5.0, 300.0)}
 DEFAULT_TIMES = {"celebration_s": 8.0, "goal_light_cap_s": 60.0}
+WIN_CELEBRATION_S = 5.0      # the Torjubel of a home win (owner 2026-12-12, issue #349)
 # Owner 2026-11-27 (#110) had every game preset off by default; since #243 the Celtics senior modes (LIGHT_PRESETS) use the
 # light by default, every other mode only when the admin switched it on (settings "presets"), see preset_enabled.
 
@@ -200,6 +206,8 @@ class GoalRules:
     def on_event(self, event: str, state: dict, settings: dict, now: float) -> list[Action]:
         if event == "clock_start":
             return self.cancel()
+        if event == "game_end":
+            return self._win(state, settings, now)
         if event not in ("goal_home", "goal_guest"):
             return []
         team = event[5:]
@@ -218,6 +226,19 @@ class GoalRules:
             return out
         self.seq = {"team": team, "side": side, "stage": "light", "until": now + self._cap}
         return [*out, ("on", GOAL_ROLE[side])]
+
+    def _win(self, state: dict, settings: dict, now: float) -> list[Action]:
+        if outcome(state) != "win" or not settings.get("home_celebration", True):
+            return []
+        self._light = False                         # the game is over: no goal light after the Torjubel
+        seq = self.seq
+        if seq and seq["stage"] == "celebration":   # already on (a sudden-death or shootout goal): it ends with the win's
+            self.seq = {**seq, "until": now + WIN_CELEBRATION_S}
+            return []
+        out = self.cancel()
+        self.seq = {"team": "home", "side": side_for("home", state, settings), "stage": "celebration",
+                    "until": now + WIN_CELEBRATION_S}
+        return [*out, ("on", CELEBRATION)]
 
     def tick(self, now: float) -> list[Action]:
         seq = self.seq

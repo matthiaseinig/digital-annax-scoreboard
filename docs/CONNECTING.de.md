@@ -265,20 +265,52 @@ es sperrt. Ohne Anmeldung ändert sich nichts: Der Code pro Spiel funktioniert i
 
 **Verbindung ohne Code (Angebote).** Eine angemeldete StadionUhr bietet sich dem passenden hockey-online-Spiel selbst an; niemand
 tippt einen Code. Sie sucht das Spiel, wenn ein Eisplan-Eintrag übernommen oder in der Eisplan-Spalte der Startseite **Start**
-angetippt wird, wenn eine Modus-Kachel auf einen Spielmodus wechselt und wenn die Spiel-Vorbereitung (Pregame) aufgeht. Sie vergleicht die beiden Teams und die
-Startzeit mit den heutigen Spielen dieser Halle (der **Spielort** und die beobachteten Ligen in Admin > Datenquellen, dieselbe
-Liste wie **Heute in ...**) und braucht eine synchronisierte Uhr. Das zeigt die erste Spalte der Pregame-Seite:
+angetippt wird, wenn eine Modus-Kachel auf einen Spielmodus wechselt, wenn die Spiel-Vorbereitung (Pregame) aufgeht, und von selbst
+alle 10 Sekunden (#322: ohne Tipp, im Pregame und während des Spiels). Sie vergleicht die beiden Teams und die Startzeit mit den
+heutigen Spielen dieser Halle (der **Spielort** und die Spielorte, mit denen das Gerät angemeldet wurde, die beobachteten Ligen in
+Admin > Datenquellen, dieselbe Liste wie **Heute in ...**) und braucht eine synchronisierte Uhr. Das Pregame zeigt einen Dialog
+oben über seiner mittleren Spalte, **Spiel auf Hockey Online gefunden im <Stadion>**; er ist nicht modal und lässt die
+Einrichtungszeile und **Spiel beginnen** frei. Hat das Spiel begonnen, öffnet sich der Dialog nie von selbst: ein kleines **HO**
+neben der Stärke-Anzeige zeigt, dass etwas offen ist (blau: Spiel gefunden, gelb: wartet auf den Punktrichter, rot: abgelehnt),
+und ein Tipp darauf öffnet den Dialog, solange die Uhr steht. Läuft die Uhr, lässt sich das Zeichen nicht antippen, und ein
+offener Dialog schließt sofort, wenn die Uhr startet (Entscheidungen nach der Prüfung von PR #346).
 
-- **Ein starker Treffer:** Das Angebot geht sofort raus, die Karte zeigt **Angeboten: A gegen B, 19:30** mit **Anderes Spiel**
-  (nimmt das Angebot zurück und listet die anderen Spiele) und **Nicht anbieten** (nimmt es zurück; das Spiel wird nicht von
-  selbst wieder angeboten). Der Punktrichter nimmt in der hockey-online-App an (die App zeigt Gerätename und Spielort). Danach zeigt
-  die Karte **Verbunden mit dem Punktrichter**, und die StadionUhr ist genau so verbunden wie nach einem getippten Code (nichts von
-  vor der Verbindung wird gesendet). Früh anbieten: Die Verbindung trägt nur, was danach passiert.
-- **Ein schwacher Treffer oder mehrere Spiele:** Die Karte listet sie. Ein Tipp auf ein Spiel bietet es an; von selbst wird nichts angeboten.
-- **Gar kein Spiel oder eine Uhr ohne Synchronisation:** Die Karte bleibt weg. Der Code-Weg bleibt.
-- **Abgelehnt:** Die Karte nennt den Grund (der Spielort passt nicht zu diesem Gerät, das Spiel liegt nicht innerhalb von 90 Minuten vor
-  dem Beginn, hockey-online kann das Spiel nicht prüfen, heute zu viele Angebote, der Punktrichter hat abgelehnt, ein anderes Gerät
-  wurde verbunden). **Mit Code verbinden** bleibt möglich. **Spiel suchen** (auch im HockeyOnline-Blatt) listet die Spiele neu.
+- **Das Spiel des Spielorts:** Ein starker Treffer der beiden Teams oder (Entscheidung des Eigentümers, 2026-12-12) das Spiel des
+  Spielorts bietet sich sofort an. Im Pregame (oder vor dem ersten Drittel) ist das am Spielort des Geräts: ein laufendes Spiel,
+  das vor höchstens 30 Minuten begann (der Punktrichter startet oft zuerst bei hockey-online); sonst das nächste angesetzte Spiel
+  innerhalb von 90 Minuten (ein länger laufendes Spiel verliert dagegen: beim Wechsel kann das vorige Spiel bei HockeyData noch
+  live sein; zwei angesetzte Spiele innerhalb von 15 Minuten sind kein eindeutiges Spiel); sonst ein laufendes Spiel, das vor
+  höchstens 4 Stunden begann. Nach einem gespielten Drittel nur das laufende Spiel, zu dem die Teams auf der Tafel passen. Ein
+  abgebrochenes oder abgelehntes Spiel blockiert das nächste nie; der Dialog zeigt **Wartet auf
+  den Punktrichter** mit **Abbrechen** (nimmt das Angebot zurück; nicht von selbst wieder angeboten) und **Code eingeben**. Der
+  Punktrichter nimmt in der hockey-online-App mit einem Klick an (die App zeigt Gerätename und Spielort). Danach schließt der
+  Dialog, die Pregame-Karte zeigt **Verbunden mit dem Punktrichter**, und die StadionUhr ist genau so verbunden wie nach einem
+  getippten Code (nichts von vor der Verbindung wird gesendet). Früh anbieten: Die Verbindung trägt nur, was danach passiert.
+- **Mehrere Spiele, keines eindeutig:** Der Dialog listet sie, jedes mit **Stadionuhr verbinden** (ein Tipp bietet es an).
+  **Abbrechen** schließt den Dialog für diese Spiele (nichts wird gesendet; sie werden weder wieder gelistet noch von selbst angeboten).
+- **Vom Punktrichter abgelehnt:** **Punktrichter hat abgelehnt** mit **Erneut anbieten** (ein neues Angebot) und **Abbrechen**.
+- **Mit Hockey Online verbinden** im Modus-Menü (**Spielmodus ändern**, auch während das Spiel läuft) liest den Spielplan neu
+  (höchstens alle 30 Sekunden) und bietet das Spiel des Spielorts an oder listet die Spiele; ein abgebrochenes oder abgelehntes
+  Spiel wird nur gelistet, ein Tipp bietet es an. Uhr, Spielstand und Modus bleiben.
+- **Teamnamen:** Ein Angebot, das niemand angetippt hat (der 10-Sekunden-Blick, das Spiel des Spielorts), ändert die Namen auf
+  der Tafel nie: hockey-onlines Teams kommen nur per Tipp oder im Pregame über die Standardnamen (**Heim**/**Gast**). Nach einem
+  gespielten Drittel berührt kein Angebot die Namen.
+- **Gar kein Spiel oder eine Uhr ohne Synchronisation:** kein Dialog. Der Code-Weg bleibt (**Code eingeben** oder das Blatt).
+- **Von hockey-online abgelehnt:** Die Pregame-Karte nennt den Grund (der Spielort passt nicht zu diesem Gerät, das Spiel liegt
+  nicht innerhalb von 90 Minuten vor dem Beginn, hockey-online kann das Spiel nicht prüfen, heute zu viele Angebote, ein anderes
+  Gerät wurde verbunden). **Mit Code verbinden** bleibt möglich. **Spiel suchen** (auch im HockeyOnline-Blatt) listet die Spiele
+  neu. Der 10-Sekunden-Blick bietet ein abgelehntes Spiel erst nach 5 Minuten wieder an (eines, das nicht durchkam: nach 1 Minute).
+- **Mehr als ein Feld (Anzahl Felder 2 oder 3, hockey-online D156):** Die Angebote gelten je Feld. Von selbst wird nichts angeboten
+  (die Teams auf der Tafel benennen kein Spiel eines Feldes); der Dialog listet die Spiele mit einer Taste je freiem Feld
+  (**Feld B**), und jedes Angebot nennt sein Feld. Ein Feld mit Verbindung, offenem Angebot oder endender Verbindung ist nicht frei;
+  ein auf einem Feld angebotenes Spiel steht für kein anderes zur Wahl. **Neues Spiel** nimmt die offenen Angebote zurück und
+  beendet keine Verbindung; ein wegfallendes Feld nimmt sein Angebot zurück. Ein hockey-online ohne Angebote je Feld lehnt sie ab:
+  dann nutzen die Felder 10 Minuten den Code (ein Feld funktioniert weiter wie bisher).
+
+Der Spielplan wird höchstens alle 15 Minuten gelesen, und jede Minute nur, solange ein Feld frei ist und am Spielort ein Spiel
+erwartet wird (Beginn innerhalb von 90 Minuten oder läuft); der 10-Sekunden-Blick selbst nutzt die gespeicherte Liste und sendet nichts.
+Ein offenes Angebot wird alle 10 Sekunden abgefragt; bei zwei oder drei Feldern jedes alle 16 oder 24 Sekunden (höchstens 7,5
+Anfragen in der Minute), und ein **Retry-After** von hockey-online hält die nächste Anfrage zurück.
 
 Solange ein Angebot offen ist, fragt die StadionUhr alle 10 Sekunden bei hockey-online nach (ein Angebot gilt höchstens 2 Stunden);
 die Verbindung wird einmal übergeben. Geht diese Antwort verloren oder ist das Angebot weg, verschwindet die Karte still, und der

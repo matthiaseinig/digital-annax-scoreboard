@@ -1,11 +1,14 @@
 """#217 multi-field mode wired into the server (stadionuhr/server.py): HoFields in place of the single relay link, the
 fields routes mounted, and the key gate, the board darkness and state()["multi_field"] following HoFields. End to end
 against the strict local fake relay (tests/ho_relay_fakes.py), three links on it, one per field."""
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from ho_relay_fakes import FakeRelay, wait_for
 from sound_fakes import make_service
-from test_ho_offer import Rig, linked
+from test_ho_offer import MIN, U1, U2, Rig, linked, now_ms, row
+from tests.ho_fakes import report, schedule_rows
 
 from stadionuhr import protocol
 from stadionuhr.engine import Engine
@@ -115,7 +118,7 @@ def test_count_one_is_the_single_link_of_before(site, fake):
     a = f.relay("A")
     assert isinstance(a, HoRelay) and site.app.state.ho_relay is a        # /api/ho/relay/* and the offers: field A
     assert (a.section, a.field) == ("ho_relay", "A") and a.outbox.path.name == "outbox.json"
-    assert site.app.state.ho_offers.relay is a
+    assert site.app.state.ho_offers.a.relay is a
     assert f.count() == 1 and not f.multi() and site.multi() == {"on": False, "count": 1}
     assert site.app.state.journal.listeners.count(a._on_journal) == 1    # the journal is attached, before start
     link_id, code = fake.create_link()
@@ -281,7 +284,7 @@ def test_a_restore_refreshes_the_fields(site, fake):
     assert site.fields.count() == 3 and site.multi()["count"] == 3     # read at the end of the restore
 
 
-# ---- offers: field A only, never with more fields ---------------------------------------------------------------------
+# ---- offers per field (#322, hockey-online D156): the one-field rule is gone, its protections stay per field ---------------
 @pytest.fixture
 def offers(tmp_path):
     r = Rig(tmp_path)
@@ -289,25 +292,28 @@ def offers(tmp_path):
     r.close()
 
 
-def test_no_offer_while_more_fields_are_set_up(offers):
+def test_one_field_offers_exactly_as_before_and_more_fields_name_the_field(offers):
+    assert offers.check()["phase"] == "offered"
+    assert json.loads(offers.offers.posts()[0]["body"]) == {"v": 1, "gameUuid": U1}     # today's host takes it
+    offers.c.post("/api/ho/offer/dismiss")
+    offers.offers.fields = True
     assert offers.c.post("/api/ho/fields/count", json={"count": 2}).status_code == 200
-    assert offers.check()["phase"] != "offered"
-    assert [q for q in offers.offers.requests if q["method"] == "POST"] == []
-    assert offers.c.post("/api/ho/fields/count", json={"count": 1}).status_code == 200
-    assert offers.check()["phase"] == "offered"
+    st = offers.check("search")
+    assert st["multi"] is True and st["free"] == ["A", "B"] and len(offers.offers.posts()) == 1   # nothing by itself
+    st = offers.c.post("/api/ho/offer/pick", json={"uuid": U1, "field": "B"}).json()
+    assert json.loads(offers.offers.posts()[-1]["body"]) == {"v": 1, "gameUuid": U1, "field": "B"}
+    assert offers.c.post("/api/ho/offer/pick", json={"uuid": U1}).status_code == 409    # which field?
 
 
-def test_more_fields_refused_while_an_offer_is_open_or_linked(offers):
+def test_the_count_changes_while_an_offer_is_open_or_linked_and_field_a_keeps_its_link(offers):
     assert offers.check()["phase"] == "offered"
-    r = offers.c.post("/api/ho/fields/count", json={"count": 2})
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "offer_link"
-    linked_before = offers.offers.accept()
-    offers.wait_phase("linked")
-    wait_for(lambda: offers.app.state.ho_relay.link() is not None, what="the offer link")
-    assert offers.app.state.ho_relay.link()["link_id"] == linked_before
-    r = offers.c.post("/api/ho/fields/count", json={"count": 3})
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "offer_link"
-    assert offers.app.state.ho_fields.count() == 1
+    assert offers.c.post("/api/ho/fields/count", json={"count": 2}).status_code == 200   # no 409 offer_link any more
+    link_id = offers.offers.accept()
+    wait_for(lambda: (offers.app.state.ho_relay.link() or {}).get("link_id") == link_id, what="the offer link on A")
+    assert offers.c.post("/api/ho/fields/count", json={"count": 3}).status_code == 200
+    rec = offers.app.state.ho_relay.link()
+    assert rec["link_id"] == link_id and not rec.get("ending")
+    assert offers.app.state.ho_fields.relay("B").link() is None
 
 
 def test_offer_link_still_ends_with_neues_spiel(offers):
@@ -319,64 +325,61 @@ def test_offer_link_still_ends_with_neues_spiel(offers):
     assert link_id
 
 
-# ---- the offer / field count race (#217) --------------------------------------------------------------------------------
-def _block_post(rig):
-    """The offers' POST waits on ``release`` (the schedule fetch is done, the network round trip is on its way)."""
+# ---- the offer / field count race (#217, per field since #322) ------------------------------------------------------------
+def _two_fields_and_two_games(rig):
+    rig.offers.fields = True
+    rig.ho.games[U2] = report()
+    rig.ho.schedules[5] = schedule_rows(row(U1), row(U2, home=("EV Andere", 21), away=("EC Dritte", 22)))
+    rig.offers.add_game(U2, start_ms=now_ms() + 10 * MIN)
+    assert rig.c.post("/api/ho/fields/count", json={"count": 2}).status_code == 200
+    rig.check("search")
+
+
+def _block_post(o):
+    """Field ``o``'s POST waits on ``release`` (the network round trip is on its way)."""
     import threading
     entered, release = threading.Event(), threading.Event()
-    real = rig.app.state.ho_offers.client.post
+    real = o.client.post
 
-    def slow(uuid):
+    def slow(uuid, field=None):
         entered.set()
         assert release.wait(10)
-        return real(uuid)
-    rig.app.state.ho_offers.client.post = slow
+        return real(uuid, field)
+    o.client.post = slow
     return entered, release
 
 
-def test_a_count_raised_during_the_offer_post_stores_no_offer(offers):
+def test_a_field_that_goes_during_its_offer_post_stores_no_offer(offers):
     import threading
-    entered, release = _block_post(offers)
-    t = threading.Thread(target=lambda: offers.check(), daemon=True)
+    _two_fields_and_two_games(offers)
+    b = offers.app.state.ho_offers.by_field["B"]
+    entered, release = _block_post(b)
+    t = threading.Thread(target=lambda: offers.c.post("/api/ho/offer/pick", json={"uuid": U2, "field": "B"}), daemon=True)
     t.start()
     try:
         assert entered.wait(5)
-        assert offers.c.post("/api/ho/fields/count", json={"count": 3}).status_code == 200
+        assert offers.c.post("/api/ho/fields/count", json={"count": 1}).status_code == 200
     finally:
         release.set()
         t.join(10)
     assert not t.is_alive()
-    ho = offers.app.state.ho_offers
-    assert ho._offer is None and ho.status()["phase"] != "offered" and ho._offer_link is None
-    assert offers.app.state.ho_relay.link() is None
-    wait_for(lambda: [q for q in offers.offers.requests if q["method"] == "DELETE"], what="the stray offer withdrawn")
+    assert b._offer is None and b._offer_link is None
+    wait_for(lambda: offers.offers.open_offers() == [], what="the stray offer withdrawn")
 
 
-def test_a_count_raised_between_offer_and_acceptance_adopts_no_link(offers):
-    assert offers.check()["phase"] == "offered"
-    offers.app.state.ho_fields._count = 3       # what the race leaves behind (set_count itself refuses with an offer open)
+def test_a_field_that_goes_between_offer_and_acceptance_ends_the_link_at_the_relay(offers):
+    _two_fields_and_two_games(offers)
+    assert offers.c.post("/api/ho/offer/pick", json={"uuid": U2, "field": "B"}).status_code == 200
+    b = offers.app.state.ho_offers.by_field["B"]
+    offers.app.state.ho_fields._count = 1        # what a lost race leaves behind (set_count withdraws the offer itself)
     link_id = offers.offers.accept()
-    wait_for(lambda: offers.app.state.ho_offers._offer is None, what="the offer to be dropped")
-    assert offers.app.state.ho_relay.link() is None
-    assert offers.app.state.ho_offers._offer_link is None and offers.app.state.ho_offers._adopting is None
-    assert link_id
+    wait_for(lambda: b._offer is None, what="the offer to be dropped")
+    wait_for(lambda: link_id not in offers.relay.rooms, what="the link ended at the relay (the host is told)")
+    assert offers.app.state.ho_fields.relay("B").link() is None and b._offer_link is None and b._adopting is None
 
 
-def test_offer_link_active_reads_the_offer_first(offers):
-    ho = offers.app.state.ho_offers
-    assert not ho.link_or_offer_active()
-    assert offers.check()["phase"] == "offered"
-    assert ho.link_or_offer_active()
-    r = offers.c.post("/api/ho/fields/count", json={"count": 2})
-    assert r.status_code == 409 and r.json()["detail"]["message"] == (
-        "Feld A ist über ein Spielangebot gekoppelt oder ein Angebot ist offen. Erst trennen, dann mehrere Felder "
-        "einstellen.")
-
-
-def test_a_restore_that_raises_the_count_ends_the_offer_link_on_a(offers, caplog):
+def test_a_restore_keeps_field_as_offer_link_and_a_field_that_goes_withdraws_its_offer(offers):
     import io
-    import json
-    import logging
     import zipfile
     admin = offers.c
     assert admin.post("/api/admin/unlock", json={"pin": "0000"}).status_code == 200
@@ -384,85 +387,9 @@ def test_a_restore_that_raises_the_count_ends_the_offer_link_on_a(offers, caplog
     bundle = admin.get("/api/backup").content
     assert json.loads(zipfile.ZipFile(io.BytesIO(bundle)).read("config.json"))["ho_fields"] == {"count": 3}
     assert offers.c.post("/api/ho/fields/count", json={"count": 1}).status_code == 200
-    token = offers.token
-    linked(offers)
-    assert offers.app.state.ho_relay.link() is not None
-    with caplog.at_level(logging.WARNING):
-        r = admin.post("/api/restore", content=bundle, headers={"Content-Type": "application/zip"})
+    link_id = linked(offers)
+    r = admin.post("/api/restore", content=bundle, headers={"Content-Type": "application/zip"})
     assert r.status_code == 200, r.text
     assert offers.app.state.ho_fields.count() == 3
-    ho = offers.app.state.ho_offers
-    wait_for(lambda: offers.app.state.ho_relay.link() is None or offers.app.state.ho_relay.link().get("ending"),
-             what="the offer link on A to end")
-    assert ho._offer_link is None and ho._offer is None
-    assert any("restore set up more fields" in m for m in caplog.messages)
-    assert token not in caplog.text
-
-
-# ---- the window between the two checks (write first, then check) --------------------------------------------------------
-def test_offer_passes_its_check_set_count_runs_completely_then_the_offer_stores(offers):
-    """The exact window: the offer's POST is on its way (allowed was true), set_count checks for an offer (none yet),
-    the offer then stores, set_count writes. Whatever the order inside, no offer may stand with more fields."""
-    import threading
-    ho, fields = offers.app.state.ho_offers, offers.app.state.ho_fields
-    entered, release = _block_post(offers)
-    t = threading.Thread(target=lambda: offers.check(), daemon=True)
-    t.start()
-    assert entered.wait(5)
-    real = fields._offer_link_active
-
-    def window():
-        active = real()
-        release.set()           # the offer's round trip ends and it stores (or not) right here
-        t.join(10)
-        return active
-    fields._offer_link_active = window
-    r = offers.c.post("/api/ho/fields/count", json={"count": 3})
-    assert not t.is_alive()
-    count = fields.count()
-    offered = ho._offer is not None
-    assert not (count > 1 and offered), (r.status_code, count, offered)
-    assert (r.status_code == 200 and count == 3 and not offered) or (r.status_code == 409 and count == 1)
-
-
-def test_set_count_writes_first_the_offer_stored_in_between_rolls_the_count_back(offers):
-    """The mirror: the offer has stored but not checked yet; set_count runs completely, sees it and refuses; the offer's
-    check then still finds one field."""
-    from stadionuhr.horelay.fields import RelayError
-    ho, fields = offers.app.state.ho_offers, offers.app.state.ho_fields
-    real, fired = ho._allowed, []
-
-    def allowed():
-        if ho._offer is not None and not fired:        # the check after the store
-            try:
-                fields.set_count(3)
-                fired.append("raised")
-            except RelayError as e:
-                fired.append(e.code)
-        return real()
-    ho._allowed = allowed
-    assert offers.check()["phase"] == "offered"
-    assert fired == ["offer_link"]
-    assert fields.count() == 1 and ho._offer is not None
-    assert offers.config.get("ho_fields") in (None, {"count": 1})
-
-
-def test_collect_marks_the_link_first_a_count_raised_in_between_is_refused(offers):
-    from stadionuhr.horelay.fields import RelayError
-    ho, fields = offers.app.state.ho_offers, offers.app.state.ho_fields
-    assert offers.check()["phase"] == "offered"
-    real, fired = ho._allowed, []
-
-    def allowed():
-        if ho._adopting is not None and not fired:     # the check after the mark
-            try:
-                fields.set_count(3)
-                fired.append("raised")
-            except RelayError as e:
-                fired.append(e.code)
-        return real()
-    ho._allowed = allowed
-    offers.offers.accept()
-    offers.wait_phase("linked")
-    assert fired == ["offer_link"] and fields.count() == 1
-    wait_for(lambda: offers.app.state.ho_relay.link() is not None, what="the offer link")
+    rec = offers.app.state.ho_relay.link()
+    assert rec is not None and rec["link_id"] == link_id and not rec.get("ending")    # an offer without field is A's

@@ -68,7 +68,7 @@ class Rig:
             ho_device_kw={"base": self.offers.base},
             ho_relay_kw={"base": self.offers.base, "ws_base": self.relay.ws_base, "sample_s": 0.02,
                          "ping_first_s": 0.05, "backoff": (0.05, 0.1)},
-            ho_offer_kw={"poll_s": 0.03})
+            ho_offer_kw={"poll_s": 0.03, "tick_s": 0})          # the 10 s discovery (#322) only where a test ticks
         self.c = self.client()
         self.config = self.app.state.config
 
@@ -204,7 +204,9 @@ def test_a_game_that_is_linked_for_reading_stays(rig):
 
 # ---- every decision kind ---------------------------------------------------------------------------------------------------
 def test_propose_one_weak_candidate_waits_for_one_tap(rig):
-    rig.game(U1)
+    """A game at a hall of the Spielort setting that is not one of the device's venues (#322: at the device's venue the
+    one game offers itself, tests/test_ho_connect_322.py)."""
+    rig.game(U1, venue="Eisstadion Türkheim Halle 2")
     rig.teams("EV Nordstadt", "11", "EHC Fremd", "99")
     st = rig.check()
     assert st["phase"] == "propose" and st["decision"] == "propose" and rig.offers.posts() == []
@@ -269,7 +271,7 @@ def test_offers_off_is_asked_once_then_left_alone(rig):
     rig.check("mode")
     rig.check("eisplan")
     assert len(rig.offers.requests) == 1                # not for ten minutes
-    ho_offers = rig.app.state.ho_offers
+    ho_offers = rig.app.state.ho_offers.a
     ho_offers._off_until = 0.0
     rig.offers.offers_on = True
     assert rig.check()["phase"] == "offered"
@@ -312,7 +314,7 @@ def test_accept_is_collected_once_and_handed_to_the_relay(rig):
     n = len(gets(rig))
     time.sleep(0.3)
     assert len(gets(rig)) == n and len(rig.offers.pi_tokens) == 1               # polling stopped, one token ever
-    wait_for(lambda: rig.app.state.ho_offers._thread is None, what="the poller to end")
+    wait_for(lambda: rig.app.state.ho_offers.a._thread is None, what="the poller to end")
     assert rig.c.get("/api/ho/relay/status").json()["paired"] is True
 
 
@@ -502,7 +504,7 @@ def test_reset_withdraws_the_offer(rig):
 
 
 def test_a_new_game_drops_the_link_of_an_answer_already_on_its_way(rig):
-    ho_offers = rig.app.state.ho_offers
+    ho_offers = rig.app.state.ho_offers.a
     rig.check()
     offer = ho_offers._offer
     gen = ho_offers._gen
@@ -514,7 +516,7 @@ def test_a_new_game_drops_the_link_of_an_answer_already_on_its_way(rig):
 
 
 def test_a_new_game_during_the_post_withdraws_the_new_offer(rig):
-    ho_offers = rig.app.state.ho_offers
+    ho_offers = rig.app.state.ho_offers.a
     real = ho_offers.client.post
 
     def slow_post(uuid):
@@ -546,7 +548,7 @@ def test_anderes_spiel_withdraws_and_lists_the_candidates(rig):
 
 
 def test_dismiss_hides_a_proposal(rig):
-    rig.game(U1)
+    rig.game(U1, venue="Eisstadion Türkheim Halle 2")      # not the device's venue: no venue offer (#322)
     rig.teams("EV Nordstadt", "11", "EHC Fremd", "99")
     assert rig.check()["phase"] == "propose"
     assert rig.c.post("/api/ho/offer/dismiss").json()["phase"] == "idle" and rig.offers.requests == []
@@ -747,7 +749,7 @@ def test_the_same_game_keeps_its_open_offer(rig):
 
 def test_an_accepted_offer_is_not_collected_for_the_old_game(rig):
     two_games(rig)
-    ho = rig.app.state.ho_offers
+    ho = rig.app.state.ho_offers.a
     ho.poll_s = 3600                                           # the test polls by hand
     rig.check()
     first = rig.offers.last()["id"]
@@ -765,7 +767,7 @@ def test_an_accepted_offer_is_not_collected_for_the_old_game(rig):
 
 
 def test_a_reset_while_the_collect_waits_for_the_board_lock_ends_that_link(rig):
-    ho, relay = rig.app.state.ho_offers, rig.app.state.ho_relay
+    ho, relay = rig.app.state.ho_offers.a, rig.app.state.ho_relay
     ho.poll_s = 3600
     rig.check()
     link_id = rig.offers.accept()
@@ -790,7 +792,7 @@ def test_a_reset_while_the_collect_waits_for_the_board_lock_ends_that_link(rig):
 
 
 def test_a_reset_right_after_the_handover_ends_the_link(rig):
-    ho, relay = rig.app.state.ho_offers, rig.app.state.ho_relay
+    ho, relay = rig.app.state.ho_offers.a, rig.app.state.ho_relay
     ho.poll_s = 3600
     rig.check()
     link_id = rig.offers.accept()
@@ -808,7 +810,7 @@ def test_a_reset_right_after_the_handover_ends_the_link(rig):
 
 
 def test_a_collect_dropped_by_a_new_game_ends_the_link_at_the_relay(rig):
-    ho = rig.app.state.ho_offers
+    ho = rig.app.state.ho_offers.a
     ho.poll_s = 3600
     rig.check()
     link_id = rig.offers.accept()
@@ -1030,6 +1032,7 @@ def test_another_game_without_a_match_drops_the_offers_read_link(rig):
 
 
 def test_another_game_drops_the_read_link_of_a_withdrawn_offer(rig):
+    two_games(rig)                                          # no one venue game (#322): another game is no venue offer
     assert rig.check()["offer"]["uuid"] == U1 and read_ref(rig) == U1
     rig.teams("EHC Unbekannt", "77", "EV Niemand", "78")
     assert rig.check("eisplan")["phase"] != "offered"

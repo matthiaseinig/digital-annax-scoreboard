@@ -8,9 +8,9 @@ hockey-online links at once, one per field, each with its own journal of entries
 * fields ``B`` and ``C``: sections ``ho_relay_b`` and ``ho_relay_c`` (0600 like every config write, backup secrets),
   ``ho-relay/outbox-B.json`` and ``outbox-C.json``, entry ids of their own (service.field_entry_id);
 * the field count lives in config.json section ``ho_fields`` (``{"count": n}``, missing means 1). It changes only while
-  the clock is stopped; a field that falls away is unpaired (``{"t":"end"}``), also one found at startup. Counts above 1
-  are refused while field A holds a link that came by a device offer (offers are a single-field feature). Back at one
-  field, once the links of B and C are over, ``ho_relay_b``, ``ho_relay_c`` and ``ho_fields`` leave config.json, so a
+  the clock is stopped; a field that falls away is unpaired (``{"t":"end"}``), also one found at startup. Offers and offer
+  links do not hold the count (#322, D156: offers are per field; ``on_count`` tells the offers, a field that falls away
+  withdraws its offer). Back at one field, once the links of B and C are over, ``ho_relay_b``, ``ho_relay_c`` and ``ho_fields`` leave config.json, so a
   device downgraded to v1.5.1 makes and restores its backups as before;
 * the gate ``multi()``: more than one field that is set up is paired (an ending link does not count). While it is on,
   only period start and end (and the anchors) go out on any link (spec 2.1a); when it turns on, the v2 entries still
@@ -47,17 +47,18 @@ OPEN_STATES = frozenset({"queued", "held", "stored", "waiting"})   # "offene Ein
 
 class HoFields:
     def __init__(self, config, data_dir: str | Path | None, *, board, wallclock, clock_running: Callable[[], bool],
-                 offer_link_active: Callable[[], bool], relay_kw: dict | None = None, max_fields: int = 3,
+                 offer_link_active: Callable[[], bool] | None = None, relay_kw: dict | None = None, max_fields: int = 3,
                  anchor_hold: Callable[[], bool] | None = None):
-        """``clock_running`` and ``offer_link_active`` must not block (attribute reads): ``multi()`` asks the first one
-        under the scoreboard lock. ``relay_kw``: keyword arguments of every HoRelay (base, timings; tests). ``anchor_hold``:
+        """``clock_running`` must not block (an attribute read): ``multi()`` asks it under the scoreboard lock.
+        ``offer_link_active`` is no longer asked (#322: offers are per field); kept for callers of before. ``relay_kw``: keyword arguments of every HoRelay (base, timings; tests). ``anchor_hold``:
         while it says True no field samples the clock or sends an anchor (after a restart, server.py AnchorHold)."""
         if not 1 <= max_fields <= len(FIELDS):
             raise ValueError(f"max_fields must be 1..{len(FIELDS)}")
         self.config = config
         self.max = max_fields
         self.names: tuple[str, ...] = FIELDS[:max_fields]
-        self._clock_running, self._offer_link_active = clock_running, offer_link_active
+        self._clock_running = clock_running
+        self.on_count: list[Callable[[], None]] = []     # after a count change (the offers of a field that went)
         self._gate: tuple[bool, bool] = (False, False)   # (on, off wanted once the clock stops): one atomic read
         self._gate_mu = threading.Lock()
         self._pair_mu = threading.Lock()                 # one pair or count change at a time (a link on one field)
@@ -173,9 +174,9 @@ class HoFields:
 
     # ---- count, pairing ---------------------------------------------------------------------------------------------
     def set_count(self, n: object) -> dict:
-        """"Anzahl Felder". RelayError 422 ``bad_count``; 409 ``clock_running`` (only with the clock stopped) and
-        ``offer_link`` (field A's link came by an offer: more than one field waits until it is over). Fields that fall
-        away are unpaired; the end goes to the relay as soon as it is reachable."""
+        """"Anzahl Felder". RelayError 422 ``bad_count``; 409 ``clock_running`` (only with the clock stopped). Fields that
+        fall away are unpaired (the end goes to the relay as soon as it is reachable) and their offers withdrawn
+        (``on_count``)."""
         if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= self.max:
             raise RelayError("bad_count", f"Anzahl Felder: 1 bis {self.max}.", 422)
         with self._pair_mu:
@@ -184,20 +185,19 @@ class HoFields:
                 if self._clock_running():
                     raise RelayError("clock_running", "Die Anzahl Felder lässt sich nur bei gestoppter Uhr ändern.",
                                      409)
-                before = self.config.get(COUNT_KEY)
                 self.config.set(COUNT_KEY, {"count": n})
-                old, self._count = self._count, n       # written first, checked after: HoOffers stores first and checks
-                if n > 1 and self._offer_link_active():     # after, so one of the two always sees the other
-                    self._count = old
-                    if before is None:
-                        self.config.delete(COUNT_KEY)
-                    else:
-                        self.config.set(COUNT_KEY, before)
-                    raise RelayError("offer_link", "Feld A ist über ein Spielangebot gekoppelt oder ein Angebot ist "
-                                                   "offen. Erst trennen, dann mehrere Felder einstellen.", 409)
+                changed, self._count = True, n          # written first: an offer stored meanwhile sees its field go
                 log.info("ho fields: %d field(s)", n)
                 self._end_inactive()
+            else:
+                changed = False
         self._refresh()
+        if changed:
+            for cb in list(self.on_count):
+                try:
+                    cb()
+                except Exception as e:   # noqa: BLE001 - the count is set; an offer that stays ends with its field's poll
+                    log.warning("ho fields: count listener failed (%s)", type(e).__name__)
         return self.status()
 
     def pair(self, f: object, code: object) -> dict:

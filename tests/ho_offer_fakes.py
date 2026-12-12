@@ -10,6 +10,9 @@ worker/src/tk/offers.ts and tk-relay-protocol sections 9.4 to 9.9 (PR #1883). No
   ``relay.create_link`` when a FakeRelay is given, with a pi token its sockets accept); a repeat within 30 s answers
   ``{state: "accepted"}``, later 409 ``offer-gone``. Another device's or an unknown offer 404 ``not-found``.
 * ``DELETE /api/tk/v1/offers/<id>``: 204; an open offer becomes ``withdrawn``.
+* ``fields = True`` (hockey-online D156, protocol 9.11, #1939; off by default: today's host answers 400 ``schema`` to a body
+  with ``field``): ``field`` ("A", "B", "C") is taken, every answer names it (null for none), one open offer per device and
+  field (none counts as A) and one per device and game.
 * ``offers = False``: 404 ``offers-off`` before anything else. ``fail_next = (status, body, headers)``: the next request
   gets that answer. ``drop_next = True``: the next request is processed and its answer is lost.
 Host side for the tests: ``accept``, ``decline``, ``expire``, ``age_collect``. Everything received is kept in ``requests``.
@@ -43,6 +46,7 @@ class FakeOffers:
     def __init__(self, relay=None):
         self.relay = relay
         self.offers_on = True
+        self.fields = False                      # D156: field in the offer (today's host: False)
         self.fail_next: tuple[int, bytes, dict] | None = None
         self.drop_next = False
         self.devices: dict[str, dict] = {}       # sha256(token) -> {id, venues, revoked}
@@ -218,9 +222,12 @@ class FakeOffers:
             body = json.loads(raw)
         except ValueError:
             return 400, {"error": "schema"}
-        if (not isinstance(body, dict) or body.get("v") != 1 or set(body) - {"v", "gameUuid"}
-                or not isinstance(body.get("gameUuid"), str) or not UUID.match(body["gameUuid"].lower())):
+        keys = {"v", "gameUuid", "field"} if self.fields else {"v", "gameUuid"}
+        if (not isinstance(body, dict) or body.get("v") != 1 or set(body) - keys
+                or not isinstance(body.get("gameUuid"), str) or not UUID.match(body["gameUuid"].lower())
+                or ("field" in body and body["field"] not in ("A", "B", "C"))):
             return 400, {"error": "schema"}
+        field = body.get("field")
         uuid = body["gameUuid"].lower()
         game = self.games.get(uuid)
         now = time.time()
@@ -235,22 +242,25 @@ class FakeOffers:
         offer_id = secrets.token_urlsafe(16)[:22]
         with self._lock:
             for o in self.offers.values():
-                if o["device"] == dev["id"] and o["state"] == "open":
+                if o["device"] == dev["id"] and o["state"] == "open" and (
+                        not self.fields or (o.get("field") or "A") == (field or "A") or o["uuid"] == uuid):
                     o["state"] = "withdrawn"
             self.offers[offer_id] = {"id": offer_id, "device": dev["id"], "uuid": uuid, "state": "open",
-                                     "expires": now + TTL_S, "link_id": None, "collected_at": None}
+                                     "expires": now + TTL_S, "link_id": None, "collected_at": None, "field": field}
         exp = datetime.fromtimestamp(now + TTL_S, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        return 201, {"offerId": offer_id, "gameUuid": uuid, "state": "open", "expiresAt": exp}
+        out = {"offerId": offer_id, "gameUuid": uuid, "state": "open", "expiresAt": exp}
+        return 201, ({**out, "field": field} if self.fields else out)
 
     def _get(self, offer):
         now = time.time()
         if offer["state"] == "open" and offer["expires"] <= now:
             offer["state"] = "expired"
+        extra = {"field": offer.get("field")} if self.fields else {}
         if offer["state"] != "accepted":
-            return 200, {"state": offer["state"]}
+            return 200, {"state": offer["state"], **extra}
         if offer["collected_at"] is not None:
             if now - offer["collected_at"] < STUCK_S:
-                return 200, {"state": "accepted"}
+                return 200, {"state": "accepted", **extra}
             return 409, {"error": "offer-gone"}
         offer["collected_at"] = now
         pi_token = secrets.token_urlsafe(32)[:43]
@@ -258,6 +268,6 @@ class FakeOffers:
         if self.relay is not None:
             self.relay.rooms[offer["link_id"]].pi_hash = hashlib.sha256(pi_token.encode()).hexdigest()
         link_id = offer["link_id"]
-        return 200, {"state": "accepted", "link": {"linkId": link_id, "piToken": pi_token,
+        return 200, {"state": "accepted", **extra, "link": {"linkId": link_id, "piToken": pi_token,
                                                     "wsPath": f"/api/tk/v1/links/{link_id}/ws",
                                                     "serverNow": int(now * 1000)}}

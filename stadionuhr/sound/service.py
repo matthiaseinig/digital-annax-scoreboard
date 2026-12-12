@@ -65,20 +65,23 @@ from .board import (
     MAX_PLAYLISTS,
     MAX_SYNC_RECORD_BYTES,
     OWN_LISTS,
+    SHUFFLE_DEFAULT,
     TRAINING_ID,
     Rotation,
     check_offsets,
     default_board,
     empty_sync_record,
+    from_before_349,
     import_hockey,
     normalize_board,
     normalize_sync_record,
+    order_defaults,
     origin_of,
     parse_json,
     sound_usages,
 )
 from .errors import SoundError
-from .events import ELAPSED_JUMP_S, EventDetector
+from .events import ELAPSED_JUMP_S, EventDetector, outcome
 from .library import Library
 from .mixer import Mixer, Track, Voice
 from .player import TONE, MpvPlayer, Player, PlayerError
@@ -101,7 +104,7 @@ MAX_PENDING_SONGS = 2         # event songs waiting behind a running event song
 PREVIEW_LEVEL = 0.5           # "Vorhören über den Pi": the tile at half its level
 PREVIEW_STOP_MS = 300
 ONCE_PREFIX = "once-"          # the tile id of a library song the player plays outside every playlist (the Musik search, issue #257)
-BACKGROUND = ("stoppage", "intermission")
+BACKGROUND = ("stoppage", "intermission", "postgame", "pregame")   # postgame, pregame: issue #349
 CONTINUOUS = tuple(f"event:{n}" for n in BACKGROUND)   # background music: the next tile follows when one ends
 TIMEOUT_EVENTS = ("timeout_home", "timeout_guest")      # the announcement jingle; the only music that plays in a timeout
 TIMEOUT_ORIGINS = tuple(f"event:{n}" for n in TIMEOUT_EVENTS)
@@ -127,7 +130,8 @@ PERSIST_WARNING = "Die Einstellung gilt, konnte aber nicht gespeichert werden (S
 EVENT_LABELS = {"goal_home": "Tor Heim", "goal_guest": "Tor Gast", "penalty_home": "Strafe Heim",
                 "penalty_guest": "Strafe Gast", "timeout_home": "Auszeit Heim", "timeout_guest": "Auszeit Gast",
                 "period_start": "Drittelbeginn", "period_end": "Drittelende", "game_end": "Spielende",
-                "intermission": "Pause", "stoppage": "Spielunterbrechung"}
+                "intermission": "Pause", "stoppage": "Spielunterbrechung", "game_win": "Sieg", "postgame": "Postgame",
+                "pregame": "Pregame"}
 
 
 def _team(event: str) -> str | None:
@@ -138,7 +142,11 @@ def _team(event: str) -> str | None:
 
 
 def _cuts(new: str, running: str) -> bool:
-    """A new event song cuts a running one only when it is a goal and the running one belongs to the other team."""
+    """A new event song cuts a running one only when it is a goal and the running one belongs to the other team, or when
+    it is the win song and the running one the period end's (the last period ended decided: the win song comes first,
+    issue #349)."""
+    if new == "game_win" and running == "period_end":
+        return True
     return new.startswith("goal_") and _team(running) is not None and _team(running) != _team(new)
 
 
@@ -249,8 +257,10 @@ class SoundService:
             if raw is not None:
                 cleared: list[str] = []
                 board = normalize_board(raw, raw.get("updated_at", 0) if isinstance(raw, dict) else 0, cleared)
-                if cleared:         # an old board: the cleaned board is saved once, so the notice is recorded once
-                    self._cleared(cleared)
+                board, ordered = self._defaults_349(raw, board)
+                if cleared or ordered:   # an old board: the cleaned board is saved once, so the notice is recorded once
+                    if cleared:
+                        self._cleared(cleared)
                     try:
                         self._backup()
                         atomic_write_json(path, board)
@@ -263,6 +273,18 @@ class SoundService:
             log.warning("soundboard.json is not valid, kept as soundboard.json.bad")
             shutil.copy(path, path.with_name("soundboard.json.bad"))
         return default_board()
+
+    @staticmethod
+    def _defaults_349(raw: Any, board: dict) -> tuple[dict, bool]:
+        """A board saved before issue #349 (a file on this device, or one of its backups): the lists of the background
+        events shuffle and repeat (AC6: an existing installation had no way to choose their order apart from the
+        old default, so every one counts as not chosen). The next save writes the new events, so this runs once."""
+        if not from_before_349(raw):
+            return board, False
+        board, changed = order_defaults(board)
+        if changed:
+            log.info("sound: shuffle and repeat by default for the background lists %s (issue #349)", ", ".join(changed))
+        return board, bool(changed)
 
     def _save_rotation(self, state: dict) -> None:
         """The rotation is a convenience: a full or read-only disk must never stop a sound (one log line)."""
@@ -688,8 +710,30 @@ class SoundService:
             return
         elif ev == "intermission_start":
             self._play_event("intermission", auto=True)
+        elif ev == "game_end":
+            self._game_end(state)
         else:
             self._play_event(ev, auto=True)
+
+    def _game_end(self, state: dict) -> None:
+        """Issue #349, once per game (events.py): a home win plays the win song (``game_win``; a board without one plays
+        ``game_end`` as before), a loss or a tie the ``game_end`` song if one is bound (none by default). Then the
+        postgame list: background music, it waits behind that song and goes on while the game is final. The Torjubel
+        light of a win is the light service's (lights/rules.py). MUSIK STOPP, a timeout: nothing (``_play_event``)."""
+        song = None
+        if outcome(state) == "win":
+            song = self._auto_play("game_win")
+        if song is None:
+            self._auto_play("game_end")
+        self._auto_play("postgame")
+
+    def _auto_play(self, name: str) -> dict | None:
+        """``_play_event`` for one step of a sequence: a failure is logged and the next step still runs."""
+        try:
+            return self._play_event(name, auto=True)
+        except SoundError as e:
+            self._auto_error(name, e.code)
+            return None
 
     def _stoppage_begins(self, state: dict, avail: bool) -> None:
         """The clock stands inside the period (a whistle, or the end of a timeout): the stoppage music starts after
@@ -887,6 +931,10 @@ class SoundService:
             return False
         if name == "stoppage":
             return EventDetector.in_play(s)
+        if name == "postgame":          # the game is over (also once the board shows the time of day), no Eisdisco
+            return s.get("phase") == "final" and not (s.get("disco") or {}).get("active")
+        if name == "pregame":
+            return bool((s.get("pregame") or {}).get("active")) and not (s.get("disco") or {}).get("active")
         return s.get("phase") == "intermission" and bool(s.get("intermission", {}).get("active"))
 
     def _lock_since(self, seq: int | None) -> bool:
@@ -1124,11 +1172,17 @@ class SoundService:
                   "tile_ids": cur, "mode": ("shuffle" if shuffle else "cycle") if shuffle is not None else
                   (old["mode"] if old else "cycle"),
                   "repeat": repeat if repeat is not None else (old.get("repeat", True) if old else True),
-                  **self._order_of(old)}
+                  **self._order_of(old), **self._order_set(old, shuffle, repeat)}
             self._replace_playlist(board, old, pl, fresh)
             if repeat is False and self._src.get("id") == pid:
                 self._begin_pass(self._playlist(pid), current=True)
             return self._view(self._playlist(pid))
+
+    @staticmethod
+    def _order_set(old: dict | None, shuffle: bool | None, repeat: bool | None) -> dict:
+        """``order_set`` (issue #349): the operator chose shuffle or repeat for this list (now or before); a background
+        event's default never overrides that."""
+        return {"order_set": True} if shuffle is not None or repeat is not None or (old or {}).get("order_set") else {}
 
     @staticmethod
     def _order_of(pl: dict | None) -> dict:
@@ -1204,7 +1258,7 @@ class SoundService:
             pl = {"id": DISCO_ID, "name": old["name"] if old else DISCO_NAME, "tile_ids": order,
                   "mode": ("shuffle" if shuffle else "cycle") if shuffle is not None else (old["mode"] if old else "cycle"),
                   "repeat": repeat if repeat is not None else (old.get("repeat", True) if old else True),
-                  **self._order_of(old)}
+                  **self._order_of(old), **self._order_set(old, shuffle, repeat)}
             self._replace_playlist(board, old, pl, fresh)
         return self.get_disco()
 
@@ -1227,7 +1281,10 @@ class SoundService:
                 b["combo"] = combo
             if gap_ms is not None:
                 b["gap_ms"] = gap_ms
-            self._write_board(normalize_board({**board, "events": {**board["events"], name: b}}))
+            new = normalize_board({**board, "events": {**board["events"], name: b}})
+            if name in SHUFFLE_DEFAULT and playlist_id is not None and playlist_id != cur["playlist_id"]:
+                new = order_defaults(new, (name,))[0]   # issue #349: a list bound to background music shuffles and repeats
+            self._write_board(new)
             return self.board["events"][name]
 
     # ---- backups of the board (every write keeps the previous file) --------------------------------------------------
@@ -1279,7 +1336,7 @@ class SoundService:
             raise SoundError("not_found", "Unbekannte Sicherung.", 404) from e
         cleared: list[str] = []
         with self._data:
-            self._write_board(normalize_board(raw, cleared=cleared))
+            self._write_board(self._defaults_349(raw, normalize_board(raw, cleared=cleared))[0])
             board = self.board
         if cleared:
             self._cleared(cleared)

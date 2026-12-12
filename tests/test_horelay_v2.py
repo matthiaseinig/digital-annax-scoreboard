@@ -351,7 +351,7 @@ def play(b):
 def test_a_v2_link_sends_everything_in_order_and_the_relay_accepts_every_body(fake, tmp_path):
     b, _j, r, link_id = linked(fake, tmp_path, True)
     try:
-        assert fake.handshakes[-1]["headers"]["Sec-WebSocket-Protocol"] == "tk.v2, tk.v1"
+        assert fake.handshakes[-1]["headers"]["Sec-WebSocket-Protocol"] == "tk.v3, tk.v2, tk.v1"
         play(b)
         wait_for(lambda: len(fake.stored()) == 5, what="five stored")
         assert [e["type"] for e in fake.stored()] == ["penalty.start", "goal.mark", "timeout", "penalty.start",

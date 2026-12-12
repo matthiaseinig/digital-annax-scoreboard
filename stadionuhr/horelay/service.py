@@ -51,6 +51,7 @@ from urllib.parse import urlsplit
 
 from . import protocol as p
 from .clockfeed import AnchorEvent, ClockTracker, NewGame, PeriodEvent, read_clock
+from .gameinfo import clock_info_of
 from .outbox import Outbox
 from .session import AnchorState, Session, SessionEnd
 from .timesync import OffsetEstimator
@@ -259,6 +260,9 @@ class HoRelay:
         self._wrong_links = 0                 # welcomes in a row that named another link
         self.on_pair: list[Callable[[], None]] = []   # called after a code pairing went through (the offers, #196)
         self.on_change: list[Callable[[], None]] = []  # called after the link record was written or dropped (fields.py)
+        # tk.v3 (#335, gameinfo.py): the host's game-info and roster frames, on the relay thread (never blocking)
+        self.game_info_listeners: list[Callable[[dict], None]] = []
+        self._clock_info_seen: dict | None = None
         self._st: dict[str, Any] = self._blank_status()
 
     @staticmethod
@@ -387,7 +391,13 @@ class HoRelay:
 
     def _sample_once(self) -> None:
         rec = self.link()
-        if self.board is None or rec is None or rec.get("ending") or self._anchor_hold():
+        if self.board is None or rec is None or rec.get("ending"):
+            return
+        ci = clock_info_of(self.board)
+        if ci != self._clock_info_seen:      # the counting direction or period length changed: clock-info (v3)
+            self._clock_info_seen = ci
+            self._poke()
+        if self._anchor_hold():
             return
         s = read_clock(self.board)
         if self._tracker is None or self._gen != rec.get("gen"):
@@ -626,7 +636,8 @@ class HoRelay:
                           last_stop=lambda: self.outbox.get("last_stop"), status=self._on_status,
                           ending=lambda: bool((self.link() or {}).get("ending")), ping_first_s=self.ping_first_s,
                           ping_every_s=self.ping_every_s, ack_timeout_s=self.ack_timeout_s, mono=self.mono,
-                          link_id=rec["link_id"], multi=self._multi, host_mode=self._on_host_mode)
+                          link_id=rec["link_id"], multi=self._multi, host_mode=self._on_host_mode,
+                          game_info=self._on_game_info, clock_info=lambda: clock_info_of(self.board))
         self._session = session
         self.estimator.reset()
         watcher = asyncio.create_task(self._watch_link(session, rec))
@@ -648,6 +659,18 @@ class HoRelay:
                 return
             if cur.get("ending"):
                 session.wake()
+
+    def speaks_info(self) -> bool:
+        """Paired and the relay's last welcome spoke tk.v3 (the host can send game info, gameinfo.py)."""
+        v = self.outbox.get("relay_v")
+        return self.paired and isinstance(v, int) and v >= p.INFO_VERSION
+
+    def _on_game_info(self, m: dict) -> None:
+        for fn in list(self.game_info_listeners):
+            try:
+                fn(m)
+            except Exception as e:   # noqa: BLE001 - a listener never breaks the link
+                log.warning("ho relay: game info listener failed (%s)", type(e).__name__)
 
     def _on_status(self, **kw: Any) -> None:
         upd: dict[str, Any] = {}

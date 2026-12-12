@@ -206,7 +206,10 @@ async function run(browser, base, size, first) {
   // events
   await page.click('.sd-tabs [data-tab="events"]');
   await page.waitForSelector('.ev-row');
-  check((await page.locator('.ev-row').count()) === 11, tag + '11 event rows');
+  // one row per event the server knows, in its order (issue #350: the list is the server's, so #349's Sieg, Postgame, Pregame are there too)
+  const serverEvents = await page.evaluate(async () => Object.keys((await (await fetch('/api/sound/board')).json()).events));
+  const rowEvents = await page.$$eval('.ev-row', els => els.map(e => e.dataset.event));
+  check(serverEvents.length >= 14 && JSON.stringify(rowEvents) === JSON.stringify(serverEvents), tag + `one event row per server event, in its order (${rowEvents.length})`);
   const intro = await page.locator('.ev-intro').innerText();
   check(/Pause/.test(intro) && /Drittelende/.test(intro) && /Spielende/.test(intro) && /nichts/.test(intro), tag + 'the intro explains Pause, Drittelende and Spielende');
   const say = ev => page.locator(`.ev-row[data-event="${ev}"] .ev-say`).innerText();

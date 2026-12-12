@@ -27,10 +27,24 @@ Decision (design 3, question 4):
   propose   exactly one candidate, not eligible for auto
   choose    everything else: the operator picks
 Every candidate is always returned, best first.
+
+Venue rule (``venue_pick``, owner 2026-12-12, StadionUhr#322): where the board's teams name no game, a device at its venue
+still offers itself for the venue's game, among the candidates at one of the device's venue strings (folded equality,
+``fold_venue`` as hockey-online's ``foldVenue``) that are not closed:
+  fresh board (pregame, or no period played), in this order (main loop decisions after the verifier of PR #346):
+         1. a live game that started within ``RECENT_LIVE_MS`` (30 minutes): the scorekeeper often starts the game on
+            hockey-online before the clock leaves the pregame; it beats a later scheduled game (two such: no pick);
+         2. the game scheduled next: the one scheduled (not live) candidate in the window nearest the reference time,
+            when no other is within ``SLOT_MS`` of it. A live game that started longer ago loses to it: at a changeover
+            the previous game may still be live on HockeyData while the board prepares the next one;
+         3. with no scheduled game in the window: the one live game that started within ``LIVE_BACK_MS`` (4 hours).
+  running board (a period played): only a live game that the board's teams match (any side, any level), and only one.
+Anything else is no clear game: the operator picks.
 """
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
@@ -38,6 +52,9 @@ from .. import teams
 from ..eisplan.aliases import norm
 
 WINDOW_MS = 90 * 60 * 1000
+SLOT_MS = 15 * 60 * 1000            # venue rule: the next game must be clearly nearer than any other
+RECENT_LIVE_MS = 30 * 60 * 1000     # venue rule: a live game this young beats the next scheduled one on a fresh board
+_JS_SPACE = frozenset("\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff") | frozenset(map(chr, range(0x2000, 0x200b)))
 LIVE_BACK_MS = 4 * 60 * 60 * 1000
 
 AUTO, PROPOSE, CHOOSE, NONE, UNSYNCED = "auto", "propose", "choose", "none", "unsynced"
@@ -164,3 +181,37 @@ def match_game(rows: Iterable[Mapping], home: LocalTeam, guest: LocalTeam, refer
     if len(matching) == 1 and matching[0].strong and matching[0].in_window:
         return MatchResult(AUTO, out)
     return MatchResult(PROPOSE if len(found) == 1 else CHOOSE, out)
+
+
+def fold_venue(text: object) -> str:
+    """hockey-online's ``foldVenue`` (worker/src/tk/offerVerify.ts): NFKD, marks dropped, lower case, ß as ss, runs of
+    white space (JavaScript's ``\\s``, U+FEFF included) and punctuation as one space, trimmed."""
+    t = unicodedata.normalize("NFKD", text if isinstance(text, str) else "")
+    t = "".join(c for c in t if not unicodedata.category(c).startswith("M")).lower().replace("ß", "ss")
+    t = "".join(" " if c in _JS_SPACE or unicodedata.category(c).startswith("P") else c for c in t)
+    return " ".join(w for w in t.split(" ") if w)
+
+
+def venue_pick(candidates: Iterable[Candidate], venues: Iterable[str], closed: Iterable[str] = (), *,
+               fresh: bool = True) -> Candidate | None:
+    """The venue's game (see the module text), or None. ``closed``: uuids (lower case) that are neither picked nor block
+    another game; ``fresh``: the board is in the pregame or no period was played."""
+    want = {fold_venue(v) for v in venues} - {""}
+    shut = {str(u).lower() for u in closed}
+    here = [c for c in candidates if fold_venue(c.game.get("venue")) in want
+            and str(c.game.get("uuid") or "").lower() not in shut]
+    if not fresh:
+        live = [c for c in here if c.game.get("state") == "live" and c.reasons]
+        return live[0] if len(live) == 1 else None
+    live = [c for c in here if c.game.get("state") == "live" and c.delta_ms is not None]
+    recent = [c for c in live if c.delta_ms >= -RECENT_LIVE_MS]
+    if recent:
+        return recent[0] if len(recent) == 1 else None
+    nxt = sorted((c for c in here if c.game.get("state") != "live" and c.in_window and c.delta_ms is not None),
+                 key=lambda c: abs(c.delta_ms))
+    if nxt:
+        if len(nxt) > 1 and abs(nxt[1].delta_ms) - abs(nxt[0].delta_ms) <= SLOT_MS:
+            return None
+        return nxt[0]
+    older = [c for c in live if c.delta_ms >= -LIVE_BACK_MS]
+    return older[0] if len(older) == 1 else None

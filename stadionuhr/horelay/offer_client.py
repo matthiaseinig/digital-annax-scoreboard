@@ -1,8 +1,11 @@
 """The device routes of hockey-online's offers (tk-relay-protocol section 9.4, 9.6, 9.9; worker/src/tk/offers.ts; issue #196).
 
-* ``POST /api/tk/v1/offers`` ``{v:1, gameUuid}``: 201 ``{offerId, gameUuid, state:"open", expiresAt}``; 409 ``not-at-venue``,
-  ``not-in-window``, ``not-verifiable``; 429 ``rate-limited`` and ``device-quota``; 401 ``unauthorized`` (the device is
-  revoked or unknown); 404 ``offers-off`` (the ``TK_OFFERS`` switch is off).
+* ``POST /api/tk/v1/offers`` ``{v:1, gameUuid, field?}``: 201 ``{offerId, gameUuid, field?, state:"open", expiresAt}``; 409
+  ``not-at-venue``, ``not-in-window``, ``not-verifiable``; 429 ``rate-limited`` and ``device-quota``; 401 ``unauthorized``
+  (the device is revoked or unknown); 404 ``offers-off`` (the ``TK_OFFERS`` switch is off). ``field`` (D156, protocol
+  9.11.1, #322) goes only with more than one field set up; a host without D156 answers 400 ``schema`` to it, raised here as
+  ``field_unsupported`` (the fields then use the code path for a while, offer.py). An answer's ``field``, when there is
+  one, must be the one sent.
 * ``GET /api/tk/v1/offers/<offerId>``: 200 ``{state, link?}`` with ``state`` one of open, accepted, declined, taken, expired,
   withdrawn; ``link`` is ``{linkId, piToken, wsPath, serverNow}`` and comes once (the first collect, 9.6). 404 ``not-found``
   (not this device's offer) and 409 ``offer-gone`` (collected before, or the link is gone) both end the offer here.
@@ -28,6 +31,7 @@ OFFERS_PATH = "/api/tk/v1/offers"
 OFFER_ID_RE = re.compile(r"[A-Za-z0-9_-]{22}")
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 STATES = frozenset({"open", "accepted", "declined", "taken", "expired", "withdrawn"})
+FIELDS = ("A", "B", "C")
 _REFUSALS = {"not-at-venue": "not_at_venue", "not-in-window": "not_in_window", "not-verifiable": "not_verifiable"}
 
 
@@ -71,20 +75,28 @@ class OfferClient:
         log.warning("ho offer refused: HTTP %s %s", r.status, err or "")
         return OfferError("unavailable", r.status)
 
-    def post(self, game_uuid: str) -> dict:
-        """One open offer for a game: ``{offerId, expiresAt}``. At most one is open (the server withdraws the old one)."""
+    def post(self, game_uuid: str, field: str | None = None) -> dict:
+        """One open offer for a game: ``{offerId, expiresAt}``. Without ``field`` at most one is open (the server withdraws
+        the old one); with ``field`` one per field and one per game (D156)."""
         if not UUID_RE.fullmatch(game_uuid):
             raise OfferError("bad_uuid")
-        r = self._call("POST", OFFERS_PATH, json.dumps({"v": 1, "gameUuid": game_uuid}).encode())
+        if field is not None and field not in FIELDS:
+            raise OfferError("bad_field")
+        body = {"v": 1, "gameUuid": game_uuid, **({"field": field} if field is not None else {})}
+        r = self._call("POST", OFFERS_PATH, json.dumps(body).encode())
         err = _error_of(r)
         if r.status == 409 and err in _REFUSALS:
             raise OfferError(_REFUSALS[err], 409)
+        if r.status == 400 and err == "schema" and field is not None:
+            log.info("ho offer: hockey-online takes no field yet")
+            raise OfferError("field_unsupported", 400)
         if r.status != 201:
             raise self._common(r, err)
         data = _json(r.body)
         ok = (isinstance(data, dict) and isinstance(data.get("offerId"), str) and OFFER_ID_RE.fullmatch(data["offerId"])
               and data.get("state") == "open" and isinstance(data.get("expiresAt"), str)
-              and isinstance(data.get("gameUuid"), str) and data["gameUuid"].lower() == game_uuid.lower())
+              and isinstance(data.get("gameUuid"), str) and data["gameUuid"].lower() == game_uuid.lower()
+              and data.get("field") in (field, None))
         if not ok:
             log.warning("ho offer: unexpected answer")
             raise OfferError("bad_answer", 201)

@@ -182,7 +182,7 @@ export function managePlaylists(lists, changed) {
  * ``route``: the route of the page that shows this player (sound, eismeister, disco, free, figure, training); the top bar's Play/Pause
  * follows its selection while that route is shown, and the page calls ``destroy()`` when it is left. ``extra``: elements that join the
  * transport keys (the Musik tab's volume key). */
-export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra = [], search: withSearch = false} = {}) {
+export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra = [], search: withSearch = false, headExtra = []} = {}) {
   const firstId = () => (typeof first === 'function' ? first(state) : first);     // a page that changes mode (Eismeister) passes a function
   let lists = [];
   let usb = {volumes: [], files: [], shuffle: false, repeat: true};
@@ -277,7 +277,8 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
   const syncHint = h('p.muted.pl-sync-hint', {hidden: true}, t('player.syncHint'));
   const rows = h('ol.pl-list');
   const empty = h('p.muted.pl-empty', t('player.empty'));
-  const plBox = h('div.pl-box', h('div.pl-head', count, addBtn, editBtn, discardBtn, saveBtn), syncHint, h('div.pl-scroll', rows, empty));
+  // ``headExtra``: the page's own keys in the list's header, after the list's keys, hidden in the edit mode (the Musik tab: Playlisten für Ereignisse, issue #350)
+  const plBox = h('div.pl-box', h('div.pl-head', count, addBtn, editBtn, discardBtn, saveBtn, ...headExtra), syncHint, h('div.pl-scroll', rows, empty));
   let revealed = null;    // the tile the list was last scrolled to: the song that plays is kept in view once per song, so a manual scroll stays
   const usbQuery = h('input.pl-search', {type: 'search', placeholder: t('player.search'), 'aria-label': t('player.search'), 'data-autosave': true, oninput: () => drawUsb()});
   const usbRows = h('ol.pl-list');
@@ -403,6 +404,7 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
     addBtn.disabled = !p;
     addBtn.hidden = editing;
     editBtn.hidden = editing;
+    for (const el of headExtra) el.hidden = editing;
     editBtn.disabled = !p || !p.tracks.length;
     discardBtn.hidden = saveBtn.hidden = !editing;
     syncHint.hidden = !(editing && Number.isInteger(p?.rank));     // a list of the settings file: the next sync puts its order back

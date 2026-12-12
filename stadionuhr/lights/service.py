@@ -353,7 +353,7 @@ class LightService:
         if ev == "clock_start":
             self._cancel_sequence()
             return
-        if ev not in ("goal_home", "goal_guest") or rules.auto_block(settings, state):
+        if ev not in ("goal_home", "goal_guest", "game_end") or rules.auto_block(settings, state):
             return
         now = self.clock()
         if self.connection != "online" or epoch != self._epoch:

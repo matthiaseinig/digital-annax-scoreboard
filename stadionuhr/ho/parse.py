@@ -20,6 +20,7 @@ from ..state import valid_color
 from .client import HoError
 
 PUBLIC_ID = re.compile(r"^[A-Za-z0-9_-]{22}$")
+GAME_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")      # hockey-online's own game id (the snapshot's gameId)
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 _UUID_IN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 # PNG only (owner rule for crests on the clock): the HockeyData logo proxy and the uploaded team logos as PNG
@@ -87,15 +88,16 @@ def color(v: object) -> str | None:
 
 
 def logo_path(v: object) -> str | None:
+    """A logo path the clock fetches, matched in full (``$`` alone would also take a trailing newline)."""
     if isinstance(v, str) and len(v) <= 200:
         for p in LOGO_PATHS:
-            if p.match(v):
+            if p.fullmatch(v):
                 return v
     return None
 
 
 def logo_team_id(path: str | None) -> str | None:
-    m = LOGO_PATHS[0].match(path or "")
+    m = LOGO_PATHS[0].fullmatch(path or "")
     return m.group(1) if m else None
 
 
@@ -189,6 +191,8 @@ def read_live(body: object) -> dict:
             "periods": integer(snap.get("periods"), 1, 9), "period_s": integer(snap.get("periodSeconds"), 60, 3600),
             "intermission_s": integer(inter.get("lengthSeconds"), 0, 3600),
             "game_guid": guid.lower() if isinstance(guid, str) and UUID.match(guid) else None,
+            # hockey-online's own id of the game: the relay's game info may name the game by it (#335)
+            "game_id": gid if isinstance(gid := snap.get("gameId"), str) and GAME_ID.fullmatch(gid) else None,
             "jersey_only": snap.get("jerseyOnly") is True, "venue": text(snap.get("venue"), 100),
             "starts_at": text(snap.get("startsAt"), 40),
             "events": events(snap.get("goals"), snap.get("penalties"), snap.get("goalieChanges"))}

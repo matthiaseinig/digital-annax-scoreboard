@@ -13,7 +13,9 @@ export const byName = items => [...items].sort((a, b) => COLLATOR.compare(a.name
 /** The picker groups in their order (issue #179): the game lists, the Eisdisco lists, the other modes' lists, the owner's own. */
 export const GROUPS = ['spiel', 'eisdisco', 'weitere', 'eigene'];
 /** The game events in game order: the lists bound to them sort in this order where they carry no rank (issue #179). */
-export const EVENT_ORDER = ['goal_home', 'goal_guest', 'penalty_home', 'penalty_guest', 'timeout_home', 'timeout_guest', 'period_start', 'period_end', 'stoppage', 'intermission', 'game_end'];
+// pregame, game_win and postgame (issue #349) in the order of a game: before the first faceoff, at the end, after it
+export const EVENT_ORDER = ['pregame', 'goal_home', 'goal_guest', 'penalty_home', 'penalty_guest', 'timeout_home', 'timeout_guest', 'period_start', 'period_end', 'stoppage',
+  'intermission', 'game_end', 'game_win', 'postgame'];
 /** The place of a list bound to game events in the game order (the first of its events), or null when it is bound to none. */
 const eventRank = p => {
   const at = (p?.bound || []).map(e => EVENT_ORDER.indexOf(e)).filter(i => i >= 0);

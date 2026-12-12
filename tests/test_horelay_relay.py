@@ -75,7 +75,7 @@ def test_pair_stores_token_secretly_and_sends_no_origin(fake, rig, tmp_path, cap
     assert red["headers"]["Content-Type"] == "application/json"
     hs = fake.handshakes[-1]["headers"]
     assert hs["Authorization"] == "Bearer " + rec["token"] and "Origin" not in hs
-    assert hs["Sec-WebSocket-Protocol"] == "tk.v2, tk.v1"
+    assert hs["Sec-WebSocket-Protocol"] == "tk.v3, tk.v2, tk.v1"
     assert rec["token"] not in str(r.status())
     assert rec["token"] not in caplog.text                     # never logged, not even by websockets at DEBUG
 
