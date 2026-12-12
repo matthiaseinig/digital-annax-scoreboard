@@ -158,7 +158,8 @@ def test_a_new_penalty_plays_even_when_the_worker_reads_the_snapshots_seconds_la
     lib = Library(tmp_path / "sounds", disk_free=lambda p: 10**10, probe=lambda p, e: 10_000)
     ids = {n: lib.add_stream(f"{n}.wav", io.BytesIO(wav_bytes()))["id"] for n in "ab"}
     svc = SoundService(tmp_path, Config(tmp_path), player=player, run=lambda a, t: None, clock=clock, library=lib)
-    svc.put_board(board([tile("song", ids["a"]), tile("pen", ids["b"], kind="effect", music_bed="none")],
+    # "song" is an effect: music started by hand is refused while the game clock runs (issue #324); any voice makes the worker poll
+    svc.put_board(board([tile("song", ids["a"], kind="effect", music_bed="none"), tile("pen", ids["b"], kind="effect", music_bed="none")],
                         [("pp", ["pen"], "cycle")], {"penalty_home": {"playlist_id": "pp", "auto": True}}))
     b = Scoreboard(preset="DEB_SENIOR")
     try:

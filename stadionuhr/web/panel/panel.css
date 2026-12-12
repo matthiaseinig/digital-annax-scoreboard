@@ -364,11 +364,11 @@ label.check input { width: 26px; height: 26px; }
 .g-center-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
 .g-center-actions .btn { min-height: var(--ctl); padding: 4px 8px; flex-direction: column; gap: 2px; line-height: 1.05; }
 @media (min-aspect-ratio: 3/2) { .g-center-actions .btn { flex-direction: row; gap: 8px; } }
-.release-banner { position: absolute; z-index: 5; top: calc(var(--pad) + 4px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 2 * var(--pad));
-  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: var(--radius-button);
-  background: var(--boards-yellow); color: var(--on-boards-yellow); box-shadow: var(--shadow-3); font-weight: 700; }
-.release-icon { font-size: 1.4rem; }
-.release-banner .btn-quiet { color: inherit; }
+/* #323: the undo toast after a game event (release, goalie change): small, over the page tabs at the top left (the one strip with no game key or clock; the status keys and the horn stay free); it hides itself */
+.undo-toast { position: fixed; z-index: 50; top: 4px; left: var(--pad); display: flex; align-items: center; gap: 8px;
+  max-width: min(360px, calc(100% - 2 * var(--pad))); padding: 3px 3px 3px 12px; border-radius: var(--radius-button);
+  background: var(--boards-yellow); color: var(--on-boards-yellow); box-shadow: var(--shadow-3); font-weight: 700; font-size: 0.9rem; line-height: 1.15; max-height: 56px; }
+.undo-toast .undo-btn { min-height: 44px; flex: none; }
 
 /* after regulation: overtime, shootout, end game (replaces clock buttons and start/stop) */
 .page-game[data-mode="final"] .g-center-actions, .page-game[data-mode="final"] .startstop { display: none; }
@@ -2260,9 +2260,6 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .gk-list { display: grid; gap: 6px; }
 .gk-goalie { justify-content: space-between; }
 .gk-numrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--tap-gap); }
-.gk-undo { position: fixed; top: calc(var(--tabbar) + 6px); right: var(--pad); left: auto; bottom: auto; transform: none; z-index: 50;
-  max-height: 56px; padding: 4px 4px 4px 12px; font-size: 0.95rem; }     /* #252: a small toast at the top right, never over the clock (.release-banner sets top, so a bottom here stretched it to the full height) */
-.gk-undo .btn { min-height: 44px; }
 /* Testspiel band with the Uebung steps (testgame.js): in the flow at the top of the Spiel tab, the page below
    takes the rest of the height (.view.has-band), so the band never lies on a tab or a control */
 .view.has-band { display: flex; flex-direction: column; }

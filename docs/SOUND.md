@@ -44,7 +44,7 @@ All writes are atomic (temp file, fsync, rename).
 | `loop` | repeats the excerpt until stopped |
 | `kind` | `song` (music layer) or `effect` (effect layer) |
 | `music_bed` | What an effect does to the music: `pause` (music pauses, then continues), `duck` (quieter, level = `duck_level`), `none` |
-| `stop_at_faceoff` | fades out when the game clock starts |
+| `stop_at_faceoff` | fades out when the clock starts outside a period of the game (Eisdisco, Freier Lauf, Training); in a period every music stops anyway (issue #324) |
 
 ## Limits of the board
 
@@ -100,7 +100,7 @@ snapshot after start plays nothing.
 | A penalty is **newly** added (running, waiting, 2+2 as one, 10 min) | `penalty_home` / `penalty_guest`; not when a penalty only comes back (revoking the release by a goal, `undo_release`) or moves up from the queue |
 | Timeout begins | `timeout_home` / `timeout_guest` |
 | Timeout is running (snapshot `timeout.active`, from start to end or cancel via `/api/timeout/cancel`) | **Timeout hold**, see below: music off, nothing starts by itself; the timeout jingle (`timeout_home` / `timeout_guest`) plays |
-| Clock starts | all tiles with `stop_at_faceoff` and the intermission/stoppage music fade out (`fade_out_ms`, otherwise 1.5 s); then `period_start`, if the clock has run from 0:00 (first start of a period) or if Start was pressed during the intermission (next period and running clock in one step) |
+| Clock starts | in a period of the game (phase game, no Eisdisco, Freier Lauf or Training): **every music** fades out, however it was started (auto event, Musik page, playlist row, search, tile), and nothing waiting (queued event songs, a lead-in combo's song, background music) follows; effects play on. While the game clock runs, music started by hand (tile, Play, Next, Prev, search, a manual event song) is refused with 409 `clock_running` (issue #324: the game clock has priority). Otherwise (Eisdisco and its modes): all tiles with `stop_at_faceoff` and the intermission/stoppage music fade out (`fade_out_ms`, otherwise 1.5 s); then `period_start`, if the clock has run from 0:00 (first start of a period) or if Start was pressed during the intermission (next period and running clock in one step) |
 | Clock stops during play (time > 0, period not over, no timeout) | `stoppage`: music of the playlist; when a track ends, the next one follows as long as the stoppage lasts |
 | Period ends | `period_end` |
 | Intermission begins (time runs) | `intermission`: music, one track after the other |

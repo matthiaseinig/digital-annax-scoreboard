@@ -1,23 +1,16 @@
 // Torhüterwechsel: one button per team, on the Spiel page beside the timeout and in the Verlauf; blue "Tor leer" while the net is empty.
 // The game second is taken at the tap. The sheet needs no number (#301): "Wechsel" and "Leeres Tor", or, while the net is empty,
 // "Zurück ins Tor"; ±1 s. The scorekeeper fills in who it was later in hockey-online. Recorded locally in the journal
-// (POST /api/goalie, no number); an undo toast stays 4 s. Works without hockey-online.
-import {api, h, openDialog, setState, state, t, teamName, toast} from './core.js';
+// (POST /api/goalie, no number); the undo toast hides itself after 6 s. Works without hockey-online.
+import {api, h, openDialog, setState, state, t, teamName, toast, undoToast} from './core.js';
 import {icon} from './icons.js';
 import {watchKey} from './keyfit.js';
 import {markGameKey} from './multifield.js';
 
-const UNDO_MS = 4000;
-
 function undoBanner(entryId) {
-  const el = h('div.release-banner.gk-undo', {role: 'status'},
-    h('span.release-text', t('gk.saved')),
-    h('button.btn.btn-blue', {onclick: async () => {
-      try { await api(`/api/history/${encodeURIComponent(entryId)}/delete`, {}, {quiet: true}); toast(t('gk.undone')); } catch { toast(t('gk.failed'), 'bad'); }
-      el.remove();
-    }}, t('release.undo')));
-  document.body.append(el);
-  setTimeout(() => el.remove(), UNDO_MS);
+  undoToast(t('gk.saved'), async () => {
+    try { await api(`/api/history/${encodeURIComponent(entryId)}/delete`, {}, {quiet: true}); toast(t('gk.undone')); } catch { toast(t('gk.failed'), 'bad'); }
+  });
 }
 
 export function goalieSheet(side) {

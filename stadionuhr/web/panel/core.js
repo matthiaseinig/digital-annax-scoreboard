@@ -294,6 +294,26 @@ export function toast(msg, kind = '') {
   toastTimer = setTimeout(() => { el.hidden = true; }, 3500);
 }
 
+/** One small undo toast for every notice after a game event (#323): text and a "Rückgängig" key, gone by itself after
+ *  UNDO_TOAST_MS. A new one replaces the old; the key stays tappable until it hides. Returns {close}. */
+export const UNDO_TOAST_MS = 6000;
+let undoEl = null, undoTimer = null;
+export function undoToast(text, onUndo, ms = UNDO_TOAST_MS) {
+  closeUndoToast();
+  const el = h('div.undo-toast', {role: 'status'},
+    h('span.undo-text', text),
+    h('button.btn.btn-blue.undo-btn', {onclick: () => { closeUndoToast(); onUndo(); }}, t('release.undo')));
+  undoEl = el;
+  document.body.append(el);
+  undoTimer = setTimeout(closeUndoToast, ms);
+  return {close: closeUndoToast};
+}
+export function closeUndoToast() {
+  clearTimeout(undoTimer);
+  if (undoEl) undoEl.remove();
+  undoEl = null;
+}
+
 // ---- dialogs --------------------------------------------------------------------------------------
 const openDialogs = [];
 export const dialogOpen = () => openDialogs.length > 0;

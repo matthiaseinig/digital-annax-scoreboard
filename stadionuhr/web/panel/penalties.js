@@ -382,7 +382,7 @@ export default {
     const banner = releaseBanner();
     const auto = switchRow(t('pen.autoRelease'), state ? state.auto_release : true, on => post('/api/penalty/auto-release', {on}), t('pen.autoReleaseHint'));
     // the bar with the back button is at the top (no frame around it, issue #112)
-    view.append(h('div.page.page-pen', h('div.p-foot', h('button.btn.btn-quiet.p-back', {onclick: () => ui.navigate('#game')}, icon('back'), h('span', t('common.back'))), auto.el), banner.el, home.el, guest.el));
+    view.append(h('div.page.page-pen', h('div.p-foot', h('button.btn.btn-quiet.p-back', {onclick: () => ui.navigate('#game')}, icon('back'), h('span', t('common.back'))), auto.el), home.el, guest.el));
     return {
       update(s) {
         home.update(s); guest.update(s); banner.update(s);

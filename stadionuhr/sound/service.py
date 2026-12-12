@@ -1,7 +1,8 @@
 """SoundService: library, board, mixer, rules and Bluetooth. Used by api_sound.py and attached to the engine.
 
-Rules (docs/SOUND.md): an auto event plays the next tile of its bound playlist; the clock starting fades out tiles with
-``stop_at_faceoff`` and the stoppage and intermission music; the clock stopping starts the stoppage music (if bound and on);
+Rules (docs/SOUND.md): an auto event plays the next tile of its bound playlist; the game clock starting in a period fades
+out every music, and music started by hand is refused while it runs (issue #324; elsewhere the clock starting fades out
+tiles with ``stop_at_faceoff`` and the stoppage and intermission music); the clock stopping starts the stoppage music (if bound and on);
 MUSIK STOPP stops everything within 0.5 s and locks all music and effects until it is unlocked (also across restarts).
 An event song is never cut by background music or by a later event song (they wait for it), except by a goal of the
 other team. An event may have a lead-in effect (``lead_id``): it plays first and the song follows, after it ended
@@ -107,6 +108,8 @@ TIMEOUT_BEGIN = "timeout_begin"    # internal pseudo events (never board events)
 TIMEOUT_END = "timeout_end"
 EXT_QUIET_END = "ext_quiet_end"    # wakes the worker to publish the external (Bluetooth) level when the quiet ended without another event
 TIMEOUT_REFUSAL = ("timeout", "Auszeit: Die Musik bleibt aus.", 423)
+CLOCK_REFUSAL = ("clock_running", "Die Spieluhr läuft: Die Musik bleibt aus.", 409)
+MANUAL_ORIGINS = ("manual", "player")   # music the operator starts (tile tap, Musik page, search, next and prev)
 SINK_RE_LINE = ("pactl", "list", "short", "sinks")
 MAX_BACKUPS = 20              # board versions kept in <data>/backups (rotated by sequence, lowest dropped)
 BACKUP_RE = re.compile(r"soundboard-(\d{8})-\d{8}T\d{12}Z\.json")   # sequence, then the UTC time of one clock read
@@ -651,6 +654,15 @@ class SoundService:
             self.mixer.stop_where(lambda v: v.origin in TIMEOUT_ORIGINS, TIMEOUT_FADE_MS)
         elif ev == EXT_QUIET_END:
             pass                            # only wakes the worker to publish the external level
+        elif ev == "clock_start" and self._game_clock_runs(state):
+            # issue #324: the game clock has priority. Every music stops, however it was started (auto, Musik page,
+            # playlist, tile, search), and nothing waiting behind it follows; effects (horn, lead-in) are no music
+            self._stoppage_due = None
+            self._pending_bg = None
+            self._pending.clear()
+            self._combo = None
+            self.mixer.stop_where(lambda v: v.origin == "preview", PREVIEW_STOP_MS)
+            self.mixer.fade_where(lambda v: v.layer == "music", FACEOFF_FADE_MS)
         elif ev == "clock_start":
             self._stoppage_due = None
             self._pending_bg = None
@@ -809,6 +821,8 @@ class SoundService:
         tile, track = self._next(name, auto)
         if track is None:
             return None
+        if not auto and track.kind == "song" and self._game_clock_runs(self._state):
+            raise SoundError(*CLOCK_REFUSAL)          # issue #324: a manual event song waits for the clock to stop
         lead = self._lead(name) if lead_in and track.kind == "song" else None
         if auto and track.kind == "song":
             cur = self._running_event()
@@ -854,11 +868,22 @@ class SoundService:
     def _lock_since(self, seq: int | None) -> bool:
         return self.locked or (seq is not None and seq != self._lock_seq)
 
+    @staticmethod
+    def _game_clock_runs(state: dict | None) -> bool:
+        """The game clock runs in a period (issue #324): phase game, clock running, no Eisdisco or Freier Lauf. The
+        intermission and the warm-up countdown are other clocks."""
+        s = state or {}
+        return (s.get("phase") == "game" and bool((s.get("clock") or {}).get("running"))
+                and not (s.get("disco") or {}).get("active"))
+
     def _refusal(self, track: Track, origin: str, seq: int | None) -> SoundError | None:
         """Why a voice may not start now: MUSIK STOPP (its flag, or with ``seq`` any lock since the gate), or a timeout
-        (music only: effects and the timeout jingle play; ``seq`` also catches a timeout that began since the gate)."""
+        (music only: effects and the timeout jingle play; ``seq`` also catches a timeout that began since the gate), or
+        music the operator starts while the game clock runs (issue #324)."""
         if self.locked:
             return SoundError("locked", "MUSIK STOPP ist aktiv.", 423)
+        if track.kind == "song" and origin in MANUAL_ORIGINS and self._game_clock_runs(self._state):
+            return SoundError(*CLOCK_REFUSAL)
         if self._tmo and track.kind == "song" and origin not in TIMEOUT_ORIGINS:
             return SoundError(*TIMEOUT_REFUSAL)
         if seq is not None and seq != self._lock_seq:

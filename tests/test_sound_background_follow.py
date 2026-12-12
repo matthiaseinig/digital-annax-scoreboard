@@ -151,12 +151,13 @@ def test_P7_penalty_during_stoppage_then_goal(tmp_path):
 def test_P8_faceoff_then_stop_again_while_goal_song_still_plays(tmp_path):
     svc, g = game(tmp_path)
     stop_then_goal(svc, g, 0)
-    g.do(g.b.start_clock)                     # goal song has stop_at_faceoff False: it goes on
+    g.do(g.b.start_clock)                     # the game clock has priority (issue #324): the goal song stops too
     g.time(1000)
+    assert live_music(svc) == []
     g.do(g.b.stop_clock)
-    g.time(12_000)
+    g.time(2000)
     assert names(svc) == ["c", "b", "c"], names(svc)
-    assert len(live_music(svc)) == 1
+    assert live_music(svc) == ["event:stoppage"]
 
 
 def test_P9_manual_goal_event_in_intermission_resumes_intermission_only_while_on(tmp_path):

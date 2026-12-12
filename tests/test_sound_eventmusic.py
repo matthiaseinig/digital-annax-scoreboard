@@ -464,9 +464,9 @@ def test_stoppage_music_that_waited_behind_a_lead_in_is_dropped_when_the_clock_r
     g.time(3500)                                        # the stoppage music is due and waits (as background music)
     g.do(g.b.start_clock)                               # the faceoff: the stoppage is over
     g.time(5000)
-    assert names(svc) == ["a", "b"]                     # the goal song plays
+    assert names(svc) == ["a"]                          # the game clock has priority (issue #324): no goal song follows
     g.time(12_000)
-    assert names(svc) == ["a", "b"]                     # no stoppage music after it
+    assert names(svc) == ["a"]                          # and no stoppage music
 
 
 def test_operator_next_during_a_lead_in_clears_the_combo(tmp_path):

@@ -1,6 +1,6 @@
 // Spiel: the timekeeper's main page (DESIGN-PANEL 3.2). Big start/stop in the middle, scores and penalties
 // left and right, end period and set clock on top, music and horn below the clock. Never scrolls.
-import {api, confirmDialog, dialogOpen, h, mm_ss, mmss, onMessage, openDialog, setState, state, stepper, switchRow, t, teamName, ui, wsSend} from './core.js';
+import {api, confirmDialog, dialogOpen, h, mm_ss, mmss, onMessage, openDialog, setState, state, stepper, switchRow, t, teamName, ui, undoToast, closeUndoToast, wsSend} from './core.js';
 import {holdSender, hornHold} from './horn-hold.js';
 import {clockDialog, isSd, penaltyDialog} from './dialogs.js';
 import {phaseText, powerplayChip} from './board.js';
@@ -32,22 +32,19 @@ export function releaseText(r) {
   return t('release.text', {team: teamName(r.team), number: r.number != null ? '#' + r.number : '', rest: mmss(r.remaining)});
 }
 
-/** The undo banner after an automatic penalty release; shared with the Strafen page. */
+// #323: the release notice is a small self-hiding undo toast, shown once per release (module-level, so a re-render or a page
+// switch never brings the same one back). The first state after a load only notes the key: an old release is not announced again.
+let seenRelease;
 export function releaseBanner() {
-  let dismissed = null;
-  const text = h('span.release-text');
-  const el = h('div.release-banner', {hidden: true, role: 'status'},
-    h('span.release-icon', {'aria-hidden': 'true'}, '↺'), text,
-    h('button.btn.btn-blue', {onclick: () => post('/api/penalty/undo-release')}, t('release.undo')),
-    h('button.btn.btn-quiet', {'aria-label': t('common.close'), onclick: () => { dismissed = key; el.hidden = true; }}, '✕'));
-  let key = null;
   return {
-    el,
     update(s) {
       const r = s.last_release;
-      key = r ? `${r.team}-${r.slot}-${r.number}-${r.remaining}` : null;
-      el.hidden = !r || key === dismissed;
-      if (r) text.textContent = releaseText(r);
+      const key = r ? `${r.team}-${r.slot}-${r.number}-${r.remaining}` : null;
+      if (key === seenRelease) return;
+      const first = seenRelease === undefined;
+      seenRelease = key;
+      if (!r) closeUndoToast();
+      else if (!first) undoToast(releaseText(r), () => post('/api/penalty/undo-release'));
     },
   };
 }
@@ -412,7 +409,6 @@ export default {
       run, postg.el, fin.el);
     gp.attach({ctl, card});
     const page = h('div.page.page-game',
-      banner.el,
       home.el,
       center,
       guest.el,
