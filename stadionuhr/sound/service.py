@@ -4,8 +4,9 @@ Rules (docs/SOUND.md): an auto event plays the next tile of its bound playlist; 
 out every music, and music started by hand is refused while it runs (issue #324; elsewhere the clock starting fades out
 tiles with ``stop_at_faceoff`` and the stoppage and intermission music); the clock stopping starts the stoppage music (if bound and on),
 and so does the end of a timeout with the clock still stopped (owner 2026-12-12, issue #339);
-MUSIK STOPP stops everything within 0.5 s and locks all music and effects until it is unlocked (also across restarts); MUSIK
-START in a stoppage with nothing to resume starts the stoppage music at once (issue #339).
+MUSIK STOPP (internal since issue #372: no key and no route sets it, a start never takes a saved one over) stops everything
+within 0.5 s and locks all music and effects until it is unlocked; MUSIK START in a stoppage with nothing to resume starts the
+stoppage music at once (issue #339).
 An event song is never cut by background music or by a later event song (they wait for it), except by a goal of the
 other team. An event may have a lead-in effect (``lead_id``): it plays first and the song follows, after it ended
 (``combo`` "after") or with it (``together``, the lead-in ducks the song), ``gap_ms`` later. The song of a combo obeys
@@ -216,7 +217,7 @@ class SoundService:
         self._work = threading.RLock()     # the worker thread holds it while it works (inline: the caller); nobody waits on it
         self._data = threading.RLock()     # board and rotation (file writes, never IPC)
         s = self.config.get("sound", {}) or {}
-        self.locked = bool(s.get("locked", False))
+        self.locked = False                 # issue #372: a lock saved by an older version is never taken over
         vol = s.get("volume", {}) if isinstance(s.get("volume"), dict) else {}
         self.mixer.master = _unit(vol.get("master"), 0.8)
         self.mixer.music_volume = _unit(vol.get("music"), 1.0)
@@ -641,7 +642,16 @@ class SoundService:
                 and not (state.get("timeout") or {}).get("active"):
             return False
         k, b = self._ext_key(state), self._ext_base
-        return k[:3] == b[:3] and k[4:] == b[4:] and abs(k[3] - b[3]) < ELAPSED_JUMP_S
+        if k[:3] != b[:3] or abs(k[3] - b[3]) >= ELAPSED_JUMP_S:
+            return False
+        if k[4:] == b[4:]:
+            return True
+        # issue #370: a timeout taken back (one team's count one lower, nothing else moved) ends it like a cancel, no jump
+        if len(b) == 6 and all(isinstance(x, int) for x in (*k[4:], *b[4:])) \
+                and sorted((b[4] - k[4], b[5] - k[5])) == [0, 1]:
+            self._ext_base = k
+            return True
+        return False
 
     def _feed(self, state: dict, events: list[str]) -> None:
         self._state = state

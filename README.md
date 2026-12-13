@@ -74,7 +74,7 @@ put two transmitters on one line. Read [docs/HARDWARE.md](docs/HARDWARE.md) befo
 **Music and Eisdisco modes**
 
 * Offline soundboard for the hall mixer: tiles, playlists, event music for goals, penalties, timeouts and period ends, and
-  a MUSIK STOPP button that always wins. Optional Bluetooth: the Pi becomes a speaker a phone can play to.
+  a Pause key that only pauses (the next clock stop brings the stoppage music). Optional Bluetooth: the Pi becomes a speaker a phone can play to.
 * Eisdisco (time of day on the board, music, no game), Freier Lauf (public skating), Eiskunstlauf and Training modes.
 * Sound runs in its own process, so a sound problem can never hold up the board.
 

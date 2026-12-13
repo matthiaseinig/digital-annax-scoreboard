@@ -9,7 +9,10 @@ ohne Internet. Bedienung später im Panel (eigene UI-Lane); dieses Dokument ist 
 * Bibliothek: `data/sounds/` (Upload vom Laptop oder Handy, ZIP, USB-Stick).
 * Board: Kacheln, Playlists, Ereignis-Zuordnung, als eigenes JSON (`data/soundboard.json`), Import aus hockey-online.
 * Regeln: Tor, Strafe, Auszeit, Drittelbeginn und -ende, Spielende, Pause, Spielunterbrechung, Uhr Start/Stopp.
-* **MUSIK STOPP**: stoppt alles in unter 0,5 s und sperrt jede Musik und jeden Effekt, bis entsperrt wird.
+* **Kein MUSIK STOPP mehr** (Issue #372, Besitzer 2026-12-13): Die Pause-Taste pausiert nur, auch im laufenden Spiel; der nächste Uhrstopp startet
+  die Unterbrechungsmusik, der Uhrstart beendet sie. `POST /api/sound/lock` und `/unlock` antworten **410 `removed`** und ändern nichts; eine früher
+  gespeicherte Sperre (ältere Version, vor einem Neustart oder Update) wird beim Start aufgehoben. Die Sperr-Mechanik unten ("MUSIK STOPP") bleibt im
+  Server, aber nichts setzt sie.
 * Optional: Bluetooth (der Pi als Bluetooth-Lautsprecher für ein Handy, `deploy/bluetooth.sh`, siehe "Bluetooth").
 
 ## Installation
@@ -26,7 +29,7 @@ Ausgabegerät: im Admin-Bereich wählen (`GET /api/sound/devices`, `PUT /api/sou
 `alsa/<name>`; leer = Standardgerät. Ein neues Gerät gilt für den nächsten Ton, nicht für laufende. Prüfen mit **Testton**.
 
 Daten (alles unter `--data`): `sounds/` (Dateien + `index.json`), `soundboard.json`, `soundboard-rotation.json`;
-Lautstärke, Ausgabegerät, Absenkung und MUSIK-STOPP-Sperre stehen in `sound-settings.json` (`{"sound": {...}}`), die nur
+Lautstärke, Ausgabegerät und Absenkung stehen in `sound-settings.json` (`{"sound": {...}}`), die nur
 der Sound-Prozess schreibt (siehe "Isolation"). Beim ersten Start übernimmt er, was bis dahin in `config.json` unter `sound` stand (nur lesend;
 `config.json` gehört dem Server-Prozess, zwei Schreiber derselben Datei würden sich gegenseitig Änderungen überschreiben).
 Alle Schreibzugriffe sind atomar (temp-Datei, fsync, rename).
@@ -174,7 +177,7 @@ Beginnt eine Auszeit (Heim oder Gast), blendet die Musik in 0,4 s aus und es sta
 * **Auszeit-Jingle:** was an `timeout_home` / `timeout_guest` gebunden ist, spielt weiter (Ansage, keine Hintergrundmusik), Effekt oder Song. Es öffnet nichts anderes.
 * **Gesperrt in der Auszeit:** `player/play`, `/next`, `/prev`, `disco`-Aufrufe, `play` eines Songs und `play_event` (außer den Auszeit-Ereignissen) antworten mit **423** und
   Code `timeout` ("Auszeit: Die Musik bleibt aus."); keine automatische Musik (`stoppage`, Tor, Strafe, Drittel, Folgetitel eines endenden Titels).
-* **Ende:** mit dem Ende der Auszeit (Ablauf, Abbruch `/api/timeout/cancel`, Start der Uhr) ist der Halt vorbei. **Das Spiel läuft im normalen Modus weiter**
+* **Ende:** mit dem Ende der Auszeit (Ablauf, Abbruch `/api/timeout/cancel`, eine laufende Auszeit, die mit `/api/timeout/undo` zurückgenommen wird (#370, wie ein Abbruch; die externe Musik bleibt leise, bis die Uhr läuft, wie nach einem Abbruch), Start der Uhr) ist der Halt vorbei. **Das Spiel läuft im normalen Modus weiter**
   (Entscheidung des Betreibers 2026-12-12, Issue #339; sie ersetzt die frühere Regel "nichts läuft von selbst wieder an"): läuft die Auszeit ab oder wird sie
   abgebrochen, während die Uhr im Drittel noch steht, startet die Unterbrechungsmusik wie in jeder Unterbrechung (nach `stoppage_delay_s`, mit dem nächsten Song
   ihrer Playlist). Endet die Auszeit mit dem Start der Uhr, bleibt die Musik aus (die Spieluhr hat Vorrang, Issue #324). Was vor der Auszeit lief, wird nicht
@@ -204,6 +207,15 @@ Grenze: Unterscheidet sich der wiederhergestellte Stand vom aktuellen nur um gen
 spielt dieses eine Ereignis. Ein Reset spielt ohnehin nichts (alles sinkt). Genau ginge es nur mit einem Zähler im Snapshot (Änderung an `state.py`).
 
 ### MUSIK STOPP
+
+**Seit Issue #372 (Besitzer 2026-12-13) gibt es MUSIK STOPP / MUSIK START weder in der Oberfläche noch als Route**: `POST /api/sound/lock` und
+`POST /api/sound/unlock` antworten **410** `{"detail": {"code": "removed", "message": "..."}}` (nur Bediener, wie bisher: ein Zuschauer bekommt 401,
+ein Trainer-Handy 403) und ändern nichts. Die Pause-Taste pausiert nur den laufenden Song (`/player/pause`); der nächste Uhrstopp startet die
+Unterbrechungsmusik (Issue #339: der Uhrstart beendet jeden manuellen Musikzustand, auch die Pause des Bedieners), der Uhrstart beendet sie (Issue #324).
+Bei jedem Start hebt der Server eine früher gespeicherte Sperre auf (`sound-lock.json`, oder `sound` `locked` in `sound-settings.json` / `config.json`
+älterer Versionen) und schreibt `{"locked": false}` (so ist auch eine ältere Version nach einem Rollback nicht gesperrt; ein gescheitertes Schreiben
+wird geloggt, die Sperre ist trotzdem aus): keine Uhr bleibt stumm. Die unten beschriebene Mechanik bleibt in `sound/client.py`, `sound/daemon.py` und
+`sound/service.py` (nur `SoundClient.request("lock")` erreicht sie, die Tests nutzen sie); `locked` im Snapshot ist daher immer `false`.
 
 Die Sperre hat **genau einen Besitzer: den Server** (`sound/client.py`). Der Sound-Prozess entscheidet und speichert sie nie; er wendet nur an,
 was der Server ihm sagt.
@@ -243,16 +255,17 @@ Dateisystem), bleibt die Sperre trotzdem aktiv (der Wert im Speicher gilt), es g
 `{"ok": true, "locked": true, "persisted": false, "warning": "..."}` (Status 200); nach einem Neustart des Dienstes wäre sie dann weg. Dauert das
 Schreiben länger, antwortet der Server nach 1 s ohne Warnung (still ist es längst). Für MUSIK START gilt dasselbe.
 
-`POST /api/sound/lock` (Taste **MUSIK STOPP**): **harter Schnitt** (keine Ausblendung mehr): Effekte sind sofort still und werden beendet;
+Die Sperre (früher `POST /api/sound/lock`, Taste **MUSIK STOPP**): **harter Schnitt** (keine Ausblendung mehr): Effekte sind sofort still und werden beendet;
 die **Musik wird stumm und pausiert, Titel und Position bleiben erhalten** (kein Ticker nötig, mpv bleibt pausiert; eine getötete hängende Stimme ist
 weg); der Bluetooth-Strom wird sofort stumm (auf dem Pegel-Thread).
 Solange gesperrt: `play`, `play_event`, `test_tone` antworten **423 `locked`**, automatische Ereignisse und Hintergrundmusik spielen nichts.
-Die Sperre bleibt über Uhr-Start, Pausen und **Neustart des Dienstes**, bis `POST /api/sound/unlock` (Taste **MUSIK START**).
+Die Sperre bleibt über Uhr-Start und Pausen, bis entsperrt wird (früher `POST /api/sound/unlock`, Taste **MUSIK START**); ein Neustart des Dienstes
+hebt sie auf (Issue #372).
 `unlock` `{"resume": true}` (Vorgabe, Body darf fehlen): die pausierte Musik läuft von der gemerkten Position weiter, mit 1 s Einblenden
 (`{"ok", "locked": false, "resumed": bool}`); `resume: false` verwirft sie. War nichts pausiert, wird nur entsperrt; sonst startet Entsperren nichts von selbst, mit einer Ausnahme (Entscheidung des Betreibers
 2026-12-12, Issue #339): in einer Unterbrechung (Uhr steht im Drittel, keine Auszeit) startet MUSIK START, wenn nichts fortzusetzen ist, sofort die
 Unterbrechungsmusik, ohne die Verzögerung. Die Sperre selbst bleibt über Uhrstart und Uhrstopp bestehen; nur MUSIK START hebt sie auf.
-Ein Uhr-Start (Anpfiff) beendet eine pausierte Kachel mit `stop_at_faceoff` oder Pausenmusik wie sonst. Nach einem Neustart des Dienstes ist die pausierte Musik weg (nur die Sperre bleibt).
+Ein Uhr-Start (Anpfiff) beendet eine pausierte Kachel mit `stop_at_faceoff` oder Pausenmusik wie sonst. Nach einem Neustart des Dienstes sind die pausierte Musik und die Sperre weg.
 Einen eingebauten "Horn"-Sonderfall gibt es nicht (das Spielfeld-Horn hängt an der Anzeigetafel, nicht am Sound).
 
 ## API
@@ -269,8 +282,7 @@ Zahlen, die außerhalb liegen, lehnt die Eingabe mit 422 ab (Lautstärke 0 bis 1
 | `POST /api/sound/play` `{"tile_id"}` | `{"ok": true, "tile_id"}`; 404 `not_found`, 409 `no_sound`, 423 `locked`, 503 `unavailable`/`player_failed` |
 | `POST /api/sound/play_event` `{"event"}` | `{"ok": true, "event", "tile_id"}` (ignoriert `auto`); 422 `bad_event`, 409 `nothing_to_play`, 423, 503 |
 | `POST /api/sound/stop` `{"layer": "music"\|"effects"\|"all"}` (Vorgabe `all`) | `{"ok": true, "stopped": n}`; blendet aus (Musik 0,6 s oder `fade_out_ms`), sperrt nicht |
-| `POST /api/sound/lock` | `{"ok": true, "locked": true}` (Effekte aus, Musik pausiert); dazu `"persisted": false, "warning"`, wenn das Speichern scheiterte |
-| `POST /api/sound/unlock` `{"resume"?: true}` | `{"ok": true, "locked": false, "resumed": bool}` (ebenso `persisted`/`warning`) |
+| `POST /api/sound/lock`, `POST /api/sound/unlock` | **410** `removed` (Issue #372: MUSIK STOPP gibt es nicht mehr; nichts ändert sich) |
 | `POST /api/sound/volume` `{"master"?, "music"?}` (0 bis 1) | `{"master", "music"}`; gilt sofort, bleibt gespeichert |
 | `GET /api/sound/board` | das Board (Schema oben) |
 | `GET /api/sound/library` | `{"sounds": [{"id", "name", "ext", "size", "duration_ms", "added_at", "used_by": [tile_id]}], "free_bytes"}` |
@@ -348,7 +360,7 @@ Der Zustand, den das Panel ohnehin bekommt, hat zusätzlich:
 }
 ```
 
-* `timeout_hold`: `true`, solange eine Auszeit läuft (Musik aus, siehe "Auszeit: Musik aus"); `locked` bleibt MUSIK STOPP.
+* `timeout_hold`: `true`, solange eine Auszeit läuft (Musik aus, siehe "Auszeit: Musik aus"); `locked` ist das interne MUSIK STOPP, seit Issue #372 immer `false` (bleibt für ältere Clients).
 * `available`: `mpv` ist installiert. `music.held` ist `true` nach MUSIK STOPP: `playing: false`, `paused: true`, `tile_id`, `name`, `pos_ms`, `dur_ms` bleiben gesetzt (Anzeige "pausiert bei 1:23"). `music.playing` ist `false` mit `null`-Feldern, wenn nichts läuft (während des Ausblendens zählt der alte Song nicht mehr). `pos_ms` und `dur_ms` beziehen sich auf den gespielten Ausschnitt (ab `start_ms`), `null` solange unbekannt.
 * `locked` ändert sich sofort (der Spielstand wird neu veröffentlicht), `pos_ms` etwa alle 0,2 s im Snapshot. Der Fernzugriff (WebRTC-Datenkanal,
   `remote/commands.py`) schickt den Zustand nur bei Änderung; die Positionen (`music.pos_ms`, `effects[].pos_ms`) zählen dabei nicht als Änderung und
@@ -405,14 +417,15 @@ Betrachter (Gast, Anzeige) bekommt 401, ein Trainer-Handy 403 (`tests/test_event
 
 Zurück, Abspielen/Pause (ein Knopf, Symbol Play oder Pause, ohne Text), Weiter, Zufall, Wiederholen; "Läuft gerade" nimmt den freien Platz ein
 (Quelle, Titel, Interpret, Zeit, Fortschritt). Die Zuordnung von Abspielen/Pause (`player-math.js`, `playAction`, Entscheidung des Betreibers
-2026-11-22):
+2026-11-22, Entscheidung des Besitzers 2026-12-13 zu Issue #372):
 
 | Lage | Knopf zeigt | Druck bewirkt |
 |---|---|---|
-| MUSIK STOPP aktiv | Play | MUSIK START (`/unlock`): die gehaltene Musik läuft weiter |
-| Musik hörbar, das **Spiel läuft** (Phase `game`, keine Pause läuft, nicht vor dem Spiel, kein Eisdisco) | Pause | MUSIK STOPP (`/lock`): alles aus, Musik gehalten |
-| Musik hörbar, **Drittelpause, vor dem Spiel, Spielende, Penaltyschießen, Eisdisco oder kein Spiel** | Pause | einfache Pause (`/player/pause`) |
+| Musik hörbar (überall: auch im **laufenden Spiel**, Drittelpause, vor dem Spiel, Spielende, Penaltyschießen, Eisdisco, kein Spiel) | Pause | einfache Pause (`/player/pause`); im Spiel startet der nächste Uhrstopp die Unterbrechungsmusik |
 | sonst | Play | fortsetzen oder die gewählte Quelle starten (`/player/play`) |
+
+Bis Issue #372 war die Taste im laufenden Spiel MUSIK STOPP (`/lock`) und unter der Sperre MUSIK START (`/unlock`); beides gibt es nicht mehr. Meldet
+ein älterer Server noch `locked`, ändert das nichts: die Taste zeigt Play und spielt, sie entsperrt nie.
 
 "Vor dem Spiel" heißt: der Server meldet die Vorspielphase (`pregame.active`, docs/SPEC.md 4.11: ein frisches Spiel bis zum ersten Start der
 Spieluhr oder "Spiel beginnen"; auch mit einer Aufwärmstrafe oder einem Tor vor dem Anspiel), oder erstes Drittel, Uhr auf 0:00 und nie gelaufen, 0:0,
@@ -420,11 +433,11 @@ keine laufende Strafe. "Spielende" ist die Nachspielphase (Phase `final`, auch w
 Bediener hat es nicht pausiert (`sound.music.playing` und nicht `sound.music.user_paused`); der Knopf zeigt dann Pause, egal ob es aus dem Player, einer
 Playlist eines Ereignisses oder der Hintergrundmusik kommt. **Effekte ändern den Knopf nie**: eine Hupe oder ein kurzer Jingle läuft darüber, und auch ein
 Effekt mit Bett "Pause", der das Lied kurz anhält (`music.paused`), lässt den Knopf auf Pause. Die Startseite hat dieselbe Taste in ihrer kleinen Leiste
-(statt des früheren MUSIK-STOPP-Knopfs); vor dem Spiel ist sie eine einfache Pause, in einem laufenden Spiel MUSIK STOPP wie oben.
+(statt des früheren MUSIK-STOPP-Knopfs); sie ist überall eine einfache Pause.
 
-Die Sperre selbst bleibt unverändert beim Server (eigener Zustand mit Folgenummern, gesperrte Aufrufe): `player/play`, `/next`, `/prev` (und die
-`disco`-Aufrufe) lehnt schon der Client im Server mit **423** ab, solange MUSIK STOPP gilt; `pause` geht immer. Der große rote MUSIK-STOPP-Knopf ist von
-den Seiten Musik und Eisdisco entfernt; auf der Spiel-Seite bleibt MUSIK STOPP kompakt in der Leiste unter dem Spielstand, wo er war.
+Die interne Sperre bleibt beim Server (eigener Zustand mit Folgenummern, gesperrte Aufrufe; seit Issue #372 setzt sie nichts): `player/play`, `/next`,
+`/prev` (und die `disco`-Aufrufe) würde der Client im Server unter ihr mit **423** ablehnen; `pause` geht immer. Keine Seite hat eine MUSIK-STOPP-Taste:
+die Leiste der Spiel-Seite hat in jeder Phase das einfache Play/Pause, an der Stelle, an der im laufenden Spiel MUSIK STOPP war (gleich groß, Issue #372).
 
 ### Playlist-Auswahl (Issue #179)
 
@@ -447,7 +460,7 @@ Playlists"). Die Playlists stehen in einer **gespeicherten Reihenfolge**, nicht 
 
 ### Abspielen während des Spiels (Issue #179)
 
-Läuft ein Spiel auf dem Board, startet Play (die Taste der Kopfleiste und die eigene Taste der Musik-Seite; die MUSIK-STOPP-Taste der Spiel-Seite bleibt unverändert) nicht die gewählte
+Läuft ein Spiel auf dem Board, startet Play (die Taste der Kopfleiste und die eigene Taste der Musik-Seite) nicht die gewählte
 Liste: In der Phase `game` (nicht vor oder nach dem Spiel, nicht Eisdisco) spielt es die an das Ereignis **`stoppage`** gebundene Liste (Unterbrechung, mit Startpunkten), solange die Periode
 läuft oder die Uhr im Spiel steht, und in einer Pause die an das Ereignis **`intermission`** gebundene Liste (Pause, ganze Songs). Die Listen werden über die Ereignis-Bindungen gefunden
 (`bound` von `GET /playlists`), nie über den Namen; ohne Bindung spielt die gewählte Liste. Ein USB-Stick oder Handy, das der Bediener gewählt hat, bleibt. Sonst (vor dem Spiel, danach,

@@ -1560,6 +1560,20 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             journal.append(board, "timeout.cancel", {"team": team})
         return state()
 
+    @op.post("/api/timeout/undo")
+    def timeout_undo(body: TeamOnly):
+        """Issue #370: the team's last timeout taken back (the panel's long press on the Auszeit key, no question): a
+        running one ends like a cancel, the count stands as before, the journal's ``timeout.undo`` names the timeout
+        (the Verlauf drops it). Gated like /api/timeout; 409 when the team has none to take back. Not sent to
+        hockey-online (tk.v2 has no retract for a timeout, docs/API.md)."""
+        team_or_400(body.team)
+        with gated("timeout"):
+            try:
+                board.undo_timeout(body.team)
+            except ValueError as e:
+                raise HTTPException(409, str(e)) from e
+        return state()
+
     @op.post("/api/tenmin")
     def tenmin(body: TenMin):
         with board.lock:

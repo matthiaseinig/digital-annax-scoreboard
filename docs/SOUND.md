@@ -9,7 +9,10 @@ without internet. Operation later in the panel (separate UI lane); this document
 * Library: `data/sounds/` (upload from laptop or phone, ZIP, USB stick).
 * Board: tiles, playlists, event assignment, as its own JSON (`data/soundboard.json`), import from hockey-online.
 * Rules: goal, penalty, timeout, period start and end, game end, intermission, stoppage, clock start/stop.
-* **MUSIK STOPP** (music stop): stops everything in under 0.5 s and locks every music track and every effect until it is unlocked.
+* **No MUSIK STOPP any more** (issue #372, owner 2026-12-13): the Pause key only pauses, also in a running game; the next clock stop starts the
+  stoppage music, the clock start ends it. `POST /api/sound/lock` and `/unlock` answer **410 `removed`** and change nothing; a lock saved before
+  (by an older version, before a restart or an update) is lifted at the start. The lock machinery below ("MUSIK STOPP") stays inside the server,
+  but nothing sets it.
 * Optional: Bluetooth (the Pi as a Bluetooth speaker for a phone, `deploy/bluetooth.sh`, see "Bluetooth").
 
 ## Installation
@@ -26,7 +29,7 @@ Output device: choose it in the admin area (`GET /api/sound/devices`, `PUT /api/
 `alsa/<name>`; empty = default device. A new device applies to the next sound, not to sounds already playing. Check with **Testton** (test tone).
 
 Data (everything under `--data`): `sounds/` (files + `index.json`), `soundboard.json`, `soundboard-rotation.json`;
-volume, output device, ducking and the MUSIK STOPP lock are stored in `sound-settings.json` (`{"sound": {...}}`), which only
+volume, output device and ducking are stored in `sound-settings.json` (`{"sound": {...}}`), which only
 the sound process writes (see "Isolation"). On first start it takes over whatever was stored under `sound` in `config.json` until then (read only;
 `config.json` belongs to the server process, two writers of the same file would overwrite each other's changes).
 All writes are atomic (temp file, fsync, rename).
@@ -176,7 +179,7 @@ When a timeout begins (home or guest), the music fades out in 0.4 s and no music
 * **Timeout jingle:** whatever is bound to `timeout_home` / `timeout_guest` keeps playing (announcement, not background music), effect or song. It opens nothing else.
 * **Locked during the timeout:** `player/play`, `/next`, `/prev`, `disco` calls, `play` of a song and `play_event` (except the timeout events) answer with **423** and
   code `timeout` ("Auszeit: Die Musik bleibt aus." / "Timeout: the music stays off."); no automatic music (`stoppage`, goal, penalty, period, follow-up track of a track that ends).
-* **End:** with the end of the timeout (expiry, cancel `/api/timeout/cancel`, clock start) the hold is over. **The game goes on in its normal mode**
+* **End:** with the end of the timeout (expiry, cancel `/api/timeout/cancel`, a running timeout taken back with `/api/timeout/undo` (#370, the same as a cancel; the external music stays down until the clock runs, as after a cancel), clock start) the hold is over. **The game goes on in its normal mode**
   (owner decision 2026-12-12, issue #339; it replaces the earlier rule "nothing restarts by itself"): if the timeout runs out or is cancelled while the clock
   still stands inside the period, the stoppage music starts as in any stoppage (after `stoppage_delay_s`, from the next song of its playlist). If the
   timeout ends with the clock start, the music stays off (the game clock has priority, issue #324). Nothing that played before the timeout resumes, and
@@ -205,6 +208,15 @@ Limit: if the restored state differs from the current one by exactly one goal or
 that one event plays. A reset plays nothing anyway (everything decreases). Exact detection would only work with a counter in the snapshot (change to `state.py`).
 
 ### MUSIK STOPP
+
+**Since issue #372 (owner 2026-12-13) there is no MUSIK STOPP / MUSIK START in the user interface and no route for it**: `POST /api/sound/lock`
+and `POST /api/sound/unlock` answer **410** `{"detail": {"code": "removed", "message": "..."}}` (operator only, as before: a viewer gets 401, a
+trainer phone 403) and change nothing. The Pause key pauses only the current song (`/player/pause`); the next clock stop starts the stoppage music
+(issue #339: the clock start ends every manual music state, the user pause included), the clock start ends it (issue #324). At every start the
+server lifts a lock saved before (`sound-lock.json`, or `sound` `locked` in `sound-settings.json` / `config.json` of older versions) and writes
+`{"locked": false}` (so an older version started after a rollback is not locked either; a failed write is logged, the lock is off anyway): no
+clock stays silent. The machinery described below stays in `sound/client.py`, `sound/daemon.py` and `sound/service.py` (only
+`SoundClient.request("lock")` reaches it, the tests use it); `locked` in the snapshot is therefore always `false`.
 
 The lock has **exactly one owner: the server** (`sound/client.py`). The sound process never decides or stores it; it only applies
 what the server tells it.
@@ -244,16 +256,17 @@ file system), the lock stays active anyway (the in-memory value applies), there 
 `{"ok": true, "locked": true, "persisted": false, "warning": "..."}` (status 200); after a restart of the service it would then be gone. If the
 write takes longer, the server answers after 1 s without a warning (it has long been silent). The same applies to MUSIK START.
 
-`POST /api/sound/lock` (button **MUSIK STOPP**): **hard cut** (no fade-out any more): effects are silent immediately and are ended;
+The lock (formerly `POST /api/sound/lock`, button **MUSIK STOPP**): **hard cut** (no fade-out any more): effects are silent immediately and are ended;
 the **music is muted and paused, track and position are kept** (no ticker needed, mpv stays paused; a killed hanging voice is
 gone); the Bluetooth stream is muted immediately (on the level thread).
 While locked: `play`, `play_event`, `test_tone` answer **423 `locked`**, automatic events and background music play nothing.
-The lock persists across clock start, intermissions and **restart of the service**, until `POST /api/sound/unlock` (button **MUSIK START**).
+The lock persists across clock start and intermissions until it is unlocked (formerly `POST /api/sound/unlock`, button **MUSIK START**); a restart
+of the service lifts it (issue #372).
 `unlock` `{"resume": true}` (default, body may be missing): the paused music continues from the remembered position, with a 1 s fade-in
 (`{"ok", "locked": false, "resumed": bool}`); `resume: false` discards it. If nothing was paused, it only unlocks; otherwise unlocking starts nothing by itself, with one exception (owner decision 2026-12-12,
 issue #339): in a stoppage (clock stopped inside the period, no timeout) MUSIK START with nothing to resume starts the stoppage music at once, without
 the stoppage delay. The lock itself stays over clock start and clock stop; only MUSIK START lifts it.
-A clock start (faceoff) ends a paused tile with `stop_at_faceoff` or intermission music as usual. After a restart of the service the paused music is gone (only the lock stays).
+A clock start (faceoff) ends a paused tile with `stop_at_faceoff` or intermission music as usual. After a restart of the service the paused music and the lock are gone.
 There is no built-in "horn" special case (the rink horn is attached to the scoreboard, not to the sound).
 
 ## API
@@ -270,8 +283,7 @@ Numbers that are out of range are rejected by the input with 422 (volume 0 to 1)
 | `POST /api/sound/play` `{"tile_id"}` | `{"ok": true, "tile_id"}`; 404 `not_found`, 409 `no_sound`, 423 `locked`, 503 `unavailable`/`player_failed` |
 | `POST /api/sound/play_event` `{"event"}` | `{"ok": true, "event", "tile_id"}` (ignores `auto`); 422 `bad_event`, 409 `nothing_to_play`, 423, 503 |
 | `POST /api/sound/stop` `{"layer": "music"\|"effects"\|"all"}` (default `all`) | `{"ok": true, "stopped": n}`; fades out (music 0.6 s or `fade_out_ms`), does not lock |
-| `POST /api/sound/lock` | `{"ok": true, "locked": true}` (effects off, music paused); plus `"persisted": false, "warning"` if saving failed |
-| `POST /api/sound/unlock` `{"resume"?: true}` | `{"ok": true, "locked": false, "resumed": bool}` (likewise `persisted`/`warning`) |
+| `POST /api/sound/lock`, `POST /api/sound/unlock` | **410** `removed` (issue #372: MUSIK STOPP is gone; nothing changes) |
 | `POST /api/sound/volume` `{"master"?, "music"?}` (0 to 1) | `{"master", "music"}`; applies immediately, stays stored |
 | `GET /api/sound/board` | the board (schema above) |
 | `GET /api/sound/library` | `{"sounds": [{"id", "name", "ext", "size", "duration_ms", "added_at", "used_by": [tile_id]}], "free_bytes"}` |
@@ -349,7 +361,7 @@ The state that the panel receives anyway additionally has:
 }
 ```
 
-* `timeout_hold`: `true` while a timeout is running (music off, see "Timeout: music off"); `locked` stays MUSIK STOPP.
+* `timeout_hold`: `true` while a timeout is running (music off, see "Timeout: music off"); `locked` is the internal MUSIK STOPP, always `false` since issue #372 (kept for older clients).
 * `available`: `mpv` is installed. `music.held` is `true` after MUSIK STOPP: `playing: false`, `paused: true`, `tile_id`, `name`, `pos_ms`, `dur_ms` stay set (display "paused at 1:23"). `music.playing` is `false` with `null` fields when nothing is playing (during fade-out the old song no longer counts). `pos_ms` and `dur_ms` refer to the excerpt played (from `start_ms`), `null` while unknown.
 * `locked` changes immediately (the game state is republished), `pos_ms` about every 0.2 s in the snapshot. Remote access (WebRTC data channel,
   `remote/commands.py`) sends the state only on change; the positions (`music.pos_ms`, `effects[].pos_ms`) do not count as a change there and
@@ -423,7 +435,7 @@ phone) uses one touch picker instead of the native dropdown (`playlist-picker.js
 
 ### Play during the game (issue #179)
 
-While a game is on the board, Play (the top bar's key and the Musik page's own key; the Spiel page's MUSIK STOPP key is unchanged) does not start the selected list:
+While a game is on the board, Play (the top bar's key and the Musik page's own key) does not start the selected list:
 in phase `game` (not before or after the game, not Eisdisco) it plays the list **bound to the `stoppage` event** (Unterbrechung, with its start points) while the period runs
 or the clock is stopped in play, and the list bound to the **`intermission` event** (Pause, full songs) in an intermission. The lists are found by the event bindings
 (`bound` of `GET /playlists`), never by name; without a binding the selected list plays. A USB queue or phone the operator chose stays. Elsewhere (before the game, after it, Eisdisco,
@@ -435,14 +447,15 @@ The shootout counts as the game (stoppage list). If the bound list has no playab
 
 Back, Play/Pause (one button, icon Play or Pause, without text), Forward, Shuffle, Repeat; "Läuft gerade" (now playing) takes the free space
 (source, title, artist, time, progress). The mapping of Play/Pause (`player-math.js`, `playAction`, operator decision
-2026-11-22):
+2026-11-22, owner decision 2026-12-13 for issue #372):
 
 | Situation | Button shows | Press does |
 |---|---|---|
-| MUSIK STOPP active | Play | MUSIK START (`/unlock`): the held music continues |
-| Music audible, the **game is running** (phase `game`, no intermission running, not before the game, no Eisdisco) | Pause | MUSIK STOPP (`/lock`): everything off, music held |
-| Music audible, **period intermission, before the game, game end, penalty shootout, Eisdisco or no game** | Pause | simple pause (`/player/pause`) |
+| Music audible (everywhere: a **running game** too, period intermission, before the game, game end, penalty shootout, Eisdisco, no game) | Pause | simple pause (`/player/pause`); in a game the next clock stop starts the stoppage music |
 | otherwise | Play | resume or start the chosen source (`/player/play`) |
+
+Until issue #372 the key was MUSIK STOPP (`/lock`) while the game was running and MUSIK START (`/unlock`) under the lock; both are gone. An older
+server that still reports `locked` changes nothing: the key shows Play and plays, it never unlocks.
 
 "Before the game" means: the server reports the pregame phase (`pregame.active`, docs/SPEC.md 4.11: a fresh game until the first start of the
 game clock or "Spiel beginnen" (begin game); also with a warm-up penalty or a goal before the opening faceoff), or first period, clock at 0:00 and never run, 0:0,
@@ -450,11 +463,11 @@ no running penalty. "Game end" is the postgame phase (phase `final`, even if the
 operator has not paused it (`sound.music.playing` and not `sound.music.user_paused`); the button then shows Pause, no matter whether it comes from the player, a
 playlist of an event or the background music. **Effects never change the button**: a horn or a short jingle runs on top, and even an
 effect with bed "Pause" that briefly halts the song (`music.paused`) leaves the button on Pause. The home page has the same key in its small bar
-(instead of the former MUSIK STOPP button); before the game it is a simple pause, in a running game MUSIK STOPP as above.
+(instead of the former MUSIK STOPP button); it is a simple pause everywhere.
 
-The lock itself stays unchanged with the server (own state with sequence numbers, locked calls): `player/play`, `/next`, `/prev` (and the
-`disco` calls) are already rejected by the client in the server with **423** as long as MUSIK STOPP applies; `pause` always works. The big red MUSIK STOPP button has been removed from
-the Musik and Eisdisco pages; on the game page MUSIK STOPP stays compact in the bar under the score, where it was.
+The internal lock stays with the server (own state with sequence numbers, locked calls; nothing sets it since issue #372): `player/play`, `/next`,
+`/prev` (and the `disco` calls) would be rejected by the client in the server with **423** under it; `pause` always works. There is no MUSIK STOPP key on
+any page: the Spiel page's strip has the plain Play/Pause in every phase, in the slot where MUSIK STOPP was in a running game (the same size, issue #372).
 
 ### The player
 

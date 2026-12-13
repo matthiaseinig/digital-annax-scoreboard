@@ -137,7 +137,7 @@ def test_lights_not_connected_is_silent(rig):
 def test_music_lock_refuses_the_song_not_the_lights(rig):
     client, svc, lights, engine = rig()
     c = client()
-    assert c.post("/api/sound/lock").status_code == 200
+    svc.lock_music()                    # internal since issue #372 (no route sets it): the song is refused, the lights go on
     r = c.post("/api/pregame/entrance")
     assert r.status_code == 200
     res = r.json()["entrance_result"]

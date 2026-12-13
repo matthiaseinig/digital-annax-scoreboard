@@ -100,7 +100,7 @@ the middle.
 | **Strafe** (penalty, one per team) | opens the penalty dialog ([Penalties](#penalties)); the penalty lines above show **#12 2:00** and so on |
 | **Alle Strafen** (all penalties) | opens the [penalties page](#penalties) |
 | **HUPE** | the horn on the board: it sounds as long as you hold the button (a quick tap gives a short blast; after 10 s of continuous sound it pauses) |
-| **MUSIK STOPP** | silences everything and locks the music until released (the music is also muted while the clock runs) |
+| **Play/Pause** (music strip) | pauses the song that plays, nothing more; the next clock stop starts the stoppage music, the clock start ends it (issue #372: there is no MUSIK STOPP any more) |
 | small buttons above the clock | the bulb and **Licht aus** (lights), **Spiel** and **Verlauf** (game view and history of events) |
 
 The "10 MIN" boxes beside the penalties of each team are the 10-minute misconducts, which never run in the penalty digits of the
@@ -170,10 +170,10 @@ list of the chosen playlist, **Aus der Bibliothek** (add from the library) and *
 large rows, the song count, the current list marked and group headings (Spiel, Eisdisco, Weitere, Eigene); **Playlists verwalten** (manage playlists) is at its bottom. A tap on a song plays it. **Bearbeiten**
 shows a drag handle and a delete key per song; **Verwerfen** (discard) and **Speichern** (save) end it, and nothing changes before **Speichern**. While a game is on, Play
 plays the stoppage list in play and the break list in an intermission, whatever list is selected. Event music (entrance, goal, horn) comes from the rules in Admin > Sounds. Rules
-such as "muted while the clock runs" and the **MUSIK STOPP** lock are in [SOUND.md](SOUND.md).
+such as "muted while the clock runs" are in [SOUND.md](SOUND.md). The Pause key only pauses, also in a running game (issue #372: no MUSIK STOPP).
 
 The cover of the song that plays shows large on the left of the player, small in every list row, and in the strip on the **Spiel** page
-(cover, title that wraps to two lines, time right-aligned at a fixed place, **MUSIK STOPP**); a song without a picture shows a music note
+(cover, title that wraps to two lines, time right-aligned at a fixed place, **Play/Pause**); a song without a picture shows a music note
 ([Song covers](SOUND.md#song-covers)).
 
 ## Ice disco and the ice master page
@@ -398,7 +398,7 @@ hockey-online game ends; unlike it, **Tafel nicht ansteuern** stays on when it w
 undo.
 
 **Music.** Before and between periods: the **Musik** tab, pick a playlist, play. Entrance, goal and horn sounds follow the event rules.
-The music is muted while the clock runs and returns when it stops; **MUSIK STOPP** silences everything immediately. A phone can
+The music is muted while the clock runs and the stoppage music plays when it stops; **Pause** pauses the song (until the next clock stop). A phone can
 play through the Pi with **Bluetooth / Handy** ([CONNECTING.md](CONNECTING.md#5-bluetooth-the-pi-as-a-speaker)).
 
 **Lights.** **Licht** tab > **Licht-Automatik** on for this game; goals then trigger the goal light and celebration. Entrance buttons

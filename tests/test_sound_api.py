@@ -95,12 +95,12 @@ def test_play_event_lock_unlock_volume(rig):
     assert c.post("/api/sound/play_event", json={"event": "goal_home"}).json()["tile_id"] == "fx"
     assert err(c.post("/api/sound/play_event", json={"event": "goal_guest"}))["code"] == "nothing_to_play"
     assert err(c.post("/api/sound/play_event", json={"event": "moon"}))["code"] == "bad_event"
-    assert c.post("/api/sound/lock").json() == {"ok": True, "locked": True}
+    assert svc.lock_music() == {"ok": True, "locked": True}      # internal since issue #372 (the routes answer 410)
     assert c.get("/api/sound/status").json()["locked"] is True
     r = c.post("/api/sound/play", json={"tile_id": "song"})
     assert r.status_code == 423 and err(r)["code"] == "locked"
     assert c.post("/api/sound/play_event", json={"event": "goal_home"}).status_code == 423
-    assert c.post("/api/sound/unlock").json()["locked"] is False
+    assert svc.unlock_music()["locked"] is False
     assert c.post("/api/sound/play", json={"tile_id": "song"}).status_code == 200
     assert c.post("/api/sound/volume", json={"master": 0.3}).json() == {"master": 0.3, "music": 1.0}
     assert c.post("/api/sound/volume", json={"master": 3}).status_code == 422
@@ -270,21 +270,21 @@ def test_operator_may_trigger_the_test_tone_but_viewer_may_not(rig):
     assert len(svc.fake_player.started()) == 1
 
 
-def test_unlock_endpoint_resume_flag_and_snapshot_show_the_held_song(rig):
+def test_unlock_resume_flag_and_snapshot_show_the_held_song(rig):
+    """The lock is internal since issue #372 (no route sets or lifts it); the snapshot still shows a held song."""
     client, svc, *_ = rig
     c = client()
     tid = c.get("/api/sound/board").json()["tiles"][0]["id"]
     assert c.post("/api/sound/play", json={"tile_id": tid}).status_code == 200
-    assert c.post("/api/sound/lock").json() == {"ok": True, "locked": True}
+    assert svc.lock_music() == {"ok": True, "locked": True}
     for _ in range(12):
         svc.fake_player.advance(50)
         svc.tick()
     m = c.get("/api/sound/status").json()["music"]
     assert m["held"] is True and m["playing"] is False and m["paused"] is True and m["tile_id"] == tid
-    assert c.post("/api/sound/unlock", json={"resume": "maybe"}).status_code == 422
-    assert c.post("/api/sound/unlock", json={"resume": False}).json() == {"ok": True, "locked": False, "resumed": False}
+    assert svc.unlock_music(resume=False) == {"ok": True, "locked": False, "resumed": False}
     assert c.get("/api/sound/status").json()["music"]["tile_id"] is None
-    assert c.post("/api/sound/unlock").json()["resumed"] is False
+    assert svc.unlock_music()["resumed"] is False
 
 
 # ---- uploads: the role is checked before any multipart body is read ----------------------------------------------------
@@ -344,9 +344,7 @@ def test_lock_silences_first_and_reports_a_failed_save(rig, monkeypatch):
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(svc.config, "update", full)
-    r = c.post("/api/sound/lock")
-    assert r.status_code == 200
-    body = r.json()
+    body = svc.lock_music()                                       # internal since issue #372 (the route answers 410)
     assert body["ok"] is True and body["locked"] is True and body["persisted"] is False and body["warning"]
     assert svc.locked and [v.held for v in svc.mixer.voices] == [True]
     assert c.get("/api/sound/status").json()["locked"] is True

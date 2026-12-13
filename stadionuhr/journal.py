@@ -431,7 +431,7 @@ SIMPLE = {
     "set_clock_display": "clock.set", "set_period": "period.set", "set_score": "score.set",
     "add_penalty": "penalty.start", "edit_penalty": "penalty.correct", "clear_penalty": "penalty.clear",
     "set_penalty": "penalty.set", "edit_misconduct": "misconduct.correct", "clear_misconduct": "misconduct.clear",
-    "undo_release": "penalty.unrelease", "call_timeout": "timeout", "start_intermission": "intermission.start",
+    "undo_release": "penalty.unrelease", "call_timeout": "timeout", "undo_timeout": "timeout.undo", "start_intermission": "intermission.start",
     "start_overtime": "overtime.start", "start_shootout": "shootout.start", "attempt": "shootout.attempt",
     "undo_attempt": "shootout.undo", "finish_shootout": "shootout.finish", "end_game": "game.end",
     "change_preset": "preset.change", "change_preset_midgame": "preset.change", "next_period": "period.next",

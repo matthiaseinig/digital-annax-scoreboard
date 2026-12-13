@@ -244,7 +244,7 @@ def test_AC4_musik_stopp_holds_over_clock_start_and_stop_and_musik_start_brings_
     at once (owner 2026-12-12, the recommendation on #339)."""
     svc, g = setup(tmp_path)
     stoppage(g)
-    svc.lock_music()                              # the Musik tab's Pause while the game is in play
+    svc.lock_music()                              # internal since issue #372 (no key or route sets it)
     g.time(500)
     g.do(g.b.start_clock)
     g.time(2000)

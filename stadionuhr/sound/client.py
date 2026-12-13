@@ -16,7 +16,9 @@ process's GIL or block the asyncio loop that sends the scoreboard telegrams. Thi
 * A watchdog pings the process and restarts it (with backoff) when it dies, stops answering or its worker is stuck;
   the process runs in its own process group, which is killed as a whole (mpv voices included).
 * MUSIK STOPP has exactly one owner, this class: ``_locked`` (in memory, authoritative) is saved by a persister thread
-  in ``sound-lock.json`` (atomic; a failed write is logged and reported, the lock holds anyway). Every lock and unlock
+  in ``sound-lock.json`` (atomic; a failed write is logged and reported, the lock holds anyway). Since issue #372 no HTTP
+  route sets it (410) and a start lifts a saved lock (``_lift_saved_lock``): the machinery stays, only ``request("lock")``
+  reaches it. Every lock and unlock
   takes ``_lock_mu``, sets ``_locked``, takes the next sequence number and queues ``lock``/``unlock`` with the desired
   state and that number; the sound process applies only the newest number and never saves or decides the lock. A
   spawn reads the state under the same mutex (``--locked --seq``) and every ``hello`` is answered with the current
@@ -144,7 +146,8 @@ class SoundClient:
         self._mu = threading.Lock()                        # pending maps, generation swap (never held across I/O)
         self._lock_mu = threading.Lock()                   # MUSIK STOPP: state, sequence, queueing order, spawn read
                                                            # (order: _lock_mu before _mu; never held across a wait)
-        self._locked = self._load_lock()                   # MUSIK STOPP: the one owner (in memory, authoritative)
+        self._locked = False                               # MUSIK STOPP: the one owner (in memory, authoritative); never
+                                                           # set at a start (issue #372): a lock saved before is lifted
         self._seq = 0                                      # the sequence number of the last lock/unlock
         self._p_cv = threading.Condition()                 # the lock file: what to write, what was written
         self._p_gen = self._p_written = 0
@@ -154,6 +157,8 @@ class SoundClient:
         # "real" is looked up here, not in the signature, so a test can replace silence_bluetooth_streams for every client
         self._bt_silence = silence_bluetooth_streams if bt_silence == "real" else bt_silence
         self._bt_silencer: threading.Thread | None = None
+        if self._load_lock():
+            self._lift_saved_lock()
         self._ctrl: collections.deque = collections.deque()      # (gen, head, blob, fds) requests and pings
         self._states: collections.deque = collections.deque()    # engine snapshots (the listener only appends)
         self._wake = threading.Event()                     # the writer has something to send
@@ -398,7 +403,8 @@ class SoundClient:
     # ---- the lock file (only here; the sound process never saves the lock) ------------------------------------------
     def _load_lock(self) -> bool:
         """``sound-lock.json``; before the first save the lock that older versions kept in ``sound-settings.json``
-        (or ``config.json``) under ``sound``. Unreadable: unlocked, with a log line (as the settings were before)."""
+        (or ``config.json``) under ``sound``. Unreadable: unlocked, with a log line (as the settings were before). Only read
+        at the start, to lift a saved lock (issue #372, ``_lift_saved_lock``): the server never starts locked."""
         for name in (LOCK_FILE, "sound-settings.json", "config.json"):
             try:
                 raw = json.loads((self.data_dir / name).read_text("utf-8"))
@@ -412,6 +418,17 @@ class SoundClient:
             v = raw.get("locked") if name == LOCK_FILE else (raw.get("sound") or {}).get("locked")
             return v is True
         return False
+
+    def _lift_saved_lock(self) -> None:
+        """Issue #372 (owner 2026-12-13): there is no MUSIK STOPP key any more, so a lock saved before this start (by an
+        older version, before a restart or an update) would keep every clock silent with no way to lift it. It is lifted
+        here, and the lock file says so, so an older version started after this one (a rollback) starts unlocked too. A
+        failed write is logged; the lock is off in memory anyway."""
+        log.warning("sound: MUSIK STOPP saved before this start lifted (issue #372: the Pause key only pauses)")
+        try:
+            self._write_lock_file(False)
+        except OSError as e:
+            log.error("sound: %s not rewritten (%s); MUSIK STOPP is off anyway", LOCK_FILE, e)
 
     def _write_lock_file(self, locked: bool) -> None:
         """Atomic and durable: a hidden temp file in the same folder, fsync, rename, fsync the folder (issue #275: a

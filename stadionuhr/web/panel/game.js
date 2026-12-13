@@ -28,6 +28,7 @@ import {markGameKey} from './multifield.js';
 import {markTestLocked, testBlocks} from './testmode.js';
 import {offerMark} from './ho-offer.js';
 import {hoSheet} from './ho.js';
+import {timeoutUndoHold} from './timeout-undo.js';
 
 const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
 
@@ -87,8 +88,10 @@ function teamColumn(side) {
   // the team name chip of the wide Spiel layout under the Uebung/Testspiel band (game-pbp.css; shown only there): the name in the team colour, the timeouts left under it; opens the same dialog as the slab
   const chipName = h('span.g-chip-name', teamName(side)), chipCount = h('span.g-chip-count');
   const chip = h('button.g-chip', {type: 'button', 'aria-label': t('tedit.open', {team: teamName(side)}), onclick: () => teamEditDialog(side)}, chipName, chipCount);
+  timeoutUndoHold(toBtn, side);   // #370: holding the key 2.5 s takes the team's last timeout back
   toBtn.addEventListener('click', () => {
     const s = state;
+    if (toBtn.classList.contains('to-off')) return;   // no timeout to call: a tap does nothing, as on the switched-off key
     if (s.timeout.active && s.timeout.team === side) post('/api/timeout/cancel');
     else post('/api/timeout', {team: side});
   });
@@ -159,7 +162,10 @@ function teamColumn(side) {
     toBtn.setAttribute('aria-label', mine || !per ? toFull : `${toFull} ${teamName(side)}`);
     fitTimeout();
     gk.update(s);
-    toBtn.disabled = !mine && (!per || left <= 0 || s.timeout.active);
+    // a key with nothing to call stays enabled while the team has a timeout to take back (#370: the long press), and looks off
+    const off = !mine && (!per || left <= 0 || s.timeout.active);
+    toBtn.disabled = off && !(d.timeouts_used > 0);
+    toBtn.classList.toggle('to-off', off && d.timeouts_used > 0);
     toBtn.classList.toggle('btn-blue', mine);
   }
   return {el, update};
@@ -380,8 +386,8 @@ export default {
     const pre = pregamePage();   // the setup hub replaces the whole Spiel page until the game begins (pregame.js)
     const postg = postgamePanel();
     const so = shootoutPage();
-    // pregame and postgame: the strip's music key is the plain Play/Pause, never MUSIK STOPP (docs/SPEC.md 4.11)
-    const strip = soundStrip({plainWhen: s => s.phase === 'final' || !!s.pregame?.active});
+    // the strip's music key is the plain Play/Pause in every phase (issue #372: no MUSIK STOPP in play any more)
+    const strip = soundStrip();
     const lq = lightQuick();
     const ab = abortButton();
     const gm = gameModeButton();

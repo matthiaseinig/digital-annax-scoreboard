@@ -294,6 +294,13 @@ Intermission 15 min unless stated. All values can be changed in the UI.
 
 * 30 seconds (IIHF/DEB), one per team in standard presets, configurable 0 to 3 and 10 to 120 s.
 * Calling a timeout stops the clock. Starting the clock ends the timeout.
+* Taking a timeout back (#370): holding the team's Auszeit key for 2.5 s (Spiel page, Verlauf, phone; no question, a bar
+  fills the key while held, then the toast "Auszeit zurückgenommen") calls `POST /api/timeout/undo {team}`: the team's
+  last timeout is taken back, a running one ends like a cancel (sound as after a cancel; the clock stop it caused stays),
+  the count stands as before, the journal writes `timeout.undo` (its `target` the `timeout` entry) and the Verlauf drops
+  that row. 409 when the team has none to take back; gated like `/api/timeout` (multi-field). A short tap is unchanged;
+  a key with no timeout left stays enabled (looks off, a tap does nothing) while the team has one to take back. Works
+  before the first faceoff: the game is untouched again. Not sent to hockey-online (tk.v2 has no retract for a timeout).
 * Where the board shows the timeout countdown is open (likely via the XD 280 30" key).
 
 ### 4.5 Horns
@@ -808,7 +815,8 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
     three. **The panel wins:** while a game, Eisdisco, Gott-Modus or a test game holds the board every trainer write is 409
     `trainer_busy` (its own playlists excepted); Gott-Modus and a test game (a HockeyOnline test link) count also while
     one of the trainer's own modes runs; reading stays possible. **MUSIK STOPP wins:** a trainer can neither engage
-    nor release it, play under it stays 423, and a mode start never releases it. Its own mode memory: only a playlist, only
+    nor release it, play under it stays 423, and a mode start never releases it (since issue #372 nothing engages it: the
+    lock routes answer 410 to everyone, 403 to a trainer). Its own mode memory: only a playlist, only
     for the three kinds (a scene or another mode is 403).
   * **Own playlists and their limits:** the board holds at most 60 playlists (`MAX_PLAYLISTS`, sound/board.py), shared
     with the game sound. A trainer phone owns at most 5 lists (`TRAINER_MAX_PLAYLISTS`, config.py: "its own playlist"

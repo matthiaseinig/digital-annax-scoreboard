@@ -112,11 +112,12 @@ def test_the_http_api_goes_through_the_sound_process(make, tmp_path):
         assert http.put("/api/sound/board", content=b"[" * 100_000).status_code == 422
         assert http.put("/api/sound/board", content=b"x" * (2 * 1024 * 1024 + 1)).status_code == 413
         assert http.post("/api/sound/board/import", content=b"[]").status_code == 422
-        # MUSIK STOPP and START
-        assert http.post("/api/sound/lock").json() == {"ok": True, "locked": True}
+        # MUSIK STOPP and START: no routes since issue #372 (410, nothing changes); the client's own lock still gates plays
+        assert http.post("/api/sound/lock").status_code == 410 and http.get("/api/sound/status").json()["locked"] is False
+        assert c.request("lock").json() == {"ok": True, "locked": True}
         assert http.get("/api/sound/status").json()["locked"] is True
         assert http.post("/api/sound/play", json={"tile_id": "song"}).status_code == 423
-        assert http.post("/api/sound/unlock", json={"resume": False}).json()["locked"] is False
+        assert c.request("unlock", {"resume": False}).json()["locked"] is False
         assert http.get("/api/sound/status").json()["locked"] is False
         # engine snapshots reach the detector in the sound process: a goal plays the goal playlist
         n = len(c.request("t_started").json())

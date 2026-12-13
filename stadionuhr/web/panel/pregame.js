@@ -47,9 +47,8 @@ function musicColumn() {
   const next = tb('skip', 'player.next', () => soundCall('/api/sound/player/next', {}).catch(() => {}));
   const playBtn = h('button.btn.pg-tp.pg-play', {onclick: () => play(false)});
   function play(force) {
-    const act = force ? 'play' : playAction(state);   // pregame: never MUSIK STOPP, a plain pause (player-math.js)
-    const path = {unlock: '/api/sound/unlock', lock: '/api/sound/lock', pause: '/api/sound/player/pause'}[act];
-    return soundCall(path || '/api/sound/player/play', path ? {} : {playlist_id: sel}).catch(() => {});
+    const pause = !force && playAction(state) === 'pause';   // a plain pause (player-math.js, issue #372)
+    return soundCall(pause ? '/api/sound/player/pause' : '/api/sound/player/play', pause ? {} : {playlist_id: sel}).catch(() => {});
   }
   const btText = h('span.pg-bt-text');
   const btBtn = h('button.btn.pg-bt-btn', {onclick: () => ui.navigate('#sound')}, icon('bluetooth', 24), h('span', t('player.connect')));
@@ -76,14 +75,13 @@ function musicColumn() {
       title.textContent = m.playing || m.held ? m.name || '-' : sn ? (sn.available ? t('sound.nothingPlaying') : t('sound.unavailable')) : t('pre.noSound');
       artist.textContent = m.playing || m.held ? m.artist || '' : '';
       cov.set(m.playing || m.held ? m.sound_id : '', m.cover);
-      time.textContent = m.playing && !m.held ? mmssMs(m.pos_ms) + (m.dur_ms ? ' / ' + mmssMs(m.dur_ms) : '') + (m.paused ? ' · ' + t('sound.paused') : '') : sn?.locked ? t('sound.lockedShort') : '';
+      time.textContent = m.playing && !m.held ? mmssMs(m.pos_ms) + (m.dur_ms ? ' / ' + mmssMs(m.dur_ms) : '') + (m.paused ? ' · ' + t('sound.paused') : '') : '';
       bar.style.width = m.pos_ms != null && m.dur_ms && m.playing ? Math.max(0, Math.min(100, (m.pos_ms / m.dur_ms) * 100)) + '%' : '0';
       const pause = showsPause(s);
       playBtn.replaceChildren(icon(pause ? 'pause' : 'play', 40));
       playBtn.setAttribute('aria-label', t(pause ? 'player.pause' : 'player.play'));
       playBtn.classList.toggle('is-pause', pause);
       for (const b of [playBtn, prev, next]) b.disabled = !sn?.available;
-      prev.disabled = next.disabled = prev.disabled || !!sn?.locked;
       const bt = sn?.bluetooth;
       btText.textContent = !bt || !bt.available ? t('pre.bt.off') : bt.connected ? t('pre.bt.connected') : bt.pairing ? t('pre.bt.pairing') : t('pre.bt.ready');
       btText.classList.toggle('on', !!bt?.connected);

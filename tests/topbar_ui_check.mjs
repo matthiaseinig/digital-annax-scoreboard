@@ -345,7 +345,8 @@ async function run(browser, base, size) {
   await page.click(pp); await until(() => posts.length > 0);
   check(posts.some(p => p[0] === '/api/sound/player/play'), tag + 'a tap while paused plays');
 
-  // 5b. the Musik tab's button, both directions: under MUSIK STOPP it unlocks; while music plays in a running game it is MUSIK STOPP
+  // 5b. the Musik tab's button in a running game (issue #372: no MUSIK STOPP / START): while music plays it pauses; an old server's
+  // lock is never unlocked, the green button plays
   const st0 = await (await page.request.get(`${base}/api/state`)).json();
   const inPlay = {phase: 'game', period: 2, home: {...st0.home, score: 1}, pregame: {active: false}, intermission: {active: false}, disco: {active: false}};
   await setState(page, inPlay);
@@ -353,16 +354,16 @@ async function run(browser, base, size) {
   await page.waitForFunction(s => !document.querySelector(s).classList.contains('is-pause'), pp);
   posts.length = 0;
   await page.click(pp); await until(() => posts.length > 0);
-  check(posts.length === 1 && posts[0][0] === '/api/sound/unlock', tag + 'under MUSIK STOPP the green button unlocks (like the Musik tab)');
+  check(posts.length === 1 && posts[0][0] === '/api/sound/player/play', tag + `under an old server's lock the green button plays, never unlocks (${JSON.stringify(posts)})`);
   await music({base: {...base0, locked: false}, music: {...base0.music, playing: true, paused: false, held: false, user_paused: false}});
   await page.waitForFunction(s => document.querySelector(s).classList.contains('is-pause'), pp);
   posts.length = 0;
   await page.click(pp); await until(() => posts.length > 0);
-  check(posts.length === 1 && posts[0][0] === '/api/sound/lock', tag + 'while music plays in a running game the red button is MUSIK STOPP (like the Musik tab)');
+  check(posts.length === 1 && posts[0][0] === '/api/sound/player/pause', tag + `while music plays in a running game the red button only pauses (issue #372) (${JSON.stringify(posts)})`);
   await setState(page, {phase: st0.phase, period: st0.period, home: st0.home, pregame: st0.pregame, intermission: st0.intermission, disco: st0.disco});
 
   // 5c. one decision (player.js playerToggle / playerButton) behind the Musik tab's button and the top bar's. The Musik tab's selection
-  // counts only while that tab is shown; anywhere else the live snapshot decides: MUSIK STOPP first, then a connected phone, then the
+  // counts only while that tab is shown; anywhere else the live snapshot decides: a connected phone, then the
   // player (Play {} resumes the server's current source)
   // the playlist picker is a sheet (issue #179): select its last row, returns that list's id
   const pickLast = async btn => {
@@ -411,13 +412,13 @@ async function run(browser, base, size) {
   check(got === JSON.stringify([['/api/sound/external/playpause', {}]]), tag + `(b) on the Musik tab the connected phone gets AVRCP play/pause (${got})`);
   got = await tap(pp);
   check(got === JSON.stringify([['/api/sound/external/playpause', {}]]), tag + `(b) on the Musik tab the top bar sends the same AVRCP call (${got})`);
-  // left the tab, a running game with own music audible: MUSIK STOPP (red, /api/sound/lock), never AVRCP
+  // left the tab, a running game with own music audible: a plain pause (red, /api/sound/player/pause; issue #372), never AVRCP
   await goto('game', '#tabbar .tb-play');
   await setState(page, inPlay);
   await music({base: {...idle, bluetooth: phoneOn(false)}, music: audible});
   check(await until(() => page.evaluate(s => document.querySelector(s).classList.contains('is-pause'), pp)), tag + '(b) Bluetooth chosen, tab left, game running with music: the top bar is red');
   got = await tap(pp);
-  check(got === JSON.stringify([['/api/sound/lock', null]]), tag + `(b) and its tap is MUSIK STOPP (${got})`);
+  check(got === JSON.stringify([['/api/sound/player/pause', {}]]), tag + `(b) and its tap only pauses the player (${got})`);
   await setState(page, {phase: st0.phase, period: st0.period, home: st0.home, pregame: st0.pregame, intermission: st0.intermission, disco: st0.disco});
   // off the tab the snapshot's phone: playing shows red and gets AVRCP
   await music({base: {...idle, bluetooth: phoneOn(true)}, music: quiet});
@@ -439,17 +440,17 @@ async function run(browser, base, size) {
   await music({base: idle, music: quiet});
   await page.waitForFunction(s => !document.querySelector(s).disabled, pp);
 
-  // (d) the order is MUSIK STOPP first, then the phone: locked with a connected, playing phone (Bluetooth selected) is a green button
-  // that unlocks, on the Musik tab and in the top bar, never AVRCP
+  // (d) issue #372: an old server's lock counts for nothing: with a connected, playing phone (Bluetooth selected) both buttons are the
+  // phone's red pause and send AVRCP, never an unlock
   await page.click('.src-connect');
   await music({base: {...idle, bluetooth: phoneOn(true)}, music: quiet});
   await page.waitForFunction(s => !document.querySelector(s).disabled, tabBtn);
   await music({base: {...idle, locked: true, bluetooth: phoneOn(true)}, music: {...base0.music, playing: true, paused: true, held: true, user_paused: false}});
-  check(await until(() => page.evaluate(s => !document.querySelector(s).classList.contains('is-pause') && !document.querySelector('.tp-play').classList.contains('is-pause'), pp)), tag + '(d) MUSIK STOPP with a playing phone: the Musik tab button and the top bar are green');
+  check(await until(() => page.evaluate(s => document.querySelector(s).classList.contains('is-pause') && document.querySelector('.tp-play').classList.contains('is-pause'), pp)), tag + '(d) an old lock with a playing phone: the Musik tab button and the top bar are the red pause');
   got = await tap(tabBtn);
-  check(got === JSON.stringify([['/api/sound/unlock', null]]), tag + `(d) MUSIK STOPP with a playing phone: the Musik tab button unlocks, no AVRCP (${got})`);
+  check(got === JSON.stringify([['/api/sound/external/playpause', {}]]), tag + `(d) an old lock with a playing phone: the Musik tab button sends AVRCP, no unlock (${got})`);
   got = await tap(pp);
-  check(got === JSON.stringify([['/api/sound/unlock', null]]), tag + `(d) MUSIK STOPP with a playing phone: the top bar unlocks, no AVRCP (${got})`);
+  check(got === JSON.stringify([['/api/sound/external/playpause', {}]]), tag + `(d) an old lock with a playing phone: the top bar sends AVRCP, no unlock (${got})`);
 
   // (e) own music audible outside a running game beats the phone: Play/Pause pauses the player (player/pause), never AVRCP
   await music({base: {...idle, bluetooth: phoneOn(false)}, music: audible});

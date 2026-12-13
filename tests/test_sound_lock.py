@@ -352,7 +352,8 @@ def test_musik_stopp_during_startup_does_not_grow_the_backoff_and_the_hello_sync
 
 
 # ---- the server owns the lock and its file ----------------------------------------------------------------------------------
-def test_the_server_saves_the_lock_and_a_new_server_starts_locked(make, tmp_path):
+def test_the_server_saves_the_lock_and_a_new_server_lifts_it(make, tmp_path):
+    """Issue #372: no key sets MUSIK STOPP any more, so a saved one is lifted at the next start (and the file says so)."""
     c = make()
     c.request("lock")
     assert wait_for(lambda: saved_lock(tmp_path) == {"locked": True}, 2)
@@ -361,15 +362,14 @@ def test_the_server_saves_the_lock_and_a_new_server_starts_locked(make, tmp_path
         assert "locked" not in (json.loads(settings.read_text()).get("sound") or {})
     c.close()
     c2 = make(path=tmp_path)
-    assert c2.snapshot()["locked"] is True and daemon_locked(c2) is True
-    c2.request("unlock")
-    assert wait_for(lambda: saved_lock(tmp_path) == {"locked": False}, 2)
+    assert c2.snapshot()["locked"] is False and daemon_locked(c2) is False
+    assert saved_lock(tmp_path) == {"locked": False}
 
 
-def test_the_legacy_saved_lock_is_taken_over(make, tmp_path):
+def test_the_legacy_saved_lock_is_lifted(make, tmp_path):
     (tmp_path / "sound-settings.json").write_text(json.dumps({"sound": {"locked": True}}))
     c = make()
-    assert c.snapshot()["locked"] is True and daemon_locked(c) is True
+    assert c.snapshot()["locked"] is False and daemon_locked(c) is False     # issue #372
 
 
 def test_a_failed_save_keeps_the_lock_in_memory_and_says_so(make):

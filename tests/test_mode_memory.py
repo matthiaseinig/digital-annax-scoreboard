@@ -108,7 +108,7 @@ def test_restoring_never_plays_and_never_overrides_musik_stopp(rig):
     set_volume(c, app, 0.4)
     c.post("/api/disco", json={"active": False})
     set_volume(c, app, 0.8)
-    assert c.post("/api/sound/lock").status_code == 200
+    svc.lock_music()                                               # internal since issue #372 (no route sets it)
     assert svc.snapshot()["locked"] is True
     c.post("/api/disco", json={"active": True, "kind": "free"}).raise_for_status()
     sn = svc.snapshot()

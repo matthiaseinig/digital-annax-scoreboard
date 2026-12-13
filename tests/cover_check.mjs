@@ -2,7 +2,7 @@
 //   the Musik page shows the cover of the song that plays large on the left of the player and a small one in every list row (a song without
 //   a picture shows the music note); the picture arrives without moving anything (the square has its size before it loads); the strip on
 //   the Spiel page at 1280x800 and 800x480 has the cover on the left, a title that wraps to at most two lines and is never cut at its start,
-//   the time right-aligned at a fixed place with tabular digits, MUSIK STOPP at 70 px, and nothing scrolls.
+//   the time right-aligned at a fixed place with tabular digits, Play/Pause (where MUSIK STOPP was until issue #372) at 70 px, and nothing scrolls.
 // Songs are made here: a tiny MP3 with an ID3 tag and an embedded PNG (never anyone's music). The sound calls are not made; the playing state is injected.
 //
 //   node tests/cover_check.mjs [--url http://127.0.0.1:PORT] [--shots DIR]     Exit code 1 on a failure. Needs playwright (NODE_PATH).
@@ -156,7 +156,7 @@ async function strip(browser, base, size, list) {
   const g = async () => ({st: await rect(page, '.sound-strip .ss-status'), c: await rect(page, '.sound-strip .cover'), tx: await rect(page, '.sound-strip .ss-text'),
     tm: await rect(page, '.sound-strip .ss-time'), ms: await rect(page, '.sound-strip .musik-stopp:not([hidden])')});
   const a = await g();
-  check(a.c.r <= a.tx.l + 1 && (a.tx.r <= a.tm.l + 1 || a.tm.t >= a.tx.b - 1) && a.tm.r <= a.st.r + 0.5 && a.st.r <= a.ms.l + 12, tag + 'cover, title, time (right of it, or under it in a narrow strip), then MUSIK STOPP');
+  check(a.c.r <= a.tx.l + 1 && (a.tx.r <= a.tm.l + 1 || a.tm.t >= a.tx.b - 1) && a.tm.r <= a.st.r + 0.5 && a.st.r <= a.ms.l + 12, tag + 'cover, title, time (right of it, or under it in a narrow strip), then Play/Pause');
   check(Math.abs(a.c.w - a.c.h) < 1 && a.c.h <= a.st.h - 4, tag + `the cover is a square inside the field (${Math.round(a.c.w)} px)`);
   const lines = await page.evaluate(() => { const e = document.querySelector('.sound-strip .ss-text'); const lh = parseFloat(getComputedStyle(e).lineHeight) || 18; return {n: Math.round(e.getBoundingClientRect().height / lh), sh: e.scrollHeight, ch: e.clientHeight, sl: e.scrollLeft, ta: getComputedStyle(e).textAlign}; });
   check(lines.n <= 2 && lines.sl === 0 && lines.ta === 'left', tag + `the title wraps to at most two lines, from its start (${lines.n} lines)`);
@@ -170,7 +170,7 @@ async function strip(browser, base, size, list) {
   await page.waitForTimeout(150);
   const c = await g();
   check(Math.abs(a.tm.r - c.tm.r) < 0.5, tag + 'the time stays at its right edge for a short title too');
-  check(c.ms.w >= 69.5 && c.ms.h >= 69.5, tag + `MUSIK STOPP stays 70 px (${Math.round(c.ms.w)} x ${Math.round(c.ms.h)})`);
+  check(c.ms.w >= 69.5 && c.ms.h >= 69.5, tag + `Play/Pause stays 70 px (${Math.round(c.ms.w)} x ${Math.round(c.ms.h)})`);
   const sc = await page.evaluate(() => ({doc: document.scrollingElement.scrollHeight - innerHeight, view: [...document.querySelectorAll('.view, .page-game')].map(e => e.scrollHeight - e.clientHeight).filter(n => n > 1)}));
   check(sc.doc <= 0 && sc.view.length === 0, tag + 'nothing scrolls on the Spiel page');
   const inside = await page.evaluate(() => { const r = document.querySelector('.sound-strip').getBoundingClientRect(); return r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5 && r.left >= 0; });

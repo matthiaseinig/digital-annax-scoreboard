@@ -6,7 +6,7 @@
 //     next, "Musik stoppen", the master volume (remembered per mode by the server);
 //   * the hall light (a Shelly relay), "Meine Playlists" (create, fill from the library, remove tracks, delete: only the lists the
 //     server reports in GET /api/session ``own_playlists``), "Titel hochladen".
-// It follows the live state over the WebSocket. MUSIK STOPP stays a panel matter (the banner says so); while a game, Eisdisco,
+// It follows the live state over the WebSocket (no MUSIK STOPP anywhere since issue #372); while a game, Eisdisco,
 // Gott-Modus or a test game holds the board the server answers 409 ``trainer_busy`` and the page shows that instead of the controls.
 // Every route it calls is on the trainer allow-list (stadionuhr/trainer.py); anything else would be 403.
 // An unpaired device (viewer) sees only how to pair. An operator opening /trainer sees the same controls (the audits run as localhost).
@@ -92,7 +92,6 @@ function controlPage() {
     if (s) setState(s);
   }
   const status = statusCard(startTraining);
-  const lockedBanner = h('div.tr-banner.tr-locked', {hidden: true, role: 'status'}, icon('lock', 28), h('span', t('trainer.locked')));
   const busyBanner = h('div.tr-banner.tr-busy', {hidden: true, role: 'status'}, icon('clock', 28), h('span', t('trainer.busy')));
 
   // modes
@@ -124,7 +123,6 @@ function controlPage() {
   const prev = tb('prev', 'player.prev', () => act('/api/sound/player/prev', skipBody()));
   const next = tb('skip', 'player.next', () => act('/api/sound/player/next', skipBody()));
   const play = h('button.btn.btn-large.tp-btn.tp-play', {onclick: async () => {
-    if (state?.sound?.locked) return;
     if (showsPause(state)) { await act('/api/sound/player/pause', {}); return; }
     const why = playWhy(state);
     if (why) { toast(why, 'bad'); return; }                   // never a request the server would refuse
@@ -257,7 +255,7 @@ function controlPage() {
    * the page never sends a request the server refuses. Shown whenever "Playlist abspielen" is off, also while music plays. */
   function startWhy(s) {
     const sn = s?.sound;
-    if (!sn || off(s) || sn.locked) return '';
+    if (!sn || off(s)) return '';
     if (!sn.available) return t('trainer.why.unavailable');
     if (canStart()) return '';
     if (!lists.length) return t('trainer.noLists');
@@ -276,17 +274,16 @@ function controlPage() {
   function paintPlay(s) {
     const sn = s?.sound;
     const blocked = off(s) || !sn || !sn.available;
-    const locked = !!sn?.locked;
     const pause = showsPause(s);
     play.replaceChildren(icon(pause ? 'pause' : 'play', 40));
     play.classList.toggle('is-pause', pause);
     play.setAttribute('aria-label', t(pause ? 'player.pause' : 'player.play'));
-    play.disabled = blocked || locked || (!pause && !!playWhy(s));
-    prev.disabled = next.disabled = blocked || locked || !skipOk(sn);
+    play.disabled = blocked || (!pause && !!playWhy(s));
+    prev.disabled = next.disabled = blocked || !skipOk(sn);
     stop.disabled = blocked;
-    playList.disabled = blocked || locked || !canStart();
+    playList.disabled = blocked || !canStart();
     picker.setDisabled(!lists.length);
-    why.textContent = startWhy(s);              // '' while busy or locked: the banners already say that
+    why.textContent = startWhy(s);              // '' while busy: the banner already says that
     why.hidden = !why.textContent;
   }
   function update(s) {
@@ -294,7 +291,6 @@ function controlPage() {
     status.update(s);
     const sn = s.sound;
     const busy = off(s);
-    lockedBanner.hidden = !sn?.locked;
     busyBanner.hidden = !busy;
     modes.update(s, busy);
     volume.el.classList.toggle('tr-off', busy);
@@ -307,7 +303,7 @@ function controlPage() {
       const pl = sn.player || {};
       const mineNow = pl.tile_id && m.tile_id === pl.tile_id;
       const tr = mineNow ? lists.flatMap(p => p.tracks).find(x => x.tile_id === m.tile_id) : null;
-      source.textContent = m.held ? t('sound.lockedShort') : lists.find(p => p.id === pl.playlist_id)?.name || t('trainer.nowPlaying');
+      source.textContent = lists.find(p => p.id === pl.playlist_id)?.name || t('trainer.nowPlaying');
       title.textContent = m.playing || m.held ? (tr?.title || m.name || '-') : (sn.available ? t('sound.nothingPlaying') : t('sound.unavailable'));
       artist.textContent = tr?.artist || m.artist || '';
       cov.set(m.playing || m.held ? m.sound_id : '', m.cover);
@@ -320,7 +316,7 @@ function controlPage() {
 
   const el = h('div.page.page-scroll.page-trainer',
     h('div.tr-cols',
-      h('div.tr-col.tr-col-main', h('header.page-head', backLink(), h('h1', t('trainer.title'))), status.el, lockedBanner, busyBanner, modes.el, hallCard),
+      h('div.tr-col.tr-col-main', h('header.page-head', backLink(), h('h1', t('trainer.title'))), status.el, busyBanner, modes.el, hallCard),
       h('div.tr-col.tr-col-side', music, mine)));
   const ready = reloadAll().then(() => { lastKind = undefined; return syncPick(); });
   return {el, update, ready, refresh};

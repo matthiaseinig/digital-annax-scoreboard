@@ -1,4 +1,5 @@
-"""A data_dir app that locks the sound must hit the recorder (tests/conftest.py), never the real systemctl."""
+"""The default sound client that locks the sound must hit the recorder (tests/conftest.py), never the real systemctl. Since
+issue #372 no HTTP route locks (410): the lock is the client's own call, the machinery the route used to reach."""
 import subprocess
 import time
 from pathlib import Path
@@ -6,6 +7,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from stadionuhr.engine import Engine
+from stadionuhr.sound.client import SoundClient
 from stadionuhr.server import create_app
 from stadionuhr.state import Scoreboard
 from stadionuhr.transport import MockTransport
@@ -15,7 +17,9 @@ def test_default_sound_client_mutes_bluetooth_through_the_recorder_not_pactl(tmp
     engine = Engine(MockTransport(), Scoreboard())
     app = create_app(engine, "captures", data_dir=tmp_path)           # default SoundClient, process not started
     c = TestClient(app, client=("127.0.0.1", 5000))                   # no lifespan: no process, so nobody can mute the phone stream
-    assert c.post("/api/sound/lock").json() == {"ok": True, "locked": True}
+    assert c.post("/api/sound/lock").status_code == 410               # issue #372: the route locks nothing any more
+    sound = SoundClient(tmp_path)                                     # default arguments, never started
+    assert sound.request("lock").json() == {"ok": True, "locked": True}
     deadline = time.monotonic() + 2
     while not bt_silence_calls and time.monotonic() < deadline:
         time.sleep(0.01)

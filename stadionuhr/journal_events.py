@@ -226,7 +226,23 @@ def relay_fields(typ: str, body: dict, before: dict, args: dict, board, rows: Pe
         # goal (a deleted row, a swapped team); nothing removed (an earlier period, a typed score) sends no revoke
         gone = before["pens"].get(body.get("team"), {}).get("goals", set()) - _goal_acts(board, body.get("team"))
         return dict(body), rows.goal_entry(max(gone)) if gone else None
+    if typ == "timeout.undo":
+        return dict(body), _last_timeout(journal, body.get("team"))
     return body, None
+
+
+def _last_timeout(journal, team: object) -> str | None:
+    """Issue #370: the ``timeout`` entry a ``timeout.undo`` takes back: the team's latest one that no earlier undo took
+    back (a timeout row deleted in the Verlauf still counts: the undo pairs with the timeouts taken, not with the rows on
+    screen). None when this game's journal has none (a restored game)."""
+    if journal is None:
+        return None
+    entries = journal.entries()
+    taken_back = {e.get("target") for e in entries if e["type"] == "timeout.undo"}
+    for e in reversed(entries):
+        if e["type"] == "timeout" and (e.get("body") or {}).get("team") == team and e["id"] not in taken_back:
+            return e["id"]
+    return None
 
 
 # ---- the wire -------------------------------------------------------------------------------------------------------

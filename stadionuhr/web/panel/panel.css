@@ -1054,7 +1054,7 @@ body:has(.osk-full) .toast { z-index: 400; }
 .g-actions .g-timeout { gap: 10px; }
 .g-center-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr); }
 .g-horn { gap: 10px; font: 900 clamp(1.15rem, 3.2vh, 1.6rem) / 1 var(--font-display); letter-spacing: 0.04em; text-transform: uppercase; }
-/* horn key: hockey-online's ice-edged secondary key; the edge is the blue line colour (the ice white is invisible on the light panel), tinted so it stays apart from Uhr stellen (grey edge) and MUSIK STOPP (red) */
+/* horn key: hockey-online's ice-edged secondary key; the edge is the blue line colour (the ice white is invisible on the light panel), tinted so it stays apart from Uhr stellen (grey edge) and Play/Pause (red or green) */
 .g-horn:not(:disabled) { background: color-mix(in srgb, var(--blue-line) 14%, var(--surface)); border: 3px solid var(--blue-line); color: var(--ink); box-shadow: var(--shadow-1); }
 .g-horn .icon { color: var(--blue-line); }
 .g-horn:active:not(:disabled) { box-shadow: var(--shadow-pressed); }
@@ -1062,15 +1062,12 @@ body:has(.osk-full) .toast { z-index: 400; }
 .g-horn.pressed:not(:disabled) { background: var(--blue-line); border-color: var(--blue-line); color: var(--on-blue-line); box-shadow: var(--shadow-pressed); }
 .g-horn.pressed:not(:disabled) .icon { color: var(--on-blue-line); }
 
-/* ---- MUSIK STOPP / MUSIK START ---- */
+/* ---- the strips' Play/Pause (class musik-stopp kept for its shape; MUSIK STOPP itself is gone, issue #372) ---- */
 .musik-stopp { gap: 14px; border-color: transparent; border-radius: var(--radius-rink); color: var(--on-goal-red); text-align: left;
   font: 900 clamp(1.6rem, 5vh, 2.6rem) / 1 var(--font-display); letter-spacing: 0.05em; text-transform: uppercase;
   background: linear-gradient(180deg, color-mix(in srgb, var(--goal-red) 88%, white), var(--goal-red)); box-shadow: inset 0 1px 0 var(--gloss), var(--shadow-3); }
-/* the player's Play/Pause: green and red by the one rule at .pg-play (#168); MUSIK STOPP (lockButton) stays red */
-.musik-stopp.locked { color: var(--on-start-green); background: linear-gradient(180deg, color-mix(in srgb, var(--start-green) 88%, white), var(--start-green));
-  outline: 4px solid var(--boards-yellow); outline-offset: 3px; }
+/* the player's Play/Pause: green and red by the one rule at .pg-play (#168) */
 .ms-text { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
-.ms-sub { font: 700 0.9rem / 1.2 var(--font-body); letter-spacing: 0; text-transform: none; opacity: 0.92; }
 .musik-stopp.compact { min-height: var(--tap); padding: 4px 14px; font-size: clamp(1.1rem, 3.2vh, 1.5rem); border-radius: var(--radius-button); width: 100%; }
 .sound-strip { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: stretch; flex: none; }
 .ss-status { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 12px; border-radius: var(--radius-button); background: var(--surface-sunk);
@@ -1079,7 +1076,6 @@ body:has(.osk-full) .toast { z-index: 400; }
 .ss-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: transparent; }
 .ss-bar i, .np-bar i, .st-bar i { display: block; height: 100%; width: 0; background: var(--blue-line); transition: width 220ms linear; }
-.sound-strip.locked .ss-status { border-color: var(--boards-yellow); background: color-mix(in srgb, var(--boards-yellow) 20%, var(--surface)); }
 .sound-strip.timeout-hold .ss-status { border-color: var(--boards-yellow); background: color-mix(in srgb, var(--boards-yellow) 20%, var(--surface)); }
 
 /* ---- Start page: horn and music without a game ---- */
@@ -1087,10 +1083,6 @@ body:has(.osk-full) .toast { z-index: 400; }
 /* ---- Sound page ---- */
 .page-sound { display: flex; flex-direction: column; gap: var(--gap); overflow-y: auto; overscroll-behavior: contain; }
 .sound-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--gap); flex: none; }
-.sound-lock { display: flex; }
-.sound-lock .musik-stopp { width: 100%; min-height: 100%; padding: 12px 18px; flex-direction: row; justify-content: flex-start; }
-.sound-locked-banner { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: var(--radius-button); background: var(--boards-yellow);
-  color: var(--on-boards-yellow); font-weight: 800; box-shadow: var(--shadow-2); }
 .np, .vols { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .np-row { display: flex; align-items: center; gap: 12px; }
 .np-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -1136,7 +1128,6 @@ body:has(.osk-full) .toast { z-index: 400; }
 .st-bar i { background: #fff; }
 .sound-tile.playing { outline: 4px solid var(--led); outline-offset: -4px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--led) 50%, transparent), var(--shadow-3); }
 .sound-tile.held { outline: 4px dashed var(--boards-yellow); outline-offset: -4px; }
-.page-sound.locked .sound-tile:not(:disabled) { opacity: 0.55; }
 .c-red { --tc: var(--goal-red); } .c-orange { --tc: #e8710a; } .c-yellow { --tc: var(--boards-yellow); --on-tc: var(--on-boards-yellow); } .c-green { --tc: #1f9d57; }
 .c-teal { --tc: #14948f; } .c-blue { --tc: #1d5bd6; } .c-indigo { --tc: #4b4fc4; } .c-purple { --tc: #8a43c4; } .c-pink { --tc: #d6458f; } .c-grey { --tc: #6b7686; }
 
@@ -1312,7 +1303,6 @@ body:has(.osk-full) .toast { z-index: 400; }
 
 .vols-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sound-top { align-items: stretch; }
-.sound-lock .musik-stopp { min-height: 0; }
 .sound-groups { grid-template-columns: 1fr; }
 .sg-parts { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .sound-tile { min-height: 76px; }
@@ -1371,7 +1361,7 @@ body:has(.osk-full) .toast { z-index: 400; }
 .p-guest .p-info, .p-guest .p-mis { justify-content: flex-end; text-align: right; }
 .p-team .p-add { margin-top: auto; flex: none; width: 100%; min-height: 64px; font-size: 1.25rem; justify-content: center; gap: 10px; }
 
-/* Spiel centre column (owner layout): top row end period + set clock on the team headers' line, horn, now playing and MUSIK STOPP in one row under the clock */
+/* Spiel centre column (owner layout): top row end period + set clock on the team headers' line, horn, now playing and Play/Pause in one row under the clock */
 .g-center > .g-center-actions { height: var(--slab-h); flex: none; }
 .g-center-actions .btn { min-height: 48px; height: 100%; flex-direction: row; gap: 8px; font-size: clamp(1.05rem, 2.8vh, 1.4rem); }
 /* secondary key: raised surface, visible edge (same recipe as the timeout keys) */
@@ -1733,7 +1723,6 @@ body:has(.osk-full) .toast { z-index: 400; }
 .disco-side { display: flex; flex-direction: column; gap: var(--gap); justify-content: space-between; min-width: 0; }
 .disco-side-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); }
 .disco-side-row .g-horn, .disco-side-row .musik-stopp { min-height: 88px; }
-.page-disco.locked .disco-play, .page-disco.locked .disco-transport .btn:not(.disco-toggle) { opacity: 0.5; }
 .disco-playlist { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 220px; }
 .dp-head { display: flex; align-items: center; gap: 12px; }
 .dp-head h2 { display: flex; align-items: center; gap: 8px; margin-right: auto; }
@@ -1775,7 +1764,6 @@ body:has(.osk-full) .toast { z-index: 400; }
 .tp-btn { width: 72px; height: 72px; min-height: 72px; padding: 0; justify-content: center; }
 .tp-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--blue-line) 20%, var(--surface)); border-color: var(--blue-line); color: var(--blue-line); }
 .tp-play { width: 92px; height: 92px; border-radius: 50%; }
-.transport.locked .tp-play { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
 .player-panel { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 260px; }
 .src-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
 .src-tab[aria-pressed="true"], .src-connect[aria-pressed="true"] { background: color-mix(in srgb, var(--blue-line) 18%, var(--surface)); border-color: var(--blue-line); }
@@ -1965,7 +1953,6 @@ body:has(.osk-full) .toast { z-index: 400; }
   .music-cols .pl-head .btn, .music-cols .src-connect, .music-cols .src-search, .music-cols .src-tab { min-width: var(--tap-min); padding: 6px 12px; }
   .music-cols .pl-head .ev-lists-open { padding: 6px 12px; }
   .music-cols .player-panel { padding: 8px; gap: 8px; }
-  .music-left .sound-locked-banner { padding: 6px 10px; }
   .music-cols .ext-box { padding: 0; gap: 6px; justify-content: flex-start; align-items: stretch; text-align: left; }   /* the Bluetooth box: compact, so a connected phone and Disconnect stay whole above Zurueck */
   .music-cols .bt-head { flex-wrap: nowrap; gap: 8px; }
   .music-cols .bt-state { flex: 1 1 0; }
@@ -2500,7 +2487,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 /* 800x480: the top bar is 72 px for HUPE (70 px), 8 px more than before #52. The pages give them back from boxes that are not
    controls, so every game-critical control keeps its full 70 px without scrolling (tests/layout_audit.mjs, CRIT_FULL):
    Spiel: 4 px less page padding at the bottom and team card padding, goal keys at 70 px, no empty caption line under the clock and
-   slightly smaller digits, so both penalty rows, MUSIK STOPP and START fit; pregame: a slimmer clock card, so the Uhrzeit and
+   slightly smaller digits, so both penalty rows, Play/Pause and START fit; pregame: a slimmer clock card, so the Uhrzeit and
    Countdown buttons sit whole above the fold of the middle column */
 @media (max-height: 560px) {
   .page-game { padding-bottom: 4px; }
@@ -2731,7 +2718,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 
 /* ---- Spiel view redesign (issue #112) -------------------------------------------------------------------------------------
    Action row: Drittel beenden | Alle Strafen | Verlauf | Spielmodus (or Training): fixed places, nothing shifts when one is pressed.
-   Control row above the digits: clock set (left) and the Daslight scenes (right). MUSIK STOPP is an icon. The penalty rows: three
+   Control row above the digits: clock set (left) and the Daslight scenes (right). Play/Pause is an icon. The penalty rows: three
    per team (two running, the reserve), the 10-min tiles square at the right end of rows 1 and 2. */
 .page-game { --pen-h: clamp(70px, 9.5vh, 92px); }
 .g-center > .g-center-actions { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--tap-gap); }
@@ -2744,7 +2731,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
   border-color: color-mix(in srgb, var(--scoreboard-muted) 45%, transparent); box-shadow: none; }
 .tk-ctl .light-quick-status { margin-left: auto; }
 .page-game .tk-ctl .btn { min-height: var(--tap-crit); min-width: var(--tap-crit); }
-/* MUSIK STOPP / Play-Pause: the icon only, the now-playing field takes the room */
+/* Play/Pause: the icon only, the now-playing field takes the room */
 .g-center > .sound-strip { grid-template-columns: minmax(0, 1fr) var(--tap-crit); }
 .g-center > .sound-strip.no-sound { grid-template-columns: minmax(0, 1fr); }
 .g-center > .sound-strip .musik-stopp.compact { padding: 4px; width: var(--tap-crit); }
@@ -2938,12 +2925,8 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 @media (min-width: 760px) { .music-left .tp-now.cv-row { flex: 1 1 auto; min-height: 0; } .music-left .cv-cell { flex: 1 1 0; width: 100%; aspect-ratio: auto; min-height: 0; margin: 0; } }   /* the cover gives way to the banner, the text and the keys, down to nothing */
 @media (min-width: 760px) and (max-height: 560px) { .music-left .tp-now .cover-lg { border-radius: 12px; } .music-left .tp-now.cv-row { gap: 6px; } .music-left .tp-now .tp-title { display: block; white-space: nowrap; -webkit-line-clamp: none; line-clamp: none; } }   /* 800x480: the title is one line (cut at its end), so a long one does not push the keys out */
 
-/* the music lock banner (MUSIK STOPP) takes room: a phone shrinks the cover to what is left of the window, a landscape phone (844x390) also sets the
-   banner small and drops the source line (the banner says the same), so every key stays inside the window (#208) */
-@media (max-width: 759px) { .music-left:has(.sound-locked-banner:not([hidden])) .cv-cell { width: min(100%, clamp(0px, calc(100dvh - 680px), 120px)); } }
+/* a landscape phone (844x390) drops the source line, so every key stays inside the window (#208) */
 @media (min-width: 760px) and (max-height: 430px) {
-  .music-left .sound-locked-banner { font-size: 0.8rem; line-height: 1.15; padding: 4px 10px; gap: 8px; }
-  .music-left .sound-locked-banner svg { width: 20px; height: 20px; }
   .music-left .tp-source { display: none; }
   .music-left .tp-now.cv-row { gap: 2px; }
   .music-left .transport { padding: 4px 8px; gap: 6px; }
@@ -3272,3 +3255,21 @@ button.start-eis-head:focus-visible { outline: 3px solid var(--blue-line); outli
 @media (min-width: 601px) and (max-height: 560px) {
   .page-game[data-mode="final"] .tk-clock-card .tk-head { display: none; }
 }
+
+/* #371: the open update on the Start page and the pregame: same banner row, larger text, wraps on a phone; blocked by a game on the board: amber */
+.update-banner.update-hint { font-size: 1.1rem; }
+.update-banner.update-hint.blocked { background: var(--warn, #e0a100); color: #1b1b1b; }
+
+/* Issue #370: holding an Auszeit key for 2.5 s takes the team's last timeout back (timeout-undo.js). A bar fills the key from
+   the left while it is held (its ::before: the key's children stay as they were), the same idiom as the hold-to-confirm keys
+   (.hold-fill), under the icon and the label. The key
+   keeps the browser's touch handling (no touch-action: none), so a swipe that starts on it still scrolls the phone's page. */
+.to-undo { overflow: hidden; -webkit-touch-callout: none; }
+.to-undo > * { position: relative; }
+.to-undo::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 0; pointer-events: none;
+  background: color-mix(in srgb, var(--blue-line) 55%, var(--surface)); }
+.to-undo.to-holding::before { width: 100%; transition: width var(--to-hold-ms, 2500ms) linear; }
+/* a key with no timeout left that can still be held to take one back: it looks like the switched-off key (a tap does nothing) */
+.g-actions .g-timeout.to-off:not(:disabled) { border-style: dashed; border-color: var(--ink-muted); color: var(--ink-muted);
+  background: var(--surface); box-shadow: none; opacity: 0.75; }
+.g-actions .g-timeout.to-off.to-holding:not(:disabled) { opacity: 1; }

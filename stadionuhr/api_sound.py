@@ -1,6 +1,6 @@
-"""HTTP API of the soundboard (contract in docs/SOUND.md). Operator: play, stop, lock, volume, read. Admin: the rest.
+"""HTTP API of the soundboard (contract in docs/SOUND.md). Operator: play, stop, volume, read. Admin: the rest.
 A trainer phone (issue #29, trainer.py): status, music stop, volume, the player (playlists, no USB), playlists (create; edit
-and delete only its own), the library to pick from and upload into; never MUSIK STOPP, tiles, events or settings.
+and delete only its own), the library to pick from and upload into; never tiles, events or settings. MUSIK STOPP is gone (issue #372): 410.
 
 Failures answer HTTP status with ``{"detail": {"code": "<code>", "message": "<German text>"}}`` like api_system.py
 (plus ``usages`` for in_use).
@@ -41,6 +41,8 @@ FORM_OVERHEAD = 64 * 1024                # multipart boundaries and part headers
 COVER_MIME = {"jpg": "image/jpeg", "png": "image/png"}
 MIME = {"mp3": "audio/mpeg", "ogg": "audio/ogg", "wav": "audio/wav", "m4a": "audio/mp4", "flac": "audio/flac"}
 TOO_MANY_OWN = {"code": "too_many", "message": "Zu viele eigene Playlists."}
+LOCK_REMOVED = {"code": "removed", "message": "MUSIK STOPP gibt es nicht mehr: Die Pause-Taste pausiert nur, der nächste "
+                "Uhrstopp startet die Unterbrechungsmusik."}
 NO_ROOM = {"code": "too_many", "message": "Kein Platz mehr für Trainer-Playlists: bitte am Panel aufräumen."}
 UPLOAD_TIMEOUT_S = 300.0                 # the sound process checks and stores every file (50 MB each, SD card)
 BOARD_TIMEOUT_S = 10.0
@@ -136,10 +138,6 @@ class EventSet(Strict):
 
 class RestoreBody(Strict):
     name: str = Field(max_length=80)
-
-
-class UnlockBody(Strict):
-    resume: bool = True
 
 
 class RenameBody(Strict):
@@ -273,13 +271,15 @@ def create_sound_router(sound: Any, auth: Auth, on_volume: Any = None, mode_now:
             raise trainer_refused("Das Trainer-Handy stoppt nur die Musik.")
         return call("stop", {"layer": layer})
 
+    # MUSIK STOPP / MUSIK START are gone (issue #372, owner 2026-12-13): the Pause key only pauses. The two routes stay so an
+    # old client learns why (410 ``removed``) instead of a bare 404; they change nothing (no lock, the music plays on).
     @r.post("/lock", dependencies=[op])
     def lock():
-        return call("lock")
+        raise HTTPException(410, detail=LOCK_REMOVED)
 
     @r.post("/unlock", dependencies=[op])
-    def unlock(body: UnlockBody | None = None):
-        return call("unlock", {"resume": (body or UnlockBody()).resume})
+    def unlock():
+        raise HTTPException(410, detail=LOCK_REMOVED)
 
     @r.post("/volume")
     def volume(body: VolumeBody, ident: Identity = music):
@@ -378,8 +378,8 @@ def create_sound_router(sound: Any, auth: Auth, on_volume: Any = None, mode_now:
             args["lead_id"] = body.lead_id
         return call("event_set", args)
 
-    # The music player (Musik tab, Eisdisco page): a playlist or a USB stick queue. Play/Next/Prev are refused under
-    # MUSIK STOPP (423); pause is always allowed.
+    # The music player (Musik tab, Eisdisco page): a playlist or a USB stick queue. Pause is always allowed and only pauses
+    # (issue #372).
     @r.post("/player/play")
     def player_play(body: PlayerPlay | None = None, ident: Identity = music):
         if ident.trainer and body is not None and body.usb is not None:

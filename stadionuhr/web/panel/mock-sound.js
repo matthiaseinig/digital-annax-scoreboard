@@ -1,6 +1,6 @@
 // DEV ONLY (loaded by mock.js). Simulates the soundboard API of docs/SOUND.md in the browser: library, board, playback with
-// moving positions, MUSIK STOPP (pause + resume), USB, import report, settings.
-// Screenshot hooks: window.__panelMock.snd.* (play, lock, bluetooth, ...).
+// moving positions, USB, import report, settings (no MUSIK STOPP since issue #372: its routes answer 410).
+// Screenshot hooks: window.__panelMock.snd.* (play, bluetooth, ...).
 const now = () => Date.now();
 const S = (status, json) => ({status, json});
 const err = (status, code, message, extra = {}) => S(status, {detail: {code, message, ...extra}});
@@ -275,21 +275,8 @@ export function installSoundMock(ROUTES, params) {
       if (layer !== 'music') { n += snd.effects.length; snd.effects = []; }
       return {ok: true, stopped: n};
     }],
-    ['POST', /^\/api\/sound\/lock$/, () => {
-      prune(); snd.locked = true; snd.effects = [];
-      if (snd.music && !snd.held) { snd.held = {pos: pos(snd.music)}; snd.music.offset = snd.held.pos; snd.music.pausedAt = now(); }
-      return {ok: true, locked: true};
-    }],
-    ['POST', /^\/api\/sound\/unlock$/, (m, b) => {
-      snd.locked = false;
-      let resumed = false;
-      if (snd.music && snd.held) {
-        if (b.resume === false) snd.music = null;
-        else { snd.music.t0 = now(); snd.music.pausedAt = null; resumed = true; }
-        snd.held = null;
-      }
-      return {ok: true, locked: false, resumed};
-    }],
+    // issue #372: MUSIK STOPP / MUSIK START are gone; the routes answer 410 like the server and change nothing
+    ['POST', /^\/api\/sound\/(lock|unlock)$/, () => err(410, 'removed', 'MUSIK STOPP gibt es nicht mehr: Die Pause-Taste pausiert nur, der nächste Uhrstopp startet die Unterbrechungsmusik.')],
     ['POST', /^\/api\/sound\/volume$/, (m, b) => { Object.assign(snd.volume, b); return {...snd.volume}; }],
     ['GET', /^\/api\/sound\/board$/, () => snd.board],
     ['GET', /^\/api\/sound\/notices$/, () => []],
@@ -328,7 +315,6 @@ export function installSoundMock(ROUTES, params) {
   const hooks = {
     snapshot, state: snd,
     play: id => { const tl = tile(id); if (tl) startVoice(tl, 'manual'); },
-    lock: () => ROUTES.find(r => r[1].test('/api/sound/lock'))[2](),
     // external source for screenshots: setExternal({source: null, ...}) (without a connected Bluetooth phone)
     setExternal: o => Object.assign(snd.ext, o),
     // Bluetooth for screenshots: setBluetooth({available: false, reason: 'no_adapter'}), btRequest('Pixel 8', 482915)

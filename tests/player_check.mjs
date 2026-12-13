@@ -1,5 +1,5 @@
-// node player_check.mjs <player-math.js>: search folding, the Play/Pause mapping (MUSIK STOPP while the game is in play, else
-// a plain pause; the icon follows the player's music, never an effect).
+// node player_check.mjs <player-math.js>: search folding, the Play/Pause mapping (a plain pause everywhere, issue #372; the icon
+// follows the player's music, never an effect).
 import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
 
@@ -12,47 +12,35 @@ const items = [{title: 'Schrei nach Liebe', artist: 'Die Ärzte', name: 'x.mp3'}
 assert.deepEqual(m.search(items, 'aerzte liebe').map(i => i.title), ['Schrei nach Liebe']);
 assert.deepEqual(m.search(items, 'mix').map(i => i.name), ['Pause Mix 1.mp3']);
 assert.equal(m.search(items, '  ').length, 3);
-// design decision (docs/SOUND.md "Transport"): Play/Pause locks (MUSIK STOPP) only while the game is in play:
-// phase game, no intermission running, not pregame. Intermission, pregame, final, shootout, Eisdisco, no game: a plain pause.
+// issue #372 (owner 2026-12-13): the Pause key only pauses, everywhere: no MUSIK STOPP while the game is in play, no MUSIK START
+// (the next clock stop starts the stoppage music, docs/SOUND.md "Transport"). playAction is only ever 'pause' or 'play'.
 const base = {period: 1, phase: 'game', home: {score: 0, penalties: []}, guest: {score: 0, penalties: []}, clock: {running: false, elapsed: 0},
   intermission: {active: false}};
 const live = {...base, clock: {running: true, elapsed: 3}};
 const playing = {locked: false, music: {playing: true, paused: false, user_paused: false}};
-assert.equal(m.locksMusic(base), false);                                                         // pregame (no game yet)
-assert.equal(m.locksMusic(live), true);                                                          // in play
-assert.equal(m.locksMusic({...base, home: {score: 1, penalties: []}}), true);                    // stoppage in a game
-assert.equal(m.locksMusic({...live, phase: 'intermission', intermission: {active: true}}), false);
-assert.equal(m.locksMusic({...live, intermission: {active: true}}), false);                      // the break clock runs
-assert.equal(m.locksMusic({...live, phase: 'final'}), false);
-assert.equal(m.locksMusic({...live, phase: 'shootout'}), false);
-assert.equal(m.locksMusic({...live, disco: {active: true}}), false);                             // Eisdisco
-assert.equal(m.locksMusic({...live, disco: {active: true, kind: 'free'}}), false);               // Freier Lauf
-assert.equal(m.locksMusic({...live, disco: {active: true, kind: 'figure'}}), false);             // Eiskunstlauf
-assert.equal(m.locksMusic(null), false);                                                         // no game state
-// pregame and postgame (docs/SPEC.md 4.10): the server's explicit flag wins over the board shape, so a warm-up penalty or a
-// score set before the faceoff never turns Pause into MUSIK STOPP; postgame (phase final) is a plain pause too
+assert.equal(m.locksMusic, undefined);                                                           // #372 AC1: the lock rule is gone
 const warmup = {...base, home: {score: 1, penalties: [{remaining: 120}]}, pregame: {active: true}};
-assert.equal(m.locksMusic(warmup), false);
-assert.equal(m.playAction({...warmup, sound: playing}), 'pause');
-assert.equal(m.locksMusic({...warmup, pregame: {active: false}}), true);                          // after "Spiel beginnen"
-assert.equal(m.locksMusic({...live, phase: 'final', postgame: {active: true, board: true}}), false);
-assert.equal(m.playAction({...live, phase: 'final', postgame: {active: true}, sound: playing}), 'pause');
-assert.equal(m.playAction({...base, sound: playing}), 'pause');                                  // pregame: plain pause
-assert.equal(m.playAction({...live, sound: playing}), 'lock');                                   // in play: MUSIK STOPP
-assert.equal(m.playAction({...live, phase: 'intermission', intermission: {active: true}, sound: playing}), 'pause');
-assert.equal(m.playAction({...live, phase: 'final', sound: playing}), 'pause');
-assert.equal(m.playAction({...live, disco: {active: true}, sound: playing}), 'pause');
-assert.equal(m.playAction({...live, disco: {active: true, kind: 'free'}, sound: playing}), 'pause');   // Freier Lauf: plain pause
-assert.equal(m.playAction({...live, disco: {active: true, kind: 'figure'}, sound: playing}), 'pause');   // Eiskunstlauf: plain pause
-assert.equal(m.playAction({...live, sound: {locked: true, music: {held: true}}}), 'unlock');      // lock active: Play unlocks
-assert.equal(m.showsPause({...live, sound: {locked: true, music: {held: true}}}), false);
+const everywhere = [
+  base, live, {...base, home: {score: 1, penalties: []}},                                        // pregame, in play, a stoppage in a game
+  {...live, phase: 'intermission', intermission: {active: true}}, {...live, intermission: {active: true}},
+  {...live, phase: 'final'}, {...live, phase: 'final', postgame: {active: true, board: true}}, {...live, phase: 'shootout'},
+  {...live, disco: {active: true}}, {...live, disco: {active: true, kind: 'free'}}, {...live, disco: {active: true, kind: 'figure'}},
+  warmup, {...warmup, pregame: {active: false}}, {}];
+for (const st of everywhere) {
+  assert.equal(m.playAction({...st, sound: playing}), 'pause', '#372 AC1: audible music: the key pauses ' + JSON.stringify(st));
+  assert.equal(m.showsPause({...st, sound: playing}), true);
+  // a lock reported by an old server (never set any more, AC3) does not turn the key into MUSIK START
+  assert.equal(m.playAction({...st, sound: {locked: true, music: {held: true}}}), 'play', '#372 AC2: no unlock ' + JSON.stringify(st));
+  assert.equal(m.playAction({...st, sound: {...playing, locked: true}}), 'pause');
+}
+assert.equal(m.playAction({...live, sound: playing}), 'pause');                                  // #372 AC1: in play a plain pause, never 'lock'
 assert.equal(m.playAction({...base, sound: {locked: false, music: {playing: true, paused: true, user_paused: true}}}), 'play');
+assert.equal(m.playAction(null), 'play');
 // the button shows Pause whenever music the player controls is audible; an effect (horn, jingle) never flips it, even one
 // with bed "pause" that holds the song for a moment (music.paused true, user_paused false)
 assert.equal(m.showsPause({...base, sound: playing}), true);
 assert.equal(m.showsPause({...base, sound: {locked: false, music: {playing: true, paused: true, user_paused: false}, effects: [{name: 'Horn'}]}}), true);
 assert.equal(m.showsPause({...base, sound: {locked: false, music: {playing: false}, effects: [{name: 'Horn'}]}}), false);
-assert.equal(m.showsPause({...base, sound: {locked: true, music: {}}}), false);
 assert.equal(m.showsPause({...base, sound: {locked: false, music: {playing: true, paused: true, user_paused: true}}}), false);
 assert.deepEqual(m.moved(['a', 'b', 'c'], 0, 2), ['b', 'c', 'a']);
 

@@ -268,6 +268,8 @@ def test_every_protected_route_accepts_a_token_and_refuses_without(tmp_path):
     # the test mode (#223) is admin like the line test: a token may use it, a viewer never
     assert {("GET", "/api/test")} | {("POST", f"/api/test/{p}") for p in ("enter", "leave", "settings", "send", "stop")} \
         <= set(routes)
+    # #370: taking a timeout back is an operator route like calling one (the role check below covers it)
+    assert {("POST", "/api/timeout"), ("POST", "/api/timeout/undo")} <= set(routes)
 
     # 1. without credentials: every route is refused with 401, except the public ones (an explicit list)
     public = set()

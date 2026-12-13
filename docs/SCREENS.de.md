@@ -99,7 +99,7 @@ Die Seite, auf der der Zeitnehmer lebt, der Tab **Spiel**. Layout: die Heimmanns
 | **Strafe** (eine pro Mannschaft) | öffnet den Strafendialog ([Strafen](#strafen)); die Strafenzeilen darüber zeigen **#12 2:00** und so weiter |
 | **Alle Strafen** | öffnet die [Strafenseite](#strafen) |
 | **HUPE** | die Hupe an der Tafel: Sie ertönt, solange der Button gehalten wird (ein kurzes Tippen gibt einen kurzen Stoß; nach 10 s Dauerton pausiert sie) |
-| **MUSIK STOPP** | schaltet alles stumm und sperrt die Musik, bis sie freigegeben wird (die Musik ist außerdem stumm, solange die Uhr läuft) |
+| **Play/Pause** (Musikstreifen) | pausiert den laufenden Song, sonst nichts; der nächste Uhrstopp startet die Unterbrechungsmusik, der Uhrstart beendet sie (Issue #372: es gibt kein MUSIK STOPP mehr) |
 | kleine Buttons über der Uhr | die Glühbirne und **Licht aus** (Licht), **Spiel** und **Verlauf** (Spielansicht und Verlauf der Ereignisse) |
 
 Die "10 MIN"-Plätze neben den Strafen jeder Mannschaft sind die 10-Minuten-Disziplinarstrafen. Sie laufen auf der Tafel nie in den
@@ -170,10 +170,10 @@ Handy**), die Titelliste der gewählten Playlist, **Aus der Bibliothek** (aus de
 aktuellen Liste markiert und Gruppenüberschriften (Spiel, Eisdisco, Weitere, Eigene); **Playlists verwalten** steht unten darin. Ein Tipp auf einen Titel spielt ihn ab. **Bearbeiten** zeigt je Titel einen
 Ziehgriff und eine Löschtaste; **Verwerfen** und **Speichern** beenden es, vor **Speichern** ändert sich nichts. Läuft ein Spiel, spielt Play im Spiel die Unterbrechungsliste und in der Pause die Pausenliste,
 gleich welche Liste gewählt ist. Ereignismusik (Einlauf, Tor, Hupe) kommt aus den Regeln in Admin > Sounds. Regeln
-wie "stumm, solange die Uhr läuft" und die Sperre **MUSIK STOPP** stehen in [SOUND.de.md](SOUND.de.md).
+wie "stumm, solange die Uhr läuft" stehen in [SOUND.de.md](SOUND.de.md). Die Pause-Taste pausiert nur, auch im laufenden Spiel (Issue #372: kein MUSIK STOPP).
 
 Das Cover des laufenden Titels erscheint groß links im Player, klein in jeder Listenzeile und im Streifen auf der **Spiel**-Seite
-(Cover, Titel mit Umbruch auf zwei Zeilen, Zeit rechtsbündig an fester Stelle, **MUSIK STOPP**); ein Titel ohne Bild zeigt ein Notensymbol
+(Cover, Titel mit Umbruch auf zwei Zeilen, Zeit rechtsbündig an fester Stelle, **Play/Pause**); ein Titel ohne Bild zeigt ein Notensymbol
 ([Titelbilder](SOUND.de.md#titelbilder)).
 
 ## Eisdisco und die Eismeister-Seite
@@ -400,8 +400,8 @@ an war (die Tafel bleibt dunkel). Schlägt ein Schritt des Leerens fehl (volle S
 trotzdem entfernt und eine gelbe Meldung sagt, was noch zu tun ist. Rückgängig machen geht nicht.
 
 **Musik.** Vor und zwischen den Dritteln: der Tab **Musik**, eine Playlist wählen, abspielen. Einlauf-, Tor- und Hupentöne folgen den
-Ereignisregeln. Die Musik ist stumm, solange die Uhr läuft, und kommt zurück, wenn sie stoppt; **MUSIK STOPP** schaltet sofort alles
-stumm. Ein Handy kann mit **Bluetooth / Handy** über den Pi spielen ([CONNECTING.de.md](CONNECTING.de.md#5-bluetooth-der-pi-als-lautsprecher)).
+Ereignisregeln. Die Musik ist stumm, solange die Uhr läuft, und die Unterbrechungsmusik spielt, wenn sie stoppt; **Pause** pausiert den Song
+(bis zum nächsten Uhrstopp). Ein Handy kann mit **Bluetooth / Handy** über den Pi spielen ([CONNECTING.de.md](CONNECTING.de.md#5-bluetooth-der-pi-als-lautsprecher)).
 
 **Licht.** Tab **Licht** > **Licht-Automatik** für dieses Spiel an; Tore lösen dann das Torlicht und den Jubel aus. Einlauf-Buttons
 und **Licht aus** sind auf derselben Seite. Einmalige Einrichtung in Admin > Licht.

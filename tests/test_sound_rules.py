@@ -214,7 +214,8 @@ def test_lock_stops_everything_within_half_a_second_and_refuses_all_music(tmp_pa
     assert [v.track.tile_id for v in svc.mixer.voices] == ["song"] and svc.mixer.voices[0].held
 
 
-def test_lock_survives_clock_start_and_stoppage_and_restart_until_unlocked(tmp_path):
+def test_lock_survives_clock_start_and_stoppage_until_unlocked_but_never_a_restart(tmp_path):
+    """Issue #372: a restart never takes a saved lock over (the in-process service; the server's is tests/test_sound_pause_only_372.py)."""
     svc, g = setup(tmp_path, [("bg", "c")], [("pb", ["bg"], "cycle")], {"stoppage": ("pb", True), "intermission": ("pb", True)})
     svc.lock_music()
     g.b.clock.set_elapsed(120)
@@ -226,8 +227,6 @@ def test_lock_survives_clock_start_and_stoppage_and_restart_until_unlocked(tmp_p
     from stadionuhr.sound.service import SoundService
     svc2 = SoundService(tmp_path, Config(tmp_path), player=svc.fake_player, run=svc.runner, clock=svc.fake_clock,
                         start_thread=False, library=svc.library)
-    assert svc2.snapshot()["locked"] is True
-    svc2.unlock_music()
     assert svc2.snapshot()["locked"] is False
     svc2.play_tile("bg")
     assert svc2.snapshot()["music"]["playing"]

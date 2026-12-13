@@ -11,6 +11,7 @@ import {endPeriodQuestion, nextPeriodQuestion, penaltyEditDialog} from './penalt
 import {goalieButton} from './goalie.js';
 import {markGameKey} from './multifield.js';
 import {markTestLocked} from './testmode.js';
+import {timeoutUndoHold} from './timeout-undo.js';
 import {icon} from './icons.js';
 import {closeGoalPrompt, goalPrompt, scorerSheet} from './scorer.js';
 import {goalieWhat, pbpList} from './pbp.js';
@@ -136,6 +137,13 @@ function penaltyRows() {
   };
 }
 
+/** The Verlauf's Auszeit key: a tap calls the team's timeout as before; holding it 2.5 s takes the last one back (#370). */
+function timeoutKey(side) {
+  const btn = markGameKey(h('button.btn.vl-act.btn-timeout', {onclick: () => post('/api/timeout', {team: side})}, icon('timeout', 22), h('span', t('vl.timeoutBtn'))));
+  timeoutUndoHold(btn, side);
+  return btn;
+}
+
 function clockColumn() {
   const team = side => {
     const name = h('span.vl-team-name'), score = h('output.vl-score', '0');
@@ -156,7 +164,7 @@ function clockColumn() {
   const pens = penaltyRows();   // the slots go in each team's action column
   const goalies = [];
   const perTeam = side => { const gk = goalieButton(side); goalies.push(gk); return h('div.vl-actions-team', h('strong', teamName(side)), pens.el[side],
-    markGameKey(h('button.btn.vl-act.btn-timeout', {onclick: () => post('/api/timeout', {team: side})}, icon('timeout', 22), h('span', t('vl.timeoutBtn')))),
+    timeoutKey(side),
     gk.el,
     markGameKey(h('button.btn.vl-act.btn-penalty', {onclick: () => penaltyDialog(side)}, icon('penalty', 22), h('span', t('vl.penaltyBtn'))))); };
   const acts = h('div.vl-actions', perTeam('home'), perTeam('guest'));

@@ -384,7 +384,8 @@ def test_musik_stopp_wins_over_a_trainer(rig):
     svc.update_playlist("training", add_sound_ids=[svc.ids["a"]])
     phone.post("/api/disco", json={"active": True, "kind": "training"}).raise_for_status()
     svc.on_state(phone.get("/api/state").json())
-    assert op.post("/api/sound/lock").status_code == 200
+    svc.lock_music()                    # internal since issue #372: no route sets it (the operator's answers 410)
+    assert op.post("/api/sound/lock").status_code == 410
     assert phone.post("/api/sound/unlock", json={"resume": True}).status_code == 403
     assert phone.post("/api/sound/lock").status_code == 403
     assert phone.post("/api/sound/player/play", json={"playlist_id": "training"}).status_code == 423

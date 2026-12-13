@@ -1650,6 +1650,20 @@ class Scoreboard:
             self.timeout.start(self.timeout_s)
             self.touch()
 
+    def undo_timeout(self, team: str) -> None:
+        """Issue #370: takes the team's last timeout back (a key pressed by mistake; the panel's long press on the
+        Auszeit key). The team's count stands as before; while that timeout runs it ends as by a cancel. The clock stop
+        the timeout caused (#355) stays, the clock is not touched. ValueError when the team has none to take back."""
+        with self.lock:
+            t = self.team(team)
+            if t.timeouts_used <= 0:
+                raise ValueError("no timeout to take back")
+            t.timeouts_used -= 1
+            if self.timeout.active and self.timeout_team == self._key(t):
+                self.timeout.cancel()
+                self.timeout_team = None
+            self.touch()
+
     def goal(self, team: str, delta: int = 1) -> None:
         with self.lock:
             if delta > 0:

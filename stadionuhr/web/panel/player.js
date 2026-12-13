@@ -2,9 +2,9 @@
 // (Prev, Play/Pause, Next, Shuffle, Repeat, a wide now-playing), a source panel (a playlist: a tap on a row plays it, "Bearbeiten"
 // opens the edit mode with drag handles and delete, Verwerfen or Speichern ends it; "add from the library" with search; a USB stick
 // played directly; or an external device), the touch playlist picker (playlist-picker.js) and the playlist management.
-// Play/Pause (player-math.js, docs/SOUND.md "Transport"): under MUSIK STOPP it shows Play and unlocks; while the game is in
-// play its pause is MUSIK STOPP; in an intermission, pregame, final, Eisdisco or without a game a plain pause. It shows Pause
-// whenever the player's music is audible; effects never change it. Play on a USB queue resends the queue: the server
+// Play/Pause (player-math.js, docs/SOUND.md "Transport"): a plain pause everywhere, also while the game is in play (issue #372:
+// no MUSIK STOPP; the next clock stop starts the stoppage music). It shows Pause whenever the player's music is audible; effects
+// never change it. Play on a USB queue resends the queue: the server
 // resumes the same queue where it stood. While a game is on, Play plays the list bound to the stoppage event (in play) or to the
 // intermission event (in a break), whatever list is selected (player-math.js gameListOf); elsewhere the selected list.
 import {api, confirmDialog, h, openDialog, state, t, toast, ui} from './core.js';
@@ -29,8 +29,7 @@ const trackLine = tr => [tr.title || tr.name || tr.path?.split('/').pop() || '-'
 // (isConnected); on any other route the live snapshot decides.
 const mounted = new Map();
 const mountedFor = route => { const p = route && mounted.get(route); return p && p.el.isConnected ? p : null; };
-const PLAY_CALL = {unlock: '/api/sound/unlock', lock: '/api/sound/lock', phone: '/api/sound/external/playpause',
-  pause: '/api/sound/player/pause', play: '/api/sound/player/play'};
+const PLAY_CALL = {phone: '/api/sound/external/playpause', pause: '/api/sound/player/pause', play: '/api/sound/player/play'};
 
 // The playlists with their event bindings (``bound``) as last read: the Play key needs the stoppage and the intermission list on every
 // page, also where no player is mounted (the top bar). A mounted player hands its list over on every reload; elsewhere it is read
@@ -59,18 +58,15 @@ function phoneTarget(sn, local) {
 
 /** The one decision behind the player's Play/Pause (the Musik tab's main button, the Eisdisco and Eismeister players' and the top
  * bar's): ``{pause, disabled, action, body}``. ``local`` is a mounted player's selection ({sel, ext(), playUsb}), or null.
- * 1. MUSIK STOPP (player-math.js playAction): locked shows Play and unlocks; audible music in a running game shows Pause and locks.
- * 2. The Bluetooth phone (phoneTarget): AVRCP play/pause, its state from the snapshot; a player without AVRCP controls is disabled.
- * 3. The player: audible music pauses; otherwise, while a game is on, the list bound to the stoppage or the intermission event plays
- *    (gameListOf, not the selected list; a USB queue or phone the operator chose stays); else the local selection plays (the
+ * 1. The Bluetooth phone (phoneTarget): AVRCP play/pause, its state from the snapshot; a player without AVRCP controls is disabled.
+ * 2. The player: audible music pauses (a plain pause, also while the game is in play: no MUSIK STOPP since issue #372);
+ *    otherwise, while a game is on, the list bound to the stoppage or the intermission event plays (gameListOf, not the selected list; a USB queue or phone the operator chose stays); else the local selection plays (the
  *    playlist, the USB queue), and without one Play resumes the server's current source (``{}``). A selected phone that is not
  *    connected disables it, so does missing sound. ``name`` is the list a Play would start (for the label), when known. */
 function decide(s, local, lists = gameLists) {
   const sn = s?.sound;
   if (!sn) return {pause: false, disabled: true, action: null};
   const act = playAction(s);
-  if (act === 'unlock') return {pause: false, disabled: false, action: 'unlock'};
-  if (act === 'lock') return {pause: true, disabled: false, action: 'lock'};
   if (phoneTarget(sn, local)) return {pause: !!sn.bluetooth.playing, disabled: !!local && !local.ext()?.controls, action: 'phone'};
   const disabled = !sn.available;
   if (act === 'pause') return {pause: true, disabled, action: 'pause'};
@@ -484,11 +480,11 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
       srcLabel.textContent = on ? t('player.extSource', {name}) : t('player.extNone');
       title.textContent = np?.title || (on ? t('player.extConnected') : t('player.extWaiting'));
       artist.textContent = np?.artist || '';
-      time.textContent = sn?.locked ? t('sound.lockedShort') : '';
+      time.textContent = '';
       bar.style.width = '0';
       cov.set('', false);
       const pb = playerButton(s, {own});     // the phone's live play state comes with the snapshot (no request per change)
-      for (const b of [prev, next]) b.disabled = !ext?.controls || !!sn?.locked;
+      for (const b of [prev, next]) b.disabled = !ext?.controls;
       play.disabled = pb.disabled;
       shuffle.disabled = repeat.disabled = true;
       play.replaceChildren(icon(pb.pause ? 'pause' : 'play', 40));
@@ -502,7 +498,7 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
     const pl = sn.player || {};
     const mine = pl.tile_id && m.tile_id === pl.tile_id;
     const src = pl.source === 'usb' ? t('player.srcUsb') : (lists.find(p => p.id === pl.playlist_id)?.name || current()?.name || '');
-    srcLabel.textContent = m.held ? t('sound.lockedShort') : (mine || m.playing) ? (mine ? src : t('sound.nowPlaying')) : src;
+    srcLabel.textContent = (mine || m.playing) ? (mine ? src : t('sound.nowPlaying')) : src;
     const tr = mine && pl.source !== 'usb' ? lists.flatMap(p => p.tracks).find(x => x.tile_id === m.tile_id) : null;
     const uf = mine && pl.source === 'usb' ? usb.files.find(f => 'usb:' + f.path === m.tile_id) : null;   // tags as listed
     title.textContent = m.playing || m.held ? (tr?.title || uf?.title || m.name || '-') : (sn.available ? t('sound.nothingPlaying') : t('sound.unavailable'));
@@ -517,8 +513,7 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
     play.setAttribute('aria-label', playLabel(pb));
     play.title = play.getAttribute('aria-label');
     play.disabled = pb.disabled;
-    prev.disabled = next.disabled = !!sn.locked || !sn.available;
-    transport.classList.toggle('locked', !!sn.locked);
+    prev.disabled = next.disabled = !sn.available;
     let playingRow = null;
     for (const r of [...rows.children, ...usbRows.children]) {
       const on = !!mine && r.dataset?.tile === m.tile_id;

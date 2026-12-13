@@ -15,7 +15,7 @@ import {volumeOptions} from './volume-math.js';
 
 /** The player's Play/Pause, icon only (the label is the aria-label and the tooltip, Play names the list it starts): the Musik tab's main
  * button's one decision (player.js playerToggle and playerButton; while a game is on Play starts the stoppage or the intermission
- * list, issue #179): red is MUSIK STOPP while music plays in a running game, green lifts MUSIK STOPP; then a
+ * list, issue #179): red pauses while music plays (a plain pause also in a running game, issue #372); then a
  * connected Bluetooth phone the snapshot names (AVRCP); then the player. On the Musik tab, the Eismeister page and the Eisdisco pages it follows that
  * page's player selection, anywhere else the live snapshot (Play resumes the server's current source). Hidden until the server has a sound block. */
 function playButton(getRoute) {

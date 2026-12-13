@@ -1,9 +1,10 @@
 // The Musik page (issue #109) in a real browser against `serve --mock` on a private port:
 //   1280x800 and 800x480: two columns (controls left about one third, the playlist right two thirds); the controls (now playing, the five
-//   transport keys, the volume key) are fully inside the window and the controls column does not scroll, also under MUSIK STOPP; the
+//   transport keys, the volume key) are fully inside the window and the controls column does not scroll; the
 //   playlist column scrolls inside its card, the page does not; the song that plays is highlighted and scrolled into view (and again when
 //   the song changes); 390x844: the columns are stacked, controls first, and the playing song is in view inside its list.
-//   Play/Pause still sends what it sent before: a pause while music is audible, a play with the selected playlist otherwise, an unlock under MUSIK STOPP.
+//   Play/Pause still sends what it sent before: a pause while music is audible, a play with the selected playlist otherwise (no MUSIK STOPP / START
+//   since issue #372: an old server's lock is never unlocked from here).
 // Nothing is played: the sound calls are answered by the test (the mock server has no audio player; the playing state is injected).
 //
 //   node tests/musik_check.mjs [--url http://127.0.0.1:PORT] [--shots DIR]     Exit code 1 on a failure. Needs playwright (NODE_PATH).
@@ -112,7 +113,7 @@ async function run(browser, base, size, list) {
     check(share > 0.27 && share < 0.38 && right.w > 1.7 * left.w, tag + `controls one third, list two thirds (${Math.round(share * 100)} % / ${Math.round(right.w)} px vs ${Math.round(left.w)} px)`);
   }
 
-  // ---- the controls are whole, also with MUSIK STOPP, and the controls column does not scroll
+  // ---- the controls are whole and the controls column does not scroll
   const controls = async why => {
     for (const sel of ['.transport', '.tp-title', '.tp-bar', '.tp-btn:nth-child(1)', '.tp-play', '.tp-btn:nth-child(3)', '.tp-btn:nth-child(4)', '.tp-btn:nth-child(5)', '.vol-btn']) {
       const r = await rect(page, '.music-left ' + sel);
@@ -126,11 +127,6 @@ async function run(browser, base, size, list) {
   };
   await inject(page, playing(list, tile(12)));
   await controls('playing');
-  await inject(page, {locked: true, music: {...playing(list, tile(12)).music, playing: false, held: true}});
-  await page.waitForSelector('.sound-locked-banner:not([hidden])');
-  await controls('MUSIK STOPP');
-  await inject(page, {locked: false});
-  await page.waitForSelector('.sound-locked-banner', {state: 'hidden'});
 
   // ---- the playlist column scrolls inside its card, the page does not
   const sc = await page.evaluate(() => { const s = document.querySelector('.pl-scroll'); return {sh: s.scrollHeight, ch: s.clientHeight, page: document.querySelector('.page-sound').scrollTop, doc: document.scrollingElement.scrollTop}; });
@@ -169,7 +165,7 @@ async function run(browser, base, size, list) {
   await inject(page, {locked: true, music: {...idle(list).music, held: true}});
   calls.length = 0;
   await page.locator('.tp-play').click();
-  check(await until(() => calls.length === 1) && calls[0].path === 'unlock', tag + `Play/Pause under MUSIK STOPP unlocks (${calls[0]?.path})`);
+  check(await until(() => calls.length === 1) && calls[0].path === 'player/play', tag + `Play/Pause under an old server's lock plays, never unlocks (issue #372) (${calls[0]?.path})`);
   await ctx.close();
 }
 
@@ -432,9 +428,10 @@ async function discoIcons(browser, base, size) {
   await ctx.close();
 }
 
-// #202: a song with an artist and the music lock banner on: every key stays inside the window, the cover gives way (the column does not scroll)
+// #202: a song with an artist: every key stays inside the window, the cover gives way (the column does not scroll). The music lock banner of
+// #202 is gone with MUSIK STOPP (issue #372).
 async function lockedKeys(browser, base, size, list) {
-  const tag = `${size.w}x${size.h} lock: `;
+  const tag = `${size.w}x${size.h} artist: `;
   const phone = size.w < 760;
   const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: phone});
   await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
@@ -444,14 +441,14 @@ async function lockedKeys(browser, base, size, list) {
   await page.waitForSelector('.music-cols .pl-picker');
   const tile = list.tiles[1];
   const song = {...playing(list, tile).music, name: 'Ein Titel mit Kuenstlerin', artist: 'Die Kuenstlerin'};
-  for (let attempt = 0; attempt < 5; attempt++) {      // a later snapshot of the sound state would replace the injected one: inject again until the banner stands
+  const shown = () => page.evaluate(() => document.querySelector('.music-left .tp-artist')?.textContent === 'Die Kuenstlerin');
+  for (let attempt = 0; attempt < 5; attempt++) {      // a later snapshot of the sound state would replace the injected one: inject again until the song stands
     await inject(page, {...playing(list, tile), music: song});
-    await inject(page, {locked: true, music: {...song, playing: false, held: true}});
-    if (await page.waitForSelector('.sound-locked-banner:not([hidden])', {timeout: 1500}).then(() => true, () => false)) break;
+    if (await until(shown, 1500)) break;
   }
-  await page.waitForSelector('.sound-locked-banner:not([hidden])', {timeout: 3000});
+  check(await shown(), tag + 'the song with its artist is shown');
   await page.waitForTimeout(300);
-  for (const sel of ['.transport', '.tp-title', '.tp-artist', '.tp-bar', '.tp-btn:nth-child(1)', '.tp-play', '.tp-btn:nth-child(3)', '.tp-btn:nth-child(4)', '.tp-btn:nth-child(5)', '.vol-btn', '.sound-locked-banner']) {
+  for (const sel of ['.transport', '.tp-title', '.tp-artist', '.tp-bar', '.tp-btn:nth-child(1)', '.tp-play', '.tp-btn:nth-child(3)', '.tp-btn:nth-child(4)', '.tp-btn:nth-child(5)', '.vol-btn']) {
     const r = await rect(page, '.music-left ' + sel);
     check(!!r && r.l >= -0.5 && r.r <= size.w + 0.5 && r.t >= 0 && r.b <= size.h + 0.5, tag + `${sel} is inside the window${r ? ` (${Math.round(r.t)}..${Math.round(r.b)} of ${size.h})` : ' (missing)'}`);
   }
@@ -459,7 +456,7 @@ async function lockedKeys(browser, base, size, list) {
     const sc = await page.evaluate(() => { const l = document.querySelector('.music-left'); return {sh: l.scrollHeight, ch: l.clientHeight}; });
     check(sc.sh <= sc.ch + 1, tag + `the controls column does not scroll (${sc.sh} of ${sc.ch})`);
   }
-  if (SHOTS) await page.screenshot({path: path.join(SHOTS, `musik-lock-${size.w}x${size.h}.png`)});
+  if (SHOTS) await page.screenshot({path: path.join(SHOTS, `musik-artist-${size.w}x${size.h}.png`)});
   const cv = await rect(page, '.music-left .cover-lg');
   check(!!cv && cv.w >= 0 && Math.abs(cv.w - cv.h) < 1, tag + `the cover is a square that gave way (${cv && Math.round(cv.w)} px)`);
   await ctx.close();

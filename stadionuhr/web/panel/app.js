@@ -251,6 +251,19 @@ function syncUpdateBanner() {
   }
   const latest = updateInfo?.available ? updateInfo.latest : null;
   const room = isOperator();
+  // #371: on the Start page and the pregame the open update is not a banner to dismiss: it says what to do (never while the game clock runs, never on the live game page)
+  const hintPage = routeName === 'start' || (routeName === 'game' && !!state?.pregame?.active);
+  if (latest && room && hintPage && !state?.clock?.running && !location.hash.startsWith('#admin')) {
+    const blocked = typeof state?.update_blocked === 'boolean' ? state.update_blocked : !!updateInfo.game_on_board;
+    $('#app').dataset.banner = 'true';
+    bannerEl.hidden = false;
+    bannerEl.classList.add('update-hint');
+    bannerEl.classList.toggle('blocked', blocked);
+    bannerEl.replaceChildren(icon('download', 24), h('span', t(blocked ? 'update.hintBlocked' : 'update.hintReady', {version: latest.ref})),
+      ...(blocked ? [] : [h('button.btn.btn-blue', {onclick: () => ui.navigate('#admin/system/update')}, t('update.hintInstall'))]));
+    return;
+  }
+  bannerEl.classList.remove('update-hint', 'blocked');
   const show = !!latest && room && dismissedFor() !== latest.sha && !location.hash.startsWith('#admin/system');
   const offer = !show && room && narrowScreen() && !offerDismissed() && !location.hash.startsWith('#eismeister');   // never on the Eismeister page itself (#168)
   $('#app').dataset.banner = show || offer ? 'true' : 'false';
@@ -391,7 +404,7 @@ document.fonts?.ready.then(refit);
 document.fonts?.addEventListener?.('loadingdone', refit);
 onMessage('link', m => { online = m.online; renderStatus(); });
 let lastTx = null;
-let lastNotice;
+let lastNotice, lastHint;
 const appliedKey = 'su.resume-applied';
 onState(s => {
   watchShutdown(s);
@@ -410,6 +423,8 @@ onState(s => {
     }
     syncUpdateBanner();
   }
+  const hintKey = `${s.pregame?.active}/${s.clock?.running}/${s.update_blocked}`;   // #371: the update hint follows the board
+  if (hintKey !== lastHint) { lastHint = hintKey; syncUpdateBanner(); }
   const txKey = `${s.link.tx_enabled}/${s.link.auto_send}`;
   if (txKey !== lastTx) { lastTx = txKey; renderStatus(); }
 });

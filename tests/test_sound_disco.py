@@ -189,7 +189,7 @@ def test_http_locked_is_423(rig):
     client, svc = rig
     op = client()
     op.put("/api/sound/disco", json={"sound_ids": [svc.ids["a"]]})
-    assert op.post("/api/sound/lock").status_code == 200
+    svc.lock_music()                                    # internal since issue #372 (no route sets it)
     assert op.post("/api/sound/disco/play").status_code == 423
     assert op.post("/api/sound/disco/next").status_code == 423
 

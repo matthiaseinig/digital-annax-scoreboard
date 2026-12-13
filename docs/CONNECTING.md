@@ -182,7 +182,7 @@ interfaces; follow the rink test in [LIGHTS.md](LIGHTS.md#rink-test-first-time-i
 ## 5. Bluetooth: the Pi as a speaker
 
 The Pi can be a **Bluetooth speaker** (A2DP sink, visible as **Stadion**): a phone connects and its music plays through the same
-output into the arena, with the game rules applied (muted while the clock runs, ducked under horns, silent on MUSIK STOPP).
+output into the arena, with the game rules applied (muted while the clock runs, ducked under horns).
 Not verified on hardware: the tests use a strict fake of BlueZ.
 
 1. Once, on the Pi: `cd ~/StadionUhr && ./deploy/bluetooth.sh`. It installs BlueZ, the PipeWire Bluetooth plugin and

@@ -19,6 +19,7 @@ fs.writeFileSync(path.join(dir, 'dialogs.js'), 'export const clockDialog = () =>
 fs.writeFileSync(path.join(dir, 'game.js'), 'export const hornButton = () => ({});');
 fs.writeFileSync(path.join(dir, 'goalie.js'), 'export const goalieButton = () => ({el: {}, update() {}});');
 fs.writeFileSync(path.join(dir, 'multifield.js'), 'export const markGameKey = el => el;');
+fs.writeFileSync(path.join(dir, 'timeout-undo.js'), 'export const timeoutUndoHold = () => ({stop() {}});');
 fs.writeFileSync(path.join(dir, 'testmode.js'), 'export const markTestLocked = el => el; export const testBlocks = () => false; export const testActive = () => false;');
 fs.writeFileSync(path.join(dir, 'icons.js'), 'export const icon = () => ({});');
 fs.writeFileSync(path.join(dir, 'scorer.js'), 'export const goalPrompt = () => {}; export const closeGoalPrompt = () => {}; export const scorerSheet = () => {};');

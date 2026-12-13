@@ -115,8 +115,8 @@ def local_rows(entries: list[dict], period_s: float) -> list[dict]:
             r = rows[e["target"]]
             r["n"] = b.get("scorer")
             r["assists"] = [{"n": n} for n in (b.get("assists") or []) if isinstance(n, int)] if r["n"] is not None else []
-        elif t == "row.delete" and e.get("target") in rows:
-            rows[e["target"]]["deleted"] = True
+        elif t in ("row.delete", "timeout.undo") and e.get("target") in rows:
+            rows[e["target"]]["deleted"] = True              # timeout.undo: the timeout taken back on the panel (#370)
     out = [rows[i] for i in order if not rows[i].get("deleted")]
     empty = {"home": False, "guest": False}        # a goalie "in" after the team's "empty" is "Zurück ins Tor", else a plain change (#301)
     for r in out:

@@ -78,14 +78,6 @@ export function pregame(s) {
     s.clock?.elapsed === 0 && ![...(s.home?.penalties || []), ...(s.guest?.penalties || [])].some(p => p.remaining > 0);
 }
 
-/** The game is in play: phase game, no intermission running, not
- * pregame, not Eisdisco. Only then the player's Pause is MUSIK STOPP; intermission, pregame, final (postgame), shootout,
- * Eisdisco and no game make it a plain pause. */
-export function locksMusic(s) {
-  if (!s || s.disco?.active || s.phase !== 'game' || s.intermission?.active) return false;
-  return !pregame(s);
-}
-
 /** The game event whose playlist the Play key plays (issue #179): ``stoppage`` while a game is in play (the period runs or the clock
  * is stopped), ``intermission`` in a break, else null (pregame, postgame, Eisdisco, no game): the selected list plays there. */
 export function gameEventOf(s) {
@@ -131,19 +123,15 @@ export function musicAudible(sn) {
   return !!m.playing && !m.held && !(m.user_paused ?? m.paused);
 }
 
-/** What the Play/Pause button does (docs/SOUND.md "Transport"): under MUSIK STOPP it unlocks (the held music goes on);
- * while music is audible it pauses (in play: MUSIK STOPP, the lock with held music; otherwise a plain pause);
- * otherwise it plays (resume or start the chosen source). Returns 'unlock' | 'lock' | 'pause' | 'play'. */
+/** What the Play/Pause button does (docs/SOUND.md "Transport"): while music is audible it pauses, everywhere, also while the
+ * game is in play (issue #372, owner 2026-12-13: no MUSIK STOPP, the next clock stop starts the stoppage music); otherwise it
+ * plays (resume or start the chosen source). Returns 'pause' | 'play'. */
 export function playAction(s) {
-  const sn = s?.sound;
-  if (!sn) return 'play';
-  if (sn.locked) return 'unlock';
-  if (musicAudible(sn)) return locksMusic(s) ? 'lock' : 'pause';
-  return 'play';
+  return musicAudible(s?.sound) ? 'pause' : 'play';
 }
 
-/** The icon the button shows: Pause whenever the player's music is audible (and not locked), else Play. */
-export const showsPause = s => ['lock', 'pause'].includes(playAction(s));
+/** The icon the button shows: Pause whenever the player's music is audible, else Play. */
+export const showsPause = s => playAction(s) === 'pause';
 
 /** Move ``from`` to ``to`` in a copy of ``list``. */
 export function moved(list, from, to) {

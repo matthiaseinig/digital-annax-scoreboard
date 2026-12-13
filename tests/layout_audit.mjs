@@ -1,13 +1,13 @@
 // Geometry audit of the panel pages (DESIGN-PANEL 3.2, touch sizes of tests/touch_audit.mjs): the pregame hub in every
 // combination of Eisplan card, colour clash bar and warm-up countdown, the Start tiles, the Spiel page, the Licht and Modus
 // pages, Admin > System, the Training page (with its "Trainer-Handy koppeln" button) and the Eismeister page (under the top bar, on phones and on the landscape sizes), and the
-// trainer phone page /trainer (issue #29) at 360x740 and 800x480 (also with MUSIK STOPP on and a playlist open for editing), the Spiel page under the Uebung and TESTSPIEL band, the Verlauf view,
+// trainer phone page /trainer (issue #29) at 360x740 and 800x480 (also with a playlist open for editing), the Spiel page under the Uebung and TESTSPIEL band, the Verlauf view,
 // the HockeyOnline sheet (its relay card unpaired and paired, nothing under the fixed "Schliessen" footer) and the relay
 // status chip in the tab bar (never over a tab, the time or the clock digits), also together with each warning chip ("TX aus", "Keine Verbindung") at 1280x800, 1024x600, 960x540, 901x600, 800x480 and 360x740 (the tabs are never narrower than their content, 55 px at least). At every size: no two controls overlap, at least 8 px between
 // controls, nothing is cut off by a box that cannot scroll, and the pregame "Spiel beginnen" and "Spiel einrichten" row are
 // in the window without scrolling and never cover each other. The game-critical controls of the pregame hub (teams, Uhrzeit /
 // Countdown, setup row, "Spiel beginnen") and of the Spiel page (goal keys, both penalty rows, Auszeit, Strafe, the centre row,
-// MUSIK STOPP, START; also running and in a timeout) are whole and at 70 px without scrolling, at 1280x800 and 800x480 (CRIT_FULL). Starts `python -m stadionuhr serve --mock` on a private port
+// Play/Pause, START; also running and in a timeout) are whole and at 70 px without scrolling, at 1280x800 and 800x480 (CRIT_FULL). Starts `python -m stadionuhr serve --mock` on a private port
 // (or uses --url). Also the top bar rule (issue #67, docs/DESIGN-PANEL.md 3): every route of app.js (read from its source) at
 // 1280x800, 800x480 and 390x844 has the bar, whole, inside the window and not covered (Home, the tabs, volume, hall light, HUPE and the
 // clock; a viewer, from /panel?mock=1&role=viewer, only the clock and no operator control), and the warning chip's aria-label follows it.
@@ -427,7 +427,7 @@ const DESK = [
   {id: 'game', prep: begin, hash: '#game', fit: ['.g-gamemode', '.g-timeout', '.btn-penalty', '.g-all-pens', '.g-verlauf', '.g-period', '.g-pen-reserve'], reach: ['.g-all-pens', '.g-verlauf', '.g-timeout', '.btn-penalty', '.g-gamemode'],
    sizes: {'.tk-setclock': A}, crit: CRIT_GAME},
   // the running game with two penalties per team, and a timeout (its caption under the clock takes a line): both penalty rows,
-  // MUSIK STOPP, the goal, penalty and timeout keys and START whole at 70 px, at 800x480 too
+  // Play/Pause, the goal, penalty and timeout keys and START whole at 70 px, at 800x480 too
   {id: 'game running penalties', prep: async p => { await begin(p); await PENS(p); await post(p, '/api/clock/start'); }, hash: '#game', crit: CRIT_GAME},
   {id: 'game timeout', prep: async p => { await begin(p); await PENS(p); await post(p, '/api/timeout', {team: 'home'}); }, hash: '#game', crit: CRIT_GAME},
   // #204: a running timeout and an empty net: the Auszeit and goalie keys are whole, 55 px at least, their labels fit; the goalie sheet
@@ -452,14 +452,13 @@ const LONG = 'Aufwärmen Jugend U13 Montag Training Halle zwei lange Liste';
 const TR = {path: '/trainer', sizes: {'.tr-mode': MIN_CRIT, '.tp-btn': MIN_CRIT, '.tr-stop': MIN_CRIT, '.tr-wide': MIN_CRIT, '.tr-picker': MIN_CRIT, '.hall-btn': MIN_CRIT, '.vol-btn': MIN_CRIT, '.tr-start': MIN_CRIT, '.tr-edit': MIN_OTHER, '.tr-icon': MIN_OTHER, '.tr-name': MIN_OTHER},
   fit: ['.tr-mode', '.tr-wide', '.tr-edit', '.tr-start', '.vol-btn', '.tr-status', '.tr-banner', '.tr-why', '.tr-back']};
 const trainerPrep = async p => {
-  await reset(p); await post(p, '/api/sound/unlock', {}); await post(p, '/api/disco', {active: true, kind: 'training'});
+  await reset(p); await post(p, '/api/disco', {active: true, kind: 'training'});
   if (!await p.evaluate(n => fetch('/api/sound/playlists').then(r => r.json()).then(l => l.some(x => x.name === n)), LONG)) await post(p, '/api/sound/playlists', {name: LONG});
 };
 const TRAINER = [
   {id: 'trainer', prep: trainerPrep, ...TR},
-  {id: 'trainer idle (Training starten)', prep: async p => { await reset(p); await post(p, '/api/sound/unlock', {}); }, asTrainer: true, visible: {'.tr-start': 70}, must: ['.tr-start'], ...TR},
+  {id: 'trainer idle (Training starten)', prep: async p => { await reset(p); }, asTrainer: true, visible: {'.tr-start': 70}, must: ['.tr-start'], ...TR},
   {id: 'trainer editing', prep: trainerPrep, after: p => p.locator('.tr-edit').first().click(), ...TR},
-  {id: 'trainer MUSIK STOPP', prep: async p => { await trainerPrep(p); await post(p, '/api/sound/lock', {}); }, ...TR},
   // Play is off and the line under the transport says why (issue #73). The reason must match the real state: no audio player (the
   // mock) or the picked list is empty (a clock with mpv); with a playable list picked there is no line. A mismatch is a finding.
   {id: 'trainer reason', prep: trainerPrep, must: ['.tp-play', '.tr-why:not([hidden])'], ...TR,
@@ -989,7 +988,6 @@ async function main() {
       await page.goto(`${base}/trainer`);
       await page.waitForSelector('#app[data-role]'); await page.waitForTimeout(900);
       for (const sc of TRAINER) await run(page, `${size.w}x${size.h}`, sc);
-      await post(page, '/api/sound/unlock', {});
       await ctx.close();
     }
     for (const size of PHONE_PORTRAIT) {

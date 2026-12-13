@@ -4,7 +4,7 @@
 //      back bar at the TOP; nothing in the action row shifts when it is pressed or the game runs, stops or breaks
 //   2  a clock button on the left of the row above the digits opens the manual clock set (the old "Uhr stellen" key is gone)
 //   3  no "Licht aus" in the game view; the light bulb (Daslight scenes) is on the right
-//   4  MUSIK STOPP is an icon only, narrower; the now-playing field is wider than the key
+//   4  the strip's key (Play/Pause; MUSIK STOPP until issue #372) is an icon only, narrower; the now-playing field is wider than the key
 //   5  "Alle Strafen" is in the top action row, with Drittel beenden and Spielmodus
 //   6  during an intermission the centre says "Pause", not the strength ("3:3")
 //   7  10-min misconducts are square tiles at the right end of penalty rows 1 and 2, home and guest alike
@@ -213,11 +213,11 @@ async function run(browser, base, size) {
   await page.keyboard.press('Escape'); await settle(page, 300);
   for (let i = 0; i < 4 && await page.$('#dialog-root .scrim'); i++) { await page.keyboard.press('Escape'); await settle(page, 150); }
 
-  // ---- 4: MUSIK STOPP is an icon ---------------------------------------------------------------------------------------------
+  // ---- 4: Play/Pause is an icon ------------------------------------------------------------------------------------------------
   const ms = await rect(page, '.page-game .sound-strip .musik-stopp'), st = await rect(page, '.page-game .sound-strip .ss-status');
-  check(!!ms && ms.w <= 80 && ms.w >= 55, `${tag} 4: MUSIK STOPP is narrow (${ms && Math.round(ms.w)} px)`);
+  check(!!ms && ms.w <= 80 && ms.w >= 55, `${tag} 4: Play/Pause is narrow (${ms && Math.round(ms.w)} px)`);
   check(!!ms && !!st && st.w > ms.w * 2.5, `${tag} 4: the now-playing field is wider (${st && Math.round(st.w)} vs ${ms && Math.round(ms.w)} px)`);
-  check(await page.evaluate(() => { const b = document.querySelector('.page-game .sound-strip .musik-stopp'); const t = b.querySelector('.ms-text').getBoundingClientRect(); return !!b.querySelector('svg') && t.width <= 1 && t.height <= 1 && !!b.getAttribute('aria-label'); }), `${tag} 4: MUSIK STOPP shows the icon only (the text stays as its aria-label)`);
+  check(await page.evaluate(() => { const b = document.querySelector('.page-game .sound-strip .musik-stopp'); const t = b.querySelector('.ms-text').getBoundingClientRect(); return !!b.querySelector('svg') && t.width <= 1 && t.height <= 1 && !!b.getAttribute('aria-label'); }), `${tag} 4: Play/Pause shows the icon only (the text stays as its aria-label)`);
 
   // ---- 7 and 8: penalty rows and tiles ---------------------------------------------------------------------------------------
   for (const side of ['home', 'guest']) {
