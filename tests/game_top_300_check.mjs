@@ -133,6 +133,16 @@ async function small(browser, base) {
   });
   check(m.out === 0 && m.docH <= 480 && m.rows, `800x480: all keys inside the window, no scroll, Verlauf under Abbrechen (${JSON.stringify(m)})`);
   await shot(page, 'top-800x480');
+  // #378: the clock dialog at the device size keeps Übernehmen fully visible without scrolling, keys at least 48 px
+  await page.click('.tk-setclock'); await page.waitForSelector('.dialog-clock .keypad'); await page.waitForTimeout(300);
+  const u = await page.evaluate(() => {
+    const d = document.querySelector('.dialog-clock'), body = d.querySelector('.dialog-body'), r = d.querySelector('.dialog-actions .btn-blue').getBoundingClientRect();
+    const hs = [...d.querySelectorAll('.keypad .key, .clock-col .btn, .dialog-actions .btn')].map(e => e.getBoundingClientRect().height);
+    return {okIn: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, scroll: body.scrollHeight > body.clientHeight + 1, minKey: Math.round(Math.min(...hs))};
+  });
+  check(u.okIn && !u.scroll && u.minKey >= 48, `800x480: the Uhr stellen dialog shows Übernehmen without scrolling, keys at least 48 px (${JSON.stringify(u)})`);
+  await shot(page, 'uhr-800x480');
+  await page.click('.dialog-clock .dialog-actions .btn:not(.btn-blue)');
   await ctx.close();
   const p = await open(browser, base, {w: 390, h: 844}, 'spiel');
   const ph = await p.page.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(), vl = r('.g-verlauf'), uh = r('.tk-setclock'), li = r('.light-quick-status');

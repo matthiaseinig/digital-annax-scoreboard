@@ -2,7 +2,8 @@
 
 A home win: the Torjubel light (the home goal's celebration role) for 5 s, then the win song (event ``game_win``, the
 "Sieg" list), then the postgame list (event ``postgame``, background music while the game is final). A home loss or an
-undecided tie: the postgame list at once. Once per game: never again after an undo, a restore, an import or a restart.
+undecided tie: the postgame list at once. Once per game: never again after an undo, a restore, an import or a restart;
+since #378 an explicit reopen of the ended game arms it again for the real end (played once there).
 The intermission, stoppage, pregame and postgame lists shuffle and repeat unless the operator chose otherwise.
 """
 import json
@@ -220,19 +221,22 @@ def test_ac5_musik_stopp_holds_at_the_game_end_and_nothing_follows_after_musik_s
     assert started(svc) == []
 
 
-def test_ac5_undo_of_the_period_end_and_a_second_end_play_nothing_again(tmp_path):
+def test_ac5_undo_of_the_period_end_plays_nothing_and_the_real_end_plays_the_win_once(tmp_path):
+    """#378: the end came too early (a missed whistle). The undo plays nothing; the real end plays the win song once."""
     svc, g = setup(tmp_path, WIN_POST)
     last_period(g)
     g.do(g.b.goal, "home")
     g.do(g.b.end_period)
     assert started(svc) == ["w1"]
-    g.do(g.b.undo_period_end)                        # "Drittelende rückgängig"
+    g.do(g.b.undo_period_end, 5)                     # "Uhr korrigieren": 0:05 played again
+    assert started(svc) == ["w1"]
+    g.do(g.b.start_clock)                            # the faceoff stops the music
     g.do(g.b.end_period)
     g.do(g.b.end_game)
-    assert started(svc) == ["w1"]
+    assert started(svc) == ["w1", "w2"]
 
 
-def test_ac5_undo_of_the_sudden_death_goal_and_a_new_one_play_nothing_again(tmp_path):
+def test_ac5_undo_of_the_sudden_death_goal_plays_nothing_and_the_next_winning_goal_plays_once(tmp_path):
     svc, g = setup(tmp_path, WIN_POST)
     last_period(g)
     g.do(g.b.end_period)
@@ -241,9 +245,10 @@ def test_ac5_undo_of_the_sudden_death_goal_and_a_new_one_play_nothing_again(tmp_
     g.do(g.b.goal, "home")
     assert started(svc) == ["w1"]
     g.do(g.b.goal, "home", -1)                       # taken back: the overtime goes on
+    assert started(svc) == ["w1"]
     g.do(g.b.start_clock)
     g.do(g.b.goal, "home")
-    assert started(svc) == ["w1"]
+    assert started(svc) == ["w1", "w2"]
 
 
 def test_ac5_restoring_a_finished_game_plays_nothing(tmp_path):

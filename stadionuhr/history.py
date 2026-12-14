@@ -115,6 +115,18 @@ def local_rows(entries: list[dict], period_s: float) -> list[dict]:
             r = rows[e["target"]]
             r["n"] = b.get("scorer")
             r["assists"] = [{"n": n} for n in (b.get("assists") or []) if isinstance(n, int)] if r["n"] is not None else []
+        elif t == "period.reopen":
+            # "Drittelende rückgängig" / "Uhr korrigieren" (#378): that period's end (and the game end written with it) did
+            # not happen; the period's real end comes later as an entry of its own
+            ends = []
+            for rid in reversed(order):
+                r = rows.get(rid)
+                if r and not r.get("deleted") and r["type"] == "game.end":
+                    ends.append(r)
+                elif r and not r.get("deleted") and r["type"] == "period.end" and r["period"] == e["period"]:
+                    for x in (*ends, r):
+                        x["deleted"] = True
+                    break
         elif t in ("row.delete", "timeout.undo") and e.get("target") in rows:
             rows[e["target"]]["deleted"] = True              # timeout.undo: the timeout taken back on the panel (#370)
     out = [rows[i] for i in order if not rows[i].get("deleted")]

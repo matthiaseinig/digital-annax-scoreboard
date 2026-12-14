@@ -674,6 +674,23 @@ label.check input { width: 26px; height: 26px; }
 .clock-colon { color: #fff; font: 900 clamp(3.4rem, 13vh, 6rem) / 1 var(--font-display); position: relative; top: -0.06em; }
 .clock-set .keypad { width: min(380px, 100%); }
 .clock-set .keypad .key { min-height: 56px; }
+/* Uhr stellen / Uhr korrigieren in a low landscape window (800x480, the device): Übernehmen is used under time pressure, so the
+   dialog never scrolls (#378). Two columns: the time with its arrows and under it Abbrechen / Übernehmen, the keypad to the right.
+   Up to 640 px high (also 1024x600, 960x540). The keys keep their order and stay at least 48 px; the game page is not touched.
+   Taller windows and the phone stay as they are. */
+@media (max-height: 640px) and (min-width: 600px) {
+  .dialog-clock { width: min(780px, 98vw); }
+  .dialog-clock .dialog-body { display: grid; grid-template-columns: auto auto; grid-template-areas: "board keys" "actions keys";
+    grid-template-rows: auto 1fr; justify-content: center; align-items: start; column-gap: 16px; row-gap: 10px; overflow: hidden; }
+  .dialog-clock .clock-set { display: contents; }
+  .dialog-clock .clock-board { grid-area: board; }
+  .dialog-clock .clock-set .keypad { grid-area: keys; width: auto; grid-template-columns: repeat(3, 92px); }
+  .dialog-clock .clock-set .keypad .key { min-height: 0; height: clamp(48px, calc((100vh - 160px) / 4 - 8px), 76px); }
+  .dialog-clock .clock-col .btn { min-width: 132px; min-height: 52px; }
+  .dialog-clock .clock-digits, .dialog-clock .clock-colon { font-size: clamp(2.8rem, 12vh, 4.4rem); }
+  .dialog-clock .dialog-actions { grid-area: actions; align-self: end; margin-top: 0; flex-wrap: nowrap; }
+  .dialog-clock .dialog-actions > .btn { flex: 1 1 0; min-height: 56px; }
+}
 
 /* ---- Start, tiles ---- */
 .page-start { overflow-y: auto; display: flex; flex-direction: column; gap: var(--gap); }

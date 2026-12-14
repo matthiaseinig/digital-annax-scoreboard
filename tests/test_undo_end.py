@@ -250,14 +250,23 @@ def test_undo_period_end_is_refused_for_other_endings(make_final):
     assert b.phase == "final"
 
 
-def test_undo_period_end_is_refused_outside_final():
+def test_undo_period_end_is_refused_without_a_period_end():
     b = Scoreboard()
     with pytest.raises(ValueError):
         b.undo_period_end()
-    b.end_period()                       # intermission after period 1
+    b.set_clock_display(600)
+    b.start_intermission(120)            # a break inside period 1 (Start resumes it): no period ended
     with pytest.raises(ValueError):
         b.undo_period_end()
-    assert b.phase == "intermission"
+    assert b.phase == "intermission" and b.intermission_resumes
+
+
+def test_undo_period_end_in_the_intermission_after_a_middle_period_reopens_it():   # #378
+    b = Scoreboard()
+    b.end_period()                       # intermission after period 1
+    b.undo_period_end()
+    assert b.phase == "game" and b.period == 1 and not b.intermission.active
+    assert not b.clock.running and b.clock.elapsed() == b.clock.period_length
 
 
 def test_api_undo_end():

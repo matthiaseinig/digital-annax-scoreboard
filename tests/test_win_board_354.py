@@ -2,7 +2,8 @@
 effect of the lab page) once in full (about 7 s), besides the Torjubel light, then exactly the final score again.
 
 AC1: a home win (once per game, the triggers of #349) runs the board's Torjubel once in full (about 7 s, owner 2026-12-12), then exactly the final score.
-AC2: never on a loss or a tie, never on an undo, a restore, an import or a restart.
+AC2: never on a loss or a tie, never on an undo, a restore, an import or a restart. Since #378 an explicit reopen of the
+ended game (period end or sudden-death goal taken back) arms it again: the next real end runs it once.
 AC3: the penalty and clock telegrams are right again afterwards (the board never stays in an effect picture).
 
 The trigger is seen at the engine seam: ``step`` then the published snapshot (``Engine.run``'s turn), on a stepped clock
@@ -168,7 +169,8 @@ def test_ac2_a_loss_or_a_tie_runs_nothing(game, home, guest):
     assert plays(e) == []
 
 
-def test_ac2_an_undo_of_the_period_end_and_a_second_end_run_nothing_again(game):
+def test_ac2_an_undo_of_the_period_end_runs_nothing_and_the_real_end_runs_it_once(game):
+    """#378: the reopen itself runs nothing (and stops a Torjubel still running); the real end runs it once."""
     e, b = game
     last_period(e, b)
     b.goal("home")
@@ -176,19 +178,20 @@ def test_ac2_an_undo_of_the_period_end_and_a_second_end_run_nothing_again(game):
     b.end_period()                               # the last period ends decided: the game is over
     turn(e)
     assert plays(e) == ["celebrate"]
-    e.effects.stop()
-    b.undo_period_end()                          # "Drittelende rückgängig"
+    b.undo_period_end(5)                         # "Uhr korrigieren"
     turn(e)
+    assert plays(e) == ["celebrate"] and e.effects.stop_event.is_set()
+    e.effects.stop()
     b.start_clock()
     turn(e)
     b.end_period()
     turn(e)
     b.end_game()
     turn(e)
-    assert plays(e) == ["celebrate"]
+    assert plays(e) == ["celebrate", "celebrate"]
 
 
-def test_ac2_an_undo_of_the_sudden_death_goal_and_a_new_one_run_nothing_again(game):
+def test_ac2_an_undo_of_the_sudden_death_goal_runs_nothing_and_the_next_winning_goal_runs_it_once(game):
     e, b = game
     last_period(e, b)
     b.end_period()
@@ -201,11 +204,12 @@ def test_ac2_an_undo_of_the_sudden_death_goal_and_a_new_one_run_nothing_again(ga
     e.effects.stop()
     b.goal("home", -1)                           # taken back: the overtime goes on
     turn(e)
+    assert plays(e) == ["celebrate"]
     b.start_clock()
     turn(e)
     b.goal("home")
     turn(e)
-    assert plays(e) == ["celebrate"]
+    assert plays(e) == ["celebrate", "celebrate"]
 
 
 def test_ac2_restoring_or_importing_a_won_game_runs_nothing(game):

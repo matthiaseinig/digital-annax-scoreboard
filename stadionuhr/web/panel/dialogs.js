@@ -54,24 +54,31 @@ export function pinPad({title, onSubmit, okLabel}) {
 }
 
 // ---- set clock --------------------------------------------------------------------------------------
-export function clockDialog() {
+// ``reopen`` (#378, "Uhr korrigieren"): after a period end (the final after it, or the break after a middle period) the
+// time applied opens that period again in the same step (POST /api/period/undo-end with the time). The title says the time
+// left to play as it changes, so a counting-up clock (the dialog shows the time played, 19:55) cannot be mistaken for the
+// board's last-minute display of the time left (0:05, #259). Abbrechen changes nothing.
+export function clockDialog({reopen = false} = {}) {
   if (!state) return;
   const maxSec = Math.round(state.clock.period_length);
+  const countDown = !!state.clock.count_down;
   let sec = Math.floor(state.clock.seconds);
   openDialog({
-    title: t('clock.title'),
-    className: 'dialog-clock',
+    title: t(reopen ? 'clock.correctTitle' : 'clock.title'),
+    className: 'dialog-clock' + (reopen ? ' dialog-reopen' : ''),
     body: (el, close) => {
       const mmEl = h('output.clock-digits'), ssEl = h('output.clock-digits');
+      const title = el.parentElement && el.parentElement.querySelector('.dialog-header h2');
 
       const typed = typedTime();
       const render = () => {
         const [m, s] = mm_ss(sec).split(':');
         mmEl.textContent = m; ssEl.textContent = s;
         board.classList.toggle('typing', typed.active);
+        if (reopen && title) title.textContent = t('clock.correctLeft', {left: mm_ss(countDown ? sec : maxSec - sec)});
       };
       const change = d => { typed.reset(); sec = Math.max(0, Math.min(maxSec, sec + d)); render(); };
-      const apply = () => api('/api/clock', {display: mm_ss(sec)}).then(s => { setState(s); close(); }).catch(() => {});
+      const apply = () => api(reopen ? '/api/period/undo-end' : '/api/clock', {display: mm_ss(sec)}).then(s => { setState(s); close(); }).catch(() => {});
       const onKey = k => {
         if (k === 'back') typed.back();
         else if (k === 'clear') typed.clear();

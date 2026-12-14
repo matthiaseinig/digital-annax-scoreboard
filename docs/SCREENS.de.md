@@ -382,11 +382,14 @@ verhindert das Ablaufen einer Strafe (zum Beispiel bei einer verzögerten Strafe
 mit der Hupe, oder früher mit **Auszeit beenden**. Die verbleibenden Auszeiten stehen im Mannschaftskopf.
 
 **Ende eines Drittels.** Bei 0:00 ertönt die Hupe (wenn im Modus aktiviert). **Drittel beenden** antippen und bestätigen ("Drittel 1
-jetzt beenden?"). Die Pausenuhr läuft; **Nächstes Drittel** und **START** starten das nächste Drittel. Zu früh beendet? **Drittelende
-rückgängig** bringt das Drittel zurück, die Uhr steht am Ende: die Zeit korrigieren, dann starten. Steht es nach dem letzten Drittel
+jetzt beenden?"). Die Pausenuhr läuft; **Nächstes Drittel** und **START** starten das nächste Drittel. Zu früh beendet (überhörter Pfiff,
+Videobeweis)? **Uhr stellen** (die Stoppuhr-Taste oder ein Tippen auf die Uhr) in der Pause nach dem Drittel oder **Uhr korrigieren** in der
+Schlusszeile nach dem letzten Drittel oder einer Verlängerung öffnet sofort den Uhr-Dialog (#378): Sein Titel nennt die noch zu spielende Zeit
+("Uhr korrigieren: noch 00:05"; vorwärts zählend zeigen die Ziffern 19:55), **Übernehmen** holt das Drittel mit dieser Zeit in einem Schritt
+zurück, **Abbrechen** ändert nichts. Dann START. Steht es nach dem letzten Drittel
 unentschieden, fragt die App **Unentschieden: Verlängerung oder Penaltyschießen?** (Verlängerung mit Minuten oder **Sudden Death**,
-oder Penaltyschießen); **Spiel beenden** schließt das Spiel endgültig ab: Verlängerung, Penaltyschießen und **Drittelende rückgängig**
-gibt es nur davor. Danach zeigt Start kein laufendes Spiel und bietet nichts zum Fortsetzen an, auch nach einem Neustart; der Verlauf
+oder Penaltyschießen); **Spiel beenden** schließt das Spiel endgültig ab: Verlängerung, Penaltyschießen und **Uhr korrigieren**
+gibt es nur davor, und seine Frage sagt das. Danach zeigt Start kein laufendes Spiel und bietet nichts zum Fortsetzen an, auch nach einem Neustart; der Verlauf
 behält das Spiel.
 
 **Spiel abbrechen.** **Spiel abbrechen** (neben der Uhr-Taste auf der Seite Spiel und auf der roten Leiste "Spiel läuft" auf Start) fragt

@@ -273,13 +273,12 @@ function finalPanel() {
     if (!(await confirmDialog(t('game.endGameConfirm')))) return;
     try { setState(await api('/api/game/end', {})); ui.navigate('#start'); } catch { /* toast shown */ }
   }}, t('game.endGame'));
-  // The game ended by the clock (or "end period") too early, e.g. after a video review: reopen that period. The
-  // clock stays stopped at the period end; the operator corrects the time and starts. Only for final_reason
-  // "period_end": a sudden-death goal is taken back by its score, end game and shootout are final.
-  const undoEnd = h('button.btn.btn-large.g-undo-end', {hidden: true, onclick: async () => {
-    if (!(await confirmDialog(t('game.undoEndConfirm'), {ok: t('game.undoEnd')}))) return;
-    post('/api/period/undo-end');
-  }}, icon('repeat', 22), h('span', t('game.undoEnd')));
+  // The game ended by the clock (or "end period") too early, e.g. a missed whistle or after a video review: "Uhr
+  // korrigieren" (#378) opens the clock dialog at once; its Übernehmen reopens the period with the corrected time in one
+  // step, Abbrechen changes nothing (the dialog is the one question). Only for final_reason "period_end": a sudden-death
+  // goal is taken back by its score, end game and shootout are final.
+  const undoEnd = h('button.btn.btn-large.g-undo-end', {hidden: true, onclick: () => clockDialog({reopen: true})},
+    icon('repeat', 22), h('span', t('game.correctClock')));
   const row = h('div.g-final-row', undoEnd, so, end);   // third column only while it is offered (page never scrolls)
   const el = h('div.g-final', tied, card, row);
   return {
@@ -358,6 +357,17 @@ function shootoutPage() {
   };
 }
 
+// Uhr stellen (the key and the clock face): after a period end (#378) it is "Uhr korrigieren", the time applied opens
+// that period again; in a running period the plain clock set; nothing before the faceoff or in a game that is over.
+function reopenable(s) {
+  return (s.phase === 'final' && s.final_reason === 'period_end') || (s.phase === 'intermission' && !s.intermission?.resumes);
+}
+function openClock() {
+  if (!state || state.pregame?.active) return;
+  if (reopenable(state)) clockDialog({reopen: true});
+  else if (state.phase !== 'final') clockDialog();
+}
+
 export default {
   mount(view) {
     const home = teamColumn('home'), guest = teamColumn('guest');
@@ -367,7 +377,7 @@ export default {
     const pp = powerplayChip('g-pp');
     const clockBtn = h('button.tk-clock-btn', {onclick: () => {
       if (tapDark) api('/api/board/time', {}).catch(() => {});   // #258: the cleared board's clock after a final is a key
-      else if (state && state.phase !== 'final' && !state.pregame?.active) clockDialog();
+      else openClock();
     }, 'aria-label': t('game.setClock')}, face.el);
     let tapDark = false;
     const sub = h('span.tk-sub');
@@ -400,7 +410,7 @@ export default {
     const wideMq = window.matchMedia(WIDE);
     const onWide = () => { if (last) this_.update(last); };
     wideMq.addEventListener('change', onWide);
-    const setClock = h('button.btn.tk-setclock', {'aria-label': t('game.setClock'), title: t('game.setClock'), onclick: () => { if (state && state.phase !== 'final' && !state.pregame?.active) clockDialog(); }}, icon('stopwatch', 28));
+    const setClock = h('button.btn.tk-setclock', {'aria-label': t('game.setClock'), title: t('game.setClock'), onclick: () => openClock()}, icon('stopwatch', 28));
     const band = testBand();   // TESTSPIEL / ÜBUNG with the Übung steps (testgame.js), in the flow above the pages
     // #322 (main loop decision 3): in a game the offer dialog never opens by itself; the "HO" mark at the clock shows that
     // something is pending, and a tap opens the dialog while the clock is stopped

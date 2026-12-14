@@ -564,6 +564,10 @@ class Scoreboard:
         self.final_reason: str | None = None
         self._final_overtime = False
         self._sd_goal: dict | None = None
+        # Explicit reopenings of an ended period (undo_period_end, a sudden-death goal taken back) since this process
+        # started (#378). Never persisted, never reset: the snapshot's "reopens" rises only by such an action, so the
+        # game end effects (sound/events.py) arm again for the next end, and a restore or an import never looks like one.
+        self.reopens = 0
         # Pregame: set by every fresh game (reset, preset), cleared by the first game clock start, "Spiel beginnen",
         # or anything that leaves period 1 of phase "game". Mode "clock" (time of day) or "countdown" (warm-up).
         self._pregame = True
@@ -1429,13 +1433,19 @@ class Scoreboard:
             self._play(self._last_elapsed, end)
         self._last_elapsed = end
 
-    def undo_period_end(self) -> None:
-        """Reopen a period that ended by the clock or by "end period" (video review: the end came too early).
-        The clock stays stopped at the period end; the operator corrects the time and starts. Only for
-        final_reason "period_end": a sudden-death goal is taken back by its score, end game and shootout are final."""
+    def undo_period_end(self, seconds: float | None = None) -> None:
+        """Reopen a period that ended by the clock or by "end period" (video review, a missed whistle: the end came too
+        early). In the final (final_reason "period_end" only: a sudden-death goal is taken back by its score, end game
+        and shootout are final) and, since #378, in the intermission after a middle period's end (never in a break
+        inside a period, which Start resumes anyway). The clock stays stopped; ``seconds`` (the time as the clock shows
+        it, like set_clock_display) corrects it in the same step (#378: "Uhr korrigieren"), the penalties following the
+        corrected game time. Without it the clock stays at the period end for the operator to correct."""
         with self.lock:
+            if self.phase == "intermission" and not self.intermission_resumes:
+                self._reopen_intermission(seconds)
+                return
             if self.phase != "final":
-                raise ValueError("No period end to undo: the game is not over.")
+                raise ValueError("No period end to undo: the game is not over and no period has just ended.")
             reason = self.final_reason
             if reason != "period_end":
                 raise ValueError({
@@ -1450,7 +1460,29 @@ class Scoreboard:
             self.phase = "game"
             self.overtime_active = overtime
             self._end_horned = False
+            self.reopens += 1
+            if seconds is not None:
+                self._show_clock(seconds, correction=True)
             self.touch()
+
+    def _reopen_intermission(self, seconds: float | None) -> None:
+        """undo_period_end in the break after a middle period's end (#378): the break ends without its horn and the
+        period is on again, the clock stopped at its end. A clock moved in the break (not a correction there: the
+        penalties stood still) goes back to the end first, so the correction counts from the period's end."""
+        self.intermission.cancel()
+        self.intermission_resumes = False
+        self.clock.stop()
+        end = self.clock.period_length
+        if abs(self.clock.elapsed() - end) > EPS:
+            self.clock.set_elapsed(end)
+            self._last_elapsed = end
+            self._rebase(self._pen_actions[self._applied:])
+        self.phase = "game"
+        self._end_horned = False
+        self.reopens += 1
+        if seconds is not None:
+            self._show_clock(seconds, correction=True)
+        self.touch()
 
     def _end_horn(self, reason: str) -> None:
         """Three blasts at the end of a period, overtime, shootout. Once per period end."""
@@ -1616,6 +1648,7 @@ class Scoreboard:
             self.phase = "game"
             self.overtime_active = True
             self._end_horned = False
+            self.reopens += 1
             self.clock.stop()
             self.clock.set_elapsed(g["elapsed"])
             prev, e = self._last_elapsed, self.clock.elapsed()
@@ -2586,6 +2619,7 @@ class Scoreboard:
                 "preset": self.preset.key,
                 "phase": self.phase,
                 "final_reason": self.final_reason if self.phase == "final" else None,
+                "reopens": self.reopens,
                 "clock": {
                     "seconds": round(secs, 1),
                     "elapsed": round(self.clock.elapsed(now), 1),

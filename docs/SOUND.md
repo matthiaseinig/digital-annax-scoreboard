@@ -141,10 +141,13 @@ Owner decision 2026-12-12 (building on #167 point 3).
 * **Home loss, or a tie ended with "Spiel beenden"**: no light, no win song. The `game_end` list plays if one is bound (a board from before #349;
   none by default), then, or at once, the postgame list.
 * **MUSIK STOPP** holds as everywhere: under the lock nothing starts, and MUSIK START does not start the win song or the postgame list later.
-* **Never twice:** undoing the period end ("Drittelende rückgängig") or the sudden-death goal and ending again, restoring or importing a finished
+* **Reopened (#378):** "Uhr korrigieren" after a period end (the old "Drittelende rückgängig") or taking back the sudden-death goal plays and
+  lights nothing itself, and it arms the game end again: the next real end plays it once, with the outcome it has then (the board state
+  carries `reopens`, which only these two actions raise). So a game whose clock ran out at a missed whistle gets its win song, light and
+  board Torjubel at the real end too (they played once at the wrong end already).
+* **Never twice otherwise:** restoring or importing a finished
   game (a jump), and a restart or update of the sound process in the postgame (its first snapshot is already final) play nothing and light
-  nothing. Only a new game (the untouched board or the pregame) arms the game end again. Limit: the outcome of the first end counts; a correction
-  after an undo that turns a loss into a win does not play the win song.
+  nothing. Only a new game (the untouched board or the pregame) or a reopen (above) arms the game end again.
 * Both the sound process and the light service detect this in their own `EventDetector` (`sound/events.py`, `game_end`, `outcome`) from the same
   snapshots.
 

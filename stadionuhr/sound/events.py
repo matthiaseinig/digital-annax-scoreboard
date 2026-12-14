@@ -18,10 +18,11 @@ final without any goal or penalty (a restored intermission) counts as a jump too
 
 The game end (issue #349): ``game_end`` comes once per game, when the game is over for good: phase final for any reason
 but an abort, and not a tie still waiting for its decision (a tied period end: overtime, a shootout or "Spiel beenden"
-follow). A decided period end is the game end (a later "Spiel beenden" changes only the reason). Once it came, nothing
-in this game brings it back: an undo of the period end or of the sudden-death goal, a restore or an import (a jump), a
-restart of the process (its first snapshot already final). Only a new game (the untouched board, or the pregame) clears
-it. ``outcome(state)`` tells the consumers (sound, light) the result: "win", "loss" or "tie" seen from the home team.
+follow). A decided period end is the game end (a later "Spiel beenden" changes only the reason). Once it came, a
+restore or an import (a jump) or a restart of the process (its first snapshot already final) never brings it back. An
+explicit reopen of the ended game (issue #378: "Uhr korrigieren" / "Drittelende rückgängig", or the sudden-death goal
+taken back; the snapshot's ``reopens`` rises) arms it again: the reopen itself plays nothing, the next real end plays it
+once with the outcome it has then. A new game (the untouched board, or the pregame) clears it too. ``outcome(state)`` tells the consumers (sound, light) the result: "win", "loss" or "tie" seen from the home team.
 
 Every snapshot is fed, in order, as the engine published it (the sound process detects on arrival, so how late the
 sound worker gets to it changes nothing). When the server had to drop snapshots on the way (``resync``), the detector
@@ -73,6 +74,7 @@ def _view(s: dict) -> dict:
         "resumes": s.get("phase") == "intermission" and bool(inter.get("resumes")),
         "over": game_over(s),
         "fresh": bool(s.get("pristine")) or bool((s.get("pregame") or {}).get("active")),
+        "reopens": s.get("reopens") if isinstance(s.get("reopens"), int) else 0,
     }
 
 
@@ -161,6 +163,8 @@ class EventDetector:
                 out.append("period_end")
         elif prev["phase"] != "final" and cur["phase"] == "final" and cur["final_reason"] == "period_end":
             out.append("period_end")
+        if cur["reopens"] > prev["reopens"] and not cur["over"]:
+            self.ended = False                      # the ended game was reopened (#378): the next end is the real one
         if cur["over"] and not self.ended:          # an aborted game (#207) is never over in this sense: no end sound
             self.ended = True                       # also on a jump or a resync below: the restored end never plays
             out.append("game_end")

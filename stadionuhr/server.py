@@ -54,6 +54,12 @@ class ClockSet(BaseModel):
     period_length: float | None = Field(None, gt=0, le=99 * 60 + 59)   # the board shows at most 99:59
 
 
+class UndoEnd(BaseModel):
+    """#378 "Uhr korrigieren": the corrected time in the same step, as the clock shows it (like ClockSet)."""
+    seconds: float | None = Field(None, ge=0)
+    display: str | None = Field(None, description="mm:ss")
+
+
 class ScoreChange(BaseModel):
     team: str
     delta: int | None = None
@@ -1136,9 +1142,16 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         return state()
 
     @op.post("/api/period/undo-end")
-    def period_undo_end():
-        """Reopen a period that ended by the clock or by "end period" (final_reason "period_end" only)."""
-        refuse_409(board.undo_period_end)
+    def period_undo_end(body: UndoEnd | None = None):
+        """Reopen a period that ended by the clock or by "end period": the final after a period end (final_reason
+        "period_end" only) or the break after a middle period's end (#378). With ``display`` or ``seconds`` the clock is
+        corrected in the same step and under the same hold of the board lock (no broadcast, relay sample or sound event
+        sees the reopened period at its old end); a bad time is a 400 before anything changes."""
+        seconds = None
+        if body is not None:
+            seconds = parse_mmss(body.display) if body.display is not None else body.seconds
+        with board.lock:
+            refuse_409(board.undo_period_end, seconds)
         engine.refresh_board()   # the period end left the digits dark: show the stopped clock again
         return state()
 

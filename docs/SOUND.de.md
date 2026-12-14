@@ -140,10 +140,13 @@ Owner-Entscheidung 2026-12-12 (baut auf #167 Punkt 3 auf).
 * **Heimniederlage oder ein mit "Spiel beenden" beendetes Unentschieden**: kein Licht, kein Siegessong. Die `game_end`-Liste spielt, wenn eine
   gebunden ist (ein Board von vor #349; standardmäßig keine), danach oder sofort die Postgame-Liste.
 * **MUSIK STOPP** gilt wie überall: Unter der Sperre startet nichts, und MUSIK START startet Siegessong und Postgame-Liste nicht nachträglich.
-* **Nie zweimal:** Drittelende oder Sudden-Death-Tor rückgängig machen und erneut beenden, ein beendetes Spiel wiederherstellen oder importieren
-  (ein Sprung) und ein Neustart oder Update des Soundprozesses im Postgame (sein erster Schnappschuss ist schon final) spielen und schalten nichts.
-  Erst ein neues Spiel (die unberührte Tafel oder das Pregame) macht das Spielende wieder scharf. Grenze: Es zählt das Ergebnis des ersten Endes;
-  eine Korrektur nach einem Rückgängig, die aus einer Niederlage einen Sieg macht, spielt den Siegessong nicht.
+* **Wieder geöffnet (#378):** "Uhr korrigieren" nach einem Drittelende (früher "Drittelende rückgängig") oder das Zurücknehmen des
+  Sudden-Death-Tors spielt und schaltet selbst nichts und macht das Spielende wieder scharf: Das nächste echte Ende spielt es einmal, mit dem
+  Ergebnis, das dann gilt (der Tafelzustand trägt `reopens`, das nur diese beiden Aktionen erhöhen). Ein Spiel, dessen Uhr bei einem überhörten
+  Pfiff ablief, bekommt Siegessong, Licht und Tafel-Torjubel also auch am echten Ende (am falschen Ende liefen sie schon einmal).
+* **Sonst nie zweimal:** ein beendetes Spiel wiederherstellen oder importieren (ein Sprung) und ein Neustart oder Update des Soundprozesses im
+  Postgame (sein erster Schnappschuss ist schon final) spielen und schalten nichts. Erst ein neues Spiel (die unberührte Tafel oder das Pregame)
+  oder ein Wiederöffnen (oben) macht das Spielende wieder scharf.
 * Soundprozess und Lichtdienst erkennen das je in ihrem eigenen `EventDetector` (`sound/events.py`, `game_end`, `outcome`) aus denselben Schnappschüssen.
 
 Ein neuer Song löst den laufenden ab (dieser blendet mit seinem `fade_out_ms`, sonst 0,8 s aus). Effekte laufen über der Musik; `music_bed` bestimmt Pause oder Absenken.

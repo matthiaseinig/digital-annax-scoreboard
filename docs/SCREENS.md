@@ -381,11 +381,13 @@ example for a delayed call), **Freigeben** releases it.
 horn, or earlier with **Auszeit beenden**. The remaining timeouts show in the team header.
 
 **End of a period.** At 0:00 the horn sounds (if enabled in Mode). Tap **Drittel beenden** and confirm ("Drittel 1 jetzt
-beenden?"). The break clock runs; **Nächstes Drittel** and **START** start the next period. Ended too early? **Drittelende rückgängig**
-brings the period back with the clock stopped at the end: correct the time, then start. When the score is tied after the last
+beenden?"). The break clock runs; **Nächstes Drittel** and **START** start the next period. Ended too early (a missed whistle, a video
+review)? **Uhr stellen** (the stopwatch key or a tap on the clock) in the break after the period, or **Uhr korrigieren** in the final row after
+the last period or an overtime, opens the clock dialog at once (#378): its title says the time still to play ("Uhr korrigieren: noch 00:05";
+counting up the digits show 19:55), **Übernehmen** brings the period back with that time in one step, **Abbrechen** changes nothing. Then START. When the score is tied after the last
 period the app asks **Unentschieden: Verlängerung oder Penaltyschießen?** (overtime with minutes or **Sudden Death**, or shootout);
-**Spiel beenden** (end game) closes the game for good: overtime, the shootout and **Drittelende rückgängig** are offered only before
-it. Afterwards Start shows no running game and offers nothing to resume, also after a restart; the history keeps the game.
+**Spiel beenden** (end game) closes the game for good: overtime, the shootout and **Uhr korrigieren** are offered only before
+it, and its question says so. Afterwards Start shows no running game and offers nothing to resume, also after a restart; the history keeps the game.
 
 **Abort the game.** **Spiel abbrechen** (beside the clock key on the Spiel page, and on the red "Spiel läuft" bar on Start) asks "Spiel
 abbrechen? Das Spiel wird sofort beendet und entfernt: Die Tafel zeigt wieder die Uhrzeit, ein Fortsetzen ist nicht mehr möglich." and
