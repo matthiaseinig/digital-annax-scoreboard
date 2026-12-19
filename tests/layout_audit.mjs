@@ -75,7 +75,8 @@ const MEASURE = ({root, sizes, fit, must, visible, minGap}) => {
     const txt = (e.getAttribute('aria-label') || e.textContent || e.value || '').trim().replace(/\s+/g, ' ').slice(0, 24);
     return `${e.tagName.toLowerCase()}${cls}${txt ? ' "' + txt + '"' : ''}`;
   };
-  const hidden = e => { for (let n = e; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || n.hidden) return true; } return false; };
+  // not rendered: display none, hidden, or inside a closed <details> (its content keeps a box in Chrome but is not painted nor hit)
+  const hidden = e => { for (let n = e; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || n.hidden || cs.contentVisibility === 'hidden' || (n.tagName === 'DETAILS' && !n.open && !(e.closest('summary') && e.closest('details') === n))) return true; } return false; };
   const W = innerWidth, H = innerHeight;
   const items = [];
   for (const e of scope.querySelectorAll(SEL)) {
@@ -197,6 +198,7 @@ const REACH = ({root, only}) => {
   const desc = e => `${e.tagName.toLowerCase()}${[...e.classList].slice(0, 2).map(c => '.' + c).join('')} "${(e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 24)}"`;
   for (let e of scope.querySelectorAll(only || SEL)) {
     if (!shown(e) || e.closest('[hidden]') || e.disabled || e.matches('.tk-clock-btn')) continue;
+    const dt = e.closest('details'); if (dt && !dt.open && !e.closest('summary')) continue;   // inside a closed details: not rendered
     if (e.tagName === 'INPUT' && /checkbox|radio/.test(e.type)) { const lab = e.closest('label'); if (!lab) continue; e = lab; }
     e.scrollIntoView({block: 'nearest', inline: 'nearest'});
     const r = e.getBoundingClientRect();

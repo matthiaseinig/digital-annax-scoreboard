@@ -234,8 +234,18 @@ used, they are connected in two ways, both started by the timekeeper at the pane
    colours, crests, lineups and the live events. It never writes anything over this channel. On the pregame page tap the
    **HockeyOnline** button, enter the link of the game's live page or the game id (the sheet **Spiel verbinden**), and tap **Verbinden**.
 2. **Relay link as the timekeeper device.** The scorekeeper shows a **link code** in hockey-online (eight characters, shown as
-   `XXXX-XXXX`, valid 10 minutes, single use). Type it into the same sheet. The StadionUhr then reports the game clock, the
+   `XXXX-XXXX`, valid 10 minutes, single use). Type it into the eight boxes of **Remote-Punktrichter** in the same sheet (two groups of four with a fixed dash between them; the dash is never typed, and a pasted code with any kind of dash fills the boxes too). The StadionUhr then reports the game clock, the
    period starts and ends, goals, penalties, timeouts and goalkeeper changes to the scorekeeper's app over one WebSocket. **Stadionuhr trennen** disconnects.
+   After the final hockey-online ends the link by itself, seconds after the last entry got its answer. When the
+   scorekeeper ticked **Für die nächsten Spiele behalten**, the link stays instead and waits: the next scoresheet on that
+   computer takes it over with **Stadionuhr übernehmen**, without a new code, however long the gap is. The StadionUhr never
+   ends a link by itself, neither after a time nor for a **Neues Spiel** or another preset on the board. (The one
+   exception: a link made by an offer whose scoresheet is not final yet, see below.)
+   A link that waits like this, or was left behind because the scorekeeper closed the browser too early, does not block the
+   next game: the StadionUhr lists the venue's games (it offers none by itself), one tap offers a game, and the scorekeeper's
+   accept replaces the old link. To type a new code in the sheet, tap **Trennen** first. A forgotten link ends
+   at hockey-online, at most 24 hours after the final, and the field is free again. A scoresheet that was never set to
+   Final keeps its link: tap **Trennen**.
 
 Needs only an outgoing internet connection (HTTPS and WebSocket); nothing connects in. The Pi stores the link token in its
 configuration file (mode 0600), never logs it and never shows it. If the relay is not reachable, results are kept and resent. Full
@@ -276,6 +286,24 @@ tapped, and an open dialog closes at once when the clock starts (main loop decis
   hockey-online app with one click (the app shows the device name and the venue). Then the dialog closes, the pregame card reads
   **Verbunden mit dem Punktrichter**, and the StadionUhr is linked exactly as after a typed code (nothing from before the link is
   sent). Offer early: the link only carries what happens after it.
+- **The game the scorekeeper opened (#382, no typing):** when a scorekeeper opens a game of this venue in hockey-online (pregame or
+  live), the clock hears of it within about a minute (it asks hockey-online which games are open for this device; nothing to
+  type, no game id). With exactly one such game, one field set up, the field free and the board fresh (the pregame, or no
+  period played yet) the offer goes out at once: **Angeboten: A gegen B, 10:30**. In every other case (two or more games, a game
+  already running on the board, several fields) the games wait as large buttons at the top of the HockeyOnline sheet and in the
+  dialog, **HockeyOnline wartet: A gegen B, 10:30**, and one tap offers the game (with several fields one button per field; a game
+  names its field when the scorekeeper chose one). Never offered by itself: a game that was declined, taken or closed with
+  **Abbrechen** (also after a restart, with a wrong time too). In doubt the game waits for that one tap as well (#402): while
+  another game is linked that is neither final nor of a past day, when the scorekeeper chose another field than this clock's,
+  while the list of **Spiel suchen** is open, while the clock is not synchronised, and for a game that was already played on
+  this clock. After a code the clock often does not know which game it was: then the games the scorekeepers have open right
+  after it, and for 12 hours every game that is live or had started by then, wait for one tap. A game the scorekeeper's app
+  last showed more than 10 minutes ago is ignored. A game hockey-online refuses does not hold back the board's own game. A
+  hockey-online without this function (it answers 404) costs one request every 10 minutes. When the old game on
+  the board is final or of a past day, the offered game replaces it and the board takes its teams, but never over names you
+  typed; a game that is running or still to come is never replaced. When the clock starts, or a score, a penalty or a name
+  changes while the game is being read, nothing is taken over. Typing a code, a link or a game id (**Spiel verbinden**) moved into the fold **Weitere Optionen** of the
+  HockeyOnline sheet.
 - **Several games, no clear one:** the dialog lists them, each with **Stadionuhr verbinden** (one tap offers it). **Abbrechen**
   closes the dialog for these games (nothing is sent; they are neither listed nor offered by themselves again).
 - **Declined by the scorekeeper:** **Punktrichter hat abgelehnt** with **Erneut anbieten** (a new offer) and **Abbrechen**.
@@ -283,7 +311,8 @@ tapped, and an open dialog closes at once when the clock starts (main loop decis
   most once every 30 seconds) and offers the venue's game, or lists the games; a dismissed or declined game is only listed, a tap
   offers it. The clock, the score and the mode stay.
 - **Team names:** an offer nobody tapped (the 10 second look, the venue's game) never changes the board's names: hockey-online's
-  teams are taken only by a tap, or in the pregame over the default names (**Heim**/**Gast**). Once a period was played, no
+  teams are taken only by a tap, or in the pregame over the default names (**Heim**/**Gast**) and over the names a finished or
+  past linked game put there. Once a period was played, no
   offer touches the names.
 - **No game at all, or a clock that is not synchronised:** no dialog. Use the code path (**Code eingeben**, or the sheet).
 - **Refused by hockey-online:** the pregame card says why (the venue does not fit this device, the game is not within 90 minutes
@@ -293,7 +322,7 @@ tapped, and an open dialog closes at once when the clock starts (main loop decis
 - **More than one field (Anzahl Felder 2 or 3, hockey-online D156):** the offers are per field. Nothing is offered by itself (the
   board's teams name no field's game); the dialog lists the games with one button per free field (**Feld B**), and each offer
   names its field. A field with a link, an open offer or an ending link is not free; a game offered on one field is not listed for
-  another. **Neues Spiel** withdraws the open offers and ends no link; a field that falls away withdraws its offer. A
+  another. A field whose link waits for the next scoresheet is free for one tap. **Neues Spiel** withdraws the open offers and ends no link; a field that falls away withdraws its offer. A
   hockey-online without per-field offers refuses them: then the fields use the code for 10 minutes (one field keeps working
   as before).
 
@@ -304,11 +333,11 @@ every 10 seconds; with two or three fields each is asked every 16 or 24 seconds 
 
 While an offer is open the StadionUhr asks hockey-online every 10 seconds (an offer lives at most 2 hours); the link is handed over
 once. If that answer is lost, or the offer is gone, the card just disappears and the code path works as before. A reset or a new game
-withdraws the offer and ends a link that came from an offer (like **Stadionuhr trennen**; a link made by a code is left alone); setting up another game from the Eisplan, a Start tap or a mode tile does the same, also without a reset: the old offer is withdrawn,
+withdraws the offer and ends a link that came from an offer (like **Stadionuhr trennen**), but only while that scoresheet is not final in hockey-online (the new game would otherwise write into the old scoresheet): sign it first when the link is meant to stay. Once it is final the link stays, like one made by a code; setting up another game from the Eisplan, a Start tap or a mode tile does the same, also without a reset: the old offer is withdrawn,
 or the old link ended, before the new game is offered. A link that arrives just after a new game began, or while a code link is on, is ended at the relay right
 away, and pairing with a code withdraws an open offer. While the relay is offline the end waits for the connection, and the new game is offered once it went through. A game the scorekeeper declined, or whose link ended or got lost, is not offered again by itself; the StadionUhr remembers this and its link
 for two days, also across a restart. The game is also read (teams, lineups) by its id, like **Verbinden** in the sheet does, unless the
-operator linked a game already (a tap on a game in the list replaces it); when the offer's game is over, that read link goes too. Operators and admins only; a viewer or a
+operator linked a game already (a tap on a game in the list replaces it; a read link whose game is final or of a past day, Berlin time, is stale and yields to an automatic offer on a fresh board; a game of a coming day stays); when the offer's game is over, that read link goes too. Operators and admins only; a viewer or a
 trainer phone never triggers an offer. Test and practice games are never offered. Not verified on hardware or against the real
 hockey-online: tested against a local fake of its routes.
 

@@ -13,6 +13,11 @@ worker/src/tk/offers.ts and tk-relay-protocol sections 9.4 to 9.9 (PR #1883). No
 * ``fields = True`` (hockey-online D156, protocol 9.11, #1939; off by default: today's host answers 400 ``schema`` to a body
   with ``field``): ``field`` ("A", "B", "C") is taken, every answer names it (null for none), one open offer per device and
   field (none counts as A) and one per device and game.
+* ``GET /api/tk/v1/devices/self/calls`` (hockey-online 9.12 "Calls", #382; off by default like a host without the route: 404
+  ``not-found``): with ``calls_on = True`` 200 ``{calls, pollS}`` from ``calls`` (rows ``{gameUuid, field, seenAt}``, set with
+  ``set_calls``) and ``poll_s``; Origin 403, a bad bearer 401, ``offers = False`` 404 ``offers-off``. ``calls_fail_next =
+  (status, body)`` answers the next one so. These requests are kept in ``call_requests``, never in ``requests`` and they
+  never use ``fail_next``, so the offer tests count the offer routes only.
 * ``offers = False``: 404 ``offers-off`` before anything else. ``fail_next = (status, body, headers)``: the next request
   gets that answer. ``drop_next = True``: the next request is processed and its answer is lost.
 Host side for the tests: ``accept``, ``decline``, ``expire``, ``age_collect``. Everything received is kept in ``requests``.
@@ -34,6 +39,7 @@ OFFER_ID = re.compile(r"^[A-Za-z0-9_-]{22}$")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 STUCK_S = 30.0
 TTL_S = 2 * 3600.0
+CALLS_PATH = "/api/tk/v1/devices/self/calls"
 
 
 def fold(text: str) -> str:
@@ -53,6 +59,11 @@ class FakeOffers:
         self.games: dict[str, dict] = {}         # uuid -> {venue, start_ms, state}
         self.offers: dict[str, dict] = {}        # offer id -> row
         self.requests: list[dict] = []
+        self.calls_on = False                    # the route exists (today's host: 404 ``not-found``)
+        self.calls: list[dict] = []
+        self.poll_s = 20
+        self.calls_fail_next: tuple[int, dict] | None = None
+        self.call_requests: list[dict] = []
         self.pi_tokens: list[str] = []           # every pi token it issued
         self._lock = threading.Lock()
         fake = self
@@ -76,6 +87,10 @@ class FakeOffers:
             def _handle(self, method):
                 n = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(n) if n else b""
+                if self.path.split("?")[0] == CALLS_PATH:
+                    with fake._lock:
+                        fake.call_requests.append({"method": method, "path": self.path, "headers": dict(self.headers)})
+                    return self._answer(*fake._calls_route(method, self.headers))
                 with fake._lock:
                     fake.requests.append({"method": method, "path": self.path, "headers": dict(self.headers),
                                           "body": body})
@@ -133,6 +148,31 @@ class FakeOffers:
 
     def add_game(self, uuid: str, *, venue="Eisstadion Türkheim", start_ms: int, state="scheduled") -> None:
         self.games[uuid] = {"venue": venue, "start_ms": start_ms, "state": state}
+
+    def set_calls(self, *uuids, field=None, seen_ms: int | None = None) -> None:
+        """The games a scorekeeper has open (``field``: one value for all, or a list as long as ``uuids``)."""
+        fields = field if isinstance(field, list) else [field] * len(uuids)
+        seen = int(time.time() * 1000) - 1000 if seen_ms is None else seen_ms
+        with self._lock:
+            self.calls = [{"gameUuid": u, "field": f, "seenAt": seen} for u, f in zip(uuids, fields)]
+
+    def _calls_route(self, method, headers):
+        if method != "GET":
+            return 405, {"error": "method"}, {"Allow": "GET"}
+        if headers.get("Origin") is not None:
+            return 403, {"error": "origin"}
+        if self._device(headers) is None:
+            return 401, {"error": "unauthorized"}
+        with self._lock:
+            fail, self.calls_fail_next = self.calls_fail_next, None
+        if fail is not None:
+            return fail[0], fail[1]
+        if not self.calls_on:
+            return 404, {"error": "not-found"}
+        if not self.offers_on:
+            return 404, {"error": "offers-off"}
+        with self._lock:
+            return 200, {"calls": list(self.calls), "pollS": self.poll_s}
 
     def open_offers(self) -> list[dict]:
         with self._lock:

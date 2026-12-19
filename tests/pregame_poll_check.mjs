@@ -20,7 +20,7 @@ const freePort = () => new Promise(res => { const s = net.createServer(); s.list
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const port = await freePort();
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'su-poll-'));
-const srv = spawn('python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
+const srv = spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
   {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: ['ignore', 'ignore', 'ignore']});
 let browser, out = {}, bad = true;
 try {

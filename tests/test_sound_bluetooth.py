@@ -324,6 +324,55 @@ def test_musik_stopp_mutes_the_phone_at_once_and_pauses_it_musik_start_resumes(t
     assert pa.audible(41) == 80
 
 
+def faceoff_game(svc, bt, **over):
+    """A game under way with the clock stopped; the phone plays at full level."""
+    from stadionuhr.state import Scoreboard
+    b = Scoreboard(preset="DEB_SENIOR")
+    b.clock.set_elapsed(300)
+    svc.on_state(b.snapshot())
+    settle(svc, bt)
+    return b
+
+
+def test_392_the_phones_stream_goes_to_zero_in_one_step_at_the_faceoff_without_a_lock(tmp_path):
+    svc, bt, bz, pa = bt_service(tmp_path)
+    b = faceoff_game(svc, bt)
+    assert pa.audible(41) == 80
+    b.start_clock()
+    svc.on_state(b.snapshot())
+    assert pa.audible(41) == 0 and pa.inputs[41]["mute"] is True   # before any tick: no ramp
+    assert svc.locked is False and svc.snapshot()["locked"] is False
+    assert not any(c == ("player_cmd", PHONE, "pause") for c in bz.calls)    # the phone is not paused: no MUSIK STOPP
+
+
+def test_392_the_phone_ramps_back_up_at_the_next_stoppage_as_before(tmp_path):
+    svc, bt, bz, pa = bt_service(tmp_path)
+    b = faceoff_game(svc, bt)
+    b.start_clock()
+    svc.on_state(b.snapshot())
+    settle(svc, bt, 0.5)
+    assert pa.audible(41) == 0
+    b.stop_clock()
+    svc.on_state(b.snapshot())
+    settle(svc, bt, 0.5)
+    assert 0 < pa.audible(41) < 80                                 # a ramp (1.5 s), not a jump
+    settle(svc, bt, 2.0)
+    assert pa.audible(41) == 80
+
+
+def test_392_in_eisdisco_the_phone_still_ramps_down_at_the_clock_start(tmp_path):
+    svc, bt, bz, pa = bt_service(tmp_path)
+    b = faceoff_game(svc, bt)
+    b.start_clock()
+    snap = b.snapshot()
+    snap["disco"] = {"active": True, "kind": "disco"}
+    svc.on_state(snap)
+    settle(svc, bt, 0.3)
+    assert 0 < pa.audible(41) < 80                                 # unchanged: the 1.5 s ramp
+    settle(svc, bt, 2.0)
+    assert pa.audible(41) == 0
+
+
 def test_musik_start_without_resume_does_not_restart_the_phone(tmp_path):
     svc, bt, bz, pa = bt_service(tmp_path)
     svc.lock_music()

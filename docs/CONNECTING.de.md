@@ -241,8 +241,19 @@ ohne sie. Wenn beide genutzt werden, sind sie auf zwei Arten verbunden, beide vo
    vor dem Spiel den Button **HockeyOnline** antippen, den Link der Live-Seite des Spiels oder die Spiel-ID eingeben (das Blatt
    **Spiel verbinden**) und **Verbinden** antippen.
 2. **Relay-Verbindung als Zeitnehmer-Gerät.** Der Spielführer zeigt in hockey-online einen **Verbindungscode** (acht Zeichen,
-   angezeigt als `XXXX-XXXX`, 10 Minuten gültig, einmalig). Ihn in dasselbe Blatt eintippen. Die StadionUhr meldet dann die Spielzeit,
+   angezeigt als `XXXX-XXXX`, 10 Minuten gültig, einmalig). Ihn in die acht Felder bei **Remote-Punktrichter** im selben Blatt eintippen (zwei Gruppen zu vier mit festem Bindestrich dazwischen; der Bindestrich wird nie getippt, und ein eingefügter Code mit irgendeinem Strich füllt die Felder ebenfalls). Die StadionUhr meldet dann die Spielzeit,
    Beginn und Ende der Drittel, Tore, Strafen, Auszeiten und Torhüterwechsel über einen WebSocket an die App des Spielführers. **Stadionuhr trennen** trennt die Verbindung.
+   Nach dem Final trennt hockey-online die Verbindung selbst, Sekunden nachdem der letzte Eintrag beantwortet ist. Hat der
+   Punktrichter **Für die nächsten Spiele behalten** angehakt, bleibt die Verbindung stattdessen und wartet: Der nächste
+   Spielbericht auf diesem Rechner übernimmt sie mit **Stadionuhr übernehmen**, ohne neuen Code, egal wie lang die Pause ist.
+   Die StadionUhr trennt nie von selbst, weder nach einer Zeit noch bei **Neues Spiel** oder einem anderen Modus auf
+   der Tafel. (Die eine Ausnahme: eine Verbindung aus einem Angebot, deren Spielbericht noch nicht abgeschlossen ist, siehe unten.)
+   Eine so wartende Verbindung, oder eine, die übrig blieb, weil der Punktrichter den Browser zu früh geschlossen hat,
+   blockiert das nächste Spiel nicht: Die StadionUhr listet die Spiele am Spielort (von selbst bietet sie keines an), ein Tipp
+   bietet ein Spiel an, und die Annahme des Punktrichters ersetzt die alte Verbindung. Um im Blatt einen neuen Code
+   einzutippen, zuerst **Trennen** antippen. Eine vergessene Verbindung endet bei hockey-online, spätestens 24 Stunden nach
+   dem Final, und das Feld ist wieder frei. Ein Spielbericht, der nie auf Final gesetzt wurde, behält seine Verbindung:
+   **Trennen** antippen.
 
 Braucht nur eine ausgehende Internetverbindung (HTTPS und WebSocket); nichts verbindet sich von außen herein. Der Pi speichert den
 Verbindungs-Token in seiner Konfigurationsdatei (Modus 0600), schreibt ihn nie ins Log und zeigt ihn nie an. Ist das Relay nicht
@@ -286,6 +297,26 @@ offener Dialog schließt sofort, wenn die Uhr startet (Entscheidungen nach der P
   Punktrichter nimmt in der hockey-online-App mit einem Klick an (die App zeigt Gerätename und Spielort). Danach schließt der
   Dialog, die Pregame-Karte zeigt **Verbunden mit dem Punktrichter**, und die StadionUhr ist genau so verbunden wie nach einem
   getippten Code (nichts von vor der Verbindung wird gesendet). Früh anbieten: Die Verbindung trägt nur, was danach passiert.
+- **Das Spiel, das der Punktrichter geöffnet hat (#382, ohne Tippen):** Öffnet ein Punktrichter ein Spiel dieses Spielorts bei
+  hockey-online (Pregame oder live), erfährt die Uhr es nach etwa einer Minute (sie fragt hockey-online, welche Spiele für dieses
+  Gerät offen sind; nichts zu tippen, keine Spiel-ID). Bei genau einem solchen Spiel, einem eingestellten Feld, freiem Feld und
+  frischer Tafel (Pregame oder noch kein Drittel gespielt) geht das Angebot sofort hinaus: **Angeboten: A gegen B, 10:30**. In
+  jedem anderen Fall (zwei oder mehr Spiele, ein Spiel läuft schon auf der Tafel, mehrere Felder) warten die Spiele als große
+  Tasten oben im HockeyOnline-Blatt und im Dialog, **HockeyOnline wartet: A gegen B, 10:30**, und ein Tipp bietet das Spiel an (bei
+  mehreren Feldern eine Taste je Feld; ein Spiel nennt sein Feld, wenn der Punktrichter eines gewählt hat). Nie von selbst
+  angeboten: ein Spiel, das abgelehnt, von einem anderen Gerät genommen oder mit **Abbrechen** geschlossen wurde (auch nach einem
+  Neustart, auch mit falscher Uhrzeit). Im Zweifel wartet das Spiel ebenfalls auf diesen einen Tipp (#402): solange ein anderes
+  Spiel verbunden ist, das weder beendet noch von einem vergangenen Tag ist, wenn der Punktrichter ein anderes Feld als das
+  dieser Uhr gewählt hat, solange die Liste von **Spiel suchen** offen ist, solange die Uhr nicht synchronisiert ist, und bei
+  einem Spiel, das schon auf dieser Uhr lief. Nach einem Code weiß die Uhr oft nicht, welches Spiel es war: Dann warten die
+  Spiele, die die Punktrichter direkt danach offen haben, und 12 Stunden lang jedes Spiel, das läuft oder bis dahin begonnen
+  hatte, auf einen Tipp. Ein Spiel, das die App des Punktrichters zuletzt vor mehr als 10 Minuten zeigte, zählt nicht. Ein Spiel,
+  das hockey-online ablehnt, hält das eigene Spiel der Tafel nicht auf. Ein hockey-online
+  ohne diese Funktion (es antwortet 404) kostet eine Anfrage alle 10 Minuten. Ist das alte Spiel auf der Tafel beendet oder von
+  einem vergangenen Tag, ersetzt das angebotene Spiel es und die Tafel übernimmt dessen Teams, aber nie über von Hand getippte
+  Namen; ein laufendes oder erst kommendes Spiel wird nie ersetzt. Startet die Uhr oder ändert sich ein Spielstand, eine Strafe
+  oder ein Name, während das Spiel gelesen wird, wird nichts übernommen.
+  Code, Link oder Spiel-ID tippen (**Spiel verbinden**) liegt jetzt hinter **Weitere Optionen** im HockeyOnline-Blatt.
 - **Mehrere Spiele, keines eindeutig:** Der Dialog listet sie, jedes mit **Stadionuhr verbinden** (ein Tipp bietet es an).
   **Abbrechen** schließt den Dialog für diese Spiele (nichts wird gesendet; sie werden weder wieder gelistet noch von selbst angeboten).
 - **Vom Punktrichter abgelehnt:** **Punktrichter hat abgelehnt** mit **Erneut anbieten** (ein neues Angebot) und **Abbrechen**.
@@ -293,7 +324,8 @@ offener Dialog schließt sofort, wenn die Uhr startet (Entscheidungen nach der P
   (höchstens alle 30 Sekunden) und bietet das Spiel des Spielorts an oder listet die Spiele; ein abgebrochenes oder abgelehntes
   Spiel wird nur gelistet, ein Tipp bietet es an. Uhr, Spielstand und Modus bleiben.
 - **Teamnamen:** Ein Angebot, das niemand angetippt hat (der 10-Sekunden-Blick, das Spiel des Spielorts), ändert die Namen auf
-  der Tafel nie: hockey-onlines Teams kommen nur per Tipp oder im Pregame über die Standardnamen (**Heim**/**Gast**). Nach einem
+  der Tafel nie: hockey-onlines Teams kommen nur per Tipp oder im Pregame über die Standardnamen (**Heim**/**Gast**) und über die
+  Namen, die ein beendetes oder vergangenes verbundenes Spiel dort eingetragen hat. Nach einem
   gespielten Drittel berührt kein Angebot die Namen.
 - **Gar kein Spiel oder eine Uhr ohne Synchronisation:** kein Dialog. Der Code-Weg bleibt (**Code eingeben** oder das Blatt).
 - **Von hockey-online abgelehnt:** Die Pregame-Karte nennt den Grund (der Spielort passt nicht zu diesem Gerät, das Spiel liegt
@@ -303,7 +335,8 @@ offener Dialog schließt sofort, wenn die Uhr startet (Entscheidungen nach der P
 - **Mehr als ein Feld (Anzahl Felder 2 oder 3, hockey-online D156):** Die Angebote gelten je Feld. Von selbst wird nichts angeboten
   (die Teams auf der Tafel benennen kein Spiel eines Feldes); der Dialog listet die Spiele mit einer Taste je freiem Feld
   (**Feld B**), und jedes Angebot nennt sein Feld. Ein Feld mit Verbindung, offenem Angebot oder endender Verbindung ist nicht frei;
-  ein auf einem Feld angebotenes Spiel steht für kein anderes zur Wahl. **Neues Spiel** nimmt die offenen Angebote zurück und
+  ein auf einem Feld angebotenes Spiel steht für kein anderes zur Wahl. Ein Feld, dessen Verbindung auf den nächsten
+  Spielbericht wartet, ist für einen Tipp frei. **Neues Spiel** nimmt die offenen Angebote zurück und
   beendet keine Verbindung; ein wegfallendes Feld nimmt sein Angebot zurück. Ein hockey-online ohne Angebote je Feld lehnt sie ab:
   dann nutzen die Felder 10 Minuten den Code (ein Feld funktioniert weiter wie bisher).
 
@@ -314,14 +347,14 @@ Anfragen in der Minute), und ein **Retry-After** von hockey-online hält die nä
 
 Solange ein Angebot offen ist, fragt die StadionUhr alle 10 Sekunden bei hockey-online nach (ein Angebot gilt höchstens 2 Stunden);
 die Verbindung wird einmal übergeben. Geht diese Antwort verloren oder ist das Angebot weg, verschwindet die Karte still, und der
-Code-Weg funktioniert wie bisher. Ein Reset oder ein neues Spiel nimmt das Angebot zurück und beendet eine Verbindung, die aus einem Angebot entstand (wie **Stadionuhr trennen**; eine per Code gemachte bleibt unberührt); ein anderes Spiel aus dem Eisplan, ein Start-Tipp oder eine Modus-Kachel tut dasselbe, auch ohne Reset: Das alte Angebot wird
+Code-Weg funktioniert wie bisher. Ein Reset oder ein neues Spiel nimmt das Angebot zurück und beendet eine Verbindung, die aus einem Angebot entstand (wie **Stadionuhr trennen**), aber nur, solange der Spielbericht in hockey-online noch nicht abgeschlossen ist (das neue Spiel würde sonst in den alten Spielbericht schreiben): Soll die Verbindung bleiben, erst unterschreiben. Nach dem Abschluss bleibt sie, wie eine per Code gemachte; ein anderes Spiel aus dem Eisplan, ein Start-Tipp oder eine Modus-Kachel tut dasselbe, auch ohne Reset: Das alte Angebot wird
 zurückgenommen oder die alte Verbindung beendet, bevor das neue Spiel angeboten wird. Eine Verbindung, die erst nach Beginn eines
 neuen Spiels oder bei bestehender Code-Verbindung ankommt, wird sofort am Relay beendet, und das Koppeln per Code nimmt ein
 offenes Angebot zurück. Ist das Relay offline, wartet das Ende auf die Verbindung, und das neue Spiel
 wird angeboten, sobald es durch ist. Ein Spiel, das der Punktrichter abgelehnt hat oder dessen Verbindung endete oder verloren
 ging, wird nicht von selbst wieder angeboten; die StadionUhr merkt sich das und ihre Verbindung zwei Tage lang, auch über einen
 Neustart. Das Spiel wird zusätzlich über seine ID gelesen (Teams, Aufstellungen), wie **Verbinden** im Blatt, falls die Bedienung
-nicht schon ein Spiel verbunden hat (ein Tipp auf ein Spiel der Liste ersetzt es); ist das Spiel des Angebots vorbei, endet
+nicht schon ein Spiel verbunden hat (ein Tipp auf ein Spiel der Liste ersetzt es; ein beendetes Spiel oder eines von einem vergangenen Tag, Berliner Zeit, weicht einem automatischen Angebot auf frischer Tafel, ein Spiel eines kommenden Tages bleibt); ist das Spiel des Angebots vorbei, endet
 diese Lese-Verbindung mit. Nur Bedienung und Admin; ein Zuschauer oder ein
 Trainer-Handy löst nie ein Angebot aus. Test- und Übungsspiele werden nie angeboten. Nicht an Hardware und nicht gegen das echte
 hockey-online geprüft: getestet gegen einen lokalen Fake seiner Routen.

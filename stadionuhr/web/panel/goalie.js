@@ -60,7 +60,7 @@ export function goalieButton(side, {short = false} = {}) {
       const empty = !!g.empty;
       // on the Spiel page (short): "Tor leer", or the number of the goalie in net, else "Torhüter"; the aria-label says it in full
       label.textContent = empty ? t('gk.emptyNow') : short && g.number != null ? `#${g.number}` : t('gk.button');
-      el.setAttribute('aria-label', `${t('gk.button')} ${teamName(side)}: ${empty ? t('gk.emptyNow') : g.number != null ? `#${g.number}` : t('gk.inNet')}`);
+      el.setAttribute('aria-label', g.number != null && !empty ? `${t('gk.button')} ${teamName(side)}: #${g.number}` : empty ? `${t('gk.button')} ${teamName(side)}: ${t('gk.emptyNow')}` : t('gk.ariaNoNumber', {team: teamName(side)}));
       fit?.();
       el.classList.toggle('btn-blue', empty);
       el.disabled = !!s.pregame?.active || s.phase !== 'game';

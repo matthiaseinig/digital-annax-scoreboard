@@ -320,7 +320,7 @@ The Pi offers `tk.v3, tk.v2, tk.v1`. On a tk.v3 session (a proposal for hockey-o
 
 | Method | Path | Role | Notes |
 |---|---|---|---|
-| POST | `/api/ho/relay/pair` | operator login (403 for an API token), same origin | `{code}` (the scorekeeper's 8-character code, `XXXX-XXXX`); answers the status. 422 `bad_code`/`bad_body`, 404 `code_unknown`, 409 `already_paired`, 429 `rate_limited`, 503 `unreachable`/`relay_off` |
+| POST | `/api/ho/relay/pair` | operator login (403 for an API token), same origin | `{code}` (the scorekeeper's 8-character code, `XXXX-XXXX`; spaces, any hyphen or Unicode dash and zero-width characters are ignored); answers the status. 422 `bad_code`/`bad_body`, 404 `code_unknown`, 409 `already_paired` (not for a parked link, which the code replaces, #399), 429 `rate_limited`, 503 `unreachable`/`relay_off` |
 | POST | `/api/ho/relay/unpair` | operator login (403 for an API token), same origin | "Stadionuhr trennen": the status plus `end_confirmed` / `end_pending` (offline: sent once reachable); a link the relay never answered, or one parked as `wrong_link`, is dropped locally (both false) |
 | GET | `/api/ho/relay/status` | operator | `state` (unpaired, connecting, online, offline, ending, ended, wrong_link: three welcomes named another link, no more connects until paired again or unpaired; the token stays), `pending` (entries not delivered yet), scorekeeper online, mode, clock sync, entries with their state. Never the token |
 
@@ -365,8 +365,13 @@ An enrolled StadionUhr offers itself to the hockey-online game that matches the 
 section 9, D151): `POST /api/tk/v1/offers` with the device token, a poll of `GET /api/tk/v1/offers/<id>` every 10 s while the offer is open
 (at most 2 hours), and `DELETE` to withdraw. When the scorekeeper accepts, the collected link (once) goes to the relay like the answer of a
 typed code. The matcher is `stadionuhr/ho/match.py`. The status is also `state.ho_offer`: `{enrolled, phase, decision, offer, candidates, refused,
-linked}`; `phase` is `off`, `idle`, `propose`, `choose`, `offered`, `waiting`, `linked` or `refused`. It carries the candidate games (public
-schedule data) and never a token. Failures answer `{"detail": {"code", "message"}}`.
+linked, calls}`; `phase` is `off`, `idle`, `propose`, `choose`, `offered`, `waiting`, `linked` or `refused`. It carries the candidate games (public
+schedule data) and never a token. `calls` (#382, always there, usually `[]`) are the games a scorekeeper has open in hockey-online at this
+venue that wait for one tap, each `{uuid, home, guest, time, league, venue, field, seen_at}` (`field`: the field the call names, else
+`null`); `pick` takes their `uuid` like a candidate's. They come from `GET /api/tk/v1/devices/self/calls` (hockey-online section 9.12,
+pending), polled every `pollS` seconds (20 to 300, default 60) only while a field is free; 404, 401 and 403 mean no calls for 10 minutes,
+a malformed number in the answer means no calls until the next poll. One call and a free field on a fresh board is offered at once (`offer.via` is
+`call`) unless it could be the wrong game (#402, [CONNECTING.md](CONNECTING.md#7-hockey-online)); a call with a `seenAt` older than 10 minutes is ignored. Failures answer `{"detail": {"code", "message"}}`.
 
 | Method | Path | Role | Notes |
 |---|---|---|---|
@@ -378,7 +383,7 @@ schedule data) and never a token. Failures answer `{"detail": {"code", "message"
 | POST | `/api/ho/offer/again` | operator login (403 for an API token), same origin | `{field?}`. "Erneut anbieten": offers the game the scorekeeper declined again (a new offer); 409 `not_candidate`, 409 `busy` |
 | POST | `/api/ho/offer/connect` | operator login (403 for an API token), same origin | "Mit Hockey Online verbinden" (Modus menu, #322): reads the schedule again (at most once every 30 s) and offers the venue's game or lists the games (a dismissed or declined game only in the list); never touches the clock. Answers the status. `pick` refuses a game linked on another field: 409 `other_field` |
 
-A reset or a new game withdraws the offer and ends a link an offer made (no route needed). Every trigger is sent in every phase: a
+A reset or a new game withdraws the offer and ends a link an offer made until its scoresheet is final (no route needed; from then on the link stays, #399). Every trigger is sent in every phase: a
 `check` whose game is not the offered or linked one (an Eisplan adopt, a Start tap or a mode tile; the match, else the board's teams)
 withdraws that offer or ends that link first, and the read link the offers made for that game goes too (one linked by hand
 stays); while that end waits for the relay, the trigger runs once it went through. A code pairing (`/api/ho/relay/pair`)

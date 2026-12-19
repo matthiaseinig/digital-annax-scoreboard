@@ -263,6 +263,12 @@ class EisplanAdopt(BaseModel):
     title: str = Field(max_length=400)
 
 
+class PrestartSet(BaseModel):
+    """Before the first start of the game clock: the time of day (``time`` true) or the game time on the board."""
+    model_config = ConfigDict(extra="forbid")
+    time: StrictBool
+
+
 class PregameSet(BaseModel):
     """Pregame display (docs/SPEC.md 4.11): "clock" (time of day) or "countdown" (warm-up), and its minutes."""
     model_config = ConfigDict(extra="forbid")
@@ -612,6 +618,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     from .horelay.gameinfo import GameInfo
     relay_info = GameInfo(None if data_dir is None else Path(data_dir) / "ho-relay" / "gameinfo.json")
     ho_relay.game_info_listeners.append(relay_info.on_frame)
+    ho_relay.on_done.append(relay_info.clear)   # the link of a game that is over ended: its teams never reach the next game
     board.game_events_locked = ho_fields.multi          # goals, penalties, timeouts: 409 multi_field (state.py)
     engine.multi_field_count = ho_fields.count          # state()["multi_field"]["count"]; engine.score_dark stays the
                                                         # board predicate, so keys, board and state() agree
@@ -1254,6 +1261,12 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         refuse_409_coded(board.back_to_pregame)
         engine.refresh_board()
         return state()
+
+    @op.post("/api/prestart")
+    def prestart_set(body: PrestartSet):
+        """After "Spiel beginnen", before the first start of the game clock: the board shows the time of day (the
+        default) or the game time. 409 once the game clock has run."""
+        return refuse_409(board.set_prestart_time, body.time)
 
     @op.post("/api/pregame/begin")
     def pregame_begin(body: BeginBody | None = None):
@@ -2618,6 +2631,9 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                         board.change_preset(key)
                     for side, name in changes.items():
                         team_set_locked(side, TeamBody(name=name))
+                    fo = entry.get("faceoff")
+                    if kind == "game" or key or wanted:   # the faceoff of this game: the panel's prestart switch
+                        board.set_faceoff(dt.datetime.fromisoformat(fo).timestamp() if fo else None)
                 engine.refresh_board()
                 answer = state()
                 if key:
@@ -3601,6 +3617,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     ho_device = HoDevice(config, **(ho_device_kw or {}))
     install_ho_device(app, ho_device, auth)        # Admin > System, "HockeyOnline-Gerät" (issue #194)
     app.state.ho_device = ho_device
+    from .ho.match import match_game
     from .horelay.offer import local_team
     from .horelay.offer_fields import HoOfferFields
     from .horelay.offer_api import install as install_ho_offers
@@ -3621,24 +3638,120 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         return all(" ".join(str(team_cfg(side).get("name") or "").split()).casefold() in ("", *names)
                    for side, names in (("home", ("heim", "home")), ("guest", ("gast", "guest"))))
 
+    def read_link_stale() -> bool:
+        """The read side holds a game that is over: final, or of a past day (its date, Berlin), so the board must not keep
+        its teams (#382). A game of a coming day is being prepared and is not stale (#402). A date counts only while the
+        clock is synchronised. A test link never counts."""
+        st = ho_service.status()
+        if not st.get("linked") or st.get("test"):
+            return False
+        if st.get("final"):
+            return True
+        day = str(((ho_service.game() or {}).get("report") or {}).get("date") or "")
+        return (re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) is not None and bool(engine.wallclock.synced())
+                and day < hovenue.today_berlin())
+
+    def read_uuid() -> str:
+        """The uuid of the game the read side is on ("" without one, also while a public id's uuid is not known)."""
+        return str((ho_service.game() or {}).get("uuid") or (ho_service.ref or {}).get("uuid") or "").lower()
+
+    def read_link_other(uuid: str) -> bool:
+        """The read side is on another game than ``uuid`` and that game is not over (#402 AC3)."""
+        return ho_service.ref is not None and read_uuid() != uuid.lower() and not read_link_stale()
+
+    def relay_link_game() -> str | None:
+        """The uuid of the game field A's link is for, as far as this clock can know (#402 AC4): the game the tk.v3 host
+        names, else the one the read side is on (not a stale one, nor one of a coming day)."""
+        info = relay_info.summary() if ho_relay.speaks_info() else None
+        if info is not None:
+            if ho_parse.UUID.fullmatch(info["game"]):
+                return info["game"].lower()
+            return (read_uuid() or None) if relay_info.matches(ho_service.game()) and ho_service.ref else None
+        if ho_service.ref is None or ho_service.test or read_link_stale():
+            return None
+        day = str(((ho_service.game() or {}).get("report") or {}).get("date") or "")
+        return (read_uuid() or None) if not day or day <= hovenue.today_berlin() else None
+
+    def link_names() -> bool:
+        """Every side shows its default name or the one the linked game put there (hockey-online's, or the library club's
+        it was matched with): nobody typed another one."""
+        linked = (ho_service.game() or {}).get("teams") or {}
+        for side, names in (("home", ("heim", "home")), ("guest", ("gast", "guest"))):
+            t = linked.get(side) or {}
+            club = library.find_hd(t["name"], t.get("short") or "", t.get("hd_id") or "") if t.get("name") else None
+            ours = {" ".join(str(n or "").split()).casefold() for n in ("", *names, t.get("name"), (club or {}).get("name"))}
+            if " ".join(str(team_cfg(side).get("name") or "").split()).casefold() not in ours:
+                return False
+        return True
+
+    def board_mark() -> tuple:
+        """What must not change between the decision to link a game and its teams reaching the board (#402 AC2): the read
+        link, the team names, the game (a reset, a test game), the clock, the scores and the penalties."""
+        with board.lock:
+            sides = [(t.score, len(t.queue), t.active_penalties(), t.misconduct_remaining > 0) for t in (board.home, board.guest)]
+            return (ho_service.ref, [team_cfg(s).get("name") for s in ("home", "guest")], journal.epoch, journal.test,
+                    board.period, board.phase, board.clock.running, board.clock.elapsed(), sides)
+
+    def sides_swapped(copy: dict) -> bool:
+        """The read game has the board's two teams the other way round: linking it would swap the typed names."""
+        t = copy.get("teams") or {}
+        row = {"uuid": "", "state": "live", "start_utc": None, "home": t.get("home") or {}, "guest": t.get("guest") or {}}
+        found = match_game([row], *(local_team(team_cfg(s), library) for s in ("home", "guest")), 0, synced=True).candidates
+        return bool(found) and found[0].swapped
+
+    class BoardMoved(Exception):
+        """The board changed while the offered game was read (or has its teams swapped): nothing of it is applied."""
+
     def offer_read_link(uuid: str, *, force: bool = False, mine: str | None = None, background: bool = False) -> bool:
         """The read side by the offered uuid (what POST /api/ho/game does). A game linked already stays, unless the
-        operator picked this one (``force``: a pick, also after "Anderes Spiel") or the linked one is the uuid the offers
-        linked before (``mine``). True when the read side is on ``uuid`` now. Linking applies HockeyOnline's teams to the
-        board, so (#322, main loop decision 2; the promise of stadionuhr/ho/service.py): never once a period was played,
-        and for an offer nobody tapped (``background``: the 10 s tick, the venue's game) only over the default names."""
-        if not board_fresh() or (background and not default_names()):
+        operator picked this one (``force``: a pick, also after "Anderes Spiel"), the linked one is the uuid the offers
+        linked before (``mine``) or the linked game is final or of a past day (``read_link_stale``, #382, #402). True when
+        the read side is on ``uuid`` now. Linking applies HockeyOnline's teams to the board, so (#322, main loop decision 2;
+        the promise of stadionuhr/ho/service.py): never once a period was played, and for an offer nobody tapped
+        (``background``: the 10 s tick, the venue's game, a call) only over the default names or the ones a stale link put
+        there, never over names someone typed; a trigger's strong match links only with the sides as typed. The read takes up to 10 s on the network: the board is checked again right
+        before the game is applied, and when anything of ``board_mark`` changed meanwhile nothing is applied."""
+        mark = board_mark()
+        cur = mark[0]
+        stale = cur is not None and read_link_stale()      # a read link of a finished or an older game is replaced (#382)
+        if not board_fresh() or (background and not default_names() and not (stale and link_names())):
             return False
-        cur = ho_service.ref
         if cur is not None:
             now = str(cur.get("uuid") or "").lower()
             if now == uuid.lower():
                 return True
-            if not (force or (mine and now == mine.lower())):
+            if not (force or stale or (mine and now == mine.lower())):
                 return False
+
+        def still_the_same(copy: dict) -> None:
+            with board.lock:
+                moved = not board_fresh() or board_mark() != mark
+            if moved or not (force or background) and sides_swapped(copy):
+                raise BoardMoved
+            ho_read_done(False, copy)
         ho_before_link(False)
-        ho_service.link(ho_parse.parse_ref(uuid), before_apply=lambda copy: ho_read_done(False, copy))
+        try:
+            ho_service.link(ho_parse.parse_ref(uuid), before_apply=still_the_same)
+        except BoardMoved:
+            logging.getLogger(__name__).info("ho offer: the board changed while the game was read, nothing applied")
+            return False
         return True
+
+    # the calls' reports are read by a client of their own: its back-off never holds back the linked game's (#402 AC7)
+    call_client = HoClient(http=ho_http)
+
+    def call_words(uuid: str) -> dict | None:
+        """The team names of a game by uuid for the calls' status text (one read of HockeyOnline's report, public)."""
+        from .ho.client import HoError
+        try:
+            status, data, _etag = call_client.report(uuid)
+            if status != 200:
+                return None
+            rep = ho_parse.read_report(data)
+        except HoError:
+            return None
+        return {"home": rep["teams"]["home"]["name"], "guest": rep["teams"]["guest"]["name"], "date": rep["date"],
+                "time": rep["time"], "venue": rep["venue"], "live": rep["live"], "final": rep["final"]}
 
     def offer_read_unlink(uuid: str) -> bool:
         """The offers' game is over: the read link they made goes, only while the read side is still on that uuid (a game
@@ -3660,7 +3773,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                               allowed=lambda: not journal.test and not engine.disco,
                               clubs=lambda: eisplan_service.aliases.index(), link_read=offer_read_link,
                               unlink_read=offer_read_unlink, on_change=offer_changed, config=config,
-                              board_fresh=board_fresh, **(ho_offer_kw or {}))
+                              board_fresh=board_fresh, call_words=call_words, read_other=read_link_other,
+                              link_game=relay_link_game, **(ho_offer_kw or {}))
     install_ho_offers(app, ho_offers, auth)        # the pregame card and the game view's dialog (issues #196, #322)
     app.state.ho_offers = ho_offers
     ho_fields.on_count.append(ho_offers.on_count)       # a field that falls away withdraws its offer

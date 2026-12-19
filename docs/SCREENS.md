@@ -123,14 +123,14 @@ the **10** is off (it has no penalty clock). If the line has been taken meanwhil
 ![Edit a running penalty](screenshots/strafe-bearbeiten.png)
 
 Tap a penalty line on the game page to edit it: **-1:00**, **-10 s**, **-1 s**, **+1 s**, **+10 s**, **+1:00** change the time;
-**Zeit eingeben** types the time, **Nummer ändern** and **Name bearbeiten** change the player; **Halten** (hold) stops the
-penalty from running (a held penalty keeps its place), **Freigeben** (release) ends it. **Folgestrafe für diesen Spieler** (follow-up
+**Zeit eingeben** types the time, **Nummer ändern** and **Name bearbeiten** change the player; **Aufgehoben** (coincidental) marks the
+penalty as cancelled out (tag on the line: "Aufgehoben (gleichzeitig)"): no goal releases it, it does not count for the power play and it is not on the scoreboard (it keeps running here); tap it again to take it back, **Freigeben** (release) ends it. **Folgestrafe für diesen Spieler** (follow-up
 penalty): **+ 2 Min** or **+ 5 Min** waits until a line is free. **Fertig** (done) closes the dialog.
 
 ![Penalties page](screenshots/strafen.png)
 
 **Alle Strafen** shows both teams side by side: two lines per team (**ZEILE 1**, **ZEILE 2**, the two players who serve at the
-same time on the board), the waiting penalties, the 10-minute slots, and the same time buttons and **Halten** or **Freigeben** per
+same time on the board), the waiting penalties, the 10-minute slots, and the same time buttons and **Aufgehoben** or **Freigeben** per
 line. The switch **Automatische Freigabe** (automatic release) lets a goal in a power play end the shortest minor penalty;
 held penalties stay. **Zurück** goes back to the game.
 
@@ -374,8 +374,7 @@ burn-in. A touch wakes it and presses nothing underneath. It does not start whil
 4. **SPIEL BEGINNEN**, then **START** at the face-off. The clock runs; the board shows clock, score and penalties.
 
 **Goals and penalties.** Tap **+** for the scoring team. For a penalty tap **Strafe** of the team, the number, then the penalty
-tile. To change it later tap its line; to see everything use **Alle Strafen**. **Halten** keeps a penalty from running (for
-example for a delayed call), **Freigeben** releases it.
+tile. To change it later tap its line; to see everything use **Alle Strafen**. Two 2-minute penalties, one for each team, in the same stoppage are marked coincidental by themselves (tag "Aufgehoben (gleichzeitig)" on the line, one tap on the key **Aufgehoben** takes it back); such a penalty never shows on the scoreboard. Tapping the key on one of the two takes back both. **Freigeben** releases a penalty.
 
 **Timeouts.** Tap **Auszeit** of the team while the clock is stopped. The timeout runs (30 s by default) and ends by itself with the
 horn, or earlier with **Auszeit beenden**. The remaining timeouts show in the team header.

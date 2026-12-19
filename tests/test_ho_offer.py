@@ -57,7 +57,7 @@ class Rig:
         self.enroll()
         self.config.set("ho_venue", {"venue": "Türkheim", "leagues": [{"id": 5, "label": "Bayernliga"}]})
         self.teams("EV Nordstadt", "11", "EC Südhafen", "12")
-        self.ho.games[U1] = report()
+        self.ho.games[U1] = report(date=hovenue.today_berlin())
         self.game(U1)
 
     def _start(self):
@@ -144,7 +144,7 @@ def gets(rig):
 
 def two_games(rig):
     """U1 (EV Nordstadt - EC Südhafen) and U2 (EV Andere - EC Dritte) today at the venue."""
-    rig.ho.games[U2] = report()
+    rig.ho.games[U2] = report(date=hovenue.today_berlin())
     rig.ho.schedules[5] = schedule_rows(row(U1), row(U2, home=("EV Andere", 21), away=("EC Dritte", 22)))
     rig.offers.add_game(U1, start_ms=now_ms() + 10 * MIN)
     rig.offers.add_game(U2, start_ms=now_ms() + 20 * MIN)
@@ -195,7 +195,7 @@ def test_the_read_side_is_linked_by_the_matched_uuid(rig):
 
 
 def test_a_game_that_is_linked_for_reading_stays(rig):
-    rig.ho.games[U2] = report()
+    rig.ho.games[U2] = report(date=hovenue.today_berlin())
     assert rig.c.post("/api/ho/game", json={"ref": U2}).status_code == 200
     rig.check()
     assert rig.c.get("/api/state").json()["ho"]["ref"]["uuid"] == U2
@@ -1051,7 +1051,7 @@ def test_after_a_restart_a_new_game_drops_the_offers_read_link(rig):
 
 
 def test_a_read_link_made_by_hand_stays(rig):
-    rig.ho.games[U2] = report()
+    rig.ho.games[U2] = report(date=hovenue.today_berlin())
     assert rig.c.post("/api/ho/game", json={"ref": U2}).status_code == 200
     link_id = linked(rig)                                    # the auto offer leaves the operator's read link
     assert read_ref(rig) == U2

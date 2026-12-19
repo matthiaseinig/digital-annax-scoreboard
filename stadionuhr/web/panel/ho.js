@@ -7,7 +7,7 @@ import {api, confirmDialog, h, onState, openDialog, setState, state, t, teamName
 import {errText} from './light.js';
 import {relaySection} from './ho-relay-card.js';
 import {fieldsSection} from './ho-fields-card.js';
-import {searchSection} from './ho-offer.js';
+import {callsSection, searchSection} from './ho-offer.js';
 import {boardMuteSwitch, confirmEndTest, endTestGame} from './testgame.js';
 
 const LEAGUE_KEY = 'stadionuhr.ho.league';
@@ -130,10 +130,13 @@ export function hoSheet() {
       el.closest('.dialog').__close = close;
       const asTest = h('input', {type: 'checkbox'});
       const code = h('input.text-input.ho-code', {type: 'text', autocomplete: 'off', spellcheck: false, placeholder: t('ho.code'), 'aria-label': t('ho.code')});
-      const connect = h('section.pg-sheet-sec',
+      // #382: the clock is offered the game HockeyOnline calls for; typing a code, a link or a game id is the way back, behind a fold
+      const connectBody = h('section.pg-sheet-sec',
         h('h3', t('ho.connectTitle')), h('p.muted', t('ho.codeHint')),
         h('div.ho-code-row', code, h('button.btn.btn-blue', {onclick: () => code.value.trim() && link(code.value.trim(), asTest.checked, close)}, t('ho.link'))),
         h('label.ho-test', asTest, h('span', t('ho.asTest'))));
+      const connect = h('details.ho-more', h('summary.btn', t('hooffer.more')), connectBody);
+      const calls = callsSection(close);
       const linkedBox = h('section.pg-sheet-sec.ho-linked');
       const mute = boardMuteSwitch();
       const relay = relaySection();
@@ -153,6 +156,7 @@ export function hoSheet() {
         fields.paint(s);
         if (!multi) relay.paint();
         search.update(s);
+        calls.update(s);
         const ho = s.ho || {};
         connect.hidden = list.hidden = !!ho.linked || multi;
         today.setLinked(!!ho.linked || multi);          // "linked" keeps the day's games from being fetched
@@ -179,7 +183,7 @@ export function hoSheet() {
       };
       const list = scheduleSection(() => asTest.checked);
       const today = todaySection(() => asTest.checked);
-      el.append(linkedBox, search.el, today.el, connect, list, fields.el, relay.el);
+      el.append(calls.el, linkedBox, search.el, today.el, connect, list, fields.el, relay.el);
       // "Schließen" is a footer of the sheet below its body: the body scrolls above it, nothing ever lies under it
       el.closest('.dialog').append(h('div.dialog-actions.ho-foot', h('button.btn.btn-large', {onclick: () => close()}, t('common.close'))));
       if (state) paint(state);

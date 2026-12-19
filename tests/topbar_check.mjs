@@ -1,13 +1,13 @@
-// node topbar_check.mjs <panel dir>: the top bar's controls (topbar.js) under node with stubbed neighbours. A viewer gets no controls and
+// node topbar_check.mjs [panel dir]: the top bar's controls (topbar.js) under node with stubbed neighbours. A viewer gets no controls and
 // so no /api/light/hall poll; an operator gets them once; dropping the role removes them and stops the poll. Also the route rule of the
 // volume call's mode tag (volume-math.js volumeOptions, docs/SPEC.md 4.9).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
-const panel = process.argv[2];
+const panel = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'stadionuhr', 'web', 'panel');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'su-topbar-'));
 const w = (n, s) => fs.writeFileSync(path.join(dir, n), s);
 w('core.js', "export const ui = {}; export const t = k => k; export const state = null; export const h = () => ({hidden: false, classList: {toggle() {}}, setAttribute() {}, replaceChildren() {}, remove() { globalThis.__calls.push('play-removed'); }});");

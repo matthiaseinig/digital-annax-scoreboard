@@ -40,6 +40,9 @@ ENTRY_ID_RE = re.compile(r"suj_[0-9A-HJKMNP-TV-Z]{26}")
 LINK_ID_RE = re.compile(r"[A-Za-z0-9_-]{22}")
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43}")
 CODE_RE = re.compile(r"[0-9A-HJKMNP-TV-Z]{8}")
+# dropped from a typed code: white space, any hyphen, dash or minus (a phone keyboard offers many), the soft hyphen and
+# zero-width characters (device.py ZERO_WIDTH); the on-screen keyboard's font made a Unicode dash look like "-" (#381)
+CODE_DROP = re.compile("[\\s\\-\u00ad\u180e\u200b-\u200d\u2010-\u2015\u2043\u2060\u2212\ufe58\ufe63\ufeff\uff0d]+")
 WALL_CLOCK_RE = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 RESULT_CODE_RE = re.compile(r"[a-z0-9.-]{1,40}")
 
@@ -65,11 +68,11 @@ FINAL_CLOSES = frozenset({CLOSE_ENDED, CLOSE_REPLACED, CLOSE_BUDGET, CLOSE_BAD_T
 
 
 def normalize_code(text: object) -> str | None:
-    """A typed pairing code as the relay looks it up (upper case, no spaces or hyphens, O as 0, I and L as 1), or None
-    when it is malformed. Same rule as hockey-online's normalizeCode."""
+    """A typed pairing code as the relay looks it up (upper case, no spaces, hyphens, Unicode dashes or zero-width
+    characters, O as 0, I and L as 1), or None when it is malformed. Same rule as hockey-online's normalizeCode."""
     if not isinstance(text, str) or len(text) > 64:
         return None
-    code = re.sub(r"[\s-]", "", text.upper()).replace("O", "0").replace("I", "1").replace("L", "1")
+    code = CODE_DROP.sub("", text).upper().replace("O", "0").replace("I", "1").replace("L", "1")
     return code if CODE_RE.fullmatch(code) else None
 
 

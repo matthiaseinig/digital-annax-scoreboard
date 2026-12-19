@@ -218,6 +218,13 @@ class FakeRelay:
     def host_mode(self, mode: str, link_id: str | None = None):
         self._call(self._mode(self.room(link_id), mode))
 
+    def host_here(self, here: bool, link_id: str | None = None):
+        """The host's socket opens or closes (a kept link is parked: the scoresheet sends ``final``, then its socket
+        closes without an ``end``, protocol 4.7): the Pi is told with ``peer``."""
+        room = self.room(link_id)
+        room.host_present = here
+        self._call(self._send_pi(room, {"t": "peer", "connected": here}))
+
     def host_game_info(self, info: dict, rosters: tuple = (), link_id: str | None = None):
         """The host's tk.v3 game-info and its roster frames (docs/HO-RELAY-GAMEINFO.md section 4): stored when it is
         another game or a higher rev, forwarded to a v3 Pi; a roster of another rev is ignored."""

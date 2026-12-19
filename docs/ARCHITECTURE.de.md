@@ -126,6 +126,32 @@ ohne sie. Werden beide genutzt, sind sie auf zwei Wegen verbunden, beide vom Zei
    StadionUhr (Admin > System) bekommt diese Verbindung auch ohne Code: Sie bietet sich dem passenden Spiel an (`horelay/offer.py`,
    der Abgleich `ho/match.py`), fragt ihr offenes Angebot alle 10 s ab und gibt die Verbindung, die die Annahme des Punktrichters
    erzeugt hat, genau wie einen getippten Code an das Relay weiter ([CONNECTING.de.md](CONNECTING.de.md#7-hockey-online)).
+   Das Spiel, das ein Punktrichter bei hockey-online an diesem Spielort öffnet ("Calls", #382, hockey-online Relay-Protokoll
+   Abschnitt 9.12), erreicht die Uhr ebenfalls: Der 10-s-Takt der Angebote fragt `GET /api/tk/v1/devices/self/calls` ab
+   (`horelay/offer_calls.py`, `pollS` 20 bis 300 s, ohne Angabe 60 s; keine Abfrage, solange eine Verbindung (außer einer geparkten, unten) oder ein offenes
+   Angebot alle Felder belegt; 404, 401 und 403 heißen keine Calls und 10 Minuten Pause, ein Host ohne die Route kostet also
+   eine Anfrage alle 10 Minuten). Genau ein Call, ein Feld eingestellt, das Feld frei und die Tafel frisch (Pregame oder noch
+   kein Drittel gespielt): Das Angebot geht sofort hinaus. Jeder andere Fall wartet im Status auf einen Tipp
+   (`state.ho_offer.calls`), ebenso ein Call, der das falsche Spiel sein könnte (#402): Ein anderes Spiel ist verbunden, das
+   weder beendet noch von einem vergangenen Tag ist, der Call nennt ein anderes Feld, eine Liste von **Spiel suchen** ist
+   offen, die Uhr ist nicht synchronisiert, oder das Spiel lief schon (oder vielleicht) per Code auf dieser Uhr. Ein Call, der
+   vor mehr als 10 Minuten gesehen wurde, zählt nicht. Die Teamnamen kommen vom Lese-Client über die uuid, nie aus der
+   Calls-Antwort. Eine Lese-Verbindung eines Spiels, das beendet oder von einem vergangenen Tag ist, wird durch das angebotene
+   Spiel ersetzt, die Tafel übernimmt also dessen Teams, aber nie über von Hand getippte Namen. Die Lese-Verbindung eines
+   laufenden oder kommenden Spiels und eine benutzte Tafel bleiben unberührt, und es wird nichts übernommen, wenn sich die
+   Tafel während des Lesens geändert hat (`offer_read_link` in `server.py`).
+
+**Das Ende einer Verbindung (#399).** hockey-online beendet eine Verbindung Sekunden nach dem Final oder behält sie für die
+nächsten Spiele ("Für die nächsten Spiele behalten"): Dann meldet es `final` und schließt seinen Socket, ohne weiteres Signal. Die
+StadionUhr kann das nicht von einem zu früh geschlossenen Browser unterscheiden. Eine Verbindung im `final` ohne Gegenstelle gilt
+deshalb als **geparkt** (`HoRelay.parked`): Kein Timer und kein neues Spiel auf der Tafel beendet sie, und der nächste
+Spielbericht übernimmt sie (eine neue Epoche, `Outbox.on_host_mode`). Eine geparkte Verbindung blockiert nicht: Ihr Feld gilt für
+einen Tipp als frei, von selbst wird darüber aber nichts angeboten. Ein getippter Code (`POST /api/ho/relay/pair`) oder ein
+angenommenes Angebot beendet sie am Relay und tritt an ihre Stelle (`_make_room`). Eine vergessene endet durch die
+Aufbewahrungsfrist des Relays (24 Stunden nach dem Final). Solange die StadionUhr offline ist, gilt keine Verbindung als geparkt,
+denn der nächste Spielbericht könnte sie unbemerkt übernommen haben. Die tk.v3-Teamdaten des alten Spiels bleiben bei der
+behaltenen Verbindung, bis der nächste Spielbericht eigene sendet; sie gehen mit der Verbindung, wenn diese endet, nachdem auf
+der Tafel ein neues Spiel begonnen hat (`on_done`).
 
 ```mermaid
 flowchart LR
@@ -145,7 +171,7 @@ flowchart LR
    Zeichen aus Buchstaben und Ziffern, angezeigt als `XXXX-XXXX` (zum Beispiel `7KQ2-M9XD`), ist 10 Minuten gültig und
    einmal verwendbar.
 2. Der Zeitnehmer tippt ihn im HockeyOnline-Blatt des Panels ein (demselben, das auch das Spiel verknüpft).
-   Die Eingabe ist nachsichtig: Groß-/Kleinschreibung, Leerzeichen und Bindestriche spielen keine Rolle, und `O`, `I` und `L`
+   Die Eingabe ist nachsichtig: Groß-/Kleinschreibung, Leerzeichen, Bindestriche, jeder Unicode-Strich und unsichtbare Zeichen spielen keine Rolle, und `O`, `I` und `L`
    werden als `0`, `1`, `1` gelesen.
 3. Die StadionUhr löst den Code am Relay ein (`POST /api/tk/v1/redeem`). Das Relay antwortet mit einer Link-ID und einem Token.
    Der Pi speichert sie in seiner Konfigurationsdatei (Modus 0600, nur in einem Backup, wenn du Geheimnisse exportierst); der

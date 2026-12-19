@@ -182,6 +182,7 @@ The XD 280 has its own cable and its own serial port on the Pi (`/dev/ttyAMA3`, 
 
 Rows: whole minutes while >= 1:00, seconds below, an expired row shows `0` until deleted with SHIFT + row key.
 The two 10-min lamps per team sit left and right of "10 Min"; the XD counts the 10 minutes itself.
+A held (coincidental) penalty is never sent: its row stays blank (#387); the virtual board view hides it too.
 StadionUhr sends a 10-min misconduct as its lamp only, never as digits in a penalty row (#249). In the last 10 s of a misconduct its
 lamp blinks: lit in the first half of each second (the step in which the clock shows its next second, so it goes out with the row
 changes of that step), dark in the second half. That is two `g`/`h` pairs per second during the blink only (48 bytes/s, 5 % of the

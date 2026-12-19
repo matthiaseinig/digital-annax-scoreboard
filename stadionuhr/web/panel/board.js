@@ -102,12 +102,12 @@ export function createBoard() {
         x.time.textContent = on ? (r.waiting ? t('pen.waiting') + ' ' : '') + mmss(r.remaining) : '';
       });
       d.penalties.forEach((pen, i) => {
-        const on = pen.remaining > 0;
+        const on = pen.remaining > 0 && !pen.hold;      // a held (coincidental) penalty is not on the board either (#387)
         p.pens[i].classList.toggle('on', on);
         p.pens[i].children[0].textContent = on && pen.number != null ? '#' + pen.number : '';
         p.pens[i].children[1].textContent = on ? mmss(pen.remaining) : '';
       });
-      const waiting = (d.queued_penalties || []).filter(q => !q.misconduct).length;   // only minors wait; a 10 in the reserve counts (#203)
+      const waiting = (d.queued_penalties || []).filter(q => !q.misconduct && !q.hold).length;   // only minors wait; a 10 in the reserve counts (#203)
       p.queued.textContent = waiting ? t('board.queued', {n: waiting}) : '';
     }
   }

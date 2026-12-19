@@ -168,7 +168,7 @@
       <div class="row">
         <label class="row"><input type="checkbox" id="auto-release"> Tor im Überzahlspiel beendet die kürzeste kleine Strafe automatisch</label>
       </div>
-      <p class="note">„Halten“ schützt eine Strafe vor der automatischen Freigabe (z. B. gleichzeitige Strafen oder Spieler, die die Strafe gemeinsam absitzen). Gehaltene Strafen zählen nicht für die Überzahl.</p>
+      <p class="note">„Aufgehoben (gleichzeitig)“ schützt eine Strafe vor der automatischen Freigabe (z. B. gleichzeitige Strafen oder Spieler, die die Strafe gemeinsam absitzen). Solche Strafen zählen nicht für die Überzahl und erscheinen nicht auf der Strafenzeile der Anzeigetafel.</p>
       <h2 style="margin-top:14px">Hupe</h2>
       <div class="row">
         <label class="row"><input type="checkbox" data-horn="shift_enabled"> Wechselhupe alle</label>
@@ -393,7 +393,7 @@ function buildSlots(card) {
       <input data-s-time placeholder="m:ss">
       <button data-s-set>Setzen</button>
       <button data-s-adj="-10">-10 s</button><button data-s-adj="10">+10 s</button>
-      <label class="row"><input type="checkbox" data-s-hold> Halten</label>
+      <label class="row"><input type="checkbox" data-s-hold> Aufgehoben (gleichzeitig)</label>
       <button data-s-release>Freigeben</button>
     </div>`).join('');
   $$('.slot', box).forEach(row => {

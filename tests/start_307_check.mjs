@@ -114,6 +114,7 @@ async function run(browser, base) {
   {
     const {ctx, page, errors} = await open(browser, base, '#start');
     await post(page, '/api/disco', {active: true, kind: 'free'});
+    await page.waitForSelector('.resume-running .resume-end:not([hidden])');     // the panel's own snapshot knows the mode: an older one would send the page back to Start
     await page.evaluate(() => { location.hash = '#free'; });
     await page.waitForSelector('.page-free .disco-leave');
     await page.waitForTimeout(800);

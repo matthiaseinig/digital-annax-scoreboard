@@ -277,7 +277,27 @@ Intermission 15 min unless stated. All values can be changed in the UI.
 * Manual control per penalty slot, for cases the automatic rule gets wrong (for example coincidental
   penalties, or two players serving the same penalty, where a goal must not release anyone):
   * set remaining time (m:ss) and player number directly, ±10 s
-  * "Halten" (hold): a goal never releases this penalty, and it does not count for the power play
+  * key "Aufgehoben", line tag "Aufgehoben (gleichzeitig)" (coincidental, `Penalty.hold`): a goal never releases this penalty, it does not count for
+    the power play (except an auto pair marked at full strength, below), and it never appears on the scoreboard penalty rows (the row stays blank, no lamp; #387). It keeps
+    running on the panel, in the journal and towards hockey-online. Two plain 2-min minors, one per team, entered in the
+    same stoppage (the game clock has not started between them; clock stopped, both on a penalty clock, no other
+    penalty of either team in that stoppage) are marked by themselves. One tap on the key takes back both halves of
+    such a pair together; a hold set by hand toggles alone. A third penalty entered in that stoppage ends the
+    automatic marks of the pair (a hand hold stays); clearing that third penalty again does not bring the marks back,
+    the operator sets them by hand on the key. Removing one half of an auto pair by hand (clear, or a time of zero)
+    takes the mark off the other half too, so it shows and counts again. Strength of an auto pair (owner decision, the
+    standard coincidental minor rule): when both teams were at full strength when it was marked (no other penalty of
+    either team counted for the strength), the pair counts (`Penalty.counts`): the panel strength shows 4 against 4 and
+    no power play, and a goal releases neither half. When either team was already short it is a substitution and
+    counts for nothing (the strength stays as it was). A hold set by hand never counts. The board and the virtual
+    scoreboard view hide the pair either way. Taking the pair back, a third penalty in the stoppage and removing one
+    half clear the count with the marks, so the halves are plain minors again (a goal releases them as usual). Majors, 2+2, 2+10, 10s and running-time modes are never marked by
+    themselves. The virtual scoreboard view hides held penalties like the board. The decision is kept, not worked out
+    again: each entry records whether it marked a pair (a clock-set replay follows it); whether the pair counts is worked out
+    from the board at that game time, live and in a replay, so a penalty entered later at an earlier game time makes it a
+    substitution,
+    and the autosave keeps the stoppage of every penalty, the clock's stoppage count and the count flag (only when set;
+    an older save without it loads the pair as not counting), so a resume pairs and unpairs as without it.
   * release a slot immediately
   * undo the last automatic release, restoring the remaining time
   * switch automatic release off entirely
@@ -690,6 +710,15 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   `/api/penalty` and `/api/timeout` answer 409 ("Pregame: no timeout before the game begins. Press Spiel beginnen first.")
   while `pregame.active`, so no hidden timeout, score or penalty state can build up behind the countdown; they work as
   usual after "Spiel beginnen" or the first clock start.
+* **Prestart** (owner 2026-12-19): after "Spiel beginnen", until the first start of the game clock (period 1 of phase
+  "game", the clock never ran, `Scoreboard.prestart_active`), the clock digits show the time of day by default with
+  score and period lit (`Engine.prestart_hhmm`, telegram kind `prestart`). `POST /api/prestart {time}` switches between
+  time of day (`true`) and the game's starting time (`false`); allowed in the pregame and the prestart, 409 once the
+  clock has run. A reset, a preset and "Zurück ins Pregame" restore the time of day. An Eisplan adopt stores the
+  entry's faceoff (`faceoff_at`). The state carries `prestart: {active, time, faceoff_at (epoch ms), shown (HH:MM on the
+  board or null), switch}`: `switch` is true from 60 s before the faceoff, when the game view shows the switch key;
+  "Uhr stellen" always has it while the prestart lasts. With the idle clock setting off or no synchronised clock the
+  board shows the game's starting time as before.
 * **"Spiel beginnen"** (`POST /api/pregame/begin`) only ends the pregame: it never starts the game clock, the operator
   starts it manually as usual.
 * **Postgame** = phase "final" (clock expiry of the last period, "Spiel beenden" `POST /api/game/end`, a sudden-death

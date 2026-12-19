@@ -236,7 +236,9 @@ def test_an_edited_waiting_penalty_survives_autosave():
     b.edit_penalty("home", remaining=300, number=33, set_number=True, name="Meier", pid=pid)
     saved = json.loads(json.dumps(b.export_state()))
     assert saved["version"] == 1 and "pid" not in json.dumps(saved)
-    assert list(saved["home"]["queue"][0]) == ["number", "remaining", "length", "hold", "follow", "name", "chain", "at", "period"]
+    # #387 added "stop" (the stoppage of the entry, so a resume pairs coincidental penalties like before): extended on purpose
+    assert list(saved["home"]["queue"][0]) == ["number", "remaining", "length", "hold", "follow", "name", "chain", "at", "period",
+                                               "stop"]
     b2 = Scoreboard()
     b2.import_state(saved)
     assert waiting(b2) == [(33, 300, 120)] and b2.home.queue[0].name == "Meier"

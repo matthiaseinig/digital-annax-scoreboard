@@ -43,7 +43,7 @@ const SYM2 = [[...'~^°§´`¨µ²³'], [...'©®™¿¡«»…–—'], [...'¢
 
 const TEXT_TYPES = new Set(['text', 'search', 'url', 'email', 'password', 'tel', '']);
 const isNumeric = el => el.type === 'number' || el.type === 'tel' || ['numeric', 'decimal'].includes(el.getAttribute('inputmode') || '') || el.dataset.osk === 'num';
-const isField = el => el && !el.closest?.('.osk-full') && !el.readOnly && !el.disabled &&
+const isField = el => el && !el.closest?.('.osk-full') && !el.readOnly && !el.disabled && el.dataset?.osk !== 'code' &&
   (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && (TEXT_TYPES.has(el.type || '') || el.type === 'number')));
 
 /** The name of a field for the editor header: aria-label, a label element, the placeholder or the preceding label. */
@@ -233,6 +233,11 @@ export function openSearch({label, placeholder = '', live}) {
     },
   });
 }
+
+/** The full-screen editor for a field that is not on the page (a stand-in): its value goes in, and "Fertig" writes it back with an
+ * input event. Used by the pairing code boxes (code-boxes.js, #381): one editor for the 8 characters, not one per box.
+ * The stand-in carries its title as aria-label and ``data-osk="nocap"`` (no Shift at the start). */
+export function openProxyEditor(proxy) { openEditor(proxy); }
 
 export function initOsk() {
   // inputmode none keeps the native keyboard (of a touch laptop, a tablet in kiosk mode) from covering ours

@@ -77,7 +77,6 @@ const measure = page => page.evaluate(() => {
 async function run(browser, base) {
   for (const [w, h] of [[800, 480], [1280, 800], [390, 844]]) {
     for (const st of ['intermission', 'final', 'lead', 'finished', 'shootout']) {
-      if (st === 'shootout' && w <= 600) continue;   // the shootout page has no phone layout yet: #334
       const {ctx, page, errors} = await open(browser, base, w, h);
       await toState(page, st);
       await page.goto(`${base}/panel#game`); await page.waitForSelector('.page-game:not([hidden])');

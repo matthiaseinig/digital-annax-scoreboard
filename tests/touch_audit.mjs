@@ -170,7 +170,7 @@ const COLLECT = ({critSel, dialogOnly, min, noVScroll, rootSel, green}) => {
     }
     const cs = getComputedStyle(target);
     if (cs.pointerEvents === 'none') continue;
-    if ((phone || innerHeight <= 560) && target.matches('.tk-clock-btn')) continue;   // phone and 800x480 (#204): the clock face is one big button under the light and Spiel/Verlauf buttons by design (layout_audit.mjs skips it too)
+    if (phone && target.matches('.tk-clock-btn')) continue;   // phone (#204): the clock face is one big button under the light and Spiel/Verlauf buttons by design (layout_audit.mjs skips it too); at 800x480 it is a key of at least 55 px (#212)
     // EXCEPTION (owner decision 2026-11-27, issue #105): HUPE in the top bar is NOT game-critical (70 px); it has the bar's one button size like the volume
     // button next to it (at least MIN_OTHER, 55 px). Only that one button: the horn keys on the pages (.g-horn in #view) stay game-critical.
     const topHorn = target.matches('#tabbar .g-horn');

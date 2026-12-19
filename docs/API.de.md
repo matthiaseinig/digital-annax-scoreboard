@@ -321,7 +321,7 @@ Solange sie gekoppelt ist, sendet sie die Einträge für Drittelbeginn und -ende
 
 | Method | Path | Role | Notes |
 |---|---|---|---|
-| POST | `/api/ho/relay/pair` | Operator-Login (403 für einen API-Token), gleiche Origin | `{code}` (der 8-stellige Code des Zeitnehmers, `XXXX-XXXX`); antwortet mit dem Status. 422 `bad_code`/`bad_body`, 404 `code_unknown`, 409 `already_paired`, 429 `rate_limited`, 503 `unreachable`/`relay_off` |
+| POST | `/api/ho/relay/pair` | Operator-Login (403 für einen API-Token), gleiche Origin | `{code}` (der 8-stellige Code des Zeitnehmers, `XXXX-XXXX`; Leerzeichen, jeder Bindestrich oder Unicode-Strich und unsichtbare Zeichen werden ignoriert); antwortet mit dem Status. 422 `bad_code`/`bad_body`, 404 `code_unknown`, 409 `already_paired` (nicht bei einer geparkten Verbindung, die ersetzt der Code, #399), 429 `rate_limited`, 503 `unreachable`/`relay_off` |
 | POST | `/api/ho/relay/unpair` | Operator-Login (403 für einen API-Token), gleiche Origin | "Stadionuhr trennen": der Status plus `end_confirmed` / `end_pending` (offline: gesendet, sobald erreichbar); eine Verbindung, die das Relay nie beantwortet hat, oder eine als `wrong_link` geparkte, wird lokal verworfen (beide false) |
 | GET | `/api/ho/relay/status` | operator | `state` (unpaired, connecting, online, offline, ending, ended, wrong_link: drei Begrüßungen nannten eine andere Verbindung, keine Verbindungsversuche mehr, bis erneut gekoppelt oder entkoppelt wird; der Token bleibt), `pending` (noch nicht zugestellte Einträge), Zeitnehmer online, Modus, Uhr-Sync, Einträge mit ihrem Status. Nie der Token |
 
@@ -368,8 +368,14 @@ Eine angemeldete StadionUhr bietet sich dem hockey-online-Spiel an, das zum Spie
 Abschnitt 9, D151): `POST /api/tk/v1/offers` mit dem Geräte-Token, alle 10 s eine Abfrage von `GET /api/tk/v1/offers/<id>`, solange das Angebot
 offen ist (höchstens 2 Stunden), und `DELETE` zum Zurücknehmen. Nimmt der Punktrichter an, geht die abgeholte Verbindung (einmal) wie die Antwort
 eines getippten Codes an das Relay. Der Abgleich ist `stadionuhr/ho/match.py`. Der Status ist auch `state.ho_offer`: `{enrolled, phase, decision,
-offer, candidates, refused, linked}`; `phase` ist `off`, `idle`, `propose`, `choose`, `offered`, `waiting`, `linked` oder `refused`. Er enthält die
-Kandidaten-Spiele (öffentliche Spielplandaten) und nie einen Token. Fehler antworten `{"detail": {"code", "message"}}`.
+offer, candidates, refused, linked, calls}`; `phase` ist `off`, `idle`, `propose`, `choose`, `offered`, `waiting`, `linked` oder `refused`. Er enthält die
+Kandidaten-Spiele (öffentliche Spielplandaten) und nie einen Token. `calls` (#382, immer vorhanden, meist `[]`) sind die Spiele, die ein
+Punktrichter bei hockey-online an diesem Spielort geöffnet hat und die auf einen Tipp warten, je `{uuid, home, guest, time, league, venue,
+field, seen_at}` (`field`: das Feld, das der Call nennt, sonst `null`); `pick` nimmt ihre `uuid` wie die eines Kandidaten. Sie kommen von
+`GET /api/tk/v1/devices/self/calls` (hockey-online Abschnitt 9.12, noch offen), abgefragt alle `pollS` Sekunden (20 bis 300, ohne Angabe 60) und nur,
+solange ein Feld frei ist; 404, 401 und 403 heißen 10 Minuten keine Calls, eine fehlerhafte Zahl in der Antwort heißt keine Calls bis zur
+nächsten Abfrage. Ein Call bei freiem Feld und frischer Tafel wird sofort angeboten (`offer.via` ist `call`), außer er könnte das falsche Spiel sein
+(#402, [CONNECTING.de.md](CONNECTING.de.md#7-hockey-online)); ein Call mit einem `seenAt` älter als 10 Minuten zählt nicht. Fehler antworten `{"detail": {"code", "message"}}`.
 
 | Methode | Pfad | Rolle | Hinweise |
 |---|---|---|---|
@@ -381,7 +387,7 @@ Kandidaten-Spiele (öffentliche Spielplandaten) und nie einen Token. Fehler antw
 | POST | `/api/ho/offer/again` | Operator-Login (403 für einen API-Token), gleiche Origin | `{field?}`. "Erneut anbieten": bietet das vom Punktrichter abgelehnte Spiel neu an; 409 `not_candidate`, 409 `busy` |
 | POST | `/api/ho/offer/connect` | Operator-Login (403 für einen API-Token), gleiche Origin | "Mit Hockey Online verbinden" (Modus-Menü, #322): liest den Spielplan neu (höchstens alle 30 s) und bietet das Spiel des Spielorts an oder listet die Spiele (ein abgebrochenes oder abgelehntes nur in der Liste); berührt die Uhr nie. Antwortet mit dem Status. `pick` lehnt ein auf einem anderen Feld verbundenes Spiel ab: 409 `other_field` |
 
-Ein Reset oder ein neues Spiel nimmt das Angebot zurück und beendet eine Verbindung, die ein Angebot gemacht hat (keine Route nötig).
+Ein Reset oder ein neues Spiel nimmt das Angebot zurück und beendet eine Verbindung, die ein Angebot gemacht hat, solange deren Spielbericht noch nicht abgeschlossen ist (keine Route nötig; danach bleibt sie, #399).
 Jeder Auslöser wird in jeder Phase gesendet: Ein `check`, dessen Spiel nicht das angebotene oder verbundene ist (Eisplan-Übernahme,
 Start-Tipp oder Modus-Kachel; der Abgleich, sonst die Teams auf der Tafel), nimmt dieses Angebot zuerst zurück oder beendet diese
 Verbindung, und die Lese-Verbindung, die die Angebote für dieses Spiel gemacht haben, endet mit (eine von Hand gemachte bleibt);

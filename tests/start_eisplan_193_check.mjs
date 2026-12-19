@@ -201,7 +201,7 @@ async function bare(browser, base) {
     if (SHOTS) await page.screenshot({path: path.join(SHOTS, `start-${c.bar ? (c.goal ? 'running' : 'mode') : 'idle'}-1280x800.png`)});
     if (c.bar) {
       if (c.goal) { await post(base, '/api/score', {team: 'home', delta: 1}); await page.waitForTimeout(1000); }      // a goal 1 s before the tap
-      await page.click('.resume-running .btn');
+      await page.click('.resume-running .btn-primary');
       check(await until(() => page.evaluate(h => location.hash === h, c.hash || '#game')), tag + `the bar's key opens ${c.hash || '#game'}`);
       check(restores.length === 0, tag + 'the key reloads nothing from the autosave');
       if (c.goal) check((await stateOf(base)).home.score === 2, tag + 'the goal entered 1 s before the tap is not rolled back');
@@ -217,7 +217,7 @@ async function pregameBar(browser, base) {
   const {ctx, page} = await open(browser, base, {w: 1280, h: 800}, 'plan', 'start', pg => pg.route('**/api/game/saved', r => r.fulfill({status: 404, json: {detail: {code: 'none', message: 'none'}}})));
   await page.waitForSelector('.tile-grid-start .tile-title');
   await page.waitForTimeout(500);
-  const view = () => page.evaluate(() => ({bar: document.querySelector('.page-start .resume-running:not([hidden])')?.querySelector('strong')?.textContent || '', key: document.querySelector('.resume-running .btn')?.textContent || '',
+  const view = () => page.evaluate(() => ({bar: document.querySelector('.page-start .resume-running:not([hidden])')?.querySelector('strong')?.textContent || '', key: document.querySelector('.resume-running .btn-primary')?.textContent || '',
     live: document.querySelector('#tabbar .tab[data-tab="game"]').classList.contains('live'), hash: location.hash}));
   const tag = '1280x800 pregame: ';
   const fresh = await view();
@@ -230,7 +230,7 @@ async function pregameBar(browser, base) {
   const v = await view();
   check(prep && /Zum Spiel/.test(v.key), tag + `the Start page shows the red bar "Spielvorbereitung" with its key (${JSON.stringify(v)})`);
   check(v.live, tag + 'the Spiel tab is lit like for a running game');
-  await page.click('.resume-running .btn');
+  await page.click('.resume-running .btn-primary');
   check(await until(() => page.evaluate(() => location.hash === '#game')), tag + 'the key opens the Spiel page');
   await post(base, '/api/pregame/begin', {});      // the first faceoff ends the pregame: no pregame bar left behind
   await post(base, '/api/reset', {});

@@ -191,7 +191,9 @@ def test_pregame_clock_mode_shows_the_time_of_day_and_a_dark_score(mono):
     assert e.state()["pregame"]["active"] and e.state()["idle_clock"]["active"]
 
 
-def test_begin_game_shows_the_starting_time_and_the_score(mono):
+def test_begin_game_shows_the_time_of_day_and_the_score(mono):
+    """Owner decision 2026-12-19: after "Spiel beginnen" the clock digits keep the time of day until the first start of the
+    game clock (the score and the period are lit); the operator may switch to the game's starting time."""
     for count_down, start in ((False, 0), (True, 1200)):
         b = Scoreboard(count_down=count_down)
         e, xp, xd, _ = make(b)
@@ -199,9 +201,15 @@ def test_begin_game_shows_the_starting_time_and_the_score(mono):
         b.begin_game()
         e.step()
         settle(xp, xd)
-        assert times(xp)[-1] == protocol.encode_time_stopped(start, 0)
+        assert times(xp)[-1] == TOD
         assert scores(xp)[-1] == protocol.encode_score(0, 0, 1)
-        assert not e.state()["idle_clock"]["active"]
+        st = e.state()
+        assert not st["idle_clock"]["active"] and st["prestart"]["active"] and st["prestart"]["shown"] == "19:45"
+        b.set_prestart_time(False)                 # "Spielzeit zeigen"
+        e.step()
+        settle(xp, xd)
+        assert times(xp)[-1] == protocol.encode_time_stopped(start, 0)
+        assert e.state()["prestart"]["shown"] is None
         e.close()
 
 
@@ -712,7 +720,7 @@ def test_spiel_beginnen_only_ends_the_pregame_and_never_starts_the_clock(mono):
     run(e, mono, 120)
     settle(xp, xd)
     assert not b.pregame_active and not b.clock.running and b.clock.elapsed() == 0
-    assert times(xp)[-1] == protocol.encode_time_stopped(0, 0)         # the starting time, standing
+    assert times(xp)[-1] == TOD                                         # the time of day until the first start
     e.close()
 
 
@@ -850,3 +858,92 @@ def test_pregame_screen_hides_the_strength_chip_and_keeps_the_light_keys():
     js = (Path(state_mod.__file__).parent / "web/panel/game.js").read_text()
     assert "pp.el.hidden = pp.el.hidden || pg" in js
     assert "lq.update(s)" in js and "lq.el" in js                  # the light quick keys stay in the clock card
+
+
+# ---- prestart: after "Spiel beginnen", before the first start of the game clock (owner decision 2026-12-19) ---------
+def test_first_start_shows_the_game_time_and_ends_the_prestart(mono):
+    b = Scoreboard()
+    e, xp, xd, _ = make(b)
+    b.begin_game()
+    e.step()
+    b.start_clock()
+    run(e, mono, 2)
+    settle(xp, xd)
+    assert not b.prestart_active and e.state()["prestart"]["shown"] is None
+    assert protocol.decode(times(xp)[-1]).kind == "time" and times(xp)[-1] != TOD
+    with pytest.raises(ValueError):
+        b.set_prestart_time(True)                  # the game clock has run: no time of day any more
+    e.close()
+
+
+def test_prestart_switch_back_to_the_time_of_day_and_a_reset_restores_the_default(mono):
+    b = Scoreboard()
+    e, xp, xd, _ = make(b)
+    b.begin_game()
+    b.set_prestart_time(False)
+    e.step()
+    settle(xp, xd)
+    assert times(xp)[-1] == protocol.encode_time_stopped(0, 0)
+    b.set_prestart_time(True)
+    e.step()
+    settle(xp, xd)
+    assert times(xp)[-1] == TOD
+    b.set_prestart_time(False)
+    b.reset()
+    assert b.prestart_time and b.faceoff_at is None
+    e.close()
+
+
+def test_prestart_without_the_idle_setting_or_a_synced_clock_shows_the_starting_time(mono):
+    for kw, synced in (({"idle_clock": False}, True), ({}, False)):
+        b = Scoreboard()
+        e, xp, xd, _ = make(b, synced=synced)
+        if kw:
+            e.idle_clock = False
+        b.begin_game()
+        e.step()
+        settle(xp, xd)
+        assert times(xp)[-1] == protocol.encode_time_stopped(0, 0)
+        e.close()
+
+
+def test_prestart_switch_shows_from_a_minute_before_the_eisplan_faceoff(mono, monkeypatch):
+    b = Scoreboard()
+    e, xp, xd, _ = make(b)
+    b.begin_game()
+    now = 1_800_000_000.0
+    monkeypatch.setattr(engine_mod.time, "time", lambda: now)
+    assert e.state()["prestart"]["switch"] is False          # no faceoff known: only in Uhr stellen
+    b.set_faceoff(now + 61)
+    assert e.state()["prestart"]["switch"] is False
+    b.set_faceoff(now + 60)
+    st = e.state()
+    assert st["prestart"]["switch"] is True and st["prestart"]["faceoff_at"] == int((now + 60) * 1000)
+    e.close()
+
+
+def test_prestart_survives_a_restart():
+    b = Scoreboard()
+    b.begin_game()
+    b.set_prestart_time(False)
+    b.set_faceoff(1_800_000_000.0)
+    c = Scoreboard()
+    c.import_state(b.export_state())
+    assert c.prestart_active and c.prestart_time is False and c.faceoff_at == 1_800_000_000.0
+    d = Scoreboard()
+    old = b.export_state()
+    old.pop("prestart")                            # a save from before: the time of day, no faceoff
+    d.import_state(old)
+    assert d.prestart_time is True and d.faceoff_at is None
+
+
+def test_api_prestart(api):
+    c = api
+    assert c.post("/api/prestart", json={"time": False}).status_code == 200   # in the pregame: the choice for later
+    s = c.post("/api/pregame/begin").json()
+    assert s["prestart"]["active"] and s["prestart"]["time"] is False
+    s = c.post("/api/prestart", json={"time": True}).json()
+    assert s["prestart"]["time"] is True and s["prestart"]["shown"] == "19:45"
+    assert c.post("/api/prestart", json={"time": "yes"}).status_code == 422
+    c.post("/api/clock/start")
+    assert c.post("/api/prestart", json={"time": True}).status_code == 409

@@ -137,8 +137,11 @@ async function main() {
     await page.waitForSelector('.ho-sheet .ho-fields', {timeout: 5000});
     for (const [i, f] of ['A', 'B', 'C'].entries()) {
       await page.click(`.hof-row[data-field="${f}"] .hof-act`);
-      await page.waitForSelector('.hof-input', {timeout: 3000});
-      await page.fill('.hof-input', codes[i].slice(0, 4) + '-' + codes[i].slice(4));
+      await page.waitForSelector('.hof-form .cb-box', {timeout: 3000});
+      await page.evaluate(code => {            // a paste into the first box fills all 8 (code-boxes.js, #381)
+        const dt = new DataTransfer(); dt.setData('text', code);
+        document.querySelector('.hof-form .cb-box').dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}));
+      }, codes[i].slice(0, 4) + '-' + codes[i].slice(4));
       await page.click('.hof-form button.btn-blue');
       await page.waitForSelector(`.hof-row[data-field="${f}"] .hof-act:has-text("Feld trennen")`, {timeout: 15000});
     }

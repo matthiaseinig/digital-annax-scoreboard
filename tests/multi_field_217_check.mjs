@@ -17,7 +17,7 @@ import {fileURLToPath} from 'node:url';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const {codeComplete, fieldRow, multiOn, normaliseCode, sinceLabel, visibleFields} = await import(path.join(ROOT, 'stadionuhr/web/panel/fields-math.js'));
+const {codeChars, codeComplete, fieldRow, multiOn, normaliseCode, sinceLabel, visibleFields} = await import(path.join(ROOT, 'stadionuhr/web/panel/fields-math.js'));
 
 // ---- part 1: pure ----
 assert.equal(normaliseCode('abcd-efgh'), 'ABCDEFGH');
@@ -28,6 +28,13 @@ assert.equal(normaliseCode('iIlL'), '1111', 'I and L are 1');
 assert.equal(normaliseCode(null), '');
 assert.equal(normaliseCode('1A2B-3C4D'), '1A2B3C4D');
 assert.ok(codeComplete(normaliseCode('7kq2-9xhm')));
+// any Unicode dash, the soft hyphen and zero-width characters count like "-" (issue #381)
+for (const d of ['\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2212', '\ufe58', '\ufe63', '\uff0d', '\u2043', '\u00ad']) {
+  assert.equal(normaliseCode(`7KQ2${d}M9XD`), '7KQ2M9XD', `U+${d.codePointAt(0).toString(16)}`);
+}
+assert.equal(normaliseCode('7KQ2\u200b-\u200dM9XD\ufeff'), '7KQ2M9XD', 'zero-width characters');
+assert.deepEqual(codeChars('7kq2\u2013m9xd!'), [...'7KQ2M9XD'], 'a symbol is dropped, the rest kept');
+assert.deepEqual(codeChars('oilu'), [...'011'], 'U is not in the alphabet');
 assert.ok(codeComplete(normaliseCode('OILO-OILO')), 'a code typed with O, I and L is complete after the mapping');
 assert.ok(!codeComplete('7KQ29XH'), '7 characters');
 assert.ok(!codeComplete('7KQ29XHMA'), '9 characters');
@@ -160,6 +167,11 @@ async function main() {
         for (const b of r.bad) bad(`${name}: ${b}`);
         return r;
       };
+      // the code boxes (#381): a paste into the first box fills them all
+      const pasteCode = (sel, text) => page.evaluate(([s, tx]) => {
+        const dt = new DataTransfer(); dt.setData('text', tx);
+        document.querySelector(s).dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}));
+      }, [sel, text]);
       const count = n => page.locator('.hof-count', {hasText: new RegExp(`^${n}$`)});
 
       // one field: the count only, the single relay section stays
@@ -186,18 +198,19 @@ async function main() {
 
       // pair B through the code entry: the POST carries the normalised code, the input is emptied
       await page.click('.hof-row[data-field="B"] .hof-act');
-      await page.waitForSelector('.hof-input', {timeout: 3000});
-      await page.fill('.hof-input', '7kq2-9xhm');
+      await page.waitForSelector('.hof-form .cb-box', {timeout: 3000});
+      if ((await page.locator('.hof-form .cb-box').count()) !== 8) bad('the code entry has not 8 boxes');
+      await pasteCode('.hof-form .cb-box', '7kq2\u20139xhm');
       await clear();
       r = await check('code-entry');
       await shot('3-fields-code-entry');
-      await page.fill('.hof-input', 'OILO');
+      await pasteCode('.hof-form .cb-box', 'OILO');
       if (!(await page.locator('.hof-form button.btn-blue').isDisabled())) bad('pair enabled with an incomplete code');
-      await page.fill('.hof-input', '7kq2-9xhm');
+      await pasteCode('.hof-form .cb-box', '7kq2-9xhm');
       await page.click('.hof-form button.btn-blue');
       await page.waitForSelector('.hof-row[data-field="B"] .hof-act:has-text("Feld trennen")', {timeout: 5000});
       if (!(await calls()).some(p => p === '/api/ho/fields/B/pair {"code":"7KQ29XHM"}')) bad(`B pair post wrong: ${(await calls()).join(' | ')}`);
-      if (await page.locator('.hof-input').count()) bad('the code input stays after pairing');
+      if (await page.locator('.hof-form .cb-box').count()) bad('the code boxes stay after pairing');
       const bText = await page.locator('.hof-row[data-field="B"]').innerText();
       if (!/gekoppelt/.test(bText) || !/Vorbereitung/.test(bText) || !/0 offen/.test(bText)) bad(`row B: ${bText.replace(/\s+/g, ' ')}`);
 
@@ -324,7 +337,7 @@ async function main() {
         // re-pair C and unpair A while the clock runs
         await clear();
         await page.click('.hof-row[data-field="C"] .hof-act');
-        await page.fill('.hof-input', 'oilo-oilo');
+        await pasteCode('.hof-form .cb-box', 'oilo-oilo');
         await page.click('.hof-form button.btn-blue');
         await page.waitForSelector('.hof-row[data-field="C"] .hof-act:has-text("Feld trennen")', {timeout: 5000});
         if (!(await calls()).includes('/api/ho/fields/C/pair {"code":"01100110"}')) bad(`pairing C while the clock runs: ${(await calls()).join(' | ')}`);

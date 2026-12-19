@@ -137,7 +137,7 @@ async function pressWith(page, cdp, mode, pt, fn) {
 
 /** Ink of the play/pause symbol against the key's box, from the pixels: the symbol's bounding box centre and (for the triangle) its area centroid. */
 async function inkOffset(page, sel) {
-  const style = await page.addStyleTag({content: `${sel} { background: #fff !important; border-color: #fff !important; box-shadow: none !important; transition: none !important; filter: none !important; } ${sel} .icon { color: #000 !important; }`});
+  const style = await page.addStyleTag({content: `${sel} { background: #fff !important; border-color: #fff !important; box-shadow: none !important; border-radius: 0 !important; transition: none !important; filter: none !important; } ${sel} .icon { color: #000 !important; }`});
   const r = await page.evaluate(s => { const b = document.querySelector(s).getBoundingClientRect(); return {l: b.left, t: b.top, w: b.width, h: b.height}; }, sel);
   const at = {x: Math.floor(r.l), y: Math.floor(r.t)};
   const png = (await page.screenshot({clip: {...at, width: Math.ceil(r.w) + 1, height: Math.ceil(r.h) + 1}, scale: 'device'})).toString('base64');

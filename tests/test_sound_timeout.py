@@ -182,7 +182,7 @@ def test_effects_still_work_in_a_timeout_and_musik_stopp_wins_over_the_hold(tmp_
     assert e.value.code == "locked"
 
 
-def test_external_goes_down_in_the_timeout_and_stays_down_until_the_clock_runs(tmp_path):
+def test_external_goes_down_in_the_timeout_and_follows_the_normal_rules_after_it(tmp_path):
     svc, g = setup(tmp_path)
     assert svc._external_target() == (1.0, False)
     g.mid_period()
@@ -191,8 +191,9 @@ def test_external_goes_down_in_the_timeout_and_stays_down_until_the_clock_runs(t
     assert svc._external_target() == (0.0, False)
     assert svc._bt_target() == 0.0 and svc.bt._lv_target == 0.0   # the phone's Bluetooth stream follows
     g.cancel()
-    assert svc._external_target() == (0.0, False)                   # no auto return
+    assert svc._external_target() == (1.0, False)                   # issue #345: back with the normal interruption
     g.do(g.b.start_clock)
+    assert svc._external_target() == (0.0, False)
     g.do(g.b.stop_clock)
     assert svc._external_target() == (1.0, False)
     assert svc._bt_target() == pytest.approx(0.8) and svc.bt._lv_target == pytest.approx(0.8)   # master x music
@@ -266,86 +267,47 @@ def test_musik_start_in_a_timeout_drops_a_song_held_after_the_timeout_began(tmp_
     assert [v.origin for v in music_voices(svc)] == ["event:timeout_home"]   # the announcement goes on, nothing else
 
 
-def quiet_state(g, **over):
-    s = g.b.snapshot()
-    s.update(over)
-    return s
-
-
-def test_external_quiet_ends_when_a_pregame_state_or_eisdisco_follows(tmp_path):
-    svc, g = setup(tmp_path)
-    g.mid_period()
-    g.do(g.b.call_timeout, "guest")
-    g.cancel()
-    assert svc._ext_quiet and svc._external_target() == (0.0, False)
-    svc.on_state(quiet_state(g, phase="pregame"))                 # not a game phase
-    assert not svc._ext_quiet and svc._external_target() == (1.0, False)
-
-
-def test_external_quiet_does_not_stick_into_eisdisco_or_freier_lauf_after_the_final(tmp_path):
-    for kind in ("disco", "free"):
-        svc, g = setup(tmp_path / kind)
+def test_345_ac1_external_music_comes_back_when_the_timeout_ends_with_the_clock_stopped(tmp_path):
+    """Issue #345: no "muted after a timeout" rule any more; once the timeout is over the normal rules decide."""
+    for end in ("cancel", "clock_stop"):
+        svc, g = setup(tmp_path / end)
         g.mid_period()
         g.do(g.b.call_timeout, "guest")
-        g.cancel()
-        assert svc._ext_quiet
-        g.b.phase = "final"
-        g.feed()
-        assert not svc._ext_quiet                                  # game end
-        svc.on_state(quiet_state(g, phase="game", disco={"active": True, "kind": kind}))
-        assert svc._external_target() == (1.0, False)
-    svc, g = setup(tmp_path / "direct")                            # entering Eisdisco while the quiet stands
-    g.do(g.b.call_timeout, "guest")
-    g.cancel()
-    svc.on_state(quiet_state(g, disco={"active": True, "kind": "free"}))
-    assert not svc._ext_quiet
+        assert svc._external_target() == (0.0, False)                 # the timeout itself still mutes it
+        if end == "cancel":
+            g.cancel()
+        else:
+            g.do(g.b.start_clock)
+            assert svc._external_target() == (0.0, False)             # the clock runs
+            g.do(g.b.stop_clock)
+        assert svc._external_target() == (1.0, False)                 # the stop applies: the phone plays, no own music yet
+        assert svc._bt_target() == pytest.approx(0.8)
+        g.time(3500)                                                  # the stoppage music starts: own music has priority again
+        assert svc._external_target() == (0.0, False)
 
 
-def test_external_quiet_ends_with_intermission_a_board_reset_and_a_jump(tmp_path):
+def test_345_ac1_a_timeout_before_the_first_faceoff_does_not_silence_external(tmp_path):
     svc, g = setup(tmp_path)
-    g.b.timeouts_per_team = 3
     g.do(g.b.call_timeout, "guest")
+    assert svc._external_target()[0] == 0.0          # muted during the timeout itself
     g.cancel()
-    g.do(g.b.reset)
-    assert not svc._ext_quiet and svc._external_target() == (1.0, False)
-    g.do(g.b.call_timeout, "guest")
-    g.cancel()
-    g.do(g.b.clock.set_elapsed, 300)                               # the clock set by hand
-    assert not svc._ext_quiet
-    g.do(g.b.call_timeout, "guest")
-    g.cancel()
-    svc.on_state(quiet_state(g, phase="intermission"))
-    assert not svc._ext_quiet
+    assert svc._external_target() == (1.0, False)
 
 
-def test_external_quiet_stays_while_nothing_changed(tmp_path):
+def test_345_ac2_a_goal_song_resumed_by_musik_start_is_followed_by_the_stoppage_music(tmp_path):
     svc, g = setup(tmp_path)
+    svc.fake_player.durations[svc.library.path(svc.ids["c"]).as_posix()] = 4000    # the goal song ("song" tile)
     g.mid_period()
-    g.do(g.b.call_timeout, "guest")
-    g.cancel()
-    g.feed()
-    g.feed()
-    assert svc._ext_quiet and svc._external_target() == (0.0, False)
-
-
-def test_a_stale_queued_clock_start_does_not_clear_the_quiet_that_a_later_timeout_set(tmp_path):
-    svc, g = setup(tmp_path)
-    stale = g.b.snapshot()                                         # the clock_start of an earlier snapshot, still queued
-    stale["clock"] = {**stale["clock"], "running": True}
-    g.do(g.b.call_timeout, "guest")                                # the timeout arrives (reader thread) and sets the quiet
-    assert svc._ext_quiet
-    svc._feed(stale, ["clock_start"])                              # the worker gets the old event late
-    assert svc._ext_quiet and svc._external_target() == (0.0, False)
-
-
-def test_a_running_clock_in_a_later_snapshot_clears_the_quiet_on_arrival(tmp_path):
-    svc, g = setup(tmp_path)
-    g.mid_period()
-    g.do(g.b.call_timeout, "guest")
-    g.cancel()
-    assert svc._ext_quiet
-    g.do(g.b.start_clock)
-    assert not svc._ext_quiet
+    g.do(g.b.goal, "home")
+    g.time(500)
+    assert [v.origin for v in music_voices(svc)] == ["event:goal_home"]
+    svc.lock_music()                                              # MUSIK STOPP holds the goal song
+    g.time(500)
+    svc.unlock_music()                                            # MUSIK START resumes it
+    g.time(1000)
+    assert [v.origin for v in music_voices(svc)] == ["event:goal_home"]
+    g.time(4000)                                                  # the song ends: the stoppage music follows
+    assert [v.origin for v in music_voices(svc) if v.fade is None] == ["event:stoppage"]
 
 
 def test_a_timeout_jingle_that_still_plays_fades_out_when_the_timeout_ends(tmp_path):
@@ -376,15 +338,6 @@ def test_preview_through_the_pi_stays_allowed_in_a_timeout(tmp_path):
     g.do(g.b.call_timeout, "guest")
     assert svc.preview_tile("song")["ok"] is True
     assert [v.origin for v in svc.mixer.voices] == ["preview"]
-
-
-def test_a_timeout_before_the_first_faceoff_does_not_silence_external_for_the_warm_up(tmp_path):
-    """Period 1 at 0:00: a tested or slipped timeout mutes the external music only while it runs."""
-    svc, g = setup(tmp_path)
-    g.do(g.b.call_timeout, "guest")
-    assert svc._external_target()[0] == 0.0          # muted during the timeout itself
-    g.cancel()
-    assert not svc._ext_quiet
 
 
 def test_a_stored_spotify_section_in_the_sound_settings_is_ignored(tmp_path):

@@ -127,7 +127,7 @@ export function penaltyEditDialog(team, slot) {
       const adj = ADJ_STEPS.map(d => repeatOnHold(h('button.btn.btn-large.p-adj', {'aria-label': t('pen.adjust', {d})},
         t(d < 0 ? 'pen.minus' : 'pen.plus', {v: Math.abs(d) >= 60 ? '1:00' : Math.abs(d) + ' s'})),
       () => post('/api/penalty/edit', {team, ...at, adjust: d})));
-      const hold = h('button.btn.btn-large', {onclick: () => post('/api/penalty/edit', {team, ...at, hold: !cur().hold})}, t('pen.hold'));
+      const hold = h('button.btn.btn-large', {title: t('pen.held'), onclick: () => post('/api/penalty/edit', {team, ...at, hold: !cur().hold})}, t('pen.hold'));
       const release = h('button.btn.btn-large.btn-danger', {onclick: async () => {
         const p = cur();
         if (await confirmDialog(t('pen.releaseConfirm', {team: teamName(team), number: p.number != null ? '#' + p.number : ''}))) {
@@ -312,7 +312,7 @@ function slotCard(team, slot) {
     else penaltyTimeDialog(team, slot, 120);
   }}));
   const tags = h('span.p-tags');
-  const hold = markGameKey(h('button.btn.p-hold', {onclick: () => { const p = cur(); if (p) post('/api/penalty/edit', {team, ...penTarget(ref()), hold: !p.hold}); }}, t('pen.hold')));
+  const hold = markGameKey(h('button.btn.p-hold', {title: t('pen.held'), onclick: () => { const p = cur(); if (p) post('/api/penalty/edit', {team, ...penTarget(ref()), hold: !p.hold}); }}, t('pen.hold')));
   const release = markGameKey(h('button.btn.p-release', {
     onclick: async () => {
       const p = cur(), r = ref();

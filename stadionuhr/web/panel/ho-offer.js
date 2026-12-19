@@ -15,6 +15,9 @@
 //     That is the pregame. In a game (main loop decisions after PR #346) the dialog never opens by itself: offerMark() is a
 //     small "HO" mark at the clock; a tap opens the same content as a dialog, only while the clock is stopped, and it closes
 //     at once when the clock starts. The offer runs on in the background.
+//   callsSection(close) (#382): "HockeyOnline wartet: A gegen B, 10:30", the games a scorekeeper has open in HockeyOnline at this
+//     venue (state.ho_offer.calls), as large tap targets at the top of the HockeyOnline sheet; a tap offers that game (with
+//     more fields one button per free field). The dialog shows them too while there is nothing else to say.
 //   connectEntry(close): "Mit Hockey Online verbinden" for the Modus menu (POST /api/ho/offer/connect; the clock stays).
 import {api, h, isOperator, onState, openDialog, setState, state, t, toast} from './core.js';
 import {errText} from './light.js';
@@ -121,6 +124,44 @@ export function offerCard({openSheet} = {}) {
   };
 }
 
+/** The calls to show: not while another phase has something to say (single field), only with a free field (more fields). */
+export function callRows(o) {
+  if (!o || !o.enrolled || !isOperator() || !(o.calls || []).length) return [];
+  if (o.multi) return o.free?.length ? o.calls : [];
+  return o.phase === 'idle' ? o.calls : [];
+}
+
+/** The fields a tap on a call may connect: the one the call names, else every free one; [null] with one field. */
+const callFields = (o, row) => (o.multi ? (row.field ? [row.field] : o.free || []) : [null]);
+
+/** "HockeyOnline wartet" for the top of the HockeyOnline sheet: one large button per call (and field). */
+export function callsSection(close) {
+  const list = h('div.ho-calls-list');
+  const el = h('section.pg-sheet-sec.ho-calls', {hidden: true, 'aria-live': 'polite'}, h('h3', t('hooffer.calls.title')),
+    h('p.muted', t('hooffer.calls.hint')), list);
+  let key = '', working = false;
+  const pick = async (row, field) => {
+    if (working) return;
+    working = true; el.classList.add('is-busy');
+    const r = await call('/api/ho/offer/pick', field ? {uuid: row.uuid, field} : {uuid: row.uuid});
+    working = false; el.classList.remove('is-busy');
+    if (r?.error) toast(r.error, 'bad'); else close?.();
+  };
+  return {el, update(s) {
+    const o = s.ho_offer, rows = callRows(o);
+    const next = JSON.stringify([rows, o?.free, o?.multi]);
+    el.hidden = !rows.length;
+    if (next === key) return;
+    key = next;
+    list.replaceChildren(...rows.flatMap(row => callFields(o, row).map(f => {
+      const text = t('hooffer.calls.waits', {game: gameLine(row)});
+      return h('button.btn.btn-blue.btn-large.ho-call-pick', {type: 'button', 'data-uuid': row.uuid, 'aria-label': (f ? t('hooffer.dlg.field', {field: f}) + ': ' : '') + text,
+        onclick: e => { e.currentTarget.blur(); pick(row, f); }},
+      f ? h('small', t('hooffer.dlg.field', {field: f})) : null, h('strong', text), row.league ? h('small.muted', row.league) : null);
+    })));
+  }};
+}
+
 /** "Spiel suchen" for the HockeyOnline sheet: lists the games of the venue for one tap (the pregame card shows them). */
 export function searchSection(close) {
   const note = h('p.muted', {hidden: true});
@@ -146,7 +187,8 @@ export function dialogWanted(o) {
     return (o.candidates?.length > 0 && o.free?.length > 0)
       || (o.fields || []).some(f => ['offered', 'waiting'].includes(f.phase) || (f.phase === 'refused' && f.refused?.code === 'declined'));
   }
-  return ['propose', 'choose', 'offered', 'waiting'].includes(o.phase) || (o.phase === 'refused' && o.refused?.code === 'declined');
+  return ['propose', 'choose', 'offered', 'waiting'].includes(o.phase) || (o.phase === 'refused' && o.refused?.code === 'declined')
+    || callRows(o).length > 0;
 }
 
 /** The dialog's content (shared by the pregame card and the game's dialog opened from the "HO" mark): [title, ...nodes].
@@ -170,6 +212,8 @@ function dialogParts(o, {openSheet, busy}) {
   const stateLine = (cls, text) => h('small.ho-dlg-state', h('span.ho-dot.' + cls), text);
   const fieldName = f => t('hooffer.dlg.field', {field: f});
   const actions = (...b) => h('div.ho-dlg-actions', ...b.filter(Boolean));
+  const callCands = callRows(o).map(c => h('div.ho-dlg-cand', h('div.ho-dlg-text', h('span.ho-dlg-game', t('hooffer.calls.waits', {game: gameLine(c)}))),
+    h('div.ho-dlg-fields', callFields(o, c).map(f => btn('ho-dlg-connect.btn-blue', f ? fieldName(f) : t('hooffer.dlg.connect'), '/api/ho/offer/pick', f ? {uuid: c.uuid, field: f} : {uuid: c.uuid})))));
 
   if (!o.multi) {
     if (o.phase === 'offered' || o.phase === 'waiting') {
@@ -183,7 +227,7 @@ function dialogParts(o, {openSheet, busy}) {
         actions(btn('ho-dlg-again.btn-blue', t('hooffer.dlg.again'), '/api/ho/offer/again'), cancel(), code())];
     }
     return [title,
-      h('div.ho-dlg-body', o.candidates.map(c => h('div.ho-dlg-cand', words(c),
+      h('div.ho-dlg-body', callCands.length ? callCands : o.candidates.map(c => h('div.ho-dlg-cand', words(c),
         btn('ho-dlg-connect.btn-blue', t('hooffer.dlg.connect'), '/api/ho/offer/pick', {uuid: c.uuid})))),
       actions(cancel(), code())];
   }
@@ -200,12 +244,12 @@ function dialogParts(o, {openSheet, busy}) {
   const free = o.free || [];
   const cands = free.length ? (o.candidates || []) : [];
   return [title,
-    h('div.ho-dlg-body', ...cands.map(c => h('div.ho-dlg-cand', words(c),          // the games to connect first, then the fields' offers
+    h('div.ho-dlg-body', ...callCands, ...cands.map(c => h('div.ho-dlg-cand', words(c),          // the games to connect first, then the fields' offers
       h('div.ho-dlg-fields', free.map(f => btn('ho-dlg-connect.btn-blue', fieldName(f), '/api/ho/offer/pick', {uuid: c.uuid, field: f}))))), ...fieldRows),
-    actions(cands.length ? cancel() : null, code())];
+    actions(cands.length || callCands.length ? cancel() : null, code())];
 }
 
-const partsKey = o => JSON.stringify([o.phase, o.venue, o.offer, o.candidates, o.refused, o.fields, o.free]);
+const partsKey = o => JSON.stringify([o.phase, o.venue, o.offer, o.candidates, o.refused, o.fields, o.free, o.calls]);
 
 /** The pregame's dialog (see the head of this file). ``openSheet``: the HockeyOnline sheet with the code. ``limit()``: the
  * elements whose top the dialog never passes when they lie below its top (the setup row); its list scrolls instead. */

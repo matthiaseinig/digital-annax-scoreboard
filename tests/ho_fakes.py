@@ -50,8 +50,8 @@ def team_ref(tid, name, short):
     return {"id": tid, "name": name, "shortName": short, "logo": f"/logos/team/{tid}.png"}
 
 
-def report(*, state="scheduled", kind="report", home=None, away=None, skaters_home=None, goals=()):
-    header = {"id": GAME_UUID, "divisionId": 5, "divisionName": "Bayernliga", "gameName": "3034", "date": "2026-11-23",
+def report(*, state="scheduled", kind="report", home=None, away=None, skaters_home=None, goals=(), date="2026-11-23"):
+    header = {"id": GAME_UUID, "divisionId": 5, "divisionName": "Bayernliga", "gameName": "3034", "date": date,
               "time": "19:30", "venue": "Eisstadion Nordstadt", "home": home or team_ref(11, "EV Nordstadt", "NOR"),
               "away": away or team_ref(12, "EC Südhafen", "ECS"), "homeScore": None, "awayScore": None, "state": state,
               "status": 0, "extendedStatus": None, "extendedStatusText": None, "overtime": False, "shootout": False,

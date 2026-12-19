@@ -75,6 +75,23 @@ async function hallInk(page) {
   }, {png, w: r.w, h: r.h, ox: r.l - at.x, oy: r.t - at.y});
 }
 
+/** Waits for the bar to be settled, not for a fixed time: the wanted chips and hall light state are on screen (a check below reports it if they never are), then
+ * the bar's layout (app classes, every bar child's box, tab labels, chip text) stays the same for 8 samples 100 ms apart, so a late snapshot or a refit under load cannot change what is measured. */
+async function settled(page, want) {
+  await page.waitForFunction(w => {
+    const vis = s => { const e = document.querySelector(s); return !!e && !e.hidden && e.getClientRects().length > 0; };
+    return vis('#st-warn') === w.warn && vis('.horelay-status') === w.relay && document.querySelector('#tabbar .hall-btn')?.classList.contains('is-on') === w.hall;
+  }, want, {timeout: 15000}).catch(() => {});
+  await page.waitForFunction(() => {
+    const sig = JSON.stringify([document.querySelector('#app').className, document.querySelector('#tabbar').scrollWidth,
+      [...document.querySelectorAll('#tabbar *')].filter(e => e.getClientRects().length).map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; }),
+      [...document.querySelectorAll('#tabbar .tab[data-tab] span:not(.icon), .horelay-status')].map(e => e.textContent + e.getClientRects().length)]);
+    const w = window.__barSig ||= {s: '', n: 0};
+    if (w.s === sig) w.n++; else { w.s = sig; w.n = 0; }
+    return w.n >= 8;
+  }, null, {polling: 100, timeout: 20000});
+}
+
 /** The bar in every state of its chips (#163): the six labelled tabs are equally wide (Mehr is an icon of its own width, #193), no label is cut, the buttons keep their air, the icon is
  * centred, and the shutdown button stays right of the clock at 1280x800, also with the hall light, a warning and the relay chip. */
 async function states(browser, base) {
@@ -86,14 +103,16 @@ async function states(browser, base) {
       const tag = `1280x800 ${language} ${name}: `;
       const ctx = await browser.newContext({viewport: {width: 1280, height: 800}, deviceScaleFactor: 2, colorScheme: 'dark'});
       const page = await ctx.newPage();
-      await page.routeWebSocket(/\/ws$/, ws => { const server = ws.connectToServer(); let first = true; server.onMessage(m => { if (first) { first = false; ws.send(m); } }); });
+      let seen = false;
+      await page.routeWebSocket(/\/ws$/, ws => { const server = ws.connectToServer(); let first = true; server.onMessage(m => { if (first) { first = false; ws.send(m); seen = true; } }); });
       await page.route('**/api/light/hall', r => r.abort());
       await page.route('**/api/ho/relay/status', r => r.fulfill({json: name.includes('relay') ? RELAY : {state: 'unpaired'}}));
       await page.goto(`${base}/panel#start`);
       await page.waitForSelector('#tabbar .shutdown-btn:not([hidden])');
+      await until(() => seen, 15000);   // the first snapshot is in the panel: it would overwrite the patch below if it came later
       const st = await (await page.request.get(`${base}/api/state`)).json();
       await setState(page, {hall_light: {configured: true, state: name === 'plain' ? 'off' : 'on', live: true}, ...(name.includes('warn') ? {link: {...st.link, tx_enabled: false}} : {})});
-      await page.waitForTimeout(700);
+      await settled(page, {warn: name.includes('warn'), relay: name.includes('relay'), hall: name !== 'plain'});
       const m = await page.evaluate(() => {
         const R = e => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width}; };
         const vis = s => { const e = document.querySelector(s); return !!e && !e.hidden && e.getClientRects().length > 0; };
@@ -135,30 +154,57 @@ async function singleChips(browser, base) {
       const tag = `${size.w}x${size.h} ${language} chip ${kind}, hall light ${hall ? 'on' : 'off'}: `;
       const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, deviceScaleFactor: 1, colorScheme: 'dark'});
       const page = await ctx.newPage();
-      await page.routeWebSocket(/\/ws$/, ws => { const server = ws.connectToServer(); let first = true; server.onMessage(m => { if (first) { first = false; ws.send(m); if (kind === 'offline') setTimeout(() => ws.close(), 400); } }); });
+      let seen = false;
+      await page.routeWebSocket(/\/ws$/, ws => { const server = ws.connectToServer(); let first = true; server.onMessage(m => { if (first) { first = false; ws.send(m); seen = true; if (kind === 'offline') setTimeout(() => ws.close(), 400); } }); });
       await page.route('**/api/light/hall', r => r.abort());
       await page.route('**/api/ho/relay/status', r => r.fulfill({json: kind === 'relay' ? RELAY : {state: 'unpaired'}}));
       await page.goto(`${base}/panel#start`);
       await page.waitForSelector('#tabbar .vol-btn');
+      await until(() => seen, 15000);   // the first snapshot is in the panel: it would overwrite the patch below if it came later
       const st = await (await page.request.get(`${base}/api/state`)).json();
       await setState(page, {hall_light: {configured: true, state: hall ? 'on' : 'off', live: true}, ...(kind === 'tx' ? {link: {...st.link, tx_enabled: false}} : {})});
-      await page.waitForTimeout(1200);
+      await settled(page, {warn: kind !== 'relay', relay: kind === 'relay', hall});
       const m = await page.evaluate(() => {
         const vis = e => !!e && !e.hidden && e.getClientRects().length > 0;
         const b = document.querySelector('#tabbar');
         return {warn: vis(document.querySelector('#st-warn')), relay: vis(document.querySelector('.horelay-status')), play: vis(document.querySelector('#tabbar .tb-play')),
           labels: [...document.querySelectorAll('#tabbar .tab[data-tab]:not([data-tab=more])')].map(e => !!e.querySelector('span:not(.icon)').getClientRects().length),
-          overflow: b.scrollWidth > b.clientWidth + 1, clockR: document.querySelector('#st-clock').getBoundingClientRect().right, cls: document.querySelector('#app').className};
+          overflow: b.scrollWidth > b.clientWidth + 1, hornW: document.querySelector('#tabbar .g-horn').getBoundingClientRect().width, volW: document.querySelector('#tabbar .vol-btn').getBoundingClientRect().width, clockR: document.querySelector('#st-clock').getBoundingClientRect().right, cls: document.querySelector('#app').className};
       });
       check(kind === 'relay' ? m.relay : m.warn, tag + 'the chip is shown');
       if (size.w === 1280) check(m.labels.every(Boolean), tag + `every tab keeps its label (${m.cls})`);
       check(m.play, tag + `play/pause stays in the bar (${m.cls})`);
+      if (kind !== 'offline') check(Math.abs(m.hornW - m.volW) <= 0.5, tag + `HUPE is normal width next to the chip (${Math.round(m.hornW)} / ${Math.round(m.volW)})`);
       check(!m.overflow && m.clockR <= size.w + 0.5, tag + 'the bar fits, the clock is in the window');
       if (SHOTS && size.w === 1280 && language === 'de' && hall && kind === 'offline') await page.screenshot({path: path.join(SHOTS, 'bar-offline-hall-1280x800.png')});
       await ctx.close();
     }
   }
   await fetch(base + '/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({language: lang0})});
+}
+
+/** #410: no key leaves the bar because the time has wide digits: every minute of a day at 800x480, the keys and the clock keep their place. */
+async function everyMinute(browser, base) {
+  const ctx = await browser.newContext({viewport: {width: 800, height: 480}, colorScheme: 'dark'});
+  const page = await ctx.newPage();
+  await page.route('**/api/light/hall', r => r.fulfill({json: {configured: true, state: 'on', live: true}}));
+  await page.goto(`${base}/panel#start`);
+  await page.waitForSelector('#tabbar .hall-btn');
+  await settled(page, {warn: false, relay: false, hall: true});
+  const bars = await page.evaluate(async () => {
+    const seen = {}, clock = document.querySelector('#st-clock'), frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    for (let i = 0; i < 1440; i++) {
+      const t = [i / 60 | 0, i % 60].map(n => String(n).padStart(2, '0')).join(':');
+      clock.textContent = t;
+      await frame();
+      const shown = [...document.querySelectorAll('#tabbar button, #st-clock')].filter(e => e.getClientRects().length).map(e => Math.round(e.getBoundingClientRect().left)).join(' ');
+      const hall = document.querySelector('#tabbar .hall-btn').getClientRects().length > 0;
+      (seen[`${hall ? 'hall light key' : 'NO hall light key'}: ${shown}`] ||= []).push(t);
+    }
+    return Object.entries(seen).map(([k, v]) => `${k} (${v.length} minutes, first ${v[0]})`);
+  });
+  check(bars.length === 1 && bars[0].startsWith('hall'), `800x480: the bar is the same at every minute of the day, with the hall light key: ${bars.join(' / ')}`);
+  await ctx.close();
 }
 
 async function run(browser, base, size) {
@@ -224,9 +270,10 @@ async function run(browser, base, size) {
     check(off && clock && off.l >= clock.r, tag + 'the shutdown button is right of the clock');
   }
   const hornBox = await rect(page, '#tabbar .g-horn');
-  // owner decision 2026-11-27: HUPE is as big as the other buttons of the bar (the volume button), at every size
+  // #299 and #309: HUPE is double width where the bar has room (no chip showing, wider than 700 px), the same height as the other keys
   const volBox = await rect(page, '#tabbar .vol-btn');
-  check(Math.abs(hornBox.w - volBox.w) <= 0.5 && Math.abs(hornBox.h - volBox.h) <= 0.5, tag + `HUPE is as big as the volume button (${Math.round(hornBox.w)}x${Math.round(hornBox.h)} / ${Math.round(volBox.w)}x${Math.round(volBox.h)})`);
+  const hornW = 2 * volBox.w - (size.w <= 900 ? 8 : 0);   // #410: 8 px less from 701 to 900 px
+  check(Math.abs(hornBox.w - hornW) <= 1 && Math.abs(hornBox.h - volBox.h) <= 0.5, tag + `HUPE is about double the width of the volume button and as high (${Math.round(hornBox.w)}x${Math.round(hornBox.h)} / ${Math.round(volBox.w)}x${Math.round(volBox.h)})`);
   check(hornBox.w >= 54.5 && hornBox.h >= 54.5, tag + 'HUPE is at least 55 px');
   if (size.w > 900) check(hornBox.w >= 59.5 && hornBox.h >= 59.5, tag + 'on the wide bar the buttons are 60 px (#163: 70 px left 3 px of air)');
   check(bar.b - bar.t <= 78.5, tag + `the bar did not grow (${Math.round(bar.b - bar.t)} px)`);
@@ -559,6 +606,7 @@ async function main() {
   try {
     if (SHOTS) fs.mkdirSync(SHOTS, {recursive: true});
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) await run(browser, base, size);
+    await everyMinute(browser, base);
     await states(browser, base);
     await singleChips(browser, base);
     if (SHOTS) await phoneShots(browser, base);

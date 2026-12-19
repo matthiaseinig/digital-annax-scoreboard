@@ -122,7 +122,29 @@ button on the pregame page, which opens the connect sheet):
    and the period starts and ends to the scorekeeper's app, in real time, over one WebSocket. A StadionUhr enrolled as a
    device (Admin > System) can get this link without a code: it offers itself to the matched game (`horelay/offer.py`,
    the matcher `ho/match.py`), polls its open offer every 10 s, and hands the link the scorekeeper's accept produced to the
-   relay exactly like a typed code ([CONNECTING.md](CONNECTING.md#7-hockey-online)).
+   relay exactly like a typed code ([CONNECTING.md](CONNECTING.md#7-hockey-online)). The game a scorekeeper opens in
+   hockey-online at this venue ("calls", #382, hockey-online relay protocol section 9.12) reaches the clock too: the offers'
+   10 s tick polls `GET /api/tk/v1/devices/self/calls` (`horelay/offer_calls.py`, `pollS` 20 to 300 s, default 60 s; no
+   poll while a link (but a parked one, below) or an open offer holds every field; 404, 401 and 403 mean no calls and a 10 minute back-off, so a host
+   without the route costs one request every 10 minutes). Exactly one call, one field set up, the field free and the board
+   fresh (the pregame or no period played): the offer goes out at once. Any other case waits in the status for one tap
+   (`state.ho_offer.calls`), and so does a call that could be the wrong game (#402): another game is linked that is neither
+   final nor of a past day, the call names another field, a **Spiel suchen** list is open, the clock is not synchronised, or
+   the game was (or may have been) played on this clock over a code. A call seen more than 10 minutes ago is ignored. The
+   team names come from the read client by uuid, never from the calls answer. A read link of a game that is final or of a
+   past day is replaced by the offered game, so the board takes that game's teams, but never over names someone typed. The
+   read link of a running or a coming game and a board in use are never touched, and nothing is applied when the board
+   changed while the game was read (`offer_read_link` in `server.py`).
+
+**The end of a link (#399).** hockey-online ends a link seconds after the final, or keeps it for the next games ("Für die
+nächsten Spiele behalten"): then it reports `final` and closes its socket, with no other signal. The StadionUhr cannot tell that
+from a browser closed too early, so a link that is `final` with the host gone is **parked** (`HoRelay.parked`): no timer and no
+new game on the board ends it, and the next scoresheet takes it over (a new epoch, `Outbox.on_host_mode`). A parked link does not
+block: its field counts as free for a tap, but nothing is offered over it by itself. A typed code (`POST
+/api/ho/relay/pair`) or an accepted offer ends it at the relay and takes its place (`_make_room`). A forgotten one ends by the
+relay's retention (24 hours after the final). While the StadionUhr is offline no link counts as parked, because the next
+scoresheet may have taken it over unseen. The old game's tk.v3 team data stays with the kept link until the next scoresheet
+sends its own; it goes with the link when that ends after a new game began on the board (`on_done`).
 
 ```mermaid
 flowchart LR
@@ -141,7 +163,7 @@ flowchart LR
 1. The scorekeeper shows a **link code** for the timekeeper device in hockey-online. It is eight
    characters of letters and digits, shown as `XXXX-XXXX` (for example `7KQ2-M9XD`), valid for 10 minutes, single use.
 2. The timekeeper types it in the HockeyOnline sheet of the panel (the same one that links the game).
-   Typing is forgiving: case, spaces and hyphens do not matter, and `O`, `I` and `L` are read as `0`, `1`, `1`.
+   Typing is forgiving: case, spaces, hyphens, any Unicode dash and zero-width characters do not matter, and `O`, `I` and `L` are read as `0`, `1`, `1`.
 3. The StadionUhr redeems the code at the relay (`POST /api/tk/v1/redeem`). The relay answers with a link id and a token.
    The Pi keeps them in its configuration file (mode 0600, only in a backup if you export secrets); the token is never
    logged and never shown.

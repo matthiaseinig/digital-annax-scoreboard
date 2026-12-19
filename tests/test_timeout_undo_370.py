@@ -49,13 +49,14 @@ def test_ac1_undo_ends_the_running_timeout_and_gives_the_timeout_back(tmp_path, 
         c.post("/api/clock/start").raise_for_status()
         c.post("/api/timeout", json={"team": "home"}).raise_for_status()
         assert b.timeout.active and b.home.timeouts_used == 1 and not b.clock.running
+        stopped_at = b.clock.elapsed()                   # the clock ran for a moment
         r = c.post("/api/timeout/undo", json={"team": "home"})
         assert r.status_code == 200
         s = r.json()
         assert s["timeout"]["active"] is False and s["timeout"]["team"] is None
         assert s["home"]["timeouts_used"] == 0 and s["guest"]["timeouts_used"] == 0
         assert not b.clock.running                       # the clock stop of the timeout stays (#355)
-        assert b.clock.elapsed() == pytest.approx(300.0)
+        assert b.clock.elapsed() == stopped_at
         c.post("/api/timeout", json={"team": "home"}).raise_for_status()      # the timeout can be taken again
         assert b.timeout.active and b.home.timeouts_used == 1
     finally:
@@ -176,7 +177,7 @@ def test_ac3_sound_and_clock_after_an_undo_are_those_of_a_cancel(tmp_path, monke
     svc.on_state(b.snapshot())
     assert not b.timeout.active and not b.clock.running           # the clock stays stopped (#355)
     assert svc.snapshot()["timeout_hold"] is False
-    assert svc._ext_quiet is True                                  # external music stays down until the clock runs
+    assert svc._external_target() == (1.0, False)                  # #345: external music is back with the normal interruption
     advance(svc, DELAY_MS - 500)
     assert music(svc) == []                                        # the stoppage delay, as after any whistle
     advance(svc, 600)

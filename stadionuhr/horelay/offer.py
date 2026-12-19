@@ -17,7 +17,9 @@ error, the code path stays available.
 A new game never inherits an offer or a link an offer made (code-made links are never touched):
 
 * a reset or a new journal (``on_new_game``, under the board lock, never waits for the network): the open offer is
-  withdrawn, the offer link ends by the relay's unpair on its own thread;
+  withdrawn, the offer link ends by the relay's unpair on its own thread. Only until its scoresheet is final: from
+  then on the link follows its scoresheets like one made by a code (#399, ``HoRelay.outlived_its_game``) and only this
+  module's mark goes;
 * every trigger reaches the Pi (the panel never filters by phase); an Eisplan adopt, a Start tap or a mode tile whose game is
   not the offered or linked one (``_other_game``: the board's teams changed, or for an auto offer the match names another
   uuid) withdraws the open offer first or ends the offer link, then the new game is matched;
@@ -31,10 +33,19 @@ A new game never inherits an offer or a link an offer made (code-made links are 
 
 The offer link and the closed uuids survive a restart in the config section ``ho_offer`` (``SECTION``; never inside the
 ``ho_relay`` record): at most ``MAX_CLOSED`` uuids, none older than ``KEEP_S`` (2 days); the link only while the relay holds
-that link. It is a backup secret like ``ho_relay`` (backup.SECRET_TOP), so a restore moves both together.
+that link. It is a backup secret like ``ho_relay`` (backup.SECRET_TOP), so a restore moves both together. Only a synchronised
+clock forgets a uuid by its age (#402 AC6): one closed before the time sync is stored with ``at`` 0 (time unknown) and one
+with a time in the future is kept, and both count their two days from the first look with a synchronised clock.
 
-Only an enrolled device offers, never in a test or practice game (``allowed``), never while a link exists, and not for ten
-minutes after hockey-online said ``offers-off``. Roles are the API's (stadionuhr/horelay/offer_api.py).
+A game that was played on this clock over a code link is closed as ``played`` (#402 AC4, offer_fields.py): never offered by
+itself again, but still listed for one tap. ``UNNAMED`` stands for a code link whose game nobody named: until
+``UNNAMED_S`` after it, a game that is live or had started by then may be that game and waits for one tap too.
+
+Only an enrolled device offers, never in a test or practice game (``allowed``), never while a link holds the field
+(``HoRelay.occupied``), and not for ten minutes after hockey-online said ``offers-off``. Over a parked link (#399: the
+scoresheet is final and gone, maybe kept for the next one) nothing is offered by itself: the games are listed, the
+operator's tap offers one, and the scorekeeper's accept replaces the parked link. An offer still open when the next
+scoresheet takes the parked link over is withdrawn. Roles are the API's (stadionuhr/horelay/offer_api.py).
 
 Logs carry a code and never a token, an offer id, a link id or a game uuid. The status carries the uuids of the candidates
 (public schedule data, the panel picks by uuid), never the device token.
@@ -85,6 +96,10 @@ RETRY_S = 300.0                     # a game hockey-online refused is not posted
 NET_RETRY_S = 60.0                  # nor one whose post did not get through
 MANUAL_HOLD_S = 120.0               # a list the operator asked for is not replaced by the tick before this
 HOLD = frozenset({"declined", "taken", "device_revoked"})   # refusals that wait for the operator (the tick leaves them)
+PLAYED = "played"                   # why of a game played over a code link: one tap offers it, nothing else does
+UNNAMED = "00000000-0000-0000-0000-000000000000"     # the closed entry of a code link whose game this clock does not know
+UNNAMED_NEW, UNNAMED_SEEN = "code_link", "code_seen"  # its why: before and after the first calls answer without that link
+UNNAMED_S = 12 * 3600.0             # and how long it counts (a game still live this long after is another one)
 # refusals of hockey-online that the operator sees; the rest (offline, offers off, rate limit) ends quietly
 SHOWN = frozenset({"not_at_venue", "not_in_window", "not_verifiable", "device_quota", "device_revoked", "declined",
                    "taken"})
@@ -143,6 +158,22 @@ class OfferShared:
         self.field_off_until = 0.0            # hockey-online takes no field yet: no offers that name a field
         self.save: Callable[[], None] | None = None
 
+    def hidden(self) -> set[str]:
+        """The closed games that are not even listed by the tick (a played one is: it waits for one tap). Under ``mu``."""
+        return {u for u, v in self.closed.items() if v["why"] != PLAYED}
+
+    def unnamed(self, now: float) -> dict | None:
+        """The entry of a code link whose game nobody named, while it counts. Under ``mu``."""
+        m = self.closed.get(UNNAMED)
+        return m if m is not None and (m["at"] <= 0 or now - m["at"] <= UNNAMED_S) else None
+
+    def maybe_played(self, start_ms: float | None, live: bool, now: float) -> bool:
+        """Can this be the game of a code link nobody named? It is live, had started by the end of that link, or its
+        start is not known."""
+        with self.mu:
+            m = self.unnamed(now)
+            return m is not None and (live or start_ms is None or start_ms <= (m["at"] if m["at"] > 0 else now) * 1000)
+
 
 class HoOffers:
     def __init__(self, device, relay, *, games: Callable[..., list], teams: Callable[[], tuple[LocalTeam, LocalTeam]],
@@ -177,6 +208,7 @@ class HoOffers:
         self._decision: dict | None = None    # {"kind", "candidates": [Candidate], "trigger"}
         self._refused: dict | None = None
         self._refused_at = 0.0
+        self._refused_call = False            # the refusal is of a call nobody tapped: the tick goes on (#402 AC5)
         self._retry: dict[str, float] = {}   # uuid -> mono: the tick does not post it again before
         self._expired: dict | None = None     # {uuid, via}: an offer that ran out, posted again while the field is free
         self._last_ref: int | None = None
@@ -189,7 +221,8 @@ class HoOffers:
 
     @property
     def _closed(self) -> dict[str, dict]:
-        """uuid -> {why: declined|taken|accepted|withdrawn|gone|dismissed, at}: not by itself again (device-wide)."""
+        """uuid -> {why: declined|taken|accepted|withdrawn|gone|dismissed|played, at}: not by itself again (device-wide).
+        ``at`` 0: closed before the time sync."""
         return self._sh.closed
 
     @property
@@ -213,12 +246,11 @@ class HoOffers:
         rec = self._config.get(SECTION)
         if not isinstance(rec, dict):
             return
-        now = self.wall()
         closed = rec.get("closed")
         for uuid, v in (closed.items() if isinstance(closed, dict) else ()):
             if (isinstance(uuid, str) and _UUID.fullmatch(uuid) and isinstance(v, dict) and isinstance(v.get("why"), str)
-                    and _number(v.get("at")) and now - KEEP_S <= v["at"] <= now + 60):
-                self._closed[uuid] = {"why": v["why"][:16], "at": float(v["at"])}
+                    and _number(v.get("at"))):                 # its age: _prune_closed, with a synchronised clock only
+                self._closed[uuid] = {"why": v["why"][:16], "at": max(0.0, float(v["at"]))}
         self._prune_closed()
         read = rec.get("read")
         if isinstance(read, str) and _UUID.fullmatch(read):
@@ -234,19 +266,32 @@ class HoOffers:
                 self._offer_link = {"link_id": link["link_id"], "uuid": link["uuid"],
                                     "words": _shown_words(link.get("words") if isinstance(link.get("words"), dict) else {}),
                                     "teams": [str(t)[:200] for t in teams][:2] if isinstance(teams, list) else None,
-                                    "via": "pick" if link.get("via") == "pick" else "auto",
-                                    "at": float(link["at"]) if _number(link.get("at")) else now}
+                                    "via": link["via"] if link.get("via") in ("pick", "call") else "auto",
+                                    "at": float(link["at"]) if _number(link.get("at")) else self.wall()}
+
+    def _synced_now(self) -> bool:
+        """The wall clock is synchronised (a failing predicate counts as not)."""
+        try:
+            return bool(self._synced())
+        except Exception:       # noqa: BLE001
+            return False
 
     def _prune_closed(self) -> None:
-        """Called with ``_mu`` held (or alone): drops uuids older than KEEP_S, keeps the newest MAX_CLOSED."""
-        limit = self.wall() - KEEP_S
-        keep = sorted(((u, v) for u, v in self._closed.items() if v["at"] >= limit), key=lambda x: x[1]["at"])
+        """Called with ``_mu`` held (or alone): drops uuids older than KEEP_S, keeps the newest MAX_CLOSED. Without a
+        synchronised clock no age means anything and none is dropped by it; with one, an entry of unknown time (``at`` 0)
+        or from the future (closed while the clock was wrong) starts its two days now."""
+        items = list(self._closed.items())
+        if self._synced_now():
+            now = self.wall()
+            items = [(u, v if 0 < v["at"] <= now + 60 else {**v, "at": now}) for u, v in items]
+            items = [(u, v) for u, v in items if v["at"] >= now - KEEP_S]
+        items.sort(key=lambda x: x[1]["at"] or float("inf"))
         self._closed.clear()                  # in place: every field holds the same dict
-        self._closed.update(keep[-MAX_CLOSED:])
+        self._closed.update(items[-MAX_CLOSED:])
 
     def _close(self, uuid: object, why: str) -> None:
         """Called with ``_mu`` held."""
-        self._closed[_u(uuid)] = {"why": why, "at": self.wall()}
+        self._closed[_u(uuid)] = {"why": why, "at": self.wall() if self._synced_now() else 0.0}
         self._prune_closed()
 
     def _save(self) -> None:
@@ -265,7 +310,7 @@ class HoOffers:
             if link is not None and link.get("link_id"):
                 rec["link"] = {"link_id": link["link_id"], "uuid": link["uuid"], "words": _shown_words(link["words"]),
                                "teams": [str(t)[:200] for t in (link.get("teams") or [])][:2],
-                               "via": "pick" if link.get("via") == "pick" else "auto", "at": link["at"]}
+                               "via": link["via"] if link.get("via") in ("pick", "call") else "auto", "at": link["at"]}
             try:
                 self._config.set(SECTION, rec)
             except OSError as e:     # the card refuses the write: this process still acts on what it holds
@@ -288,7 +333,7 @@ class HoOffers:
         live = self._live_link()
         with self._mu:
             offer, dec, ref = self._offer, self._decision, self._refused
-            linked = _shown_words(live["words"]) if live is not None and self.relay.paired else None
+            linked = _shown_words(live["words"]) if live is not None and self.relay.occupied else None
             if not enrolled:
                 phase = "off"
             elif offer is not None:
@@ -368,17 +413,18 @@ class HoOffers:
         """Called with ``_act`` held: match, keep the decision for the panel, offer the clear game. Clear: one strong
         match of the board's teams (``auto``), else with one field the venue's one game (``venue``). A closed game is
         neither offered by itself (``connect``, the operator's tap, offers it as a pick) nor listed but for "Spiel
-        suchen" and ``connect``; the tick does not post a game again before its retry time."""
+        suchen" and ``connect``; the tick does not post a game again before its retry time. A game played over a code link,
+        and one that may be (``OfferShared.maybe_played``), is listed and waits for one tap."""
         res = self._match(ref, max_age)
         now = self.mono()
         with self._mu:
             if gen != self._gen:
                 return
             self._last_ref = ref
-            closed = set(self._closed)
+            closed, hidden = set(self._closed), self._sh.hidden()
             cands = list(res.candidates)
             if trigger not in ("search", "connect"):    # a closed game is listed only when the operator asks
-                cands = [c for c in cands if _u(c.game.get("uuid")) not in closed]
+                cands = [c for c in cands if _u(c.game.get("uuid")) not in hidden]
             self._decision = {"kind": res.kind, "candidates": cands, "trigger": trigger, "at": now} if cands or \
                 trigger != "tick" else None
         if manual or self._multi():                     # with more fields the board's teams name no field's game
@@ -391,10 +437,15 @@ class HoOffers:
         uuid = cand.game.get("uuid")
         if _u(uuid) in closed:                          # declined, taken, accepted, lost or taken back: never by itself,
             with self._mu:                              # nor by "Mit Hockey Online verbinden" (a tap in the list may)
-                if trigger not in ("tick", "connect") and res.kind == AUTO:
+                if trigger not in ("tick", "connect") and res.kind == AUTO and _u(uuid) in hidden:
                     self._decision = None
             return
+        if trigger != "connect" and self._sh.maybe_played(cand.game.get("start_utc"), cand.game.get("state") == "live",
+                                                          self.wall()):
+            return                                      # it stays in the list: one tap
         if trigger == "tick" and self._retry.get(_u(uuid), 0.0) > now:
+            return
+        if trigger != "connect" and self.relay.paired:  # a parked link: replaced by the operator's tap only (#399)
             return
         if trigger == "connect":
             via = "pick"                                # the operator asked for it
@@ -418,7 +469,8 @@ class HoOffers:
     def discover(self, max_age: float | None = None) -> bool:
         """The 10 s tick (#322 AC6): no trigger, the schedule's cache only (``max_age``: offer_fields.schedule_age). Runs
         only while this field is free: enrolled, allowed, no link, no open offer, no link ending, no trigger waiting. A
-        refusal that waits for the operator stays; another is shown ``RETRY_S`` and then cleared. A list the operator
+        refusal that waits for the operator stays; another is shown ``RETRY_S`` and then cleared. The refusal of a call
+        nobody tapped is shown like these, but the board's own clear game is still offered (#402 AC5). A list the operator
         asked for stays ``MANUAL_HOLD_S``. True when the status changed (the caller pushes the state)."""
         self._prune_link()
         with self._mu:
@@ -435,9 +487,11 @@ class HoOffers:
         now = self.mono()
         with self._mu:
             ref = self._refused
-            if ref is not None and (ref.get("code") in HOLD or now - self._refused_at < RETRY_S):
+            held = ref is not None and (ref.get("code") in HOLD or now - self._refused_at < RETRY_S)
+            if held and (not self._refused_call or ref.get("code") == "device_revoked"):
                 return False
-            self._refused = None
+            if not held:
+                self._refused = None
             dec = self._decision
             if dec is not None and dec.get("trigger") in ("search", "connect") and now - dec.get("at", 0.0) < MANUAL_HOLD_S:
                 return False
@@ -453,6 +507,9 @@ class HoOffers:
                 pass
             else:
                 self._decide("tick", int(self.wall() * 1000), gen, manual=False, max_age=max_age)
+                with self._mu:
+                    if held and self._refused is ref and self._offer is None:
+                        self._decision = None           # the card is about the call: "Abbrechen" closes no game under it
         finally:
             self._act.release()
         after = self.status()
@@ -480,7 +537,7 @@ class HoOffers:
         res = self._match(int(self.wall() * 1000), max_age)
         cand = next((c for c in res.candidates if _u(c.game.get("uuid")) == expired["uuid"]), None)
         with self._mu:
-            if cand is None or expired["uuid"] in self._closed:
+            if cand is None or expired["uuid"] in self._closed or self.relay.paired:     # (a parked link: never by itself)
                 return False
             self._decision = {"kind": PROPOSE, "candidates": [cand], "trigger": "tick", "at": self.mono()}
         log.info("ho offer: the offer ran out, it is posted again")
@@ -512,7 +569,7 @@ class HoOffers:
 
     def _ready(self) -> bool:
         with self._mu:
-            if not self.device.enrolled or self.relay.paired or self.mono() < self._off_until:
+            if not self.device.enrolled or self.relay.occupied or self.mono() < self._off_until:
                 return False
             if self.mono() < self._sh.field_off_until and self._multi():
                 return False
@@ -557,7 +614,7 @@ class HoOffers:
         schedule, no clock sync) the board's teams decide: unchanged teams are the same game."""
         teams = subject.get("teams")
         same_teams = teams is None or self._team_key() == list(teams)
-        if subject.get("via") == "pick":
+        if subject.get("via") in ("pick", "call"):     # a call is the scorekeeper's own tap in HockeyOnline (#382)
             return same_teams
         res = self._match(ref_ms)
         if res.kind == AUTO and res.candidate is not None:
@@ -588,7 +645,11 @@ class HoOffers:
                 except OfferError as e:
                     log.info("ho offer: withdraw not sent (%s)", e.code)
         elif link is not None:
-            self._end_offer_link(link["link_id"])
+            if self.relay.outlived_its_game(link["link_id"]):
+                with self._mu:
+                    self._offer_link = None                  # it follows its scoresheets now (#399)
+            else:
+                self._end_offer_link(link["link_id"])
         self._drop_read(read)
 
     def pick(self, uuid: str) -> dict:
@@ -618,7 +679,7 @@ class HoOffers:
         try:
             ans = self.client.post(uuid) if field is None else self.client.post(uuid, field)
         except OfferError as e:
-            self._failed(e, uuid)
+            self._failed(e, uuid, call=via == "call")
             return
         now = self.wall()
         stale = False
@@ -633,6 +694,7 @@ class HoOffers:
                                "words": _words(cand.game) if cand else {"uuid": uuid}, "accepted_at": None,
                                "teams": teams, "field": field}
                 self._retry.pop(_u(uuid), None)
+                self._refused = None            # the card of a call that was refused before
                 if self._allowed_now():         # stored first, checked after: a field that went meanwhile withdraws it
                     self._decision = None
                     self._start_poller()
@@ -644,9 +706,14 @@ class HoOffers:
             return
         log.info("ho offer posted (%s%s)", via, f", field {field}" if field else "")
         if field is None:                       # with more fields the board shows no one game: no read side
-            self._read_side(uuid, force=via == "pick", background=background or via == "venue")
+            self._read_side(uuid, force=via == "pick", background=background or via in ("venue", "call"))
+            if via == "call":                   # the read side may have changed the board's teams: they are this game's
+                with self._mu:
+                    if self._offer is not None and self._offer["uuid"] == uuid:
+                        self._offer["teams"] = self._team_key()
 
-    def _failed(self, e: OfferError, uuid: str | None = None) -> None:
+    def _failed(self, e: OfferError, uuid: str | None = None, *, call: bool = False) -> None:
+        """``call``: the post was a call's that nobody tapped (its refusal does not hold the tick back)."""
         log.info("ho offer: %s", e.code)
         with self._mu:
             now = self.mono()
@@ -663,14 +730,17 @@ class HoOffers:
             if e.code in SHOWN and uuid is not None:
                 cand = self._decision and next((c for c in self._decision["candidates"] if _u(c.game.get("uuid")) == _u(uuid)), None)
                 self._refused = {"code": e.code, **(_words(cand.game) if cand else {"uuid": _u(uuid)})}
-                self._refused_at = now
+                self._refused_at, self._refused_call = now, call
                 self._decision = None
 
     def _read_side(self, uuid: str, *, force: bool, background: bool = False) -> None:
         """The read side by the matched uuid (the ``POST /api/ho/game`` of the panel), best effort. A game the operator
-        linked for reading stays for an auto offer; a pick (also after "Anderes Spiel") and a game this module linked
-        before are replaced. ``background`` (the tick, a venue offer): the caller links only while the board is fresh
-        and still has its default names, so a background offer never changes the board's teams (#322, decision 2)."""
+        linked for reading stays for an auto offer, except a link whose game is final or of a past day (stale): an
+        automatic offer on a fresh board replaces it; a game of a coming day stays (#402). A pick (also after "Anderes
+        Spiel") and a game this module linked before are replaced. ``background`` (the tick, a venue offer, a call): the
+        caller links only while the board is fresh and shows its default names or the ones the stale link put there, so a
+        background offer never changes names someone typed (#322, decision 2). Nothing is applied when the board changed
+        while the game was read."""
         if self._link_read is None:
             return
         try:
@@ -734,6 +804,14 @@ class HoOffers:
             offer, gen = (dict(self._offer) if self._offer else None), self._gen
         if offer is None:
             return
+        cur = self.relay.link()
+        if cur is not None and not self.relay.sheet_final and (
+                self.relay.sheet_live or self.relay.outlived_its_game(cur["link_id"])):
+            # the next scoresheet took the parked link over (#399): the field is taken
+            taken = self._take_offer(None, only=offer["id"])
+            if taken is not None:
+                self._delete_async(taken["id"])
+            return
         limit = offer["accepted_at"] + ACCEPTED_TTL_S if offer["accepted"] else offer["expires"] + 30
         if self.wall() > limit:
             self._end(gen, quiet="expired")
@@ -759,7 +837,7 @@ class HoOffers:
             if e.code == "device_revoked":
                 with self._mu:
                     self._refused = {"code": e.code, **{k: v for k, v in offer["words"].items() if k != "uuid"}}
-                    self._refused_at = self.mono()
+                    self._refused_at, self._refused_call = self.mono(), False
         elif e.code == "rate_limited":   # Retry-After holds the next poll back (the protocol's limiter)
             self._poll_after = self.mono() + min(max(float(e.retry_after or 0.0), 0.0), OFFER_TTL_S)
         # unreachable, no_answer, unavailable: the next poll tries again
@@ -782,7 +860,7 @@ class HoOffers:
                     return
                 self._close(offer["uuid"], state)
                 self._refused = {"code": state, **offer["words"], "uuid": _u(offer["uuid"])}   # "Erneut anbieten"
-                self._refused_at = self.mono()
+                self._refused_at, self._refused_call = self.mono(), offer["via"] == "call"
                 self._offer = None
             self._save()
             return
@@ -1005,7 +1083,8 @@ class HoOffers:
                 self._offer_link = None
             self._deferred = None
             self._expired = None
-            if link is not None:
+            kept = link is not None and self.relay.outlived_its_game(link["link_id"])
+            if link is not None and not kept:
                 self._ending = link["link_id"]
             read = None if keep_links else self._read_uuid
         if offer is not None or link is not None:
@@ -1015,8 +1094,10 @@ class HoOffers:
                         self.client.delete(offer["id"])
                     except OfferError as e:
                         log.info("ho offer: withdraw not sent (%s)", e.code)
-                if link is not None:
+                if link is not None and not kept:
                     self._end_offer_link(link["link_id"])
+                elif kept:
+                    self._save()                         # only the mark goes
                 self._drop_read(read)
             threading.Thread(target=run, name="ho-offer-new-game", daemon=True).start()
         self._changed()

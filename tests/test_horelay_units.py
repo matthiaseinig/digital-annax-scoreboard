@@ -20,6 +20,28 @@ def test_normalize_code(typed, want):
     assert p.normalize_code(typed) == want
 
 
+# the on-screen keyboard's font made another dash look like "-" (#381): every hyphen, dash and minus, soft hyphen and zero-width
+# character is dropped like "-"
+DASHES = ["\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212", "\ufe58", "\ufe63", "\uff0d", "\u2043", "\u00ad"]
+
+
+@pytest.mark.parametrize("dash", DASHES)
+def test_normalize_code_accepts_any_unicode_dash(dash):
+    assert p.normalize_code(f"7KQ2{dash}M9XD") == "7KQ2M9XD"
+    assert p.normalize_code(f"7kq2 {dash} m9xd") == "7KQ2M9XD"
+
+
+@pytest.mark.parametrize("zw", ["\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u180e"])
+def test_normalize_code_drops_zero_width_characters(zw):
+    assert p.normalize_code(f"7KQ2{zw}-{zw}M9XD{zw}") == "7KQ2M9XD"
+
+
+def test_normalize_code_still_refuses_other_symbols():
+    assert p.normalize_code("7KQ2\u2022M9XD") is None          # a bullet is not a dash
+    assert p.normalize_code("7KQ2/M9XD") is None
+    assert p.normalize_code("7KQ2\u2013M9X") is None           # too short stays too short
+
+
 def test_period_body_and_allow_list():
     assert p.period_body(1, 0) == {"period": 1, "gs": 0}
     assert p.period_body(3, 3600, "19:31") == {"period": 3, "gs": 3600, "wallClock": "19:31"}

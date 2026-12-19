@@ -11,6 +11,13 @@
   (not this device's offer) and 409 ``offer-gone`` (collected before, or the link is gone) both end the offer here.
 * ``DELETE /api/tk/v1/offers/<offerId>``: 204 (404 ``not-found`` is as good: it is gone).
 
+* ``GET /api/tk/v1/devices/self/calls`` (hockey-online section 9.12 "Calls", #382; pending on the host): 200
+  ``{"calls":[{"gameUuid","field":null|"A"|"B"|"C","seenAt":<epoch ms>}],"pollS":<20..300>}``, at most 5 calls, each seen by a
+  scorekeeper in HockeyOnline within the last 10 minutes at this device's venue. 404 (offers or relay off, or an older host
+  without the route), 401 and 403 are no calls (``calls_off``, the caller backs off 10 minutes). Unknown keys are ignored; a
+  bad shape is no calls. One malformed number (``seenAt``, ``pollS``) makes the whole answer no calls, and a row that is
+  bad in another way is dropped and marks the answer ``partial`` (#402): what is left is never "exactly one call".
+
 ``Authorization: Bearer <deviceToken>``, no Origin header (the Pi is not a browser). The token goes to the base the device
 was enrolled with only (``HoDevice.credentials``). Nothing here logs a token, an offer id or a game uuid; an error carries a
 fixed code and never the request. The transport is the device's (``HoDevice.send``), so a test points both at one fake.
@@ -28,6 +35,10 @@ from .device import ANSWER_MAX, TIMEOUT_S, HoDevice, _error_of, _not_sent, _retr
 log = logging.getLogger(__name__)
 
 OFFERS_PATH = "/api/tk/v1/offers"
+CALLS_PATH = "/api/tk/v1/devices/self/calls"
+MAX_CALLS = 5
+POLL_MIN_S, POLL_MAX_S, POLL_DEFAULT_S = 20, 300, 60
+MAX_NUMBER = 2 ** 53      # a larger number is malformed (JavaScript's safe integers)
 OFFER_ID_RE = re.compile(r"[A-Za-z0-9_-]{22}")
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 STATES = frozenset({"open", "accepted", "declined", "taken", "expired", "withdrawn"})
@@ -47,6 +58,12 @@ def _json(raw: bytes) -> object:
     with contextlib.suppress(ValueError):
         return json.loads(raw)
     return None
+
+
+def _sane(v: object) -> bool:
+    """A number hockey-online can have meant: no bool, not NaN or infinite, no larger than ``MAX_NUMBER``. Compared, never
+    converted: an integer of 400 digits raises OverflowError in ``float`` and ``math.isfinite``."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and -MAX_NUMBER <= v <= MAX_NUMBER
 
 
 class OfferClient:
@@ -128,3 +145,33 @@ class OfferClient:
         if r.status == 204 or (r.status == 404 and err == "not-found"):
             return
         raise self._common(r, err)
+
+    def calls(self) -> dict:
+        """The games a scorekeeper has open in HockeyOnline at this venue: ``{calls: [{uuid, field, seen_at}], poll_s}``.
+        ``calls_off`` for 404, 401 and 403 (no calls, back off); 429 ``rate_limited``; a bad body is no calls, and so is
+        one with a malformed number. ``partial: True`` (only then there): a row could not be read and was dropped."""
+        r = self._call("GET", CALLS_PATH)
+        if r.status in (404, 401, 403):
+            raise OfferError("calls_off", r.status)
+        if r.status != 200:
+            raise self._common(r, _error_of(r))
+        data = _json(r.body)
+        raw = data.get("calls") if isinstance(data, dict) else None
+        rows = raw if isinstance(raw, list) else []
+        poll = data.get("pollS") if isinstance(data, dict) else None
+        if ((poll is not None and not _sane(poll))
+                or any(isinstance(c, dict) and not (_sane(c.get("seenAt")) and c["seenAt"] >= 0) for c in rows)):
+            log.warning("ho calls: malformed number in the answer, no calls")
+            return {"calls": [], "poll_s": POLL_DEFAULT_S}
+        out: list[dict] = []
+        partial = False
+        for c in rows:
+            uuid, field = (c.get("gameUuid"), c.get("field")) if isinstance(c, dict) else (None, None)
+            if not isinstance(uuid, str) or not UUID_RE.fullmatch(uuid) or field not in (None, *FIELDS):
+                partial = True
+                continue
+            if any(o["uuid"] == uuid.lower() for o in out):
+                continue
+            out.append({"uuid": uuid.lower(), "field": field, "seen_at": int(c["seenAt"])})
+        poll_s = min(max(poll, POLL_MIN_S), POLL_MAX_S) if isinstance(poll, int) else POLL_DEFAULT_S
+        return {"calls": out[:MAX_CALLS], "poll_s": poll_s, **({"partial": True} if partial else {})}

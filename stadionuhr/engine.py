@@ -66,6 +66,9 @@ from .wallclock import WallClock
 log = logging.getLogger(__name__)
 
 
+PRESTART_SWITCH_MS = 60_000   # the game view shows the time/game-time switch this long before the Eisplan faceoff
+
+
 class BoardTimeRefused(PermissionError):
     """The time of day cannot go onto the board (#258). ``code``: game_on (a game is in progress), idle_clock_off (the setting
     is off) or clock_not_synced (the system clock is not synchronised)."""
@@ -626,6 +629,15 @@ class Engine:
             return None
         return self.wallclock.hhmm()
 
+    def prestart_hhmm(self) -> tuple[int, int] | None:
+        """The time of day on the clock digits after "Spiel beginnen" until the first start of the game clock, unless the
+        operator switched to the game time (``board.prestart_time``). Score and period stay. None when the idle clock
+        setting is off or the system clock is not synchronised (the board then shows the game time as before)."""
+        b = self.board
+        if self.wallclock is None or self.disco or not self.idle_clock or not (b.prestart_active and b.prestart_time):
+            return None
+        return self.wallclock.hhmm()
+
     def no_game(self) -> bool:
         """No game runs: Eisdisco, or a pristine fresh game in the pregame mode "clock" (power-on, "Neues Spiel", after
         "Spiel abbrechen"). Owner decision 2026-12-08: then score, period and penalties are dark on the board, also when the
@@ -693,6 +705,9 @@ class Engine:
         post = self.postgame_hhmm(now)
         if post is not None:
             return protocol.encode_time_of_day(*post), "post", 0
+        pre = self.prestart_hhmm()
+        if pre is not None:
+            return protocol.encode_time_of_day(*pre), "prestart", 0
         lit = not self.score_dark()      # multi-field mode: only the time, no timeout-used lamps either
         marks = (b.home.timeouts_used > 0 and lit, b.guest.timeouts_used > 0 and lit)
         secs = c.display_seconds(now)
@@ -749,8 +764,10 @@ class Engine:
     def _board_rows(t) -> tuple[str, str]:
         """The two row texts of the XD board: the minors and majors only. A 10-min misconduct is never on a penalty row
         (#249, the owner's rule and the original plan; #203 showed a running 10 on a free row, taken back): the board
-        shows it by its "10 Min" lamp alone (``_lamps``), so the rows stay free for the time penalties."""
-        rows = [penalty_display(p.remaining) for p in t.penalties]
+        shows it by its "10 Min" lamp alone (``_lamps``), so the rows stay free for the time penalties. A held
+        (coincidental) penalty is never on a row either (#387): its row stays blank while it runs on the panel, in the
+        journal and towards hockey-online; it lights no lamp (only a misconduct does)."""
+        rows = [penalty_display(p.remaining) if not p.hold else "" for p in t.penalties]
         return rows[0], rows[1]
 
     @staticmethod
@@ -767,7 +784,8 @@ class Engine:
         XD telegrams then go at least once per second (#318). ``blank`` as in ``_pen_frames``."""
         if self.disco or blank or self.score_dark():
             return False
-        return any(any(p.active for p in t.penalties) or t.queue or any(m > 0 for m in t.misconducts)
+        return any(any(p.active and not p.hold for p in t.penalties) or any(not p.hold for p in t.queue)
+                   or any(m > 0 for m in t.misconducts)
                    for t in (self.board.home, self.board.guest))
 
     def _pen_frames(self, blank: bool = False) -> tuple[bytes, ...]:
@@ -804,7 +822,7 @@ class Engine:
         if frame == self._last.get("time") or frame == self._held_frame:
             return
         self._held_frame = None
-        repeat = 2 if kind in ("timeout", "idle", "post") or (kind == self._time_kind and kind in ("running", "break", "pregame")) else 1
+        repeat = 2 if kind in ("timeout", "idle", "post", "prestart") or (kind == self._time_kind and kind in ("running", "break", "pregame")) else 1
         self._submit("xp", [frame] * repeat, 0.04)
         self._last["time"], self._time_kind = frame, kind
 
@@ -1421,6 +1439,13 @@ class Engine:
         s["idle_clock"] = {"active": hhmm is not None, "time": f"{hhmm[0]:02d}:{hhmm[1]:02d}" if hhmm else None,
                            "synced": self.wallclock.synced() if self.wallclock else False,
                            "dark": self.idle_dark()}
+        with b.lock:
+            pre = self.prestart_hhmm()
+        ps = s.get("prestart") or {}
+        fo = ps.get("faceoff_at")
+        # the panel offers the switch on the game view from a minute before the Eisplan faceoff (always in Uhr stellen)
+        s["prestart"] = {**ps, "shown": f"{pre[0]:02d}:{pre[1]:02d}" if pre else None,
+                         "switch": bool(ps.get("active")) and fo is not None and time.time() * 1000 >= fo - PRESTART_SWITCH_MS}
         s["multi_field"] = {"on": bool(self.board.game_events_locked()), "count": int(self.multi_field_count())}
         s["disco"] = {"active": self.disco, "kind": self.disco_kind if self.disco else None}
         # a game is running or paused on the board: the update refuses then (issue #76; read by "stadionuhr update"

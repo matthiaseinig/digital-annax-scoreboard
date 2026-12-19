@@ -158,7 +158,7 @@ function teamColumn(side) {
     // the key shows its icon and "Auszeit" (a running one: the countdown, "0:27"); the long wording is the aria-label (#204)
     const toFull = mine ? t('game.timeoutEnd', {sec: s.timeout.remaining})
       : per ? t('game.timeoutFor', {team: teamName(side)}) : t('game.noTimeouts');
-    toLabel.textContent = mine ? mmss(s.timeout.remaining) : t('game.timeoutFor', {team: teamName(side)});
+    toLabel.textContent = mine ? mmss(s.timeout.remaining) : per ? t('game.timeoutFor', {team: teamName(side)}) : t('game.noTimeouts');   // #212: a mode without timeouts says so (keyfit drops the icon, then the label, when it does not fit)
     toBtn.setAttribute('aria-label', mine || !per ? toFull : `${toFull} ${teamName(side)}`);
     fitTimeout();
     gk.update(s);
@@ -380,6 +380,12 @@ export default {
       else openClock();
     }, 'aria-label': t('game.setClock')}, face.el);
     let tapDark = false;
+    // after "Spiel beginnen", before the first start: the board shows the time of day; from a minute before the Eisplan
+    // faceoff this key switches between the time of day and the game time (Uhr stellen always has the switch)
+    const prestartBtn = h('button.btn.tk-prestart', {type: 'button', hidden: true, onclick: e => {
+      e.currentTarget.blur();
+      if (state?.prestart?.active) post('/api/prestart', {time: !state.prestart.time});
+    }});
     const sub = h('span.tk-sub');
     const run = markTestLocked(h('button.btn.startstop', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : post('/api/clock/toggle'))},
       h('span.startstop-label')));
@@ -418,7 +424,7 @@ export default {
     const ctl = h('div.tk-ctl', setClock, verlaufBtn, lq.el);   // Uhr stellen, Verlauf, Licht: the row under the action row (#300); wide Verlauf view (game-pbp.js): this row moves to the key group right of the clock
     const card = h('div.tk-clock-card', {onclick: e => {      // #258: after a final a tap anywhere on the card (caption, label) is the key, except its controls
       if (tapDark && !e.target.closest('.tk-ctl') && !e.target.closest('.tk-clock-btn')) api('/api/board/time', {}).catch(() => {});
-    }}, ctl, h('div.tk-head', phase, pp.el, hoInd.el), clockBtn, sub);
+    }}, ctl, h('div.tk-head', phase, pp.el, hoInd.el), clockBtn, sub, prestartBtn);
     const allPensBtn = h('button.btn.btn-large.g-all-pens', {onclick: () => ui.navigate('#penalties')}, icon('penalty', 22), h('span', t('game.allPenalties')));
     const center = h('section.g-center',
       h('div.g-center-actions',
@@ -499,9 +505,14 @@ export default {
           subText = resume ? t('game.interruption') : t('game.pauseAfter', {n: s.period});
         } else if (fn && s.postgame?.board && s.postgame.time) {
           text = s.postgame.time; subText = t('pre.timeOfDay');
+        } else if (s.prestart?.shown) {
+          text = s.prestart.shown; subText = t('pre.timeOfDay');   // before the first start: the time of day (default)
         } else if (s.clock.tenths_active && !s.clock.count_down) {
           subText = t('game.remaining');   // a counting-up clock in its last minute: the board shows the time left (#259)
         }
+        const ps = s.prestart || {};
+        prestartBtn.hidden = !(ps.active && ps.switch);
+        prestartBtn.textContent = t(ps.time ? 'prestart.showGame' : 'prestart.showTime');
         tapDark = fn && !!s.postgame?.board && !!s.idle_clock?.dark;
         if (tapDark) subText = t('pre.tapTime');
         card.classList.toggle('tap', tapDark);

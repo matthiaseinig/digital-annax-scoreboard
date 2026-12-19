@@ -4,10 +4,17 @@
 export const CODE_LEN = 8;
 const CROCKFORD = /^[0-9A-HJKMNP-TV-Z]+$/;     // Crockford base 32: no I, L, O, U
 
-/** What the scorekeeper typed or read out, as the code the Pi sends: capitals, "-" and spaces ignored, O is 0, I and L are 1. */
+// Everything a paste or a phone keyboard can bring along instead of "-": any hyphen, dash or minus (U+2010 to U+2015, U+2212,
+// U+2043, U+FE58, U+FE63, U+FF0D), the soft hyphen and zero-width characters, plus all white space (as device.py ZERO_WIDTH).
+const NOISE = /[\s\-\u00ad\u180e\u200b-\u200d\u2010-\u2015\u2043\u2060\u2212\ufe58\ufe63\ufeff\uff0d]+/g;
+
+/** What the scorekeeper typed or read out, as the code the Pi sends: capitals, any dash and spaces ignored, O is 0, I and L are 1. */
 export function normaliseCode(raw) {
-  return String(raw ?? '').toUpperCase().replace(/[\s-]+/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return String(raw ?? '').replace(NOISE, '').toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1');
 }
+
+/** The characters of a typed or pasted text that may go into the boxes: normalised, anything outside Crockford base 32 dropped. */
+export const codeChars = raw => [...normaliseCode(raw)].filter(c => CROCKFORD.test(c));
 
 /** True for a complete code: 8 Crockford characters (call with the normalised code). */
 export const codeComplete = code => code.length === CODE_LEN && CROCKFORD.test(code);

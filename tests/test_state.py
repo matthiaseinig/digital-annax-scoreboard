@@ -275,6 +275,10 @@ def test_powerplay_4v4_coincidental_has_no_advantage():
     b.add_penalty("home", 2)
     b.add_penalty("guest", 2)
     p = pp(b)
+    assert (p["home_skaters"], p["guest_skaters"], p["advantage"], p["next_change_s"]) == (4, 4, None, None)   # #387: held, 4 on 4
+    b.edit_penalty("home", 0, hold=False)
+    b.edit_penalty("guest", 0, hold=False)          # undone: they count again
+    p = pp(b)
     assert (p["home_skaters"], p["guest_skaters"], p["advantage"], p["next_change_s"]) == (4, 4, None, None)
 
 
@@ -288,7 +292,8 @@ def test_powerplay_held_penalty_does_not_count():
     b = Scoreboard()
     b.add_penalty("guest", 2)
     b.add_penalty("home", 2)
-    b.edit_penalty("home", 0, hold=True)
+    b.edit_penalty("guest", 0, hold=False)          # (an equal pair is marked held by itself, #387: one edit takes back both)
+    b.edit_penalty("home", 0, hold=True)            # then a hold by hand on home alone
     p = pp(b)
     assert (p["home_skaters"], p["guest_skaters"], p["advantage"]) == (5, 4, "home")
 
@@ -411,7 +416,8 @@ def test_powerplay_next_change_ignores_a_held_penalty_expiring_first():
     b = Scoreboard()
     b.add_penalty("guest", 2)
     b.add_penalty("home", 2)
-    b.edit_penalty("home", 0, hold=True)
+    b.edit_penalty("guest", 0, hold=False)          # (an equal pair is marked held by itself, #387: one edit takes back both)
+    b.edit_penalty("home", 0, hold=True)            # then a hold by hand on home alone
     b.add_penalty("guest", 5)
     b.edit_penalty("guest", 1, remaining=300)
     p = pp(b)

@@ -101,7 +101,18 @@ export function clockDialog({reopen = false} = {}) {
         arrow(label + ' +', 'step-up', '▲', d), digits, arrow(label + ' −', 'step-down', '▼', -d));
       const board = h('div.clock-board', {role: 'timer'}, col(t('clock.minutes'), 60, mmEl), h('span.clock-colon', ':'), col(t('clock.seconds'), 1, ssEl));
       render();
+      // after "Spiel beginnen", before the first start: what the board shows until then (time of day by default)
+      const pre = !reopen && state.prestart?.active ? (() => {
+        const seg = on => h('button.btn.btn-large.clock-prestart-opt', {type: 'button', 'aria-pressed': String(!!state.prestart.time === on),
+          onclick: () => api('/api/prestart', {time: on}).then(s => {
+            setState(s);
+            row.querySelectorAll('.clock-prestart-opt').forEach((b, i) => b.setAttribute('aria-pressed', String(!!s.prestart?.time === (i === 0))));
+          }).catch(() => {})}, t(on ? 'prestart.time' : 'prestart.game'));
+        const row = h('div.clock-prestart', h('span.muted', t('prestart.board')), seg(true), seg(false));
+        return row;
+      })() : null;
       el.append(
+        ...(pre ? [pre] : []),
         h('div.clock-set',
           board,
           keypad(onKey)),

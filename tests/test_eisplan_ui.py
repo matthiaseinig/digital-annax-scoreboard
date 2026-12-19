@@ -167,6 +167,10 @@ def test_adopt_applies_the_mode_and_both_teams_in_one_call(rig):
     s = r.json()
     assert (s["preset"], s["home"]["name"], s["guest"]["name"]) == ("DEB_U11_A", "ESV Türkheim", "EV Buchloe")
     assert s["pregame"]["active"] is True and s["pristine"] is True
+    # the entry's faceoff is the game's (the prestart switch of the game view shows from a minute before it)
+    assert e["faceoff"], e
+    want = int(__import__("datetime").datetime.fromisoformat(e["faceoff"]).timestamp() * 1000)
+    assert s["prestart"]["faceoff_at"] == want and s["prestart"]["active"] is False
     names = {c["name"] for c in op.get("/api/teams").json()}
     assert {"ESV Türkheim", "EV Buchloe"} <= names                    # a new name creates the club in the library
     # a changed guest and the same entry again: the known club is loaded, nothing is duplicated

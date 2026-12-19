@@ -82,14 +82,15 @@ from .board import (
     sound_usages,
 )
 from .errors import SoundError
-from .events import ELAPSED_JUMP_S, EventDetector, outcome
+from .events import EventDetector, outcome
 from .library import Library
 from .mixer import Mixer, Track, Voice
 from .player import TONE, MpvPlayer, Player, PlayerError
 
 log = logging.getLogger(__name__)
 
-FACEOFF_FADE_MS = 1500
+FACEOFF_FADE_MS = 1500        # the clock starts outside a period of the game (Eisdisco and its modes)
+FACEOFF_CUT_MS = 0            # the game clock starts in a period: every music ends at once (#392)
 RESUME_FADE_MS = 1000
 STOPPAGE_DELAY_DEFAULT_S = 3.0
 STOPPAGE_DELAY_MAX_S = 30.0
@@ -112,7 +113,6 @@ TIMEOUT_ORIGINS = tuple(f"event:{n}" for n in TIMEOUT_EVENTS)
 TIMEOUT_FADE_MS = 400         # a timeout fades the music out this fast (capped by the mixer's stop fade)
 TIMEOUT_BEGIN = "timeout_begin"    # internal pseudo events (never board events): the hold engaged / ended on this snapshot
 TIMEOUT_END = "timeout_end"
-EXT_QUIET_END = "ext_quiet_end"    # wakes the worker to publish the external (Bluetooth) level when the quiet ended without another event
 TIMEOUT_REFUSAL = ("timeout", "Auszeit: Die Musik bleibt aus.", 423)
 CLOCK_REFUSAL = ("clock_running", "Die Spieluhr läuft: Die Musik bleibt aus.", 409)
 MANUAL_ORIGINS = ("manual", "player")   # music the operator starts (tile tap, Musik page, search, next and prev)
@@ -190,8 +190,6 @@ class SoundService:
         self._combo: dict | None = None             # the song of a lead-in combo that has not started: name, track, gap, due, seq
         self._pending_bg: str | None = None         # background music waiting for the running event song to end
         self._tmo = False                           # a timeout runs: no music starts (the jingle excepted), set on arrival
-        self._ext_quiet = False                     # external music (Bluetooth) stays muted after a timeout until the clock runs again (set and cleared
-        self._ext_base: tuple = ()                  # only from the snapshots, on the reader thread, in arrival order; see _ext_quiet_keep)
         self._auto_err: str | None = None
         self._src: dict = {}                        # the player's source: {"kind": "playlist", "id"} or {"kind": "usb", ...}
         self._history: list[str] = []               # tiles the player played from its playlist (Prev)
@@ -611,8 +609,6 @@ class SoundService:
         active = bool((state.get("timeout") or {}).get("active"))
         if active and not self._tmo:
             self._tmo = True
-            self._ext_base = self._ext_key(state)
-            self._ext_quiet = self._ext_quiet_keep(state)
             self._lock_seq += 1
             log.info("sound: timeout, music stopped")
             events = [TIMEOUT_BEGIN] + events
@@ -620,38 +616,7 @@ class SoundService:
             self._tmo = False
             log.info("sound: timeout over")
             events = events + [TIMEOUT_END]
-        if self._ext_quiet and not self._ext_quiet_keep(state):
-            self._ext_quiet = False
-            events = events + [EXT_QUIET_END]
         return events
-
-    @staticmethod
-    def _ext_key(state: dict) -> tuple:
-        clock = state.get("clock") or {}
-        return (state.get("preset"), state.get("period"), state.get("phase"), clock.get("elapsed") or 0.0,
-                (state.get("home") or {}).get("timeouts_used"), (state.get("guest") or {}).get("timeouts_used"))
-
-    def _ext_quiet_keep(self, state: dict) -> bool:
-        """External music stays muted after a timeout only inside the game it happened in: phase game, no Eisdisco or Freier Lauf,
-        clock not running, and no board reset or jump (period, mode, timeouts used or the elapsed time moved) since."""
-        if state.get("phase") != "game" or (state.get("disco") or {}).get("active") or (state.get("clock") or {}).get("running"):
-            return False
-        # before the first faceoff (period 1 at 0:00) a timeout is a test or a warm-up slip: once it is over, the music
-        # comes back at once instead of staying silent for the whole warm-up
-        if (state.get("period") or 1) == 1 and ((state.get("clock") or {}).get("elapsed") or 0.0) < 1.0 \
-                and not (state.get("timeout") or {}).get("active"):
-            return False
-        k, b = self._ext_key(state), self._ext_base
-        if k[:3] != b[:3] or abs(k[3] - b[3]) >= ELAPSED_JUMP_S:
-            return False
-        if k[4:] == b[4:]:
-            return True
-        # issue #370: a timeout taken back (one team's count one lower, nothing else moved) ends it like a cancel, no jump
-        if len(b) == 6 and all(isinstance(x, int) for x in (*k[4:], *b[4:])) \
-                and sorted((b[4] - k[4], b[5] - k[5])) == [0, 1]:
-            self._ext_base = k
-            return True
-        return False
 
     def _feed(self, state: dict, events: list[str]) -> None:
         self._state = state
@@ -690,8 +655,6 @@ class SoundService:
             # owner 2026-12-12 (issue #339): the timeout ran out or was cancelled with the clock still stopped: the game
             # goes on in its normal mode, the stoppage music starts as in any stoppage (a clock start ends it: no music)
             self._stoppage_begins(state, avail)
-        elif ev == EXT_QUIET_END:
-            pass                            # only wakes the worker to publish the external level
         elif ev == "clock_start" and self._game_clock_runs(state):
             # issue #324: the game clock has priority. Every music stops, however it was started (auto, Musik page,
             # playlist, tile, search), and nothing waiting behind it follows; effects (horn, lead-in) are no music
@@ -700,7 +663,9 @@ class SoundService:
             self._pending.clear()
             self._combo = None
             self.mixer.stop_where(lambda v: v.origin == "preview", PREVIEW_STOP_MS)
-            self.mixer.fade_where(lambda v: v.layer == "music", FACEOFF_FADE_MS)
+            # owner 2026-12-19 (#392): the music ends abruptly at the faceoff, no fade (neither 1.5 s nor the tile's own)
+            self.mixer.stop_where(lambda v: v.layer == "music", FACEOFF_CUT_MS)
+            self.bt.mute_now()                  # #392: the phone's stream goes to 0 in one step too (no lock, the next stoppage ramps it back)
             self._normal_mode()                 # issue #339: no manual music state survives the faceoff
         elif ev == "clock_start":
             self._stoppage_due = None
@@ -1791,7 +1756,7 @@ class SoundService:
 
     def unlock_music(self, resume: bool = True) -> dict:
         """MUSIK START: unlock; the music that MUSIK STOPP paused goes on from where it stopped (fade in
-        RESUME_FADE_MS), or is dropped with ``resume=False``. Nothing else starts by itself."""
+        RESUME_FADE_MS), or is dropped with ``resume=False``. In a stoppage the stoppage music follows (#339, #345)."""
         was = self.locked
         if was:
             log.info("sound unlocked")
@@ -1801,7 +1766,14 @@ class SoundService:
         def run() -> int:
             if self._tmo:            # a timeout runs: the music that MUSIK STOPP held is dropped, never resumed
                 self.mixer.stop_where(lambda v: v.held and v.layer == "music" and v.origin not in TIMEOUT_ORIGINS, 0)
+            # issue #345: an event song (a goal song) that MUSIK STOPP held and MUSIK START resumes ends like any goal song:
+            # the stoppage music follows it (MUSIK STOPP had cleared what waited behind it)
+            song = resume and not self._tmo and any(
+                v.held and v.layer == "music" and v.origin.startswith("event:") and v.origin not in CONTINUOUS
+                and v.origin not in TIMEOUT_ORIGINS for v in self.mixer.voices)
             n = self.mixer.resume_held(RESUME_FADE_MS) if resume else (self.mixer.drop_held() and 0)
+            if song and n and self._state is not None and EventDetector.in_play(self._state):
+                self._pending_bg = "stoppage"
             if not n and was:
                 self._stoppage_now()
             return n
@@ -1939,7 +1911,7 @@ class SoundService:
         effect with bed ``pause`` plays; ducked under effects with bed ``duck``."""
         if self.locked:
             return 0.0, True
-        if self._tmo or self._ext_quiet:     # a timeout fades it out; it stays down until the clock runs again (or the game ends or jumps)
+        if self._tmo:     # a timeout fades it out; once it is over the normal rules apply again (issue #345)
             return 0.0, False
         s = self._state or {}
         if s.get("clock", {}).get("running"):

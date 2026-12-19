@@ -78,7 +78,7 @@ def rig(tmp_path):
 
 def two_games(rig, minutes=(10, 20)):
     """U1 (EV Nordstadt - EC Südhafen) and U2 (EV Andere - EC Dritte) today at the venue: no clear match."""
-    rig.ho.games[U2] = report()
+    rig.ho.games[U2] = report(date=hovenue.today_berlin())
     rows = [row(U1, minutes=minutes[0]), row(U2, minutes=minutes[1], home=("EV Andere", 21), away=("EC Dritte", 22))]
     rig.ho.schedules[5] = schedule_rows(*rows)
     for r in rows:
@@ -249,7 +249,7 @@ def test_ac4_322_the_field_count_changes_with_offers_and_a_field_that_goes_withd
     rig.fields(3)                                                      # the one-field rule is gone (no 409 offer_link)
     a_offer = rig.offers.last()
     assert a_offer["state"] == "open" and a_offer["field"] is None     # it stays, it is field A's
-    rig.ho.games[U2] = report()
+    rig.ho.games[U2] = report(date=hovenue.today_berlin())
     rig.ho.schedules[5] = schedule_rows(row(U1), row(U2, home=("EV Andere", 21), away=("EC Dritte", 22)))
     rig.offers.add_game(U2, start_ms=now_ms() + 10 * MIN)
     rig.post("/api/ho/offer/connect")
@@ -352,7 +352,7 @@ def test_ac6_322_three_fields_poll_their_offers_at_most_seven_and_a_half_times_a
     assert [offer_fields.poll_interval(n) for n in (1, 2, 3)] == [10.0, 16.0, 24.0]
     assert max(n * 60 / offer_fields.poll_interval(n) for n in (1, 2, 3)) <= 7.5
     rig.offers.fields = True
-    rig.ho.games[U2] = rig.ho.games[U3] = report()
+    rig.ho.games[U2] = rig.ho.games[U3] = report(date=hovenue.today_berlin())
     rows = [row(U1), row(U2, home=("EV Andere", 21), away=("EC Dritte", 22)), row(U3, home=("EV X", 51), away=("EC Y", 52))]
     rig.ho.schedules[5] = schedule_rows(*rows)
     for r in rows:
@@ -422,7 +422,7 @@ def test_ac2_322_fresh_board_offers_the_venue_game_the_scorekeeper_already_start
     rig.teams("Heim", "", "Gast", "")
     rig.ho.schedules[5] = schedule_rows(row(U1, minutes=-5, state="live"), row(U2, minutes=60, home=("EV B", 41), away=("EC B", 42)))
     for u, m, st in ((U1, -5, "live"), (U2, 60, "scheduled")):
-        rig.ho.games.setdefault(u, report())
+        rig.ho.games.setdefault(u, report(date=hovenue.today_berlin()))
         rig.offers.add_game(u, start_ms=now_ms() + m * MIN, state=st)
     st = rig.discover()
     assert st["phase"] == "offered" and st["offer"]["via"] == "venue" and rig.bodies() == [{"v": 1, "gameUuid": U1}]
@@ -463,7 +463,7 @@ def test_ac2_322_a_pregame_venue_offer_over_the_default_names_reads_the_game(tmp
 def set_rows(rig, *rows):
     rig.ho.schedules[5] = schedule_rows(*rows)
     for r in rows:
-        rig.ho.games.setdefault(r["id"], report())
+        rig.ho.games.setdefault(r["id"], report(date=hovenue.today_berlin()))
         rig.offers.add_game(r["id"], start_ms=r["startUtc"], state=r["state"], venue=r["venue"])
 
 

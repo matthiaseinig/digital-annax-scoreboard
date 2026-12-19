@@ -478,6 +478,8 @@ def test_xd_penalty_telegrams_change_in_the_same_step_as_the_clock_second(monkey
             ft.advance(0.031)
             e.step()
         b.add_penalty("guest", 1, 8)                       # added at another sub-second phase
+        b.edit_penalty("home", 0, hold=False)              # (an equal pair is marked held by itself, #387: both rows on)
+        b.edit_penalty("guest", 0, hold=False)
         b.start_clock()
         e.step()                                           # (its own XD change: the new row appears)
         both = mismatched = 0

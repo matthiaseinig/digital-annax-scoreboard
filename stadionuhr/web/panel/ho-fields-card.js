@@ -4,9 +4,11 @@
 // Feld frei), offene Einträge, "Code eingeben" (the scorekeeper's 8 characters, POST /api/ho/fields/{A|B|C}/pair) and
 // "Feld trennen" (with confirmation, POST /api/ho/fields/{A|B|C}/unpair). Operator login only.
 // With one field the single relay section (ho-relay-card.js) is shown instead; this section then only holds the count.
-// A code is never stored or shown again: the field is emptied as soon as it is sent.
+// A code is never stored or shown again: the boxes are emptied as soon as it is sent.
+// The code is typed into 8 boxes with a fixed dash between the groups (code-boxes.js, issue #381).
 import {api, confirmDialog, h, lang, t, toast} from './core.js';
-import {codeComplete, CODE_LEN, fieldRow, normaliseCode, visibleFields} from './fields-math.js';
+import {codeBoxes} from './code-boxes.js';
+import {fieldRow, visibleFields} from './fields-math.js';
 
 const REFRESH_MS = 3000;
 const COUNTS = [1, 2, 3];
@@ -57,19 +59,12 @@ export function fieldsSection({onCount = () => {}} = {}) {
     const line = h('div.hof-row', {dataset: {field: v.field}},
       name, conn, h('span.hof-meta', pairing, mode, open), action);
     if (editing !== v.field || v.paired) return line;
-    const input = h('input.text-input.ho-code.hof-input', {type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: false,
-      placeholder: t('horelay.fields.codePlaceholder'), 'aria-label': t('horelay.fields.codeFor', {f: v.field}), maxlength: '12', inputmode: 'text'});
-    const go = h('button.btn.btn-blue', {disabled: true, onclick: () => pair(v.field, input)}, t('horelay.card.pair'));
-    input.addEventListener('input', () => {
-      const code = normaliseCode(input.value);
-      go.disabled = busy || !codeComplete(code);
-      msg.textContent = code.length >= CODE_LEN && !codeComplete(code) ? t('horelay.fields.codeBad') : '';
-    });
-    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !go.disabled) pair(v.field, input); });
-    const msg = h('p.muted.hof-msg', {'aria-live': 'polite'});
+    const go = h('button.btn.btn-blue', {disabled: true, onclick: () => pair(v.field, boxes)}, t('horelay.card.pair'));
+    const boxes = codeBoxes({label: t('horelay.fields.codeFor', {f: v.field}), onChange: () => { go.disabled = busy || !boxes.complete(); },
+      onEnter: () => { if (!go.disabled) pair(v.field, boxes); }});
     const form = h('div.hof-form', {dataset: {field: v.field}},
-      h('div.ho-code-row', input, go, h('button.btn', {onclick: () => { editing = null; paintRows(); }}, t('common.cancel'))), msg);
-    setTimeout(() => input.focus(), 0);
+      h('div.ho-code-row.cb-line', boxes.el, go, h('button.btn', {onclick: () => { editing = null; paintRows(); }}, t('common.cancel'))));
+    setTimeout(() => boxes.focus(), 0);
     return h('div.hof-block', line, form);
   }
 
@@ -98,10 +93,10 @@ export function fieldsSection({onCount = () => {}} = {}) {
     busy = false; paintRows();
   }
 
-  async function pair(field, input) {
-    const code = normaliseCode(input.value);
-    if (busy || !codeComplete(code)) return;
-    input.value = '';                     // the code is single use and secret: gone from the screen at once
+  async function pair(field, boxes) {
+    if (busy || !boxes.complete()) return;
+    const code = boxes.value();
+    boxes.clear();                        // the code is single use and secret: gone from the screen at once
     busy = true; editing = null; paintRows();
     try { await api(`/api/ho/fields/${field}/pair`, {code}, {quiet: true}); await read(); } catch (e) { toast(failText(e), 'bad'); }
     busy = false; paintRows();

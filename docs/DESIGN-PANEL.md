@@ -54,7 +54,7 @@ the relay chip: the minimum of all six columns is what the widest tab needs for 
 (`icons.js` `hall`, readable at 28 to 34 px), centred in the button: the strip is dark and dim when off, lit with a glow on a yellow face when on; switching it OFF asks first (`confirmDialog`, danger
 style, top bar only), switching it on never asks. HUPE inverts its colours (blue face, white icon) for as long as it is held (`.pressed`, set
 by `hornButton` for pointer, touch and key, and cleared when the press ends outside the button). When the bar is tight the tab labels go
-first (`app.js` fitBar, `tabs-short`), then the warning text, a relay text cut to a letter or two becomes "HO" (`relay-short`), and last (`bar-tight`) play/pause and the shutdown button leave the bar (the shutdown button is then in the Start header); play/pause also leaves a phone under 390 px portrait, but stays in the bar at 800x480. The play button is green when it would play and red when it would stop (`--ok` and `--goal-red` with their on-colours). HUPE is as big as every other bar button (owner decision 2026-11-27): 60 px, 55 px up to 900 px wide or 560 px high; it stays apart by its blue edge, tint and label. The bar is rebuilt when the role, the admin unlock or the language changes (`createTopbar.sync` key), so the shutdown button and the labels follow without a reload. Tests:
+first (`app.js` fitBar, `tabs-short`), then the warning text, a relay text cut to a letter or two becomes "HO" (`relay-short`), and last (`bar-tight`) play/pause and the shutdown button leave the bar (the shutdown button is then in the Start header); play/pause also leaves a phone under 390 px portrait, but stays in the bar at 800x480. The play button is green when it would play and red when it would stop (`--ok` and `--goal-red` with their on-colours). HUPE is as high as every other bar button (60 px, 55 px up to 900 px wide or 560 px high) and twice as wide (8 px less from 701 to 900 px, so every key fits with the widest time, #410; owner decision #299, 2026-12); it goes back to normal width (#309, #390) up to 700 px wide, while the warning chip shows, and while the relay chip shows, so no key leaves the bar (800x480 with the relay chip, German and English, hall light on and off). It stays apart by its blue edge, tint and label. The bar is rebuilt when the role, the admin unlock or the language changes (`createTopbar.sync` key), so the shutdown button and the labels follow without a reload. Tests:
 `tests/topbar_ui_check.mjs` (browser), `tests/topbar_check.mjs` (mounting), `tests/layout_audit.mjs` (scenes "top bar").
 
 **Press feedback (issue #184).** One calm style for every key, tile and tab: while pressed the fill is slightly darker (lighter on the dark theme, `--press-filter`) with a 1 px inset edge (`--shadow-pressed`, `--press-edge`), in 80 ms. No coloured glow, no outer shadow, no shift or scale, and the browser's tap highlight is off. Not part of it, by design: HUPE inverts its colours while held (#105), the shutdown and restart hold buttons show their fill, a selected key keeps its ring, and the hall light's yellow glow is the light's state, not a press. The keyboard focus ring (`:focus-visible`) stays. The play and pause symbols are centred in their key within 0.5 px (the triangle optically). Test: `tests/press_style_check.mjs` (browser, mouse and touch at 1280x800 and 800x480).
@@ -113,6 +113,14 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
   OFF asks first, switching on never). "Daslight nicht erreichbar" and an unreachable Shelly are small disconnect icons with their name
   ("Daslight", "Shelly"; the reason is the tooltip) in the top right corner of the rink picture; nothing shows while all is well.
   The "<Team> greift an" arrow sits in the upper half of the ice. Tests: `tests/cleanups_check.mjs`.
+
+* **Laptop window (issue #407).** In every dialog the confirm row (the last child of the dialog body: Übernehmen, Abbrechen, Speichern) stays
+  at the bottom edge and only the content above it scrolls (`position: sticky`, from 440 px height; a phone held sideways keeps the old
+  scrolling). "Uhr stellen" uses its two-column arrangement (time left, keypad right) up to 700 px high, and up to 830 px high before the
+  first start (the extra row "Tafel bis zum Start"), so at 1366x650 and 1366x768 it needs no scrolling. From 1100 px wide and 561 to
+  700 px high (1366x650) the Spiel page takes 70 px slab and 56 px penalty rows and Vor dem Spiel drops its hint under "Spiel beginnen",
+  so no key is cut off or lies on another. 800x480, 1280x800 (except where a key was cut), 1920x1080 and 390x844 are unchanged.
+  Test: `tests/laptop_fit_407_check.mjs`.
 
 ### 3.2 Spiel (main page)
 

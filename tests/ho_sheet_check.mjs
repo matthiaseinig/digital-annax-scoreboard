@@ -41,7 +41,7 @@ export function switchRow(label, checked, onChange, hint) {
 }`);
 fs.writeFileSync(path.join(dir, 'light.js'), 'export const errText = e => String(e);');
 fs.writeFileSync(path.join(dir, 'icons.js'), "export const icon = () => document.createElement('span');");   // testgame.js draws a stop icon (#48)
-for (const f of ['ho.js', 'testgame.js', 'ho-relay-card.js', 'ho-fields-card.js', 'fields-math.js', 'ho-offer.js']) fs.copyFileSync(path.join(panel, f), path.join(dir, f));
+for (const f of ['ho.js', 'testgame.js', 'ho-relay-card.js', 'ho-fields-card.js', 'fields-math.js', 'code-boxes.js', 'ho-offer.js']) fs.copyFileSync(path.join(panel, f), path.join(dir, f));
 const ho = await import(pathToFileURL(path.join(dir, 'ho.js')).href);
 
 const team = {name: 'EV Nordstadt', crest: true, players: 18, goalies: 2};

@@ -259,7 +259,7 @@ label.check input { width: 26px; height: 26px; }
 .dialog-wide { width: min(980px, 96vw); }
 .dialog-header { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 18px; background: var(--surface-sunk); }
 .dialog-header h2 { flex: 1; }
-.dialog-body { padding: clamp(8px, 2vmin, 18px); overflow-y: auto; min-height: 0; }
+.dialog-body { --dlg-pad: clamp(8px, 2vmin, 18px); padding: var(--dlg-pad); overflow-y: auto; min-height: 0; }
 .dialog-text { font-size: 1.15rem; margin: 6px 0 16px; }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: var(--gap); }
 .dialog-actions > .btn { flex: 0 1 180px; }
@@ -624,6 +624,22 @@ label.check input { width: 26px; height: 26px; }
 .so-center-actions .btn { min-height: var(--ctl); }
 .page-shootout .g-center { justify-content: flex-start; }
 .page-shootout .tk-clock { font-size: clamp(72px, min(26vh, 14vw), 230px); }
+/* #334: a phone in portrait: the clock on top, the two teams side by side (smaller dots, keys under 100 px wide text), Rückgängig and Sieger bestätigen last; the page scrolls if it must */
+@media (max-width: 600px) and (orientation: portrait) {
+  .view .page-shootout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: max-content; align-content: start; overflow-y: auto; overscroll-behavior: contain; }
+  .view .page-shootout .g-center { display: contents; }
+  .view .page-shootout .tk-clock-card { order: 1; grid-column: 1 / -1; }
+  .view .page-shootout .g-home { order: 2; grid-column: 1; }
+  .view .page-shootout .g-guest { order: 2; grid-column: 2; }
+  .view .page-shootout .so-center-actions { order: 3; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
+  .view .page-shootout .so-center-actions .btn { min-width: 0; padding-inline: 8px; }
+  .view .page-shootout .tk-clock { font-size: clamp(56px, 22vw, 96px); }
+  .view .page-shootout .g-team { min-width: 0; min-height: auto; padding: 6px; }
+  .view .page-shootout .g-slab { min-width: 0; padding-inline: 8px; }
+  .view .page-shootout .so-dots { flex: none; gap: 8px; }
+  .view .page-shootout .so-dot { width: 44px; height: 44px; border-width: 3px; font-size: 1.2rem; }
+  .view .page-shootout .so-btn { min-height: 72px; min-width: 0; padding-inline: 4px; font-size: 1.05rem; letter-spacing: 0; }
+}
 
 /* ---- Strafen ---- */
 .page-pen { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: var(--gap); }
@@ -667,6 +683,10 @@ label.check input { width: 26px; height: 26px; }
 .dialog-keypad .dialog-body { display: flex; flex-direction: column; gap: 8px; }
 .dialog-clock { width: min(560px, 96vw); }
 .clock-set { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+/* after "Spiel beginnen", before the first start: time of day or game time on the board */
+.clock-prestart { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.clock-prestart-opt[aria-pressed="true"] { background: var(--blue-line); color: var(--on-blue-line); }
+.tk-prestart { margin-top: 6px; align-self: center; }
 .clock-board { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px; border-radius: var(--radius-rink); background: var(--scoreboard); }
 .clock-col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .clock-col .btn { width: 100%; min-width: 150px; min-height: 56px; font-size: 1.6rem; }
@@ -676,9 +696,9 @@ label.check input { width: 26px; height: 26px; }
 .clock-set .keypad .key { min-height: 56px; }
 /* Uhr stellen / Uhr korrigieren in a low landscape window (800x480, the device): Übernehmen is used under time pressure, so the
    dialog never scrolls (#378). Two columns: the time with its arrows and under it Abbrechen / Übernehmen, the keypad to the right.
-   Up to 640 px high (also 1024x600, 960x540). The keys keep their order and stay at least 48 px; the game page is not touched.
+   Up to 700 px high (also 1366x650, 1024x600, 960x540; #407). The keys keep their order and stay at least 48 px; the game page is not touched.
    Taller windows and the phone stay as they are. */
-@media (max-height: 640px) and (min-width: 600px) {
+@media (max-height: 700px) and (min-width: 600px) {
   .dialog-clock { width: min(780px, 98vw); }
   .dialog-clock .dialog-body { display: grid; grid-template-columns: auto auto; grid-template-areas: "board keys" "actions keys";
     grid-template-rows: auto 1fr; justify-content: center; align-items: start; column-gap: 16px; row-gap: 10px; overflow: hidden; }
@@ -690,6 +710,20 @@ label.check input { width: 26px; height: 26px; }
   .dialog-clock .clock-digits, .dialog-clock .clock-colon { font-size: clamp(2.8rem, 12vh, 4.4rem); }
   .dialog-clock .dialog-actions { grid-area: actions; align-self: end; margin-top: 0; flex-wrap: nowrap; }
   .dialog-clock .dialog-actions > .btn { flex: 1 1 0; min-height: 56px; }
+}
+/* before the first start the dialog also asks what the board shows (Uhrzeit / Spielzeit): one more row, so the same two columns up to 830 px high (1366x768, 1280x800) */
+@media (min-height: 701px) and (max-height: 830px) and (min-width: 600px) {
+  .dialog-clock:has(.clock-prestart) { width: min(780px, 98vw); }
+  .dialog-clock:has(.clock-prestart) .dialog-body { display: grid; grid-template-columns: auto auto; grid-template-areas: "board keys" "actions keys";
+    grid-template-rows: auto 1fr; justify-content: center; align-items: start; column-gap: 16px; row-gap: 10px; overflow: hidden; }
+  .dialog-clock:has(.clock-prestart) .clock-set { display: contents; }
+  .dialog-clock:has(.clock-prestart) .clock-board { grid-area: board; }
+  .dialog-clock:has(.clock-prestart) .clock-set .keypad { grid-area: keys; width: auto; grid-template-columns: repeat(3, 92px); }
+  .dialog-clock:has(.clock-prestart) .clock-set .keypad .key { min-height: 0; height: clamp(48px, calc((100vh - 160px) / 4 - 8px), 76px); }
+  .dialog-clock:has(.clock-prestart) .clock-col .btn { min-width: 132px; min-height: 52px; }
+  .dialog-clock:has(.clock-prestart) .clock-digits, .dialog-clock:has(.clock-prestart) .clock-colon { font-size: clamp(2.8rem, 12vh, 4.4rem); }
+  .dialog-clock:has(.clock-prestart) .dialog-actions { grid-area: actions; align-self: end; margin-top: 0; flex-wrap: nowrap; }
+  .dialog-clock:has(.clock-prestart) .dialog-actions > .btn { flex: 1 1 0; min-height: 56px; }
 }
 
 /* ---- Start, tiles ---- */
@@ -968,7 +1002,7 @@ label.check input { width: 26px; height: 26px; }
   .tile-desc, .tile-grid-dialog .tile-desc { font-size: 0.78rem; gap: 1px; line-height: 1.15; }
   .tile-head .tile-icon svg, .tile-grid-start .tile-icon svg { width: 26px; height: 26px; }
   .tile-grid-dialog .tile { padding: 6px 10px; }
-  .dialog-fill .dialog-body { padding: 8px; }
+  .dialog-fill .dialog-body { --dlg-pad: 8px; }
   .tile-chip { min-height: 44px; }
   .tile-cell.has-chip .tile-head { padding-right: 130px; }
 }
@@ -2891,7 +2925,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
   .p-slot-row > .m-tile { flex-direction: row; justify-content: space-between; gap: 8px; min-height: var(--tap-min); padding: 4px 14px 8px; }
   .p-slot-row > .p-tile-gap { display: none; }
   .page-pen .p-num, .page-pen .p-hold, .page-pen .p-release, .page-pen .p-time { min-width: var(--tap-crit); }
-  .page-pen .p-hold, .page-pen .p-release { padding-inline: 10px; font-size: 0.9rem; }
+  .page-pen .p-hold, .page-pen .p-release { padding-inline: 6px; font-size: 0.9rem; }   /* "Aufgehoben" (#387) fits 360 px */
   .page-pen .p-adj { min-width: var(--tap-crit); }
 }
 @media (max-width: 600px) and (orientation: portrait) { .view .page-game:not(.page-shootout) .g-pen { font-size: 0.95rem; padding-inline: 4px; column-gap: 4px; } .view .page-game:not(.page-shootout) .g-pen-time { font-size: 1.25em; } }
@@ -3055,7 +3089,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 /* seven tabs (#193): the labels keep fitting at 1280 px with one chip in the status area: a little less air inside a tab */
 @media (min-width: 901px) { .tab { padding: 0 6px; gap: 4px; } }
 /* seven tabs (#193) at 800 px: with one warning chip play/pause stays in the bar; a little less air at the bar's edges and around the clock */
-@media (max-width: 900px) and (min-width: 601px) { .tabbar { padding-inline: 2px; } .tab-status { padding-left: 0; } .tab-clock { min-width: 2.2em; font-size: 1.35rem; } }
+@media (max-width: 900px) and (min-width: 601px) { .tabbar { padding-inline: 2px; } .tab-status { padding-left: 0; } .tab-clock { min-width: 2.42em; font-size: 1.35rem; } }   /* 2.42em: the widest time (00:00), so the bar does not change from minute to minute (#410) */
 @media (max-width: 900px) { .app.warn-brief .chip-warn .warn-brief { display: none; } }   /* up to 900 px the warning is its icon (the label is the aria-label) */
 
 /* ---- Spiel (#204): Auszeit and the goalie change in one row, half as tall as before (70 px halved is 35 px, the floor is 55 px) ----
@@ -3071,8 +3105,9 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 @media (max-height: 560px) and (min-height: 431px) {
   .g-team .g-actions { grid-template-columns: var(--tap-min) var(--tap-min) minmax(0, 1fr); align-items: end; }
   .g-actions .g-tg { display: contents; }
-  .g-actions .g-tg .btn { padding-inline: 0; }
+  .g-actions .g-tg .btn { padding-inline: 5px; }   /* #212: a label keeps air to the border, or keyfit drops it for the icon */
   .g-team .g-actions .g-penalty .icon { display: none; }
+  .view:not(.has-band) .tk-clock-btn { min-height: var(--tap-min); display: flex; align-items: center; justify-content: center; }   /* #212: the clock face is a key, at least 55 px high (it was 50); not while a band takes the height (START would leave the window) */
 }
 /* landscape phones (the page scrolls): the two keys are a row of their own above Strafe */
 @media (max-height: 430px) {
@@ -3098,9 +3133,15 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .hof-meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0; color: var(--ink-muted); }
 .hof-free { color: var(--ok, #1f9d55); font-weight: 700; }
 .hof-act { grid-area: act; min-width: 120px; min-height: 56px; }
-.hof-input { font: 700 1.6rem / 1 var(--font-mono, monospace); letter-spacing: 0.12em; text-transform: uppercase; min-height: 60px; }
-.hof-form .ho-code-row { grid-template-columns: minmax(0, 1fr) auto auto; }
-.hof-msg { margin: 0; min-height: 1.2em; }
+/* the pairing code as 8 boxes with a fixed dash (code-boxes.js, #381): the Remote-Punktrichter card and the per-field form */
+.ho-code-row.cb-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tap-gap); }
+.cb { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cb-row { display: flex; align-items: center; gap: 8px; }
+.cb-group { display: flex; gap: 8px; }
+.cb-box { flex: none; width: 58px; min-width: 55px; height: 64px; min-height: 55px; padding: 0; text-align: center; text-transform: uppercase;
+  font: 700 1.7rem / 1 var(--font-mono, monospace); }
+.cb-dash { flex: none; width: 1ch; text-align: center; font: 700 1.7rem / 1 var(--font-mono, monospace); color: var(--ink-muted); user-select: none; }
+.cb-msg { margin: 0; }
 .mf-key.mf-locked, .mf-key.mf-locked:disabled { opacity: 0.38; filter: grayscale(1); }
 /* the relay chip with several fields: "A ● B ● C ●", always visible (also at 800x480), a tap opens the HockeyOnline sheet */
 .horelay-status { cursor: pointer; }
@@ -3228,7 +3269,10 @@ button.start-eis-head:focus-visible { outline: 3px solid var(--blue-line); outli
 
 /* #309: the double-width HUPE key only where the bar has room (it added a row to the phone bar and hid the TX aus warning); phones keep the normal key */
 @media (max-width: 700px) { #tabbar .g-horn-top { width: var(--tb-btn); min-width: var(--tb-btn); } }
+/* #410: at 800x480 the bar was 3 px too narrow for a time with wide digits, and the hall light key left it for 540 minutes of the day */
+@media (max-width: 900px) and (min-width: 701px) { #tabbar .g-horn-top { width: calc(var(--tb-btn) * 2 - 8px); min-width: calc(var(--tb-btn) * 2 - 8px); } }
 #tabbar:has(.chip-warn:not([hidden])) .g-horn-top { width: var(--tb-btn); min-width: var(--tb-btn); }   /* a warning chip needs its text: HUPE is normal width while one shows */
+#tabbar:has(.horelay-status:not([hidden])) .g-horn-top { width: var(--tb-btn); min-width: var(--tb-btn); }   /* #390: the relay chip needs room too: at 800x480 it pushed play/pause out of the bar, at 1280x800 (hall light on) it cut the tab labels and the chip's text */
 
 /* #328: the four event keys wear hockey-online's colours (goal red, penalty yellow, time-out green, goalie blue) with the --on-* text colours, in light and dark.
    Time-out and goalie get their key class here; the disabled look stays the global dashed one (.btn:disabled). A running time-out (Auszeit beenden) and
@@ -3290,3 +3334,29 @@ button.start-eis-head:focus-visible { outline: 3px solid var(--blue-line); outli
 .g-actions .g-timeout.to-off:not(:disabled) { border-style: dashed; border-color: var(--ink-muted); color: var(--ink-muted);
   background: var(--surface); box-shadow: none; opacity: 0.75; }
 .g-actions .g-timeout.to-off.to-holding:not(:disabled) { opacity: 1; }
+
+/* ---- laptop window (#407): nothing is cut off at 1366x768 and 1366x650 ---- */
+/* every dialog: the confirm row (the last child of the body: Übernehmen, Abbrechen, Speichern) stays at the bottom edge, only the content above scrolls.
+   The row carries the bottom padding of the body, so a dialog that fits looks exactly as before.
+   Not on a phone held sideways (under 440 px high): there the sheet is so low that the row would lie on its last key, those dialogs scroll as before. */
+@media (min-height: 440px) {
+  .dialog-body:has(> .dialog-actions:last-child) { padding-bottom: 0; }
+  .dialog-body > .dialog-actions:last-child { position: sticky; bottom: 0; z-index: 1; padding-bottom: var(--dlg-pad); background: var(--surface); }
+}
+/* the low two-column Uhr stellen never scrolls and lays its keys out in a grid: it keeps its own spacing */
+@media (max-height: 700px) and (min-width: 600px) {
+  .dialog-clock .dialog-body:has(> .dialog-actions:last-child) { padding-bottom: var(--dlg-pad); }
+  .dialog-clock .dialog-body > .dialog-actions:last-child { position: static; padding-bottom: 0; background: none; }
+}
+@media (min-height: 701px) and (max-height: 830px) and (min-width: 600px) {
+  .dialog-clock:has(.clock-prestart) .dialog-body:has(> .dialog-actions:last-child) { padding-bottom: var(--dlg-pad); }
+  .dialog-clock:has(.clock-prestart) .dialog-body > .dialog-actions:last-child { position: static; padding-bottom: 0; background: none; }
+}
+/* a wide window that is low (1280x650, 1366x650; the 800x480 device has its own rules above): the Spiel page and Vor dem Spiel give back the
+   height they would otherwise take, so every key stays whole and none lies on another. Keys stay 55 px or more. */
+@media (min-width: 1100px) and (min-height: 561px) and (max-height: 700px) {
+  .page-game { --slab-h: var(--tap-crit); --pen-h: clamp(56px, 8.6vh, 92px); }
+  .page-pregame .pg-begin { height: var(--tap-crit); min-height: var(--tap-crit); }
+  .page-pregame .pg-begin-hint { display: none; }
+  .page-pregame .pg-clock { padding-block: 4px; }
+}

@@ -123,15 +123,15 @@ Auf der Spielseite öffnet das Antippen einer **freien** Strafenzeile (Zeile 1 o
 ![Laufende Strafe bearbeiten](screenshots/strafe-bearbeiten.png)
 
 Eine Strafenzeile auf der Spielseite antippen, um sie zu bearbeiten: **-1:00**, **-10 s**, **-1 s**, **+1 s**, **+10 s**, **+1:00**
-ändern die Zeit; **Zeit eingeben** tippt die Zeit ein, **Nummer ändern** und **Name bearbeiten** ändern den Spieler; **Halten**
-stoppt das Ablaufen der Strafe (eine gehaltene Strafe behält ihren Platz), **Freigeben** beendet sie. **Folgestrafe für diesen
+ändern die Zeit; **Zeit eingeben** tippt die Zeit ein, **Nummer ändern** und **Name bearbeiten** ändern den Spieler; **Aufgehoben**
+markiert die Strafe als aufgehoben (Hinweis an der Zeile: "Aufgehoben (gleichzeitig)"): kein Tor gibt sie frei, sie zählt nicht für das Powerplay und steht nicht auf der Anzeigetafel (hier läuft sie weiter); nochmals antippen nimmt es zurück, **Freigeben** beendet sie. **Folgestrafe für diesen
 Spieler**: **+ 2 Min** oder **+ 5 Min** wartet, bis eine Zeile frei ist. **Fertig** schließt den Dialog.
 
 ![Strafenseite](screenshots/strafen.png)
 
 **Alle Strafen** zeigt beide Mannschaften nebeneinander: zwei Zeilen pro Mannschaft (**ZEILE 1**, **ZEILE 2**, die beiden Spieler,
 die gleichzeitig auf der Tafel absitzen), die wartenden Strafen, die 10-Minuten-Plätze und pro Zeile dieselben Zeit-Buttons sowie
-**Halten** oder **Freigeben**. Der Schalter **Automatische Freigabe** lässt ein Tor im Powerplay die kürzeste Kleine Strafe beenden;
+**Aufgehoben** oder **Freigeben**. Der Schalter **Automatische Freigabe** lässt ein Tor im Powerplay die kürzeste Kleine Strafe beenden;
 gehaltene Strafen bleiben. **Zurück** geht zum Spiel.
 
 ## Modus
@@ -375,8 +375,7 @@ Eismeister-Seite geöffnet ist.
 4. **SPIEL BEGINNEN**, dann **START** beim Bully. Die Uhr läuft; die Tafel zeigt Uhr, Spielstand und Strafen.
 
 **Tore und Strafen.** **+** für die Mannschaft antippen, die getroffen hat. Für eine Strafe **Strafe** der Mannschaft antippen, die
-Nummer, dann die Strafen-Kachel. Zum späteren Ändern die Zeile antippen; um alles zu sehen, **Alle Strafen** nutzen. **Halten**
-verhindert das Ablaufen einer Strafe (zum Beispiel bei einer verzögerten Strafe), **Freigeben** gibt sie frei.
+Nummer, dann die Strafen-Kachel. Zum späteren Ändern die Zeile antippen; um alles zu sehen, **Alle Strafen** nutzen. Zwei 2-Minuten-Strafen, eine je Mannschaft, in derselben Unterbrechung werden von selbst als aufgehoben markiert (Hinweis "Aufgehoben (gleichzeitig)" an der Zeile, ein Tipp auf die Taste **Aufgehoben** nimmt es zurück); eine solche Strafe steht nie auf der Anzeigetafel. Ein Tipp auf die Taste bei einer der beiden nimmt beide zurück. **Freigeben** gibt eine Strafe frei.
 
 **Auszeiten.** **Auszeit** der Mannschaft antippen, solange die Uhr steht. Die Auszeit läuft (standardmäßig 30 s) und endet von selbst
 mit der Hupe, oder früher mit **Auszeit beenden**. Die verbleibenden Auszeiten stehen im Mannschaftskopf.

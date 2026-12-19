@@ -103,7 +103,7 @@ def check_invariants(b, where=""):
         # the board rows show the minors and majors only, never a 10 (#249: a 10 is its lamp alone)
         rows = Engine._board_rows(t)
         for i in range(2):
-            want = penalty_display(t.penalties[i].remaining) if t.penalties[i].active else ""
+            want = penalty_display(t.penalties[i].remaining) if t.penalties[i].active and not t.penalties[i].hold else ""   # #387: held rows are blank
             assert rows[i] == want, (where, side, "a board row shows something else than its minor", rows, i)
         assert t.strength_penalties() == sum(p.active and not p.hold for p in t.penalties)
 

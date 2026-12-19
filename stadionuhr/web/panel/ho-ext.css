@@ -41,3 +41,13 @@
 
 /* "Heute in <Spielort>" at 800x480: without a game to link it is only a hint, and its 80 px would push the schedule search below the fixed "Schliessen" footer (layout_audit "ho sheet"); with games it stays and the sheet scrolls */
 @media (max-height: 560px) { .ho-today:not(:has(.ho-game)) { display: none; } }
+
+/* #382: the games HockeyOnline waits for are the first thing in the HockeyOnline sheet (large tap targets, 56 px and more), the
+   typed code, link or game id is behind the fold "Weitere Optionen" (a control of 56 px as well) */
+.ho-calls-list { display: grid; gap: 8px; }
+.ho-call-pick { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 64px; text-align: left; min-width: 0; }
+.ho-call-pick strong { max-width: 100%; overflow-wrap: anywhere; }
+.ho-calls.is-busy { opacity: .6; pointer-events: none; }
+.ho-more > summary { display: flex; align-items: center; min-height: 56px; cursor: pointer; list-style: none; }
+.ho-more > summary::-webkit-details-marker { display: none; }
+.ho-more[open] > summary { margin-bottom: 8px; }

@@ -2,8 +2,10 @@
 // code (POST /api/ho/relay/pair), the link status (gekoppelt / verbindet / keine Verbindung / wird getrennt / falscher
 // Link / getrennt), the number of entries not delivered yet, and "Trennen" (POST /api/ho/relay/unpair). Operator login
 // only: the routes refuse API tokens.
-// The code is never stored or shown again: the field is emptied as soon as it is sent.
+// The code is never stored or shown again: the boxes are emptied as soon as it is sent.
+// The code is typed into 8 boxes with a fixed dash between the groups (code-boxes.js, issue #381).
 import {api, confirmDialog, h, t, toast} from './core.js';
+import {codeBoxes} from './code-boxes.js';
 import {errText} from './light.js';
 
 const REFRESH_MS = 3000;     // the sheet's state paints come about every second; the local GET is cheap, not that often
@@ -26,12 +28,11 @@ const linked = st => !!st && st.paired === true;
 /** The section. ``paint(s)`` is called with every state of the sheet; it reads the relay status now and then. */
 export function relaySection() {
   let st = null, busy = false, last = 0;
-  const code = h('input.text-input.ho-code', {type: 'text', autocomplete: 'off', spellcheck: false,
-    placeholder: t('horelay.card.code'), 'aria-label': t('horelay.card.code'), maxlength: '12'});
+  const code = codeBoxes({onChange: () => show(st), onEnter: () => pair()});
   const pairBtn = h('button.btn.btn-blue', {onclick: () => pair()}, t('horelay.card.pair'));
   const unpairBtn = h('button.btn', {onclick: () => unpair()}, t('horelay.card.unpair'));
   const dot = h('span.ho-dot'), word = h('span'), detail = h('p.muted');
-  const form = h('div', h('p.muted', t('horelay.card.hint')), h('div.ho-code-row', code, pairBtn));
+  const form = h('div', h('p.muted', t('horelay.card.hint')), h('div.ho-code-row.cb-line', code.el, pairBtn));
   const status = h('div', h('p.ho-status', dot, word), detail, h('div.dialog-actions', unpairBtn));
   const el = h('section.pg-sheet-sec.ho-relay', h('h3', t('horelay.card.title')), form, status);
 
@@ -39,7 +40,8 @@ export function relaySection() {
     st = next && typeof next === 'object' ? next : null;
     form.hidden = linked(st) && st.state !== 'wrong_link';
     status.hidden = !linked(st);
-    pairBtn.disabled = unpairBtn.disabled = busy;
+    pairBtn.disabled = busy || !code.complete();
+    unpairBtn.disabled = busy;
     if (!linked(st)) return;
     const [cls, txt] = relayWord(st);
     dot.className = 'ho-dot ' + cls;
@@ -57,9 +59,9 @@ export function relaySection() {
   }
 
   async function pair() {
-    const value = code.value.trim();
-    if (!value || busy) return;
-    code.value = '';                    // the code is single use and secret: gone from the screen at once
+    if (busy || !code.complete()) return;
+    const value = code.value();
+    code.clear();                       // the code is single use and secret: gone from the screen at once
     busy = true; show(st);
     try {
       show(await api('/api/ho/relay/pair', {code: value}, {quiet: true}));

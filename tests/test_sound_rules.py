@@ -128,7 +128,9 @@ def test_game_end_by_the_operator_without_period_end(tmp_path):
     assert started_tiles(svc) == ["c"]
 
 
-def test_clock_start_fades_faceoff_tiles_and_stoppage_music_but_not_others(tmp_path):
+def test_clock_start_ends_faceoff_tiles_and_stoppage_music_at_once_but_not_others(tmp_path):
+    """#392 (owner 2026-12-19): in a period the faceoff ends every music abruptly, the tile's own fade out is ignored;
+    effects play on."""
     svc, g = setup(tmp_path, [("song", "a", {"stop_at_faceoff": True, "fade_out_ms": 600}),
                               ("keep", "b", {"kind": "effect", "music_bed": "none", "stop_at_faceoff": False}),
                               ("bg", "c", {"stop_at_faceoff": False, "loop": True})],
@@ -138,16 +140,14 @@ def test_clock_start_fades_faceoff_tiles_and_stoppage_music_but_not_others(tmp_p
     g.do(g.b.goal, "home")                      # song (stop_at_faceoff)
     svc.play_tile("keep")
     g.do(g.b.start_clock)
-    g.time(100)
-    assert {v.track.tile_id for v in svc.mixer.voices if v.fade is not None} == {"song"}
-    g.time(700)
+    g.time(100)                                 # one worker tick: the song is gone, not fading
     assert {v.track.tile_id for v in svc.mixer.voices} == {"keep"}
-    # stoppage music: a clock stop starts it, the next faceoff fades it although the tile does not ask for it
+    # stoppage music: a clock stop starts it, the next faceoff ends it at once although the tile does not ask for it
     g.do(g.b.stop_clock)
     g.time(3100)                                # default stoppage delay is 3 s
     assert started_tiles(svc)[-1] == "c"
     g.do(g.b.start_clock)
-    g.time(1700)
+    g.time(100)
     assert {v.track.tile_id for v in svc.mixer.voices} == {"keep"}
 
 
@@ -184,8 +184,8 @@ def test_intermission_music_follows_the_situation_and_fades_at_its_end(tmp_path)
     assert started_tiles(svc) == ["a"]
     g.time(1200)                                   # the first tile ends by itself: the next one follows
     assert started_tiles(svc) == ["a", "b"]
-    g.do(g.b.start_clock)                          # intermission over, next period begins
-    g.time(1700)
+    g.do(g.b.start_clock)                          # intermission over, next period begins: #392 the faceoff ends the music at once
+    g.time(100)
     assert svc.mixer.voices == []
     g.time(5000)
     assert started_tiles(svc) == ["a", "b"]        # nothing follows any more

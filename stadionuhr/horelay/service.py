@@ -28,6 +28,13 @@ Multi-field mode (issue #217, stadionuhr/horelay/fields.py): one HoRelay per fie
 and entry ids (``field_entry_id``). ``multi`` (more than one field paired) keeps everything but period start and end off
 the wire; with ``shared_games`` (more than one field set up) the Pi's new game opens no relay epoch: each field's host
 opens its next game itself and the outbox tells the games apart by the entries' journal epochs (``Outbox.on_host_mode``).
+
+The end of a game (issue #399): no timer and no new game on the board ends a link. hockey-online ends it itself seconds
+after the final, unless the scorekeeper ticked "Für die nächsten Spiele behalten": then it says ``final``, closes its
+socket and sends nothing else (protocol 4.7), and the next scoresheet takes the link over. The Pi cannot tell that from a
+browser closed too early, so ``final`` with the host gone is ``parked``: the link stays, and does not block. A code the
+operator types or an offer the operator made replaces it (``_make_room``); a forgotten one ends by the relay's retention
+(24 hours after the final), which frees the field like every end by the relay.
 """
 
 from __future__ import annotations
@@ -75,6 +82,7 @@ WRONG_LINK_TEXT = "falscher Link, bitte neu koppeln"
 CLOCK_TYPES = frozenset({"period.start", "period.end", "period.set", "period.next", "clock.run", "clock.set",
                          "intermission.start", "overtime.start", "period.reopen"})   # the clock anchor may differ after these
 STABLE_S = 60.0                 # a link must stay up this long before the reconnect backoff starts over
+REPLACE_WAIT_S = 5.0            # a parked link that is replaced: how long its end at the relay may take
 
 
 def field_entry_id(field: str, journal_id: str) -> str:
@@ -260,6 +268,8 @@ class HoRelay:
         self._wrong_links = 0                 # welcomes in a row that named another link
         self.on_pair: list[Callable[[], None]] = []   # called after a code pairing went through (the offers, #196)
         self.on_change: list[Callable[[], None]] = []  # called after the link record was written or dropped (fields.py)
+        # called when the link of a game that is over went after the board began a later one (server.py: the team data)
+        self.on_done: list[Callable[[], None]] = []
         # tk.v3 (#335, gameinfo.py): the host's game-info and roster frames, on the relay thread (never blocking)
         self.game_info_listeners: list[Callable[[dict], None]] = []
         self._clock_info_seen: dict | None = None
@@ -284,6 +294,37 @@ class HoRelay:
     @property
     def paired(self) -> bool:
         return self.link() is not None
+
+    @property
+    def sheet_final(self) -> bool:
+        """The scoresheet of this link last said ``final`` (kept across a restart and while offline)."""
+        return self.paired and self.outbox.get("host_mode") == "final"
+
+    @property
+    def sheet_live(self) -> bool:
+        """The scoresheet of this link last said ``live``."""
+        return self.paired and self.outbox.get("host_mode") == "live"
+
+    @property
+    def parked(self) -> bool:
+        """The link waits for the next scoresheet (or was left behind): ``final`` and the host is gone. Only while the
+        relay is reached: what the host does while this Pi is offline is unknown, so such a link is never replaced."""
+        rec = self.link()
+        with self._lock:
+            host_gone = self._st["conn"] == "online" and self._st["peer"] is False
+        return host_gone and rec is not None and not rec.get("ending") and self.sheet_final
+
+    @property
+    def occupied(self) -> bool:
+        """A link holds this field: any but a parked one."""
+        return self.paired and not self.parked
+
+    def outlived_its_game(self, link_id: str) -> bool:
+        """Link ``link_id`` is on, and the scoresheet it was made for is final, or a later one took it over: from then on
+        it follows its scoresheets, whatever the board does (offer.py). Not while that first scoresheet is still live
+        (not signed): a new game on the board would write into it, so there the link ends (protocol 9.11.7)."""
+        return ((self.link() or {}).get("link_id") == link_id
+                and (self.outbox.get("host_mode") == "final" or self.outbox.get("game") > 0))
 
     def _ws_url(self, rec: dict) -> str | None:
         """The socket goes to the relay the link was paired with (its stored ``base``), whatever the environment says
@@ -691,21 +732,35 @@ class HoRelay:
 
     def _finish(self, reason: str) -> None:
         """The link is over (ended by either side, unknown at the relay, token refused): the token goes."""
-        try:
-            self.config.delete(self.section)
-        except OSError as e:     # the card refuses the write: the link is over all the same, only the record stays
-            log.error("ho relay link record not removed (%s)", type(e).__name__)
-        self._tracker = None
-        self._set(conn="ended", ended={"reason": reason, "at": _now_iso()}, peer=None, retry_in_s=None)
+        over = self._board_moved_on()
+        with self._lock:         # one step for ``_make_room``: no status of the old link after the new one's record
+            try:
+                self.config.delete(self.section)
+            except OSError as e:     # the card refuses the write: the link is over all the same, only the record stays
+                log.error("ho relay link record not removed (%s)", type(e).__name__)
+            self._tracker = None
+            self._set(conn="ended", ended={"reason": reason, "at": _now_iso()}, peer=None, retry_in_s=None)
         log.info("ho relay link ended (%s, field %s)", reason, self.field)
         self._changed()
+        if over:
+            self._call(self.on_done, "game over")
+
+    def _board_moved_on(self) -> bool:
+        """The scoresheet's game is over and the board is on a later one, which kept the team data for this link's next
+        scoresheet (gameinfo.py ``on_new_game``): without the link that data is nobody's."""
+        its = self.outbox.get("game_jepoch")
+        return self.sheet_final and self._journal is not None and its is not None and self._journal.epoch > its
 
     def _changed(self) -> None:
-        for fn in list(self.on_change):
+        self._call(self.on_change, "change")
+
+    @staticmethod
+    def _call(listeners: list[Callable[[], None]], what: str) -> None:
+        for fn in list(listeners):
             try:
                 fn()
             except Exception as e:   # noqa: BLE001 - a listener never breaks the link
-                log.warning("ho relay: change listener failed (%s)", type(e).__name__)
+                log.warning("ho relay: %s listener failed (%s)", what, type(e).__name__)
 
     # ---- pairing ------------------------------------------------------------------------------------------------
     def pair(self, code: object) -> dict:
@@ -714,7 +769,14 @@ class HoRelay:
             raise RelayError("bad_code", "Der Code hat 8 Zeichen (Buchstaben und Ziffern), z. B. 7KQ2-M9XD.", 422)
         with self._pair_lock:
             self._require_free()
-            self._adopt(self._redeem(normalized), self.base)
+            answer = self._redeem(normalized)         # first: a wrong code costs a parked link nothing
+            try:
+                self._make_room(answer)
+            except RelayError as e:
+                if e.code != "link_in_use":           # that one is another field's link: it lives on
+                    self.end_stray(answer)            # not taken: ended at the relay, never dropped
+                raise
+            self._adopt(answer, self.base)
         if self._started:
             self._ensure_thread()
         for fn in list(self.on_pair):
@@ -731,10 +793,14 @@ class HoRelay:
         ``still``: asked under the board lock right before the record is written (no journal entry, no reset between the
         answer and the write); False means the game this link was made for is over: the record is written as ending, so
         the relay ends the link for both sides as soon as it is reached (the end of ``unpair``), the token is not dropped
-        unseen."""
+        unseen. A parked link is replaced, but only for a game that is still on; a link not taken is the caller's to end
+        (``end_stray``)."""
         checked = self._check_answer(answer)
         with self._pair_lock:
             self._require_free()
+            if self.parked and still is not None and not still():
+                raise RelayError("game_over", "Das Spiel dieser Verbindung ist vorbei.", 409)
+            self._make_room(checked)
             self._adopt(checked, base or self.base, still)
         if self._started:
             self._ensure_thread()
@@ -805,10 +871,31 @@ class HoRelay:
 
     def _require_free(self) -> None:
         cur = self.link()
-        if cur is not None and self._st.get("conn") != "wrong_link":
+        if cur is not None and self._st.get("conn") != "wrong_link" and not self.parked:
             if cur.get("ending"):
                 raise RelayError("ending", "Die alte Verbindung wird noch getrennt. Bitte kurz warten.", 409)
             raise RelayError("already_paired", "Die Stadionuhr ist schon verbunden. Erst trennen.", 409)
+
+    def _make_room(self, answer: dict) -> None:
+        """Called with the pair lock held, the new link ``answer`` in hand: a parked link is ended at the relay like
+        "Stadionuhr trennen" (its browser is told too) and gone before the new one is written. RelayError, and the new
+        link is not taken, when it is not parked any more (the next scoresheet took it over meanwhile: it stays) or when
+        its end did not come through."""
+        if self._link_taken(answer["linkId"]):
+            raise RelayError("link_in_use", "Diese Verbindung gehört schon zu einem anderen Feld.", 409)
+        with self._lock:                              # no end by the relay between the look and the write
+            self._require_free()
+            cur = self.link()
+            if cur is None or self._st["conn"] == "wrong_link":
+                return
+            self.config.set(self.section, {**cur, "ending": True})
+        log.info("ho relay: the parked link is replaced (field %s)", self.field)
+        self._poke()
+        deadline = time.monotonic() + REPLACE_WAIT_S
+        while self.link() is not None:
+            if time.monotonic() >= deadline:
+                self._require_free()                  # RelayError ``ending``
+            time.sleep(0.05)
 
     def _adopt(self, answer: dict, base: str, still: Callable[[], bool] | None = None) -> None:
         """Called with the pair lock held: marks the journal and writes the link record of a redeemed link."""
