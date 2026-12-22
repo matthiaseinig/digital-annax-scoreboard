@@ -6,6 +6,7 @@ import {icon} from './icons.js';
 import {mmssMs, sound} from './sound.js';
 import {mergeEdit, orderedLists} from './player-math.js';
 import {trackDrag} from './list-drag.js';
+import {duplicatePlaylist} from './player.js';
 import {createPlaylist, deletePlaylist, promptDialog, saveBoard, savePlaylist, segs, soundById, soundName} from './admin-sound-common.js';
 import {entryOf, eventsOf, filterBy, moved} from './admin-sound-math.js';
 import {eventLabel} from './admin-sound-events.js';
@@ -164,6 +165,16 @@ export function playlistsTab(ctx) {
     try { sound.board = await api('/api/sound/board', undefined, {quiet: true}); sound.libraryStale = true; } catch { /* the next visit reads it */ }
     paintItem(p.id); setList(p.id); paintHead();
   }
+  /** Duplizieren (issue #447): the server makes the copy; the board is read again (its tiles are new) and the copy is opened. */
+  async function cloneIt() {
+    const p = current();
+    if (!p) return;
+    const d = await duplicatePlaylist(p.id);
+    if (!d) return;
+    try { sound.board = await api('/api/sound/board', undefined, {quiet: true}); } catch { /* the next visit reads it */ }
+    paintItems();
+    open(d.id);
+  }
   const head = h('div.sa-pl-head');
   function paintHead() {
     const p = current();
@@ -184,7 +195,8 @@ export function playlistsTab(ctx) {
         ? [h('button.btn.btn-large.pl-discard', {onclick: () => { endEdit(); setList(p.id); paintHead(); }}, icon('back', 22), h('span', t('player.discard'))),
           h('button.btn.btn-large.btn-blue.pl-save', {onclick: saveEdit}, icon('check', 22), h('span', t('common.save')))]
         : [segs([['cycle', t('sound.pl.cycle')], ['shuffle', t('sound.pl.shuffle')]], p.mode, v => edit(() => savePlaylist(p.id, {shuffle: v === 'shuffle'}), () => paintItem(p.id))),
-          h('button.btn.btn-large.pl-edit', {disabled: !p.tile_ids.length, onclick: beginEdit}, icon('edit', 22), h('span', t('player.edit'))),
+          h('button.btn.btn-large.pl-edit', {'aria-label': t('player.edit'), title: t('player.edit'), disabled: !p.tile_ids.length, onclick: beginEdit}, icon('edit', 22), h('span', t('player.edit'))),
+          h('button.btn.btn-large.pl-clone', {'aria-label': t('player.clone'), title: t('player.clone'), onclick: cloneIt}, icon('copy', 22), h('span', t('player.clone'))),
           h('button.btn.btn-large.btn-blue', {onclick: () => addSheet(p, () => { setList(p.id); paintItem(p.id); paintHead(); })}, icon('plus', 22), h('span', t('sound.pl.add')))]));
   }
   function paintDetail() {

@@ -1,7 +1,8 @@
 """Resume after an update: the device comes back where it was (docs/UPDATING.md#what-an-update-does).
 
-The marker ``resume.json`` in the data folder holds the game (the autosave format, ``Scoreboard.export_state``), the
-mode (Eisdisco or Freier Lauf), TX and automatic sending (for the record: see below), the light master switch ("Licht automatisch"), the music
+The marker ``resume.json`` in the data folder holds the game (the autosave format, ``Scoreboard.export_state``), whether it
+is a practice (never in game.json, so only this marker brings one back, #397; 1.9.7 and older do not say it: the
+game is then no practice, see ``_apply``), the mode (Eisdisco or Freier Lauf), TX and automatic sending (for the record: see below), the light master switch ("Licht automatisch"), the music
 player's source (selection only, music never starts by itself), the update (ref, sha, version before) and when and
 in which boot it was written.
 
@@ -120,6 +121,7 @@ class Resume:
         self.updater: Any = None
         self.armed: dict | None = None      # the update an admin started from this server
         self.resumed: dict | None = None    # the update this server resumed from (a rollback restart hands it back)
+        self.practice = False               # the marker that was restored says: the game is a practice
 
     # ---- what is saved -------------------------------------------------------------------------------------------
     def capture(self) -> dict:
@@ -138,7 +140,7 @@ class Resume:
                 music = {"source": p.get("source"), "playlist_id": p.get("playlist_id")}
             except Exception:   # the marker must still be written
                 log.exception("resume: sound snapshot not readable")
-        return {"game": game, "phase": game.get("phase"),
+        return {"game": game, "phase": game.get("phase"), "practice": bool(e.practice_on_board()),
                 "mode": {"disco": bool(e.disco), "kind": e.disco_kind if e.disco else None},
                 "tx": {"enabled": bool(e.transport.tx_enabled), "auto_send": bool(e.auto_send)},
                 "lights": lights, "music": music}
@@ -228,6 +230,8 @@ class Resume:
             return f"older than {MAX_AGE_S // 60} minutes"
         if age < -60:
             return "from the future"
+        if isinstance(d.get("practice"), bool) and d["practice"] != bool(self.engine.practice_on_board()):
+            return "a practice began or ended since"        # a practice comes back only on its own journal, a real game never (#397)
         here, then = boot_id(), d.get("boot_id")
         if here is None or then is None or here != then:
             return "written before a reboot or power cut, or the boot is unknown"
@@ -273,7 +277,13 @@ class Resume:
             self._delete()
 
     def _apply(self, d: dict) -> dict | None:
-        """All or nothing: check every field, build the notice and trial-load the game first; only then change state."""
+        """All or nothing: check every field, build the notice and trial-load the game first; only then change state.
+
+        A marker of 1.9.7 or older does not say whether the game is a practice. With a journal that says practice that is
+        open: 1.9.7 kept the label also after "Spiel fortsetzen". The label would keep a real game from being saved (#229),
+        so ``practice`` is False then and the caller ends the practice. Only a game that is not the stored one is not
+        restored: it may be a practice, and saving it would replace a real game, which stays offered instead (1.9.7
+        saved every game at its shutdown, so normally the two are the same)."""
         e = self.engine
         mode = d.get("mode") if isinstance(d.get("mode"), dict) else {}
         disco = mode.get("disco") is True
@@ -290,8 +300,13 @@ class Resume:
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as err:
             log.warning("resume: game not restorable (%r), nothing applied", err)
             return None
+        if (not isinstance(d.get("practice"), bool) and e.practice_on_board() and e.saved_is_another(d["game"])
+                and not (scratch.is_pristine() and not scratch.pregame_touched())):
+            log.info("resume: marker ignored (it does not say whether its game is a practice, another game is stored)")
+            return None
         if not e.restore_state(d["game"]):
             return None
+        self.practice = d.get("practice") is True
         e.disco = disco
         e.disco_kind = disco_kind
         for line in e.lines.values():   # TX is always on: same as a normal start (server.py create_app), never from the marker

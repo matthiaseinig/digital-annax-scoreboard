@@ -21,7 +21,9 @@ export function clockFace(cls = '') {
       digits(m, String(Number(x[1])));      // "05:03" reads "5:03"
       sep.textContent = x[2];
       digits(s, x[3]);
-      el.setAttribute('aria-label', `${Number(x[1])}${x[2]}${x[3]}`);
+      // a screen reader hears the time once per second at most: in the last minute (hundredths, #423) the label follows the whole seconds
+      const key = x[2] === '.' ? x[1] + '.' : `${x[1]}:${x[3]}`;
+      if (el.dataset.lbl !== key) { el.dataset.lbl = key; el.setAttribute('aria-label', `${Number(x[1])}${x[2]}${x[3]}`); }
     },
   };
 }

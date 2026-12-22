@@ -124,10 +124,18 @@ Aligned with hockey-online's presets, league rules and penalty clock.
 
 Intermission 15 min unless stated. All values can be changed in the UI.
 
+**Youth games and music (issue #425):** the game events of the sound board can name a second list, `youth_playlist_id`, that a youth game plays instead of the event's normal list (automatic event and key alike; docs/SOUND.md "Youth games"). Youth games are the built-in modes U17, U15, U13, U11 (Freundschaftsspiel, Kleinfeld, Turnier Gruppe, Turnier Platzierung), U9 and U7, and the games of the U11, U13 and U15 in the Celtics Cup 2026 (4.12). U20 (also in the cup), Senioren, Bayernliga, Freundschaftsspiel, Hobby, Training and every custom mode are not.
+
 ### 4.2 Clock
 
 * Elapsed time counts up internally, the board can display up or down.
 * Start, stop, set to mm:ss, ±1 s, end period, next period.
+* Last minute on the panel (#423): the board gets hundredths about every 55 ms at most; the panel's control display (Spiel, Verlauf) counts them on every
+  screen refresh between two state messages, from `clock.remaining` (the time left to the millisecond) and a local monotonic clock. The server stays the
+  only truth: each message corrects the value, a small correction never makes the shown value run backwards (it holds until the clock has caught up),
+  a bigger one (clock set) is shown at once. A stop shows `clock.display` exactly; it never runs below 0.00 and stops after 1 s without a message.
+  Outside the last minute, with the clock stopped, in a hidden view or tab nothing runs per frame; the aria-label changes once per second at most. The
+  virtual scoreboard view keeps showing what the board shows. The scoreboard line is not touched. Code: `stadionuhr/web/panel/livetime.js`.
 * At period end: clock stops, intermission countdown starts (or game ends after the last period).
 
 ### 4.3 Penalties
@@ -188,6 +196,7 @@ Intermission 15 min unless stated. All values can be changed in the UI.
   period (also into an overtime). It is the same as playing on to the end. "Undo period end" and a set back to 15:33 play
   the penalties again to 15:33. The confirm question of an early end says so when a penalty would expire: "Drittel jetzt
   beenden? Die restliche Zeit wird übersprungen. Strafen laufen bis zum Drittelende weiter, abgelaufene Strafen enden."
+  The panel works this out from the unrounded `clock.elapsed_exact` (#211).
   A natural end (the clock runs out) and a sudden-death goal are unchanged: the penalties stand where the game time stood.
   Both buttons write the same journal entry: `period.end` at the nominal end of the period (gs = the period's end on
   hockey-online's period grid, elapsed = the period length), wherever the clock stood.
@@ -278,26 +287,24 @@ Intermission 15 min unless stated. All values can be changed in the UI.
   penalties, or two players serving the same penalty, where a goal must not release anyone):
   * set remaining time (m:ss) and player number directly, ±10 s
   * key "Aufgehoben", line tag "Aufgehoben (gleichzeitig)" (coincidental, `Penalty.hold`): a goal never releases this penalty, it does not count for
-    the power play (except an auto pair marked at full strength, below), and it never appears on the scoreboard penalty rows (the row stays blank, no lamp; #387). It keeps
+    the power play (an auto pair included, below), and it never appears on the scoreboard penalty rows (the row stays blank, no lamp; #387). It keeps
     running on the panel, in the journal and towards hockey-online. Two plain 2-min minors, one per team, entered in the
     same stoppage (the game clock has not started between them; clock stopped, both on a penalty clock, no other
     penalty of either team in that stoppage) are marked by themselves. One tap on the key takes back both halves of
     such a pair together; a hold set by hand toggles alone. A third penalty entered in that stoppage ends the
     automatic marks of the pair (a hand hold stays); clearing that third penalty again does not bring the marks back,
     the operator sets them by hand on the key. Removing one half of an auto pair by hand (clear, or a time of zero)
-    takes the mark off the other half too, so it shows and counts again. Strength of an auto pair (owner decision, the
-    standard coincidental minor rule): when both teams were at full strength when it was marked (no other penalty of
-    either team counted for the strength), the pair counts (`Penalty.counts`): the panel strength shows 4 against 4 and
-    no power play, and a goal releases neither half. When either team was already short it is a substitution and
-    counts for nothing (the strength stays as it was). A hold set by hand never counts. The board and the virtual
-    scoreboard view hide the pair either way. Taking the pair back, a third penalty in the stoppage and removing one
-    half clear the count with the marks, so the halves are plain minors again (a goal releases them as usual). Majors, 2+2, 2+10, 10s and running-time modes are never marked by
-    themselves. The virtual scoreboard view hides held penalties like the board. The decision is kept, not worked out
-    again: each entry records whether it marked a pair (a clock-set replay follows it); whether the pair counts is worked out
-    from the board at that game time, live and in a replay, so a penalty entered later at an earlier game time makes it a
-    substitution,
-    and the autosave keeps the stoppage of every penalty, the clock's stoppage count and the count flag (only when set;
-    an older save without it loads the pair as not counting), so a resume pairs and unpairs as without it.
+    takes the mark off the other half too, so it shows and counts again. Strength of an auto pair (owner decision
+    #422, BEV rule as in hockey-online, replaces the 4 against 4 of #387): a coincidental pair never changes the strength,
+    at full strength (5 against 5) and when a team is already short (5 against 4 with one more penalty for one team,
+    not 4 against 3); no power play, and a goal releases neither half. This holds after taking the pair back and marking it
+    again, after a restart and after "Uhr stellen". A hold set by hand never counts either. The board and the virtual
+    scoreboard view hide the pair. Taking the pair back, a third penalty in the stoppage and removing one half end the
+    marks, so the halves are plain minors again (a goal releases them as usual). Majors, 2+2, 2+10, 10s and running-time
+    modes are never marked by themselves. The decision is kept, not worked out again: each entry records whether it marked
+    a pair (a clock-set replay follows it), and the autosave keeps the stoppage of every penalty and the clock's stoppage
+    count, so a resume pairs and unpairs as without it. A save or a recorded action of v1.9.7 with its `counts` or
+    `counted` flag still loads; the flag is ignored and the pair loads as 5 against 5.
   * release a slot immediately
   * undo the last automatic release, restoring the remaining time
   * switch automatic release off entirely
@@ -328,10 +335,13 @@ Intermission 15 min unless stated. All values can be changed in the UI.
 | Horn | Trigger | Signal |
 |---|---|---|
 | Shift horn | Every full interval (default 60 s) of game time, only while the clock runs | 1 blast |
-| Period end | Clock reaches the period length | 3 blasts |
-| Intermission end | Intermission countdown reaches 0 | 3 blasts |
+| Period end, not the last regular period | Clock reaches the period length (or "Drittel beenden") in a period that is followed by another regular one | 1 blast |
+| Period end, game over | The last regular period, the overtime, a sudden death goal, the shootout (#424) | 3 blasts |
+| Period end in a mode with the shift horn | Every period end, also a middle one | 3 blasts |
+| Intermission end | Intermission countdown reaches 0 | 1 blast |
 | Timeout end | Timeout countdown reaches 0 | 1 blast |
 | Intermission warning | 3 minutes (`intermission_warning_s`, 0 = off) before an intermission ends | one 3 s blast |
+| End of the warm-up | 15 min before the planned start of a game from the Eisplan (#420, 4.11) | one 2 s blast |
 | Manual | Horn button (HUPE), held | As long as it is held (at least 0.3 s, at most 10 s, then 2 s of silence) |
 | Manual (API, remote) | `POST /api/horn {pattern}` | short 0.9 s, long 1.5 s, end 3 x 0.9 s |
 
@@ -343,6 +353,15 @@ in Eisdisco or Gott-Modus, in a manual break inside a period, when the intermiss
 more than 10 s late (a loop stall). It never replays: the flag lives in the countdown and a restart restores only what is left. Like the
 pregame horn it waits out a held horn, a rhythm or a queued manual blast. The Celtics start tile defaults to DEB Senioren (15 min break);
 the stored `default_preset` still wins.
+
+**The pattern of #424.** One blast ends a break and a regular period but the last (1st and 2nd of three, 1st to 3rd of four);
+three blasts end the game: after the last regular period (a one-period game ends with three), the overtime, the sudden death goal
+and the shootout. A mode with the shift horn (the minute horn) has three at every period end, the end of a break stays one.
+The same pattern goes to the devices (event `horn`, `pattern` `short` or `end`; "Hupe hier abspielen" and the browser play one
+or three blasts). On the board one blast is the automatic horn "e", whose length the board fixes; three blasts are the "f"
+stream of the manual horn (3 x 0.9 s, 0.35 s apart), because "e" cannot be repeated at a known interval. At a period end of a
+running clock the sequence keeps its recorded order: with one blast "e", stop, dark; with three blasts stop, dark and then the
+stream, without "e". The 2 s horn of the warm-up (#420), the 3 s warning, the timeout end and the manual horn are as before.
 
 A manual clock jump of more than 5 s never sounds a horn. On the board the automatic horns are "e" (timed by the
 board) and the manual horn is the "f" stream of the T7 key (docs/PROTOCOL.md); every horn also plays on the
@@ -408,13 +427,59 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   the stored one, or a game another removal already took is answered with 409 `changed` and a `reason` (`live`, `gone`,
   `saved`, `unsaved`) and nothing changes; the panel shows its own text for the reason and loads the card again.
   Concurrent removals clear once (one `game.end`, one new epoch).
+* **A game is never replaced without a question** (#442, `stadionuhr/gameguard.py`, one place for every route and device).
+  Two things can be at stake, and the server answers 409 until the request names the very game the operator saw
+  ([API.md](API.md#the-question-before-a-game-is-replaced)):
+  * *The game on the board* (it has begun and was not ended by "Spiel beenden"; also a warm-up that runs, a practice, a test
+    game): a mode, "Neues Spiel", Eisdisco and the like take it away, 409 `game_begun`. It is stored as it was in that moment.
+  * *The offered game* (below): the next game takes its place on the card, so the action that makes the game on the board the
+    one to store asks, 409 `stored_game`: the countdown started by hand, "Pause" in the automatic warm-up, "Spiel beginnen", a
+    start or a correction of the clock or the period. One question counts for one next game. It only ever comes while nothing
+    has happened on the board: goals, penalties, clock, breaks and overtime of a running game are never asked about. A mode,
+    Eisdisco and a practice leave the offered game where it is and do not ask about it. In Eisdisco, Freier Lauf, Eiskunstlauf
+    and Training an action that begins a game ("Spiel beginnen", the period, a break, a clock correction) asks the same
+    question; nothing asks in a practice.
+  The panel asks once, with the game in the question. Where it asks anyway (a mode over a running game, "Trotzdem beginnen",
+  an entry of the Eisplan) it names the game at once and there is no second question; a game that another device began
+  meanwhile has another name and is asked about by itself.
+  **The offered game** is found in one place (`Engine.offered`), and the question, the card of the Start page, the anchor hold and
+  the age limit all go by it:
+  1. the stored game (`game.json`) when it is *unfinished*: something happened in it and it is not over. A tie after the last
+     period in a mode with an overtime is unfinished too;
+  2. else the game that another one replaced last (`game.replaced.json`) when that one is unfinished: "Vorheriges Spiel
+     fortsetzen";
+  3. else the stored game when it can be resumed but nothing is at stake in it: an untouched 0:0, also with a warm-up countdown, a
+     game whose last period ran out (it can be reopened), a hockey-online test game. It is offered and never asked about.
+
+  A game that is over ("Spiel beenden", an abort, a shootout, sudden death) is not offered. A game that is more than 4 h old
+  is not offered either (when the clock is synchronised); a save written without a synchronised clock ages from the first look at
+  it with one (`aged_from` in the file).
+
+  Nothing unfinished leaves the card without a question that named it, "Fortsetzen", "Verwerfen" or the age limit. The first
+  save of the next game moves the stored game to `game.replaced.json`; so it comes back when the next game was a mistake or is
+  over, with its own game number. There is one replaced game; the one before it, which a question had named too, becomes the
+  discarded copy (`game.discarded.json`, the way back by hand). A countdown by mistake, "Neues Spiel" or a restart never
+  hides an unfinished game. While a game is offered and no new one has begun, no clock anchor goes to HockeyOnline; the hold
+  is on before the board is reset, at every start, and again after "Zurück ins Pregame".
+
+  **The resumed game has its own teams** (`stadionuhr/gameteams.py`): every save holds the names, short names, crests, jersey
+  colours and the colour chosen by hand of both sides, next to the mode in the board's state; the crest pictures are kept in
+  `game-teams/`, so a crest that was deleted since comes back too. "Fortsetzen" puts them back on the board, the panel and the
+  history, whatever changed them since: the next game, an entry of the Eisplan, another mode, by hand. The team library is
+  neither read for this nor written. The teams of a linked HockeyOnline sheet win when the sheet sets others than at the time
+  of the save. A save of 1.9.7 has only names: those come back, and what belongs to another club (its HockeyOnline team, the jersey
+  mark) is cleared; the crest stays as it is on the board.
 * Overtime is one more period (period digit +1, max 9) with its own length, clock stopped. With sudden death a goal
   ends the game at once (clock stops, phase "final", end horn). Expiry ends it like a period end.
 * Shootout (phase "shootout"): attempts per team (`/api/shootout/attempt`, `/undo`), `/api/shootout/finish` gives the
   winner one goal (DEB rule) and ends the game. Reset and preset change clear overtime and shootout.
-* The end horn (3 blasts) sounds at every period end, also on a manual "Drittel beenden", once per period end and
-  only if the period-end horn (or the shift horn) is on. The board then gets exactly one automatic horn "e" (first in
-  the period-end sequence when the clock was running, on its own when it was stopped), otherwise none.
+* The end horn sounds at every period end, also on a manual "Drittel beenden", once per period end and only if the
+  period-end horn (or the shift horn) is on (#424): one blast after any regular period but the last (the 1st and 2nd of
+  three), three blasts where the game ends (the last regular period, so a one-period game too, the overtime, the sudden
+  death goal, the shootout) and at every period end in a mode with the shift horn. The board then gets exactly one
+  automatic horn "e" for one blast (first in the period-end sequence when the clock was running, on its own when it was
+  stopped) or one "f" stream of three blasts for three (behind the stop and dark telegrams of the sequence, without "e"),
+  otherwise none. The blast length of "e" is the board's own (4.5).
 * A penalty has an optional player `name`: in the state and autosave only, never sent to the board.
 
 ### 4.7 Teams: colour and library
@@ -687,21 +752,22 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   `/api/preset`, leaving Eisdisco), cleared by the first start of the game clock, by "Spiel beginnen"
   (`POST /api/pregame/begin`, the clock is not started) and by anything that leaves period 1 of phase "game" (period
   change, intermission, end of period or game). It is never inferred from the board shape. The state carries
-  `pregame: {active, mode, minutes, countdown: {state, remaining, length, display}}`.
+  `pregame: {active, mode, minutes, auto, countdown: {state, kind, remaining, length, display}}`.
 * Mode **"Uhrzeit"** (`clock`, the default of every new game): the idle clock of 4.8, i.e. HH:MM on the clock digits with
   score, period and penalties dark (2026-12-08), as long
   as the game is pristine. With the setting off or no synchronised clock the board shows the game's starting time and
   dark score digits (2026-12-08: dark whenever no game runs, `Engine.no_game`); a warm-up penalty or score before the
   faceoff also shows the game board (the flag stays).
-* Mode **"Countdown"** (`countdown`): a warm-up countdown of 1 to 60 minutes (default 20) with Start, Pause, Reset
-  (`POST /api/pregame {mode?, minutes?}`, `/api/pregame/start`, `/pause`, `/reset`). It runs on the main clock digits
+* Mode **"Countdown"** (`countdown`): a warm-up countdown of 0:01 to 60:00 (default 20:00) with Start, Pause, Reset
+  (`POST /api/pregame {mode?, seconds?}`, `/api/pregame/start`, `/pause`, `/reset`). It runs on the main clock digits
   in the ordinary time telegrams: running twice per new second (lamp off), standing as a stop telegram (red lamp on,
   tenth of the stop moment), like the game clock; the score digits show the normal score (0:0, period 1). At 0:00 the
   automatic horn `e` sounds **once** (state "done", only Reset leaves it) and the board then shows the game's starting
   time (period 1, 0:00, or the period length when the preset counts down), ready for the faceoff. The manual horn works
   throughout. The countdown is wall-clock time of its own: it never touches game time, periods, penalties or timeouts.
-  Switching to "Uhrzeit" pauses a running countdown (it must not run and sound unseen); minutes change only while it
-  stands (409 while it runs); Eisdisco suppresses its horn and refuses a start (409). The first start of the game clock
+  Switching to "Uhrzeit" pauses a running countdown (it must not run and sound unseen). A new time (`seconds`, 1 to 3600, #420) works
+  standing (the countdown is then ready at it) and while it runs (it goes on from there). Old clients send `minutes` (1 to 60, not
+  together with `seconds`), which still answers 409 while a countdown runs; Eisdisco suppresses its horn and refuses a start (409). The first start of the game clock
   ends the pregame and stops the countdown without a horn. A pause that lands exactly on 0:00 does nothing (the next
   tick ends the countdown with its horn); a countdown paused or ended on 0:00 by any other path is "done", never
   stuck. **Horn arbitration:** the `e` of 0:00 is skipped while a god mode rhythm plays or the horn is held (that horn
@@ -710,9 +776,68 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   `/api/penalty` and `/api/timeout` answer 409 ("Pregame: no timeout before the game begins. Press Spiel beginnen first.")
   while `pregame.active`, so no hidden timeout, score or penalty state can build up behind the countdown; they work as
   usual after "Spiel beginnen" or the first clock start.
+* **The time before a game from the Eisplan runs by itself** (#420, `stadionuhr/warmup.py`). Taking over an entry with a planned start T
+  (its `faceoff`, "Spielbeginn: HH:MM", never the start of the ice slot) sets a plan of three instants; what the board and the panel show
+  follows from the plan and the time of day alone, so every step is independent of the tap that took the entry over:
+
+  | Time of day | Board | Panel |
+  |---|---|---|
+  | before T-30 min | time of day, as "Uhrzeit" | time of day, "Aufwärmen ab HH:MM Uhr von selbst, Spielbeginn HH:MM Uhr" |
+  | T-30 to T-15 min | warm-up countdown 15:00 to 0:00, score lit | the same, named "Aufwärmen" |
+  | T-15 min | one horn of 2 s | |
+  | T-15 to T-1 min | time of day, score lit | countdown to T, named "Bis Spielbeginn" |
+  | T-1 min to T | the game's starting time (0:00, or the period length when the preset counts down) | the same countdown |
+  | from T on | still the starting time | stays on 0:00, no horn |
+  | T+60 min, never begun | as without a game: time of day, score and period dark | time of day, "Automatik aus" |
+
+  * **The clock digits between T-15 and T** (owner, 2026-12-20: "the clock shows, then 1min before it switches to 0:00, or when the game
+    starts"; "the clock" is read as the time of day, to be confirmed) come from one function, `Engine._to_start_frame`: the time of day as in the
+    prestart (two telegrams at every minute change, score and period lit), and from `warmup.START_SHOWN_S` (60 s) before T the starting
+    time, which then stays until the faceoff or the 60 minutes below. It follows from what is left of the countdown alone, so a restart, a
+    step of the clock and a time typed by hand need no case of their own. "Spiel beginnen" from T-15 on shows the starting time at once
+    (`prestart.time` is then false; the operator can still switch to the time of day); before T-15 the prestart rule below stays. With the
+    time of day switched off in the settings the starting time shows from T-15 on.
+  * The operator starts the game by hand ("Spiel beginnen" or the first start of the clock), at any time; both end the sequence. The game
+    clock never starts by itself. "Zurück ins Pregame" brings the sequence back.
+  * Taken over before T-30 the sequence begins by itself at T-30, later it joins the countdown that runs; after T nothing begins.
+  * The horn is an `f` stream of 2 s (pattern `warmup`): the automatic `e` has a length the board fixes. It sounds once, only when the
+    service saw the warm-up run out, at most 2 s late: never after a stall, a restart past T-15 or a late take-over, and not a second time
+    when the clock is set back over T-15, also after a restart (the horn that sounded is saved), nor when the same entry is taken over again. The time of day goes on the line first. The first start of the
+    game clock ends this horn at once (within one piece of 50 ms; a line with a driver-enable pin writes it whole), so the running clock
+    shows without delay. It is skipped as every automatic horn: horn held, a
+    rhythm, Eisdisco, god mode, test mode, "Tafel nicht ansteuern".
+  * **A new time** ("Zeit stellen") moves the planned start by the same amount: in the warm-up the horn and T move together (the horn
+    stays 15 min before T), after the horn only T moves and the warm-up does not come back. It also works on 0:00 after T.
+  * **"Pause", "Zurücksetzen" and "Uhrzeit" end the sequence**, and so does "Countdown" before T-30. Pause leaves the countdown standing at
+    its time as a countdown by hand ("Weiter" goes on, with the horn `e` at 0:00); Zurücksetzen goes back to the operator's own length;
+    the panel says "Automatik aus". Taking the entry over again switches the sequence on again (after Pause: "Zurücksetzen" first, a paused
+    countdown counts as touched).
+  * **A changed entry** is not followed by itself. Taking it over again takes the new start, also while the warm-up runs (the only touched
+    pregame the take-over accepts, and only for a game); 409 `same` when nothing differs.
+  * **From the Start page (#437).** A tap on a game of today in the Eisplan column of the Start page takes the entry over through the same
+    call (`POST /api/eisplan/adopt`: teams, mode and planned start, so the automatic warm-up runs) when the board can take it (untouched game,
+    or the warm-up of another game still running). The tap alone is the question on an untouched board with nothing stored. Where something is at
+    stake the panel asks the question of the Eisplan tab first (the list of what changes, Abbrechen / start): a stored game is still offered, a test
+    or practice game runs (it ends), the warm-up of another entry runs (it is replaced). A game on the board, a game of another day, an entry that
+    is no game and an entry that holds already are as before: the mode only (`POST /api/preset`, the Start page's own question while a game is on).
+    The hockey-online check afterwards is the Eisplan tab's (trigger `eisplan`, reference time the planned start).
+  * **Wall clock:** Europe/Berlin, only while it is synchronised. An entry taken over without a synchronised clock starts nothing; when the
+    synchronisation goes away later the time before the game is as "Uhrzeit" until it is back. A step of NTP moves the countdowns with the
+    time of day. A slot that begins before midnight may have its game after it.
+  * The state carries `pregame.auto: {phase, opens_at, horn_at, start_at, shows_start_at, board}` (epoch ms, `board` the clock digits of the board as MM:SS or HH:MM; `phase` `before`, `warmup`, `start`, `over`, or null
+    while the clock is not synchronised) or null; `pregame.countdown.kind` is `warmup` or `start`. `pregame.mode` is `clock` before T-30 and
+    `countdown` after.
+  * From T-30 on it counts as a game on the board, like a countdown started by hand (no update, no practice, no line test, no trainer phone, no
+    other mode of the Eisplan). Every refusal names the way out: "Zurücksetzen".
+  * **A game that never began** stops counting as one 60 minutes after its planned start (`warmup.NEVER_BEGAN_S`; a start moved with "Zeit
+    stellen" moves this too): the sequence ends by itself, nothing is blocked any more, the board shows what it shows without a game, and no
+    restart brings it back. Teams and mode stay set, so the game can still begin by hand. Until then the board keeps the starting time.
+    Music and light rules see a pregame with a countdown, nothing new. With several fields in use the score stays dark, as in every countdown.
+  * Without a planned start (no Eisplan entry, or one without "Spielbeginn") nothing runs by itself: the countdown by hand, with its horn.
 * **Prestart** (owner 2026-12-19): after "Spiel beginnen", until the first start of the game clock (period 1 of phase
   "game", the clock never ran, `Scoreboard.prestart_active`), the clock digits show the time of day by default with
-  score and period lit (`Engine.prestart_hhmm`, telegram kind `prestart`). `POST /api/prestart {time}` switches between
+  score and period lit (`Engine.prestart_hhmm`, telegram kind `prestart`); begun in the countdown to a planned start or after it (#420
+  above) the starting time shows instead. `POST /api/prestart {time}` switches between
   time of day (`true`) and the game's starting time (`false`); allowed in the pregame and the prestart, 409 once the
   clock has run. A reset, a preset and "Zurück ins Pregame" restore the time of day. An Eisplan adopt stores the
   entry's faceoff (`faceoff_at`). The state carries `prestart: {active, time, faceoff_at (epoch ms), shown (HH:MM on the
@@ -746,18 +871,26 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   postgame display on (`auto_block` "pregame", "postgame"); in the delay before it a last-second goal entered after the
   end horn still gets its light.
 * Restart: a started warm-up countdown counts as worth an autosave; restoring it brings back the pregame with the
-  countdown paused at its saved time (like the game clock comes back stopped). A restored final shows the postgame
+  countdown paused at its saved time (like the game clock comes back stopped). A game with a running sequence of #420 is stored from the
+  take-over on, in a file of its own (`warmup.json`), and comes back by itself after every restart until 60 minutes after its planned start
+  (`Engine.resume_sequence`), with the countdown of the time of day. After a power cut it waits for the synchronised clock; any choice of the operator since the start (an entry, the
+  mode, a team, a time, "Uhrzeit", "Zurücksetzen", a new game, another page's mode, a team colour) ends the wait, and so does a team that HockeyOnline changed meanwhile. Once the
+  operator has left that game it does not come back.
+  **An unfinished game** (the offered one, 4.6) is never replaced or deleted by an untouched game whose time before the game runs by itself: it stays
+  offered, also after more restarts, and while it is, no clock anchor goes to HockeyOnline. Only the operator replaces it, after a
+  question (#442): a countdown started or paused by hand, or the game itself. A countdown that was all that happened does not hide it after "Neues
+  Spiel" or a restart. A restored final shows the postgame
   display at once (its final time was long visible). A save from before this feature restores without pregame.
 * Panel (Spiel page): the pregame screen is the setup hub (owner feedback 2026-11-23), three columns instead of the Spiel
   page, no goal, penalty or timeout keys. LEFT "Musik": what plays, the playlist dropdown, Prev/Play-Pause/Next (a plain
   pause, never MUSIK STOPP), the volume and the Bluetooth status line. CENTRE: the two teams (crest, short name, 0:0; a tap
-  opens the team selection), the clock card (Uhrzeit / Countdown; in Countdown the minutes stepper, "Countdown starten"
-  (blue, then Pause/Weiter) and Reset), HUPE (`hornButton()`), "Einlauf starten", "Spiel einrichten" with "Mit HockeyOnline
+  opens the team selection), the clock card (Uhrzeit / Countdown; in Countdown "Zeit stellen", "Countdown starten"
+  (blue, then Pause/Weiter) and Reset; "Zeit stellen" opens the dialog of "Uhr stellen": number pad, keyboard, arrows, MM:SS, 0:01 to 60:00), HUPE (`hornButton()`), "Einlauf starten", "Spiel einrichten" with "Mit HockeyOnline
   verbinden" and the large "Spiel beginnen". RIGHT "Licht": Lichtsteuerung (the master switch, config key `auto`), Hallenlicht,
   the Einlauf-Tasten as configured, "Licht aus". "Spiel beginnen" is the only green button of the page, has no play icon and
   carries the hint "Die Spieluhr startest du danach von Hand." underneath. "Mit HockeyOnline verbinden" opens a sheet with
   today's manual setup (teams with colour, game mode: "Spielmodus wählen" opens the mode list inside the sheet and changes the mode with `POST /api/preset {key, keep: true}`, which does not reset the game: period length, number of periods, overtime and shootout rules and the youth modes change, teams, colours, the warm-up countdown and the light master switch stay; only in the pregame of a pristine game, 409 after "Spiel beginnen" or in Eisdisco/Freier Lauf) and a disabled, labelled "folgt" HockeyOnline section (the [hockey-online](https://hockeyonline.app) integration): no fake function. The clock face mirrors the board (time of day, countdown, or the
-  starting time). The space key does nothing in pregame (no blind start). Touch sizes: every control of the page at least
+  starting time); only the countdown "Bis Spielbeginn" is the panel's alone. The space key does nothing in pregame (no blind start). Touch sizes: every control of the page at least
   70 px, 8 px gaps (`node tests/touch_audit.mjs --only pregame` also counts green buttons).
 * **Einlauf** (`POST /api/pregame/entrance`, `/api/pregame/entrance/stop`, operator; 409 outside the pregame): hall light off
   (the Shelly relay, docs/LIGHTS.md "Hall light (Shelly)"; skipped when `entrance.hall_off` is off or no Shelly is set up),
@@ -776,6 +909,82 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
 * Panel (postgame): after the game a postgame card shows the final score, when the board switches, "Uhrzeit auf der Tafel"
   and "Neues Spiel" (to the start page), above the overtime offer that remains after a period end. Touch sizes: Spiel
   beginnen, Neues Spiel and the pregame page controls at least 70 px, the other keys 64 px, 8 px gaps.
+
+### 4.12 Celtics Cup 2026 (issue #394)
+
+A tournament mode for the Celtics Cup of 28. and 29.12.2026: four classes with their games predefined (the plan, teams and crests
+come with the app and work offline; online the plan and the results are refreshed from the public copy of the tournament,
+docs/API.md "Celtics Cup 2026"). One tap on a game loads it through the normal "Neues Spiel" path: mode, length and both teams (name,
+short name, crest, colour; the home side is the first named team) in one step. A game that has begun, a stored game, a waiting warm-up and
+a test game are never lost without a confirmation.
+
+| Class | Games | Mode |
+|---|---|---|
+| U13, U20, U15 | 1 x 20 min | no time-outs, no overtime, no shift horn; running time (the timekeeper stops the clock by hand for a penalty, an injury or the referee); stopped time can be set per class, applied from the next game loaded |
+| U11 group games | 1 x 16 min, time only | `U11_TURNIER_GRUPPE` (running time, shift horn 60 s) |
+| U11 placement games and final | 1 x 24 min, time only | `U11_TURNIER_PLATZ` |
+
+* **U11: time only** (owner 2026-12-21). Up to three games run at once on fields 1 to 3; the clock gives them the time, the shift horn and the
+  final horn, nothing else. No goals and no penalties are entered, no team stands on the board, and nothing of the slot reaches a
+  scoresheet, also when a link is on: the link stays and the panel says "Nur Zeit, kein Spielbericht". The panel shows which game is on which
+  field. This holds until another game or a mode comes to the board, also after "Neues Spiel", a restart and "Spiel fortsetzen".
+* **Fields and links** are never changed by a load: no paired field is unpaired, their number stays.
+* **Teams that depend on results** appear once they are certain (a table place when every group game is final and the place is not
+  shared, a winner or loser when that game is decided); an entry of the organizer wins. Until then the operator picks both teams from
+  the class, and may change any automatic entry by hand.
+* **Colours (AC19):** ESV Türkheim is blue at home and yellow away in every cup game, never the colour of its crest, also in placement games and
+  finals, with teams picked by hand, after a restart and when a scoresheet with other colours is linked. When the colours are too
+  close the opponent yields and becomes white. ESV Türkheim is known by its spellings (with the team library's aliases), its teams in the
+  bundled plan, the short name ESVT and its crest, so a refreshed plan that spells the name otherwise keeps the rule. The short name counts
+  only when a plan or a scoresheet gives it: initials the board builds from a name ("ESVT" of ESV Traunstein) never do. Every other team has the colour of its crest. The rule is in `stadionuhr/clubcolors.py`; other games do
+  not use it yet.
+* **Final of U13, U20, U15 with running time:** effective time in the last 2 minutes. The panel shows a reminder at 2:00 left and
+  never stops the clock itself. No reminder in a semifinal or placement game.
+* **Penalties in U13, U20, U15:** the clock runs through and stops only for a penalty, an injury and when the referees say so. Entering a
+  penalty never stops it; while it runs, the penalty dialog says "Uhr bei Strafen anhalten".
+* **Which game it is:** before the game and during it the panel names the class, the number and the teams ("U13, Spiel 1: ESV Türkheim gegen
+  EV Bergdorf"), since two classes may begin with the same teams.
+* **No automatic warm-up** before a cup game of any class: the plan has no room for it, and a cup game takes no planned start from the
+  Eisplan. Loading one ends the warm-up of another game (4.11) for good, also when the power goes right after it: nothing of it starts
+  or sounds the horn later. The operator can still start the warm-up countdown by hand. A game of the Eisplan taken over later is another
+  game, with its warm-up as everywhere.
+* **Horn** as everywhere (4.5): one period, so its end is three blasts.
+* **Players:** with a linked scoresheet (tk.v3) their names show as in any game. Names never come with the app, are not read
+  from the public copy and are not logged; without a link the game works without them.
+* **Shootout:** placement games, semifinals and finals of U13, U20, U15 that end in a tie offer the existing shootout page
+  ("Unentschieden: Penaltyschießen"). The U11 records it on the scoresheet; the panel only says so.
+* **Next game:** at the end of a game one key loads the next game of the class. Results are not entered or sent here: the scoresheet
+  stays the source.
+* **Games played (AC22, owner 2026-12-21):** every cup game played on the clock, U11 slots included, is kept on the device, also without
+  internet: class, numbers, fields, teams, score and score per period, shootout, every goal and penalty with game time and the number as
+  entered, corrections, time-outs, start and end time and status (running, finished, aborted, interrupted, discarded). It is saved during
+  the game (a power cut loses nothing the journal holds), when the game leaves the board and at shutdown; it survives restarts, updates and
+  backups (a restore adds missing games and never replaces or removes one) and is never deleted by the clock (at least until 31.01.2027),
+  only in the Admin area after a question. The cup page lists the games per class with score and status; a tap shows a game's entries in
+  order for a scoresheet written by hand; CSV and JSON per game and for the whole tournament. Saving never waits on the board, clock or
+  horn; a failed write is shown on the Spiel page and the game goes on. A cup day is about 1 MB. No player names are kept or logged, and
+  nothing more is sent to hockey-online.
+* **Eisplan (AC20):** on 28. and 29.12. every view of the Eisplan shows the games of the cup in place of the feed's placeholder: also with no
+  feed address, with an old feed and offline. What goes: an entry at the time of a cup game that names the Celtics Cup, or that is a game or
+  tournament of a class playing that day, so no game appears twice. Everything else stays; an entry about the cup at another time (building
+  up) stays without a start button. A tap loads the game as the cup page does, with the same questions; a cup game has no planned start
+  there, so no warm-up begins by itself. Other days are as before.
+* The Start page tile stands after Young Celtics, disappears from 2026-12-31 on and can be switched off in Admin ("Celtics Cup auf der
+  Startseite zeigen"; the Eisplan of the two days keeps the games). Outside the cup pages and the Eisplan of the two days nothing changes: no
+  request to the internet, no cup entry in the game state, the mode lists as before.
+* **Next one to play:** a loaded game whose clock never ran stays "Als Nächstes" when Eisdisco, Training, "Neues Spiel" or "Spiel
+  abbrechen" took its place.
+* **Questions of a load:** a game that has begun and a stored game that is offered are asked about by the guard every route uses (4.6, #442), once each: "Spiel
+  beginnen" then asks nothing more, and the replaced game stays on the card as everywhere. The load's own questions come first: a test game or
+  practice is ended first, and a game that waits with its warm-up is named (planned or running, also after a restart without the time). A game
+  that is over is replaced without a question, except a tied knockout game of U13, U20 or U15 that ended without its shootout: leaving it
+  asks first, once ("Nächstes Spiel", "Neues Spiel", a mode), also after "Spiel beenden" and after a restart or a power cut, when the game
+  is only in its save. An unfinished shootout keeps the question of a game in progress.
+* **Restart:** the game loaded last stands on the board again, at its start (0:0), with its mode, teams, crests and colours, whatever became of
+  it. A stored game is offered as always; "Spiel fortsetzen" of a cup game brings it back as a cup game with its score and time, also
+  out of a practice or after another game was loaded. Whatever is answered, no other mode begins under the cup teams. This ends when the
+  operator chooses another game or a mode, and with the cup (2026-12-31). "Auf der Uhr" is never shown for a game the board does not carry.
+* A cup game has no overtime: at its end the Spiel page shows no overtime card, and the shootout only where a tie needs one.
 
 ## 5. Software
 
@@ -835,7 +1044,7 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
     is refused); `/t/`, `/r/` and `/o/` (pairing again needs its own valid code); `POST /api/disco`, `GET` and `PUT
     /api/mode-memory`; `GET /api/sound/status`, `POST /api/sound/stop` (layer `music` only), `POST /api/sound/volume`,
     `POST /api/sound/player/play` (a playlist, never a USB queue), `/pause`, `/next`, `/prev`, `GET` and `POST
-    /api/sound/playlists`, `PUT` and `DELETE /api/sound/playlists/{id}` (only the trainer's own lists, never the lists of
+    /api/sound/playlists`, `POST /api/sound/playlists/{id}/clone` (a copy of any list, its own), `PUT` and `DELETE /api/sound/playlists/{id}` (only the trainer's own lists, never the lists of
     the modes; a list an operator bound to a game event is neither changed nor deleted: 409 `in_use`; limits below), `GET /api/sound/library`, `POST
     /api/sound/library/upload`; `GET` and `POST /api/light/hall`. Everything else is 403: game, clock, horn, goals,
     penalties, spots, show lights and scenes, light presses, settings, pairing others, backups, HockeyOnline, Eisplan.

@@ -28,17 +28,30 @@ export function dayMarks(entries, nowMs) {
   return {current, next};
 }
 
+const isGame = e => e.mode_kind === 'game' || !!(e.home && e.away);
+
+/** The entry may be taken now: in the pregame of an untouched game, a game also while the time before its start runs by itself (#420). */
+export const canAdopt = (entry, s, pristine) => !!s?.pregame?.active && (pristine || (isGame(entry) && !!s.pregame.auto));
+
+// taking the entry changes the planned start, or switches the automatic countdown on (again); as eisplan_apply in server.py
+function newStart(entry, s, nowMs) {
+  const at = entry.faceoff ? Date.parse(entry.faceoff) : null;
+  return at !== (s.prestart?.faceoff_at ?? null) || (at !== null && at > nowMs && !!s.idle_clock?.synced && !s.pregame?.auto);
+}
+
 /**
  * What "Übernehmen" would change for an entry: ``{ok, reason, changes}``. ``pristine`` is the panel's isPristine(state).
  * ``endsTest`` (a test or practice game runs, begun or not): the offer is "Testspiel beenden und übernehmen"; the test
  * ends first and the game after it is a fresh one, so every wanted change is listed (not only what differs now).
+ * ``{kind: 'start', at}`` (#420): the planned start of the entry differs from the game's, or the time before it does not run by itself yet.
+ * An entry of a game may also be taken while that time runs (the only touched pregame the server lets pass).
  * changes: {kind: 'preset', key} (POST /api/preset keep), {kind: 'disco', disco: 'free' | 'disco' | 'figure' | 'training'}, {kind: 'team', side, name}.
  * Only what differs from the state is listed. reason when not ok: 'running' (not the pregame of an untouched game),
  * 'nothing' (the entry suggests nothing), 'same' (everything already holds).
  */
-export function offerPlan(entry, s, pristine) {
+export function offerPlan(entry, s, pristine, nowMs = Date.now()) {
   const endsTest = !!s?.journal?.test;
-  if (!s || (!endsTest && (!s.pregame?.active || !pristine))) return {ok: false, reason: 'running', changes: []};
+  if (!s || (!endsTest && !canAdopt(entry, s, pristine))) return {ok: false, reason: 'running', changes: []};
   const wanted = [];
   if (entry.mode_kind === 'game' && entry.mode) wanted.push({kind: 'preset', key: entry.mode});
   else if (['free', 'disco', 'figure', 'training'].includes(entry.mode_kind)) wanted.push({kind: 'disco', disco: entry.mode_kind});
@@ -46,9 +59,23 @@ export function offerPlan(entry, s, pristine) {
     wanted.push({kind: 'team', side: 'home', name: entry.home}, {kind: 'team', side: 'guest', name: entry.away});
   }
   if (!wanted.length) return {ok: false, reason: 'nothing', changes: []};
-  if (endsTest) return {ok: true, reason: null, endsTest, changes: wanted};
-  const changes = wanted.filter(c => c.kind === 'preset' ? s.preset !== c.key : c.kind === 'team' ? (s[c.side]?.name || '') !== c.name : true);
+  const start = isGame(entry) ? [{kind: 'start', at: entry.faceoff || null}] : [];
+  if (endsTest) return {ok: true, reason: null, endsTest, changes: entry.faceoff ? [...wanted, ...start] : wanted};
+  const changes = wanted.filter(c => c.kind === 'preset' ? s.preset !== c.key : c.kind === 'team' ? (s[c.side]?.name || '') !== c.name : true)
+    .concat(start.filter(() => newStart(entry, s, nowMs)));
   return changes.length ? {ok: true, reason: null, changes} : {ok: false, reason: 'same', changes: []};
+}
+
+/** What a tap on a game of today in the Start page's Eisplan column does (#437): ``{ask}`` takes the entry over like "Übernehmen" of the
+ * Eisplan tab (teams, mode and planned start, so the automatic warm-up of #420 runs), or null: today's start of the mode only (games of other days,
+ * entries that are no game, and a board that cannot be taken over: a game on it, the plan holds already). ``ask``: the Eisplan tab's question
+ * comes first, because something is at stake: a test or practice game ends (``plan.endsTest``), a stored game is still offered (``stored``), or the
+ * automatic warm-up of another entry runs and would be replaced. An untouched board with nothing stored is taken over by the tap alone. */
+export function columnTap(entry, s, pristine, todayIso, stored = false, nowMs = Date.now()) {
+  if (entry.mode_kind !== 'game' || !entry.mode || String(entry.start).slice(0, 10) !== todayIso) return null;
+  const plan = offerPlan(entry, s, pristine, nowMs);
+  if (!plan.ok) return null;
+  return {ask: !!plan.endsTest || !!stored || !!s?.pregame?.auto};
 }
 
 /** The slots of the Start page's Eisplan column (issue #193): what of today has not ended yet (the running one first, as the feed
@@ -105,6 +132,7 @@ export function monthCells(ym) {
  * ``mode_kind`` and ``mode``), or null when the entry starts nothing (no button). Youth presets are the Young Celtics, the Hobby cup
  * has its own name, every other game mode is a Celtics game; two teams without a mode still prefill the teams ("Spiel"). */
 export function startNameKey(entry) {
+  if (entry.cup) return 'eplan.name.game';      // a game of the Celtics Cup (#394): loaded by cup.js
   const kind = entry.mode_kind;
   if (kind === 'disco' || kind === 'free' || kind === 'figure' || kind === 'training') return kind + '.title';
   if (kind === 'game' && entry.mode) {
@@ -117,6 +145,6 @@ export function startNameKey(entry) {
 /** The club of a game entry (#298): 'young' for the Young Celtics (youth presets), 'celtics' for every other game of the club, null for
  * an entry that is no game. The rows colour the type tag and the team line by it. */
 export function clubOf(entry) {
-  const key = startNameKey(entry);
+  const key = entry.cup ? null : startNameKey(entry);
   return key === 'eplan.name.young' ? 'young' : key === 'eplan.name.celtics' || key === 'eplan.name.game' ? 'celtics' : null;
 }

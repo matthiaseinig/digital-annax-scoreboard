@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo as post} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -35,7 +36,6 @@ const freePort = () => new Promise((res, rej) => {
 const SHOTS = opt('--shots');
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
-const post = (base, p, body = {}) => fetch(base + p, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
 
 const SOUND = {
   playing: {available: true, locked: false, music: {playing: true, paused: false, held: false, user_paused: false, tile_id: 't', name: 'x', pos_ms: 4000, dur_ms: 60000},

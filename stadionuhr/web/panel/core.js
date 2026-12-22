@@ -125,9 +125,31 @@ export class ApiError extends Error {
   }
 }
 
+// The question before a game is replaced (#442): the server answers 409 with what is at stake and a ``confirm`` that names that very
+// game. Every request of the panel that meets it asks once, here, and goes again with the answer. Dialogs that ask anyway send
+// ``confirm`` at once, so there is never a second question about the same game.
+const AT_STAKE = ['stored_game', 'game_begun', 'shootout_open'];      // shootout_open: a tied knockout game of the cup (#394)
+/** One game (GET /api/game/saved, or ``game`` of that 409) in one line: "EV Nordstadt 2:1 EC Südhafen, Drittel 2, 12:00". */
+export const gameLine = g => [`${g.home_name || t('team.home')} ${g.home}:${g.guest} ${g.guest_name || t('team.guest')}`,
+  t('start.savedPeriod', {n: g.period}), g.clock].filter(Boolean).join(', ');
+let asking = null;       // the open question: a second request about the same game waits for the same answer
+function askStake({code, confirm, game}) {
+  if (asking?.confirm !== confirm) {
+    const mine = asking = {confirm, answer: confirmDialog(t('stake.' + code, {game: gameLine(game)}), {danger: true, ok: t('start.resetOk')})};
+    mine.answer.then(() => { if (asking === mine) asking = null; });
+  }
+  return asking.answer;
+}
+/** The stored game "Spiel beginnen" would ask about (with its ``confirm``), or null: for a dialog that asks before it. */
+export async function storedAtStake() {
+  const g = await api('/api/game/saved', undefined, {quiet: true, allow: [404]}).catch(() => null);
+  return g?.confirm ? g : null;
+}
+
 /**
  * api('/api/state') is a GET; api('/api/clock/start', {}) a JSON POST. opts.method overrides (DELETE),
  * opts.form sends multipart, opts.quiet suppresses the error toast, opts.allow lists statuses the caller handles.
+ * A game at stake is asked about here (#442); "no" throws an ApiError with ``cancelled``. opts.ask false: the caller handles that 409.
  */
 export async function api(path, body, opts = {}) {
   const init = {method: opts.method || (body === undefined && !opts.form ? 'GET' : 'POST'), headers: {}, credentials: 'same-origin'};
@@ -146,6 +168,10 @@ export async function api(path, body, opts = {}) {
   const data = await res.json().catch(() => null);
   if (res.ok) return data;
   const detail = data && data.detail !== undefined ? data.detail : res.statusText;
+  if (res.status === 409 && detail?.confirm && AT_STAKE.includes(detail.code) && opts.ask !== false) {
+    if (await askStake(detail)) return api(path, {...body, confirm: [body?.confirm, detail.confirm].filter(Boolean).join(',')}, opts);
+    throw Object.assign(new ApiError(409, detail), {cancelled: true});
+  }
   if ((opts.allow || []).includes(res.status)) throw new ApiError(res.status, detail);
   if (res.status === 401 || res.status === 403) {
     // the role changed (admin unlock expired, device revoked): ask again and show the right screen
@@ -233,14 +259,15 @@ export function connect() {
 }
 
 // ---- horn sound (Web Audio, same sound as index.html) ----------------------------------------------
-// 'short' = 1 blast, 'end' = 3 blasts, 'long' = 1.5 s, 'warn' = 3 s (intermission warning).
+// 'short' = 1 blast (a break end, a period end but the last, #424), 'end' = 3 blasts (the game ends, #424), 'long' = 1.5 s, 'warn' = 3 s (intermission warning), 'warmup' = 2 s (#420).
+const HORN_S = {long: 1.5, warn: 3, warmup: 2};
 let audioCtx = null;
 export function playHorn(pattern) {
   if (!local.get('hornHere', true)) return;
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     const blasts = pattern === 'end' ? [0, 1.25, 2.5] : [0];
-    const len = pattern === 'warn' ? 3 : pattern === 'long' ? 1.5 : 0.9;
+    const len = HORN_S[pattern] || 0.9;
     blasts.forEach(t0 => {
       const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator(), g = audioCtx.createGain();
       o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 220; o2.frequency.value = 277;

@@ -6,6 +6,10 @@ All share one envelope; v2 only adds entry types (``V2_TYPES``): goals, penaltie
 (proposal, docs/HO-RELAY-GAMEINFO.md) adds the host's ``game-info`` and ``roster`` and the Pi's ``clock-info``. A v2 entry
 goes out only on a v2 session; on a v1 session the outbox holds it (docs/API.md, "hockey-online relay link").
 
+The game number (#419, hockey-online #2014, protocol 4.2b): a relay whose welcome says ``"game": true`` (on v1, v2 and v3)
+takes ``game`` in every entry body and anchor: the journal epoch of the game it belongs to. Any other relay refuses the
+key, so the number is put on when the frame is made (``entry_frame``, ``anchor_frame``) and never stored in a body.
+
 Pure functions and constants only: the shapes the Pi sends and the server messages it accepts. Anything the relay sends
 that does not match is ignored (``parse_server`` returns None), never trusted half way.
 """
@@ -181,13 +185,22 @@ def dumps(msg: dict) -> str:
     return json.dumps(msg, separators=(",", ":"), ensure_ascii=False)
 
 
-def entry_frame(entry_id: str, epoch: int, seq: int, type_: str, body: dict) -> str:
-    return dumps({"t": "entry", "id": entry_id, "epoch": epoch, "seq": seq, "type": type_, "body": body})
+def _with_game(value: dict, game: object) -> dict:
+    """``value`` with the game number as its last key; without it when there is none the relay would take (1 to 2^31)."""
+    return {**value, "game": game} if _int_in(game, 1, MAX_INT) else value
 
 
-def anchor_frame(rev: int, running: bool, gs_ms: int, at_server_ms: int, last_stop: int | None) -> str:
-    return dumps({"t": "anchor", "anchor": {"rev": rev, "running": running, "gsMs": gs_ms, "atServerMs": at_server_ms,
-                                            "lastStop": last_stop}})
+def entry_frame(entry_id: str, epoch: int, seq: int, type_: str, body: dict, game: int | None = None) -> str:
+    """``game``: the number of the game the entry was written in, only for a relay that takes it."""
+    return dumps({"t": "entry", "id": entry_id, "epoch": epoch, "seq": seq, "type": type_,
+                  "body": _with_game(body, game)})
+
+
+def anchor_frame(rev: int, running: bool, gs_ms: int, at_server_ms: int, last_stop: int | None,
+                 game: int | None = None) -> str:
+    """``game``: the number of the game this clock is of, only for a relay that takes it."""
+    return dumps({"t": "anchor", "anchor": _with_game({"rev": rev, "running": running, "gsMs": gs_ms,
+                                                       "atServerMs": at_server_ms, "lastStop": last_stop}, game)})
 
 
 # ---- server messages ------------------------------------------------------------------------------------------------

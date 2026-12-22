@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {post, postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,7 +41,6 @@ async function waitUp(base, ms = 20000) {
 }
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
-const post = (page, p, body = {}) => page.evaluate(([u, b]) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).then(r => r.status), [p, body]);
 const getState = page => page.evaluate(() => fetch('/api/state').then(r => r.json()));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, name + '.png')}); } };
@@ -84,7 +84,7 @@ async function run(browser, base, size) {
   await page.waitForSelector('.page-game', {state: 'attached'});
   await post(page, '/api/reset');
   await sleep(500);
-  const key = page.locator('.tk-ctl .g-abort');
+  const key = page.locator('.page-game .g-abort');
   check(await key.isHidden(), `${tag}: no "Spiel abbrechen" key before the faceoff`);
   await startGame(page);
   await key.waitFor({state: 'visible', timeout: 5000});
@@ -217,6 +217,7 @@ async function verwerfen(browser, base) {
   await page.route('**/api/game/saved', r => {
     if (r.request().method() === 'GET') { gets++; return r.fulfill(offer ? {json: offer} : {json: null}); }
     bodies.push(JSON.parse(r.request().postData() || 'null'));
+    if (answer.json.discarded) offer = null;
     return r.fulfill(answer);
   });
   const card = page.locator('.resume-card:not(.resume-running)');
@@ -277,6 +278,27 @@ async function verwerfen(browser, base) {
   await sleep(600);
   const enToast = await en.locator('#toast').innerText();
   check(enToast.includes('The game on the board is not the saved game. Please reload.'), `Verwerfen: an English panel shows its own text for 409 (${enToast})`);
+  // the same for the warning about a test game whose journal could not end (#229), here and after "Abort game"
+  const journalError = {code: 'journal_error', message: 'SERVER TEXT'}, advice = 'only while no game is on the board';
+  await en.unroute('**/api/game/saved');
+  await en.route('**/api/game/saved', r => r.fulfill({json: r.request().method() === 'GET' ? summary('save-4') : {discarded: true, cleared: false, warnings: [journalError]}}));
+  await en.reload();
+  await enCard.locator('.resume-discard').waitFor({state: 'visible', timeout: 5000});
+  await enCard.locator('.resume-discard').click();
+  await qEn.locator('.btn-danger').click();
+  await sleep(600);
+  const enWarn = await en.locator('#toast').innerText();
+  check(enWarn.includes(advice) && !enWarn.includes('SERVER TEXT'), `Verwerfen: an English panel shows its own text for journal_error (${enWarn})`);
+  await en.route('**/api/game/abort', async r => { const res = await r.fetch(); r.fulfill({response: res, json: {...(await res.json()), warnings: [journalError]}}); });
+  await en.goto(`${base}/#game`);
+  await startGame(en);
+  await en.locator('.page-game .g-abort').click();
+  const holdEn = en.locator('.dialog-abort .g-abort-hold');
+  await holdEn.waitFor({state: 'visible', timeout: 3000});
+  await hold(en, holdEn, 1800);
+  await sleep(600);
+  const enAbort = await en.locator('#toast').innerText();
+  check(enAbort.includes(advice) && !enAbort.includes('SERVER TEXT'), `abort: an English panel shows its own text for journal_error (${enAbort})`);
   await ctxEn.close();
 }
 
@@ -295,7 +317,7 @@ async function main() {
     browser = await loadPlaywright().chromium.launch();
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}, {w: 390, h: 844}]) await run(browser, base, size);
     await verwerfen(browser, base);
-    await fetch(`${base}/api/reset`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
+    await postTo(base, '/api/reset').catch(() => {});
   } finally {
     if (browser) await browser.close();
     if (srv) {

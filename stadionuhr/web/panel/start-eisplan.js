@@ -1,12 +1,14 @@
 // The Eisplan column of the Start page (issue #193): the rest of today's slots and tomorrow's, each with time, title and age group,
 // and one tap on a slot that suggests a mode starts that mode. The start is the Start page's own (``startPreset`` is applyPreset and
 // ``startKind`` is enterMode, handed in by start.js): the same confirmation, nothing is replaced silently while a game is on the
-// board. Not "Übernehmen" of eisplan.js (no teams, no pregame-only rule). Operators and admins only, like the whole Start page.
+// board. A game of today is taken over like "Übernehmen" of the Eisplan tab (#437, ``takeOver`` handed in by start.js: teams, mode and
+// planned start, when the board is untouched); every other tap is the mode's start. Operators and admins only, like the whole Start page.
 import {api, h, lang, t} from './core.js';
 import {icon} from './icons.js';
+import {hasCup, loadEntry, refreshCup} from './cup.js';
 import {entryReference} from './ho-offer.js';
 import {shiftDay, slotStart, startNameKey, startSlots} from './eisplan-math.js';
-import {eisplanRow} from './eisplan-row.js';
+import {entryName, eisplanRow} from './eisplan-row.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
 const TICK_MS = 60 * 1000;       // a slot that ended drops out of the list; a failed load is tried again
@@ -22,8 +24,8 @@ function calendarHead(open, now = new Date()) {
     h('div.start-eis-text', h('h2.start-eis-title', t('start.eisTitle')), h('span.start-eis-date', fmt({weekday: 'long'}))));
 }
 
-/** eisplanColumn({byKey, presetLabel, startPreset, startKind, open}) -> {el, destroy()}. ``byKey``: preset key to preset of this clock. */
-export function eisplanColumn({byKey, presetLabel, startPreset, startKind, open}) {
+/** eisplanColumn({byKey, presetLabel, startPreset, startKind, open, takeOver}) -> {el, destroy()}. ``byKey``: preset key to preset of this clock. */
+export function eisplanColumn({byKey, presetLabel, startPreset, startKind, open, takeOver = async () => false}) {
   const body = h('div.start-eis-body');
   let head = calendarHead(open), headDate = berlinToday();
   const el = h('section.start-eisplan', {'aria-label': t('eplan.title')}, head, body);
@@ -31,11 +33,15 @@ export function eisplanColumn({byKey, presetLabel, startPreset, startKind, open}
 
   const dayRow = day => h('li.eis-day', t(day === 'tomorrow' ? 'start.eisTomorrow' : 'start.eisToday'));
   const slot = ({entry: e, current}) => {
-    const go = slotStart(e, byKey);
-    const label = go ? t('start.eisStartMode', {mode: t(startNameKey(e))}) : '';
+    const go = e.cup ? {kind: 'cup'} : slotStart(e, byKey);
+    const label = go ? t('start.eisStartMode', {mode: t(startNameKey(e))}) + (e.cup ? ': ' + entryName(e) : '') : '';
     const btn = go ? h('button.btn.eis-start', {
       'aria-label': label, title: label,
-      onclick: () => (go.kind === 'preset' ? startPreset(go.preset, entryReference(e)) : startKind(go.kind)),
+      onclick: async () => {
+        if (e.cup) return loadEntry(e);
+        if (go.kind !== 'preset') return startKind(go.kind);
+        if (!(await takeOver(e, berlinToday()))) await startPreset(go.preset, entryReference(e));
+      },
     }, icon('play', 28)) : null;
     return eisplanRow({entry: e, current, action: btn});
   };
@@ -43,9 +49,9 @@ export function eisplanColumn({byKey, presetLabel, startPreset, startKind, open}
     if (headDate !== berlinToday()) { const next = calendarHead(open); head.replaceWith(next); head = next; headDate = berlinToday(); }      // past midnight the leaf shows the new day
     if (failed && !today) { body.replaceChildren(h('p.muted.eis-hint', t('eplan.loadFailed'))); return; }
     if (!today) { body.replaceChildren(h('p.muted.eis-hint', t('eplan.loading'))); return; }
-    if (today.configured === false) { body.replaceChildren(h('p.muted.eis-hint.eis-none', t('start.eisNone'))); return; }
+    if (today.configured === false && !today.entries.length && !tomorrow?.entries.length) { body.replaceChildren(h('p.muted.eis-hint.eis-none', t('start.eisNone'))); return; }
     const slots = startSlots(today, tomorrow, Date.now(), 8, berlinToday());
-    const key = failed ? 'eplan.loadFailed' : tomorrowFailed ? 'start.eisTomorrowFailed' : today.stale ? 'eplan.stale' : null;
+    const key = failed ? 'eplan.loadFailed' : tomorrowFailed ? 'start.eisTomorrowFailed' : today.configured !== false && today.stale ? 'eplan.stale' : null;
     const note = key ? h('p.muted.eis-hint', t(key)) : null;
     body.replaceChildren(...(slots.length
       ? [h('ul.eis-list', slots.flatMap((x, i) => (i && x.day === slots[i - 1].day ? [] : [dayRow(x.day)]).concat(slot(x)))), note]
@@ -58,12 +64,13 @@ export function eisplanColumn({byKey, presetLabel, startPreset, startKind, open}
       const d = berlinToday();
       const [a, b] = await Promise.all([fetchDay(d), fetchDay(shiftDay(d, 1)).catch(() => null)]);
       today = a; tomorrow = b; failed = false; tomorrowFailed = !b; loadedDate = d;
+      if (hasCup(a)) { paint(); await refreshCup(); today = await fetchDay(d); }
     } catch { failed = true; }
     loading = false;
     if (!dead) paint();
   }
   paint();
   reload();
-  const timers = [setInterval(reload, REFRESH_MS), setInterval(() => (failed || loadedDate !== berlinToday() ? reload() : paint()), TICK_MS)];
+  const timers = [setInterval(reload, REFRESH_MS), setInterval(() => (failed || hasCup(today) || loadedDate !== berlinToday() ? reload() : paint()), TICK_MS)];
   return {el, destroy() { dead = true; timers.forEach(clearInterval); }};
 }

@@ -3,7 +3,7 @@ worker thread to the loopback simulator (serve --mock wiring). No network beyond
 import time
 
 import pytest
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 from sound_fakes import make_service
 
 from stadionuhr.engine import Engine

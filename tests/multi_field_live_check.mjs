@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -76,7 +77,7 @@ async function main() {
   const bad = m => findings.push(m);
   const base = `http://127.0.0.1:${port}`;
   const get = async p => (await fetch(base + p)).json();
-  const post = async (p, body) => { const r = await fetch(base + p, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body ?? {})}); return {status: r.status, body: await r.json().catch(() => null)}; };
+  const post = (p, body) => postTo(base, p, body);
   try {
     await waitFor(async () => (await fetch(`${base}/api/session`)).ok, 'server up');
     await waitFor(() => fs.existsSync(path.join(data, 'codes.json')), 'codes');

@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 
 from stadionuhr import protocol
 from stadionuhr.engine import Engine

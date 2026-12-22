@@ -7,7 +7,9 @@ The ZIP holds ``manifest.json`` (format, version, created, flags, size and sha25
 from a fixed list (``MEMBER_RE``): ``config.json`` (secret sections left out unless asked for), ``soundboard.json``
 (tiles, playlists, event bindings, as the sound process returns it), ``sound-settings.json`` (output device, duck
 level, stoppage delay, volume), ``music-sync.json`` (the ids the music sync made, so it still knows its own after a restore), ``lights-settings.json`` and ``lights-owned.json``, ``teams.json``, ``crests/*``,
-``logo.png``/``logo.svg`` and, with ``media=1``, ``sounds/index.json`` plus the audio files.
+``logo.png``/``logo.svg``, ``cup-archive/<game>.json`` (the games of the Celtics Cup played on this clock, stadionuhr/cuparchive.py,
+#394 AC22) and, with ``media=1``, ``sounds/index.json`` plus the audio files. A restore adds a game of the cup archive that is missing and
+never replaces or removes one: a restore of an older backup keeps every game played since.
 
 Secret sections of config.json are exactly the top-level sections listed in ``SECRET_TOP`` (the admin PIN hash, the
 API token hashes, paired devices with their token hashes, the password of the hall light's Shelly relay, the hash of its
@@ -16,7 +18,8 @@ is restored as ``hd_key``), the hockey-online relay link with its pi token (``ho
 multi-field mode also the links of fields B and C, ``ho_relay_b`` and ``ho_relay_c``, stadionuhr/horelay/fields.py), the
 hockey-online device enrollment with its device token (``ho_device``, stadionuhr/horelay/device.py), the record of the
 offers that belongs to that link (``ho_offer``, stadionuhr/horelay/offer.py: the link id an offer made and the games not to
-offer again; it moves with ``ho_relay``), and names
+offer again; it moves with ``ho_relay``), the paired signage screens with their tokens (``signage``,
+stadionuhr/signage_link.py), and names
 reserved for override codes; nothing else is
 secret, whatever its name or its values say (a preset named "Salt Lake Cup" is configuration). A section that holds a secret field must be listed
 here by name. They are exported only with ``secrets=1`` plus the confirmation, and
@@ -37,6 +40,10 @@ again, store by store, with the rights of the failed restore (secrets only if it
 only if it came from the admin area); what it did not have is removed (a team library file that did not exist, crests
 and audio the failed restore added). ``rolled_back`` is true only if every store came back; ``not_rolled_back`` names the others.
 Audio files are added when missing (new ids; the board is rewired to them), never deleted by a successful restore.
+The manifest carries the highest game number the clock has given (``game_top``, #433; journal.py "The game number"): the
+numbers tell hockey-online the games of one link apart, so after a restore the next new game is far above that number and the
+clock's own, at a random distance. The game on the board keeps its number, unless its link changes (``Journal.take_over``). A
+failed restore puts the number back with the config. A backup without ``game_top`` restores as before.
 ``lights-owned.json`` is exported for reference but not restored: it is runtime state (which Touch buttons the Pi
 switched on), restoring it could switch off buttons the Pi never switched on.
 """
@@ -65,6 +72,7 @@ from starlette.concurrency import run_in_threadpool
 from . import crests as crests_mod
 from .config import atomic_write_json, last_minute_interval_s, migrate_hd_key
 from .durable import atomic_write_bytes
+from .journal import is_number
 
 log = logging.getLogger(__name__)
 
@@ -75,7 +83,7 @@ MAX_BUNDLE_BYTES = 1024 * 1024 * 1024     # the request body (a backup with audi
 MAX_JSON_BYTES = 4 * 1024 * 1024          # one JSON member
 MAX_IMAGE_BYTES = 2 * 1024 * 1024         # logo (2 MB) and crests (1 MB, server.py)
 MAX_AUDIO_BYTES = 50 * 1024 * 1024        # sound/library.py
-MAX_ENTRIES = 1200                        # 1000 sounds (library cap) plus 50 crests plus the JSON files
+MAX_ENTRIES = 1700                        # 1000 sounds (library cap) plus 50 crests plus the JSON files plus 500 games of the cup
 MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024  # all members together, uncompressed
 MAX_RATIO = 200                           # uncompressed / compressed per member (JSON compresses well)
 MAX_AUTO_BACKUPS = 10
@@ -83,7 +91,7 @@ AUDIO_EXT = ("mp3", "ogg", "wav", "m4a", "flac")
 # the only secret sections of config.json (an allowlist: never guessed from field names or values)
 SECRET_TOP = frozenset({"pin", "api_tokens", "devices", "override", "eismeister_link", "override_code", "override_pin", "hd_key",
                         "hockeydata_key", "shelly_pass", "shelly_hook", "eisplan", "ho_relay", "ho_relay_b", "ho_relay_c",
-                        "ho_device", "ho_offer"})
+                        "ho_device", "ho_offer", "signage"})
 SHELLY_SECRET = "shelly_pass"     # the hall light relay's password (lights/shelly.py SECRET_KEY)
 # not secret, but security relevant (the host of the pairing link): applied only by a restore from the admin area
 SESSION_TOP = frozenset({"public_url"})
@@ -93,14 +101,15 @@ DEVICE_TOP = frozenset({"test_mode"})
 JSON_MEMBERS = ("config.json", "soundboard.json", "sound-settings.json", "music-sync.json", "lights-settings.json", "lights-owned.json",
                 "teams.json", "sounds/index.json")
 # always used with fullmatch: ``$`` alone would accept a trailing newline ("crests/<id>.png\n" skips the image check)
+LINK_SECTIONS = ("ho_relay", "ho_relay_b", "ho_relay_c")     # the links to hockey-online's scoresheets
 MEMBER_RE = re.compile(r"(manifest\.json|config\.json|soundboard\.json|sound-settings\.json|music-sync\.json|lights-settings\.json|"
                        r"lights-owned\.json|teams\.json|logo\.(png|svg)|crests/[0-9a-f]{16}\.(png|svg)|sounds/index\.json|"
-                       r"sounds/[0-9a-f]{32}\.(mp3|ogg|wav|m4a|flac))")
+                       r"sounds/[0-9a-f]{32}\.(mp3|ogg|wav|m4a|flac)|cup-archive/[a-z0-9][a-z0-9-]{0,40}-[0-9]{1,10}\.json)")
 # what a damaged or unsupported ZIP member raises while it is read (bad CRC, encrypted, unknown compression, a local
 # header name that differs from the directory, truncated data)
 ZIP_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, NotImplementedError, EOFError, OSError,
               ValueError, zlib.error)
-STORES = ("media", "soundboard", "music_sync", "sound_settings", "lights", "teams", "crests", "logo", "config")
+STORES = ("media", "soundboard", "music_sync", "sound_settings", "lights", "teams", "crests", "logo", "cup_archive", "config")
 
 
 class BundleError(Exception):
@@ -149,10 +158,12 @@ class _Sink:
 
 
 class Backup:
-    def __init__(self, *, engine, config, data_dir, sound, lights, teams, apply_rotation=None):
+    def __init__(self, *, engine, config, data_dir, sound, lights, teams, apply_rotation=None, journal=None):
+        self.journal = journal                 # the game numbers (journal.py, #433)
         self.engine, self.config, self.sound, self.lights, self.teams = engine, config, sound, lights, teams
         self.apply_rotation = apply_rotation   # server.py: turns the panel picture to the saved display_rotation
         self.data_dir = Path(data_dir) if data_dir is not None else None
+        self.cup_archive = None                # stadionuhr/cuparchive.py: told about the games a restore adds or takes back
 
     # ---- sound process -------------------------------------------------------------------------------------------
     def ask(self, op: str, args: dict | None = None, blob: bytes = b"", fds: list | tuple = (),
@@ -193,6 +204,11 @@ class Backup:
                 for p in sorted(crest_dir.iterdir()):
                     if MEMBER_RE.fullmatch(f"crests/{p.name}") and p.is_file() and not p.is_symlink():
                         out[f"crests/{p.name}"] = p.read_bytes()
+            games = self.data_dir / "cup-archive"
+            if games.is_dir():
+                for p in sorted(games.iterdir()):
+                    if MEMBER_RE.fullmatch(f"cup-archive/{p.name}") and p.is_file() and not p.is_symlink():
+                        out[f"cup-archive/{p.name}"] = p.read_bytes()
         return out
 
     def media(self) -> list[tuple[str, dict, Path]]:
@@ -213,8 +229,12 @@ class Backup:
 
     def manifest(self, files: dict[str, dict], media: bool, secrets: bool) -> bytes:
         from . import __version__
+        extra = {}
+        if self.journal is not None:
+            with self.engine.board.lock:
+                extra["game_top"] = self.journal.top()
         return _dumps({"format": FORMAT, "version": VERSION, "created": int(time.time()), "app_version": __version__,
-                       "media": media, "secrets": secrets, "files": files})
+                       "media": media, "secrets": secrets, **extra, "files": files})
 
     def build_bytes(self, secrets: bool) -> bytes:
         """The whole bundle without audio, in memory (the automatic backup)."""
@@ -316,7 +336,7 @@ class Bundle:
             data_hash, size = self._digest(n)
             if not isinstance(want, dict) or want.get("size") != size or want.get("sha256") != data_hash:
                 raise BundleError(f"checksum of {n!r} does not match")
-        self.json: dict[str, Any] = {n: self._json(n) for n in JSON_MEMBERS if n in self.names}
+        self.json: dict[str, Any] = {n: self._json(n) for n in sorted(self.names) if n in JSON_MEMBERS or n.startswith("cup-archive/")}
         self._shapes()
         for n in self.names:
             if n.endswith((".png", ".svg")) and not _image_ok(n, self.read(n)):
@@ -393,6 +413,11 @@ class Bundle:
             need(isinstance(j["lights-owned.json"], dict), "lights-owned.json")
         if "teams.json" in j:
             need(isinstance(j["teams.json"], dict) and isinstance(j["teams.json"].get("teams"), list), "teams.json")
+        from .cuparchive import STATUSES
+        for n, g in j.items():
+            if n.startswith("cup-archive/"):
+                need(isinstance(g, dict) and g.get("key") == n[12:-5] and g.get("status") in STATUSES
+                     and isinstance(g.get("entries"), list), n)
         if "sounds/index.json" in j:
             ix = j["sounds/index.json"]
             need(isinstance(ix, dict) and isinstance(ix.get("sounds"), dict), "sounds/index.json")
@@ -409,6 +434,7 @@ def _config_model():
     from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt
 
     from . import hdkey, modememory
+    from . import signage as signage_mod
     from .display_rotation import check_rotation
     from . import teams as teams_mod
     from .server import CustomPreset
@@ -472,6 +498,18 @@ def _config_model():
     class EisplanRec(Strict):               # the private feed address (stadionuhr/eisplan/service.py)
         url: str = Field(max_length=500, pattern=r"^https://\S+$")
 
+    class SignageScreenRec(Strict):         # a paired signage screen with its token (stadionuhr/signage_link.py)
+        id: str = Field(pattern=r"^[0-9a-f]{8}$")
+        name: str = Field(min_length=1, max_length=40)
+        host: str = Field(max_length=253, pattern=r"^[a-z0-9.-]+$")
+        token_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+        token: str = Field(pattern=r"^[A-Za-z0-9_-]{20,128}$")
+        paired_at: StrictInt
+
+    class SignageRec(Strict):
+        screens: Annotated[list[SignageScreenRec], Field(max_length=8)] = None      # type: ignore[assignment]
+        release: Annotated[list[Annotated[str, Field(pattern=signage_mod.RELEASE_PATTERN)]], Field(max_length=16)] = None  # type: ignore[assignment]
+
     class HoRelayRec(Strict):               # the hockey-online relay link (stadionuhr/horelay/service.py)
         link_id: str = Field(pattern=r"^[A-Za-z0-9_-]{22}$")
         token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
@@ -491,6 +529,8 @@ def _config_model():
         base: str = Field(max_length=200, pattern=r"^https?://\S+$")
         enrolled_at: str = Field(max_length=40)
 
+    from .horelay.offer import LINK_VIAS
+
     class HoOfferClosed(Strict):            # a game not to offer again by itself (stadionuhr/horelay/offer.py)
         why: str = Field(max_length=16, pattern=r"^[a-z_]+$")
         at: StrictFloat | StrictInt = Field(ge=0, le=1e12, allow_inf_nan=False)
@@ -506,7 +546,7 @@ def _config_model():
         uuid: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
         words: HoOfferWords
         teams: Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=2)]
-        via: Literal["auto", "pick"] = "auto"
+        via: Literal[LINK_VIAS] = "auto"                                           # type: ignore[valid-type]
         at: StrictFloat | StrictInt = Field(ge=0, le=1e12, allow_inf_nan=False)
 
     class HoOfferRec(Strict):
@@ -559,6 +599,7 @@ def _config_model():
         shelly_pass: Annotated[str, Field(pattern=r"^[\x20-\x7e]{1,64}$")] = None   # type: ignore[assignment]  # hall light relay
         shelly_hook: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] = None   # type: ignore[assignment]  # its webhook (hash)
         eisplan: EisplanRec = None                                                 # type: ignore[assignment]
+        signage: SignageRec = None                                                 # type: ignore[assignment]
         ho_relay: HoRelayRec = None                                                # type: ignore[assignment]
         ho_relay_b: HoRelayRec = None                                              # type: ignore[assignment]  # field B
         ho_relay_c: HoRelayRec = None                                              # type: ignore[assignment]  # field C
@@ -689,12 +730,13 @@ class Restorer:
         self.added_sounds: list[str] = []
         self.failed: list[str] = []
         self.shelly_cleared: tuple[str | None, int, str] | None = None   # (host, gen, password) before apply_lights
+        self.numbers: tuple[tuple, tuple] | None = None      # the game numbers before and after this run (Journal.put_back)
 
     def run(self) -> None:
         steps = (("media", self.apply_media), ("soundboard", self.apply_soundboard), ("music_sync", self.apply_music_sync),
                  ("sound_settings", self.apply_sound_settings), ("lights", self.apply_lights),
                  ("teams", self.apply_teams), ("crests", self.apply_crests), ("logo", self.apply_logo),
-                 ("config", self.apply_config))
+                 ("cup_archive", self.apply_cup_archive), ("config", self.apply_config))
         for store, step in steps:
             if not self.rollback:
                 step()
@@ -719,6 +761,8 @@ class Restorer:
                 log.error("rollback: %s not removed (%s)", path.name, type(e).__name__)
                 if store not in self.failed:
                     self.failed.append(store)
+        if self.b.cup_archive is not None:
+            self.b.cup_archive.reload()
         for sid in forward.added_sounds:
             try:
                 self.b.ask("delete", {"id": sid})
@@ -899,6 +943,24 @@ class Restorer:
             added += 1
         self.changed["crests"] = added > 0
 
+    def apply_cup_archive(self) -> None:
+        """Games of the cup that are missing here are added; one that is here is never replaced or removed (AC22)."""
+        names = [n for n in self.bundle.names if n.startswith("cup-archive/")]
+        if not names or self.b.data_dir is None:
+            return
+        d = self.b.data_dir / "cup-archive"
+        added = 0
+        for n in names:
+            if (d / n[12:]).exists():
+                continue
+            d.mkdir(parents=True, exist_ok=True)
+            self.created.append(("cup_archive", d / n[12:]))
+            _write_atomic(d / n[12:], self.bundle.read(n))
+            added += 1
+        self.changed["cup_archive"] = added > 0
+        if added and self.b.cup_archive is not None:
+            self.b.cup_archive.reload()
+
     def apply_logo(self) -> None:
         logos = [n for n in self.bundle.names if n.startswith("logo.")]
         if self.b.data_dir is None:
@@ -920,6 +982,8 @@ class Restorer:
     def apply_config(self) -> None:
         new = self.bundle.json.get("config.json")
         if new is None:
+            with self.b.engine.board.lock:
+                self._game_numbers({}, False)
             return
         bundle_secrets = {k: v for k, v in new.items() if is_secret_section(k)}
         take_secrets = self.import_secrets and self.bundle.manifest.get("secrets") is True
@@ -940,7 +1004,15 @@ class Restorer:
             changed_keys.extend(sorted(k for k in set(cur) | set(out) if cur.get(k) != out.get(k)))
             kept.extend(sorted(k for k in keep if k in new and new[k] != cur.get(k)))
             return out
-        self.b.config.replace_all(merge)
+        with self.b.engine.board.lock:         # one hold: no clock position goes to a link under another clock's number
+            self._game_numbers(new, take_secrets)
+            try:
+                self.b.config.replace_all(merge)
+            except BaseException:
+                self.numbers_back()
+                raise
+            if self.undo is not None:          # the link of before is back: only now its numbers
+                self.undo.numbers_back()
         self.report["config_keys"] = changed_keys
         self.report["kept"] = kept
         self.report["secrets"] = "imported" if take_secrets else ("kept" if bundle_secrets else "none")
@@ -953,16 +1025,45 @@ class Restorer:
         if self.b.apply_rotation is not None:
             self.b.apply_rotation()      # the restored display_rotation takes effect now, like idle_clock above
 
+    def _game_numbers(self, new: dict, take_secrets: bool) -> None:
+        """Before the config ``new`` of the bundle is written: the next game's number is far above the ones of the clock the backup
+        is from (#433), which may have given more since. A link this device does not hold now: also the game on the board."""
+        j, board = self.b.journal, self.b.engine.board
+        if self.rollback or j is None:
+            return
+        top = self.bundle.manifest.get("game_top")
+        floor = top if is_number(top) else 0
+
+        def link(rec: object) -> object:
+            return rec.get("link_id") if isinstance(rec, dict) else None
+        theirs = {k: link(new.get(k)) for k in LINK_SECTIONS}
+        was, game = j.numbers(), j.on_board()
+        if take_secrets and any(v not in (None, link(self.b.config.get(k))) for k, v in theirs.items()):
+            j.take_over(floor)
+        elif floor or any(theirs.values()):
+            j.at_least(floor, fresh=board.is_pristine() and not board.pregame_touched() and not board.sequence_on)
+        self.numbers = was, j.numbers()
+        self.b.engine.renumbered(game, j.on_board())      # its save goes on being its own, not another game's (#442)
+
+    def numbers_back(self) -> None:
+        """This restore's config is not in force (any more): the game numbers are as before it."""
+        if self.numbers is not None:
+            game = self.b.journal.on_board()
+            self.b.journal.put_back(*self.numbers)
+            self.b.engine.renumbered(game, self.b.journal.on_board())
+            self.numbers = None
+
 
 def _write_atomic(path: Path, data: bytes) -> None:
     atomic_write_bytes(path, data)
 
 
 def install(app: FastAPI, *, engine, config, auth, data_dir, sound, lights, teams,
-            restore_hold: threading.Event | None = None, apply_rotation=None) -> Backup:
+            restore_hold: threading.Event | None = None, apply_rotation=None, journal=None) -> Backup:
     """``restore_hold``: set while a restore applies; server.py refuses every game clock start while it is set."""
     b = Backup(engine=engine, config=config, data_dir=data_dir, sound=sound, lights=lights, teams=teams,
-               apply_rotation=apply_rotation)
+               apply_rotation=apply_rotation, journal=journal)
+    b.cup_archive = getattr(getattr(app.state, "cup", None), "archive", None)
     admin = [Depends(auth.require_admin)]
     hold = restore_hold if restore_hold is not None else threading.Event()
 

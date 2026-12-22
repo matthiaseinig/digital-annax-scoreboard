@@ -270,8 +270,9 @@ export function misconductTiles(team) {
 /** An early period end skips the rest of the period, and every penalty runs on to the period's end as in hockey-online
  * (#206): true when one of them (a running minor, a counting 10 on a lamp or in the reserve) expires in the skipped time. */
 export function penaltiesExpireInSkip(s) {
-  // the board shows whole seconds: a penalty that ends at the buzzer (to the shown second) expires, whatever the tenths say
-  const skip = Math.ceil(s.clock.period_length - 1e-6) - Math.floor(s.clock.elapsed + 1e-6);
+  // the board shows whole seconds: a penalty that ends at the buzzer (to the shown second) expires, whatever the tenths say.
+  // From the exact time: ``elapsed`` is rounded to a tenth, so 1170.97 would count as 1171 and the skip come out 1 s short (#211)
+  const skip = Math.ceil(s.clock.period_length - 1e-6) - Math.floor((s.clock.elapsed_exact ?? s.clock.elapsed) + 1e-6);
   if (!(skip > 0)) return false;
   const ends = x => x.remaining > 0 && Math.ceil(x.remaining - 1e-6) <= skip;
   return ['home', 'guest'].some(side => {

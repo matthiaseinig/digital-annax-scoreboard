@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postIn as post, postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,7 +42,6 @@ async function waitUp(base, ms = 20000) {
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const post = (page, p, body = {}) => page.evaluate(([u, b]) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).then(async r => ({status: r.status, body: await r.json().catch(() => null)})), [p, body]);
 const getState = page => page.evaluate(() => fetch('/api/state').then(r => r.json()));
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, name + '.png')}); } };
 const until = async (fn, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await sleep(100); } return false; };
@@ -230,7 +230,7 @@ async function main() {
     for (const size of [{w: 800, h: 480}, {w: 1280, h: 800}]) await spiel(browser, base, size);
     await phone(browser, base);
     await verlauf(browser, base);
-    await fetch(`${base}/api/reset`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
+    await postTo(base, '/api/reset').catch(() => {});
   } finally {
     if (browser) await browser.close();
     srv.kill('SIGTERM');

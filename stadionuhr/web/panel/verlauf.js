@@ -9,11 +9,12 @@ import {api, confirmDialog, h, mmss, openDialog, setState, state, t, teamName, t
 import {clockDialog, penaltyDialog} from './dialogs.js';
 import {endPeriodQuestion, nextPeriodQuestion, penaltyEditDialog} from './penalties.js';
 import {goalieButton} from './goalie.js';
+import {liveClock} from './livetime.js';
 import {markGameKey} from './multifield.js';
 import {markTestLocked} from './testmode.js';
 import {timeoutUndoHold} from './timeout-undo.js';
 import {icon} from './icons.js';
-import {closeGoalPrompt, goalPrompt, scorerSheet} from './scorer.js';
+import {scorerSheet} from './scorer.js';
 import {goalieWhat, pbpList} from './pbp.js';
 
 const VIEW_KEY = 'stadionuhr.game.view';
@@ -25,7 +26,6 @@ export function gameView() {
 }
 export function setGameView(v) {
   try { localStorage.setItem(VIEW_KEY, v); } catch { /* private window: not remembered */ }
-  closeGoalPrompt();
   listeners.forEach(fn => fn(v));
 }
 
@@ -147,11 +147,12 @@ function timeoutKey(side) {
 function clockColumn() {
   const team = side => {
     const name = h('span.vl-team-name'), score = h('output.vl-score', '0');
-    const plus = markGameKey(h('button.btn.vl-plus.btn-primary', {'aria-label': t('vl.goalFor', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(s => { setState(s); goalPrompt(side, s.goal_id, () => document.querySelector('.vl-main')); }).catch(() => {})}, icon('plus', 28)));
+    const plus = markGameKey(h('button.btn.vl-plus.btn-primary', {'aria-label': t('vl.goalFor', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(setState).catch(() => {})}, icon('plus', 28)));
     return {el: h('div.vl-team', name, score, plus), update(s) { name.textContent = s[side].short || teamName(side); score.textContent = String(s[side].score); }};
   };
   const home = team('home'), guest = team('guest');
   const phase = h('span.vl-phase'), clock = h('div.vl-clock');
+  const live = liveClock(text => { clock.textContent = text; });   // the last minute counts on every screen refresh (#423)
   const run = markTestLocked(h('button.btn.startstop.vl-run', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : post('/api/clock/toggle'))}, h('span')));
   const period = h('button.btn.btn-blue.vl-period', {onclick: async () => {
     const s = state;
@@ -172,11 +173,14 @@ function clockColumn() {
     h('div.vl-row', period, setClock), acts);
   return {
     el,
+    stop() { live.stop(); },
     update(s) {
       home.update(s); guest.update(s);
       const to = s.timeout.active, pause = s.phase === 'intermission';
       phase.textContent = to ? t('game.timeoutLabel', {team: teamName(s.timeout.team)}) : pause ? t('game.pause') : `${s.period}. ${t('vl.period')}`;
-      clock.textContent = to ? mmss(s.timeout.remaining) : pause ? s.intermission.display : s.clock.display;
+      const counts = !to && !pause && !el.closest('[hidden]');     // a hidden view, a timeout and a break count nothing per frame
+      const gameText = counts ? live.feed(s.clock) : (live.stop(), s.clock.display);
+      clock.textContent = to ? mmss(s.timeout.remaining) : pause ? s.intermission.display : gameText;
       run.classList.toggle('running', s.clock.running && !to);
       run.children[0].textContent = to ? t('game.endTimeout') : s.clock.running ? t('game.stop') : (pause ? t('game.startNext') : t('game.start'));
       run.disabled = s.phase === 'final';
@@ -252,5 +256,6 @@ export function verlaufView() {
       if (!el.hidden && key !== seen) { seen = key; refresh(); }
     },
     shown() { seen = null; },
+    stop() { col.stop(); },   // the page goes: its clock counts no hundredths any more (#436)
   };
 }

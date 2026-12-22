@@ -2,7 +2,6 @@
 journal) and lights no lamp. An equal pair (same length, one per team, same stoppage, strength unchanged) is marked held by
 itself; one edit with hold false takes it back. Unequal lengths, a different game time, majors and a third penalty are not
 marked."""
-import pytest
 from fastapi.testclient import TestClient
 from test_idle_clock import Fake
 from tests.test_clock_set_penalties import pens, played
@@ -62,7 +61,7 @@ def test_an_equal_pair_at_one_stoppage_is_marked_held_on_both_teams():
     assert held(b) == [False, None]                  # nothing to pair with yet
     b.add_penalty("guest", 2, 9)
     assert held(b) == [True, None] and held(b, "guest") == [True, None]
-    assert b.home.strength_penalties() == 1 and b.guest.strength_penalties() == 1   # at full strength: 4 against 4
+    assert b.home.strength_penalties() == 0 and b.guest.strength_penalties() == 0   # #422: 5 against 5
     assert rows(b) == ("", "") and rows(b, "guest") == ("", "")
     assert b.snapshot()["home"]["penalties"][0]["hold"] is True
 
@@ -426,48 +425,99 @@ def test_clearing_one_half_of_a_hand_held_penalty_keeps_the_other_hold():
     assert held(b) == [True, None]
 
 
-# ---- owner decision (#387 follow-up): a pair marked at full strength is 4 against 4 ---------------------------------
+# ---- #422: a coincidental pair never changes the strength ----------------------------------------------------------
 def strength(b):
     from tests.test_state import pp
     q = pp(b)
     return q["home_skaters"], q["guest_skaters"], q["advantage"]
 
 
-def counts(b, side="home"):
-    return [p.counts if p.active else None for p in b.team(side).penalties]
-
-
-def test_a_pair_at_full_strength_is_four_against_four_and_a_goal_releases_nothing():
+def test_422_ac1_a_pair_stays_5_against_5_and_one_more_penalty_gives_5_against_4():
     b = Scoreboard()
     b.add_penalty("home", 2, 7)
     b.add_penalty("guest", 2, 9)
-    assert held(b) == [True, None] and held(b, "guest") == [True, None]       # still held: blank rows, no goal release
-    assert counts(b) == [True, None] and counts(b, "guest") == [True, None]
-    assert strength(b) == (4, 4, None) and b.snapshot()["powerplay"]["next_change_s"] is None
-    assert rows(b) == ("", "") and rows(b, "guest") == ("", "")               # the board and the viewer: unchanged
+    assert held(b) == [True, None] and strength(b) == (5, 5, None)
+    assert b.snapshot()["powerplay"]["next_change_s"] is None
+    played_to(b, 10)
+    b.add_penalty("guest", 2, 8)                       # another stoppage: one more penalty for one team
+    assert strength(b) == (5, 4, "home")
+
+
+def test_422_ac1_taking_a_pair_back_and_marking_it_again_keeps_the_rule():
+    b = Scoreboard()
+    b.add_penalty("home", 2, 7)
+    b.add_penalty("guest", 2, 9)
+    b.edit_penalty("home", slot=0, hold=False)         # one tap takes back both
+    assert held(b) == [False, None] and strength(b) == (4, 4, None)
+    b.edit_penalty("home", slot=0, hold=True)          # hand-set again: this one alone is held
+    assert held(b) == [True, None] and held(b, "guest") == [False, None]
+    assert strength(b) == (5, 4, "home")
+
+
+def test_422_ac1_the_strength_holds_after_a_restart_and_after_uhr_stellen():
+    b = Scoreboard()
+    b.add_penalty("home", 2, 7)
+    b.add_penalty("guest", 2, 9)
+    played_to(b, 20)
+    assert strength(resumed(b)) == (5, 5, None)
+    assert resumed(b)._signature() == b._signature()
+    assert b._replay_matches()
+    b.set_clock_display(5)                             # "Uhr stellen": the replay marks the pair again
+    assert held(b) == [True, None] and strength(b) == (5, 5, None)
+    played_to(b, 100)
+    assert strength(b) == (5, 5, None)
+    d = Scoreboard()                                   # one team already short: the pair is a substitution, 5:4
+    d.add_penalty("guest", 2, 5)
+    played_to(d, 10)
+    d.add_penalty("home", 2, 7)
+    d.add_penalty("guest", 2, 9)
+    assert strength(d) == (5, 4, "home") and strength(resumed(d)) == (5, 4, "home") and d._replay_matches()
+    d.set_clock_display(15)
+    assert strength(d) == (5, 4, "home")
+
+
+def test_422_ac2_a_save_of_v1_9_7_with_the_old_flag_loads_as_5_against_5():
+    b = Scoreboard()
+    b.add_penalty("home", 2, 7)
+    b.add_penalty("guest", 2, 9)
+    old = b.export_state()
+    assert all("counts" not in x for side in ("home", "guest") for x in old[side]["penalties"] if x)
+    for side in ("home", "guest"):
+        old[side]["penalties"][0]["counts"] = True     # what v1.9.7 saved
+    d = Scoreboard()
+    d.import_state(old)
+    assert held(d) == [True, None] and strength(d) == (5, 5, None)
+    assert "counts" not in d.export_state()["home"]["penalties"][0]
+    e = Scoreboard()                                   # an action recorded by v1.9.7 carries "counted"
+    e.add_penalty("home", 2, 7)
+    e.add_penalty("guest", 2, 9)
+    for a in e._pen_actions:
+        a.kw["counted"] = True
+    played_to(e, 20)
+    e.set_clock_display(5)
+    assert held(e) == [True, None] and strength(e) == (5, 5, None)
+
+
+def test_422_ac3_a_goal_releases_neither_half_and_a_power_play_goal_releases_as_before():
+    b = Scoreboard()
+    b.add_penalty("home", 2, 7)
+    b.add_penalty("guest", 2, 9)
     played_to(b, 20)
     b.goal("home")
     b.goal("guest")
     assert pens(b) == [(7, 100), None] and pens(b, "guest") == [(9, 100), None]
-    assert strength(b) == (4, 4, None)
-    played_to(b, 100)                                                          # both served: 5 against 5 again
     assert strength(b) == (5, 5, None)
+    c = Scoreboard()
+    c.add_penalty("home", 2, 7)
+    c.add_penalty("guest", 2, 9)
+    played_to(c, 10)
+    c.add_penalty("home", 2, 8)                        # another stoppage: 4 against 5
+    assert strength(c) == (4, 5, "guest")
+    c.goal("guest")                                    # the plain minor goes, the held half runs on
+    assert pens(c) == [(7, 110), None] and strength(c) == (5, 5, None)
 
 
-def test_a_power_play_goal_against_a_counted_pair_releases_only_the_other_minor():
-    b = Scoreboard()
-    b.add_penalty("home", 2, 7)
-    b.add_penalty("guest", 2, 9)
-    played_to(b, 10)
-    b.add_penalty("home", 2, 8)                       # another stoppage: 3 against 4
-    assert strength(b) == (3, 4, "guest")
-    assert b.snapshot()["powerplay"]["next_change_s"] == pytest.approx(110, abs=0.6)   # the counted pair ends first
-    b.goal("guest")
-    assert pens(b) == [(7, 110), None]                # the held half runs on, the plain minor goes
-    assert strength(b) == (4, 4, None)
-
-
-def test_a_pair_while_one_team_is_already_short_keeps_the_strength():
+def test_422_a_pair_while_one_team_is_already_short_keeps_the_strength():
     for short in ("home", "guest"):
         b = Scoreboard()
         b.add_penalty(short, 2, 5)
@@ -475,31 +525,15 @@ def test_a_pair_while_one_team_is_already_short_keeps_the_strength():
         b.add_penalty("home", 2, 7)
         b.add_penalty("guest", 2, 9)
         first = 1 if short == "home" else 0
-        assert held(b)[first] is True and held(b, "guest")[1 - first] is True, short     # marked: a substitution
-        assert counts(b)[first] is False and counts(b, "guest")[1 - first] is False, short
+        assert held(b)[first] is True and held(b, "guest")[1 - first] is True, short
         adv = "guest" if short == "home" else "home"
-        assert strength(b) == ((4, 5, adv) if short == "home" else (5, 4, adv)), short    # unchanged by the pair
+        assert strength(b) == ((4, 5, adv) if short == "home" else (5, 4, adv)), short
         b.goal(adv)                                   # the power-play goal releases the earlier minor only
         assert [p.number for p in b.team(short).penalties if p.active] == [7 if short == "home" else 9], short
         assert strength(b) == (5, 5, None), short
 
 
-def test_the_undo_of_a_full_strength_pair_gives_plain_minors_a_goal_can_release():
-    b = Scoreboard()
-    b.add_penalty("home", 2, 7)
-    b.add_penalty("guest", 2, 9)
-    b.edit_penalty("home", slot=0, hold=False)        # one tap takes back both
-    assert counts(b) == [False, None] and counts(b, "guest") == [False, None]
-    assert strength(b) == (4, 4, None)
-    played_to(b, 10)
-    b.add_penalty("home", 2, 8)
-    assert strength(b) == (3, 4, "guest")
-    b.goal("guest")                                   # as before #387: the shortest minor goes, #7
-    assert [p.number for p in b.home.penalties if p.active] == [8]
-    assert b._replay_matches()
-
-
-def test_removing_one_half_of_a_full_strength_pair_gives_a_normal_power_play():
+def test_422_removing_one_half_of_a_pair_gives_a_normal_power_play():
     for remove in ("clear", "release", "auto"):
         b = Scoreboard()
         b.add_penalty("home", 2, 7)
@@ -510,95 +544,18 @@ def test_removing_one_half_of_a_full_strength_pair_gives_a_normal_power_play():
             b.edit_penalty("guest", slot=0, remaining=0)
         else:
             b.clear_penalty("guest")
-        assert held(b) == [False, None] and counts(b) == [False, None], remove
+        assert held(b) == [False, None], remove
         assert strength(b) == (4, 5, "guest"), remove
         assert b._replay_matches(), remove
         b.goal("guest")
         assert pens(b) == [None, None], remove
 
 
-def test_a_third_penalty_in_the_stoppage_clears_the_count_with_the_marks():
-    b = Scoreboard()
-    b.add_penalty("home", 2, 7)
-    b.add_penalty("guest", 2, 9)
-    b.add_penalty("home", 2, 8)
-    assert held(b) == [False, False] and counts(b) == [False, False] and counts(b, "guest") == [False, None]
-    assert strength(b) == (3, 4, "guest")
-    assert b._replay_matches()
-
-
-def test_a_hand_set_hold_never_counts():
+def test_422_a_hand_set_hold_never_counts():
     b = Scoreboard()
     b.add_penalty("home", 2, 7)
     played_to(b, 5)
     b.add_penalty("guest", 2, 9)                      # another stoppage: no auto pair
     b.edit_penalty("home", slot=0, hold=True)
     b.edit_penalty("guest", slot=0, hold=True)
-    assert counts(b) == [False, None] and strength(b) == (5, 5, None)
-
-
-def test_the_count_goes_through_the_autosave_and_an_old_save_loads_as_before():
-    b = Scoreboard()
-    b.add_penalty("home", 2, 7)
-    b.add_penalty("guest", 2, 9)
-    saved = b.export_state()
-    assert saved["home"]["penalties"][0]["counts"] is True and saved["guest"]["penalties"][0]["counts"] is True
-    c = resumed(b)
-    assert counts(c) == [True, None] and counts(c, "guest") == [True, None]
-    assert strength(c) == strength(b) == (4, 4, None) and c._signature() == b._signature()
-    c.edit_penalty("guest", slot=0, hold=False)       # after a resume the undo still takes both back
-    assert counts(c) == [False, None] and "counts" not in c.export_state()["home"]["penalties"][0]
-    old = b.export_state()
-    for side in ("home", "guest"):
-        old[side]["penalties"][0].pop("counts")       # a save from before the count: held, 5 against 5 as before
-    d = Scoreboard()
-    d.import_state(old)
-    assert held(d) == [True, None] and counts(d) == [False, None] and strength(d) == (5, 5, None)
-    e = Scoreboard()                                  # a substitution pair: saved without the flag
-    e.add_penalty("home", 2, 5)
-    played_to(e, 10)
-    e.add_penalty("home", 2, 7)
-    e.add_penalty("guest", 2, 9)
-    assert all("counts" not in x for side in ("home", "guest") for x in e.export_state()[side]["penalties"])
-    assert strength(resumed(e)) == strength(e) == (4, 5, "guest")
-
-
-def test_a_clock_set_replay_gives_the_same_strength_and_works_the_count_out_again():
-    b = Scoreboard()
-    b.add_penalty("home", 2, 7)
-    b.add_penalty("guest", 2, 9)
-    assert [a.kw["counted"] for a in b._pen_actions] == [False, True]
-    played_to(b, 20)
-    before = strength(b)
-    assert b._replay_matches()
-    b.set_clock_display(5)
-    assert counts(b) == [True, None] and counts(b, "guest") == [True, None] and strength(b) == before == (4, 4, None)
-    c = Scoreboard()                                  # the short case: replayed as a substitution
-    c.add_penalty("home", 2, 5)
-    played_to(c, 10)
-    c.add_penalty("home", 2, 7)
-    c.add_penalty("guest", 2, 9)
-    assert c._pen_actions[-1].kw["counted"] is False and c._replay_matches()
-    played_to(c, 20)
-    c.set_clock_display(15)                           # back to after the pair (entered at 10)
-    assert counts(c) == [False, False] and strength(c) == (4, 5, "guest")
-    d = Scoreboard()                                  # a minor entered later at an earlier game time: worked out again
-    played_to(d, 60)
-    d.add_penalty("home", 2, 7)
-    d.add_penalty("guest", 2, 9)
-    assert counts(d) == [True, None] and strength(d) == (4, 4, None)
-    played_to(d, 10)
-    d.set_clock_display(30)                           # back before the pair, a forgotten home minor goes in
-    played_to(d, 1)
-    d.add_penalty("home", 2, 5)
-    d.set_clock_display(75)                           # forward past the pair: home was already short, a substitution
-    assert counts(d) == [False, False] and counts(d, "guest") == [False, None]
-    assert strength(d) == (4, 5, "guest") and d._replay_matches()
-    e = Scoreboard()                                  # an action recorded before the count was kept: worked out again
-    e.add_penalty("home", 2, 7)
-    e.add_penalty("guest", 2, 9)
-    for a in e._pen_actions:
-        del a.kw["counted"]
-    played_to(e, 20)
-    e.set_clock_display(5)
-    assert counts(e) == [True, None] and strength(e) == (4, 4, None)
+    assert strength(b) == (5, 5, None)

@@ -76,13 +76,10 @@
     .view .page-game[data-mode="play"][data-view="verlauf"] .g-team .g-score { font-size: 56px; }
   }
   .view .page-game[data-mode="play"][data-view="verlauf"] .g-actions .g-penalty { min-height: var(--tap-crit); }
-  /* the docked scorer pad (304 px, in place of the penalty rows) takes the team name's room while it is open */
-  .view .page-game[data-mode="play"][data-view="verlauf"] .g-team:has(.g-pens > .sc-dock:not(.sc-dock-btn)) .g-slab { display: none; }
   /* under the Uebung/Testspiel band (about 80 px less height): all three penalty rows stay, the team name gives its room (the colour of the
-     column and the score say whose it is) and, while the scorer pad is open, the score row too */
+     column and the score say whose it is) */
   .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-slab { display: none; }
   .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-team .g-pens { flex: 1 1 auto; min-height: calc(3 * var(--pen-h) + 2 * var(--tap-gap)); overflow: visible; }
-  .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-team:has(.g-pens > .sc-dock:not(.sc-dock-btn)) .g-score-row { display: none; }
   .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-score-row { --goal-btn: var(--tap-crit); }
   /* ... instead of the slab a small team name chip sits in the score row beside the score (issue #278): name in the team colour, timeouts left under it, a tap opens the team dialog */
   .view.has-band .page-game[data-mode="play"][data-view="verlauf"] .g-home .g-score-row { grid-template-columns: var(--goal-btn) minmax(0, 1fr) auto var(--goal-btn); }

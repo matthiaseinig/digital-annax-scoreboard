@@ -81,6 +81,9 @@ from .service import RelayError
 log = logging.getLogger(__name__)
 
 SECTION = "ho_offer"   # config.json: {"closed": {uuid: {why, at}}, "link": {link_id, uuid, words, teams, via, at}, "read": uuid}
+# link.via: how the offer of the link came about (a tap of the operator, a call of the scorekeeper in HockeyOnline, else by
+# itself). The one list: the record is written and read with it, and the backup takes exactly these (backup.py, #412)
+LINK_VIAS = ("auto", "pick", "call")
 POLL_S = 10.0                       # protocol 9.7: nothing faster
 OFFER_TTL_S = 2 * 3600.0            # an open offer lives at most 2 hours
 ACCEPTED_TTL_S = 10 * 60.0          # an accepted but uncollected one 10 minutes
@@ -119,6 +122,11 @@ def local_team(cfg: dict, library) -> LocalTeam:
     aliases = tuple(a for a in (club.get("abbr"), *(club.get("aliases") or ())) if isinstance(a, str) and a)
     return LocalTeam(name=name, ho_team_id=str(ho_id) if ho_id else None, aliases=aliases,
                      short=str(cfg.get("short") or club.get("short") or ""), id_guessed=guessed)
+
+
+def _link_via(link: dict) -> str:
+    """``via`` of a link record: one of ``LINK_VIAS``; the venue's only game (``venue``) and anything unknown are ``auto``."""
+    return link["via"] if link.get("via") in LINK_VIAS else "auto"
 
 
 def _u(uuid: object) -> str:
@@ -198,7 +206,9 @@ class HoOffers:
         self._sh = shared if shared is not None else OfferShared()
         if config is not None:
             self._sh.save = self._save
-        self._mu = self._sh.mu                # the fields below; never held across a request (one lock for every field)
+        # the fields below; never held across a request (one lock for every field). The last lock of the order team library,
+        # board, offers (#416, #431): nothing under it may ask for the library or the board
+        self._mu = self._sh.mu
         self._act = threading.Lock()          # one action (check, pick, poll, dismiss) at a time
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -266,7 +276,7 @@ class HoOffers:
                 self._offer_link = {"link_id": link["link_id"], "uuid": link["uuid"],
                                     "words": _shown_words(link.get("words") if isinstance(link.get("words"), dict) else {}),
                                     "teams": [str(t)[:200] for t in teams][:2] if isinstance(teams, list) else None,
-                                    "via": link["via"] if link.get("via") in ("pick", "call") else "auto",
+                                    "via": _link_via(link),
                                     "at": float(link["at"]) if _number(link.get("at")) else self.wall()}
 
     def _synced_now(self) -> bool:
@@ -310,7 +320,7 @@ class HoOffers:
             if link is not None and link.get("link_id"):
                 rec["link"] = {"link_id": link["link_id"], "uuid": link["uuid"], "words": _shown_words(link["words"]),
                                "teams": [str(t)[:200] for t in (link.get("teams") or [])][:2],
-                               "via": link["via"] if link.get("via") in ("pick", "call") else "auto", "at": link["at"]}
+                               "via": _link_via(link), "at": link["at"]}
             try:
                 self._config.set(SECTION, rec)
             except OSError as e:     # the card refuses the write: this process still acts on what it holds
@@ -601,7 +611,8 @@ class HoOffers:
         return match_game(rows, home, guest, ref_ms, synced=bool(self._synced()), clubs=self._clubs())
 
     def _team_key(self) -> list[str]:
-        """The board's two team names, folded: what tells one game from another when the schedule cannot."""
+        """The board's two team names, folded: what tells one game from another when the schedule cannot. Asks for the team
+        library: never with ``_mu`` held (#431)."""
         try:
             home, guest = self._teams()
         except Exception:        # noqa: BLE001
@@ -708,9 +719,10 @@ class HoOffers:
         if field is None:                       # with more fields the board shows no one game: no read side
             self._read_side(uuid, force=via == "pick", background=background or via in ("venue", "call"))
             if via == "call":                   # the read side may have changed the board's teams: they are this game's
+                teams = self._team_key()        # reads the team library: never with ``_mu`` held (#431)
                 with self._mu:
                     if self._offer is not None and self._offer["uuid"] == uuid:
-                        self._offer["teams"] = self._team_key()
+                        self._offer["teams"] = teams
 
     def _failed(self, e: OfferError, uuid: str | None = None, *, call: bool = False) -> None:
         """``call``: the post was a call's that nobody tapped (its refusal does not hold the tick back)."""

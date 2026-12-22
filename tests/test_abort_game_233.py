@@ -9,7 +9,7 @@ import errno
 import json
 import threading
 
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 from ho_relay_fakes import FakeRelay, wait_for
 from test_idle_clock import Fake
 from test_multi_field_wiring import Site, three_fields

@@ -315,6 +315,8 @@ TOKEN_FORBIDDEN = {("POST", "/api/admin/pin"), ("POST", "/api/admin/tokens"), ("
                    ("POST", "/api/eismeister/link/revoke"), ("POST", "/api/eismeister/pairing"),
                    ("POST", "/api/eisplan/config"),                                 # the private feed address
                    ("POST", "/api/hd/key"), ("POST", "/api/hd/key/test"),         # the hockeydata key
+                   ("POST", "/api/signage/screens"), ("DELETE", "/api/signage/screens/{screen_id}"),   # the signage tokens
+                   ("POST", "/api/signage/send"),
                    ("POST", "/api/ho/venue"),                                       # Spielort and the watched leagues
                    ("POST", "/api/ho/relay/pair"), ("POST", "/api/ho/relay/unpair"),   # the relay link and its token
                    # multi-field mode (#217): the same operator login as the relay pair/unpair (horelay/api.py

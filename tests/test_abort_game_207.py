@@ -218,7 +218,7 @@ def test_route_writes_the_history_entry_into_the_aborted_games_journal(tmp_path)
         assert c.get("/api/state").json()["final_reason"] is None        # #233: the game is gone from the board
 
 
-def test_the_autosave_file_holds_the_aborted_game_and_restores_it(tmp_path):
+def test_the_autosave_file_holds_the_aborted_game_which_is_not_offered(tmp_path):
     engine = Engine(MockTransport(), Scoreboard(), auto_send=False, autosave_path=tmp_path / "game.json")
     running(engine.board)
     engine.board.goal("home")
@@ -227,5 +227,6 @@ def test_the_autosave_file_holds_the_aborted_game_and_restores_it(tmp_path):
     saved = json.loads((tmp_path / "game.json").read_text(encoding="utf-8"))
     assert saved["final"]["reason"] == "aborted" and saved["home"]["score"] == 1
     again = Engine(MockTransport(), Scoreboard(), auto_send=False, autosave_path=tmp_path / "game.json")
-    assert again.restore_saved()
+    assert again.offered() is None and not again.restore_saved(), "it is over (#442)"
+    assert again.restore_state(saved, persist=False)             # the format holds it all the same (/api/state/import)
     assert again.board.phase == "final" and again.board.final_reason == "aborted" and again.board.home.score == 1

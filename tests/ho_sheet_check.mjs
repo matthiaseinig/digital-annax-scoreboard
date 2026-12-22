@@ -31,7 +31,7 @@ const hSrc = core.slice(core.indexOf('export function h('), core.indexOf('\n}\n'
 let listener = null;
 fs.writeFileSync(path.join(dir, 'core.js'), `${hSrc}
 export let state = null;
-export const api = async p => { (globalThis.__calls ||= []).push(p); return p === '/api/ho/relay/status' ? (globalThis.__relay || {}) : {}; }; export const confirmDialog = async () => true; export const setState = () => {};
+export const api = async p => { (globalThis.__calls ||= []).push(p); return p === '/api/ho/relay/status' ? (globalThis.__relay || {}) : {}; }; export const confirmDialog = async () => true; export const setState = () => {}; export const gameLine = () => ''; export const storedAtStake = async () => null;
 export const lang = 'de'; export const isOperator = () => true; export const t = k => k; export const toast = () => {}; export const ui = {navigate() {}}; export const teamName = s => s;
 export const onState = fn => { globalThis.__paint = fn; return () => {}; };
 export const openDialog = ({body}) => { const el = document.createElement('div'); globalThis.__sheet = el; body(el, () => {}); };

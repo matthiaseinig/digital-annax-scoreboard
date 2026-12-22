@@ -4,7 +4,7 @@ against the strict local fake relay (tests/ho_relay_fakes.py), three links on it
 import json
 
 import pytest
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 from ho_relay_fakes import FakeRelay, wait_for
 from sound_fakes import make_service
 from test_ho_offer import MIN, U1, U2, Rig, linked, now_ms, row

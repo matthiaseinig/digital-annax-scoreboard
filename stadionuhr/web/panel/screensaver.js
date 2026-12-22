@@ -34,12 +34,14 @@ let waking = false;
 let needOn = false;       // an on call failed: retry on every tick until it worked
 let wakeWanted = false;   // a wake came in while an off call was running
 let shuttingDown = false;   // the server is shutting down (state.shutdown): wake the display, no saver, until it is gone
+let calling = false;      // a call of the tournament console waits for its answer (state.cup_call, #394): no saver over it
 let swallowUntil = 0;   // the rest of the waking gesture (pointerup, click) must not reach the button below
 
 function signature(s) {
   const team = d => [d.score, d.timeouts_used, d.misconduct_remaining > 0, d.penalties.map(p => [p.number, p.length, p.hold])];
   // a stopped clock that gets set counts as a change, a running clock is activity anyway
-  return JSON.stringify([s.period, s.phase, s.preset, s.clock.running ? 'run' : s.clock.seconds, team(s.home), team(s.guest)]);
+  // a call of the tournament console (#394 AC21, state.cup_call) is a change too: a new one wakes the panel for its question
+  return JSON.stringify([s.period, s.phase, s.preset, s.clock.running ? 'run' : s.clock.seconds, team(s.home), team(s.guest), s.cup_call?.id ?? null]);
 }
 
 // Only the kiosk screen itself switches the Pi display: a phone showing the panel must never blank it.
@@ -218,7 +220,9 @@ export function initScreensaver(isAllowed) {
     if (sd !== shuttingDown) { shuttingDown = sd; if (sd) { if (overlay || displayOff || offBusy) wake(); } }   // display on first, then the saver goes
     const now = signature(s);
     if (now !== sig) { sig = now; wake(); }
-    if (s.clock.running || (s.timeout && s.timeout.active) || (s.intermission && s.intermission.active)) last = Date.now();
+    // activity: the saver stays away, also while a call of the tournament console waits for its answer (#394), never hiding it
+    calling = !!s.cup_call;
+    if (s.clock.running || (s.timeout && s.timeout.active) || (s.intermission && s.intermission.active) || calling) last = Date.now();
   });
   loadScreensaverConfig();
   if (isKiosk()) {
@@ -228,6 +232,7 @@ export function initScreensaver(isAllowed) {
   setInterval(() => {
     if (shuttingDown) { if (overlay || displayOff) wake(); if (needOn) switchOn(); return; }
     if (!minutes || !allowed()) { if (overlay || displayOff) wake(); if (needOn) switchOn(); return; }
+    if (calling) last = Date.now();       // a waiting call counts as activity also when no new state comes
     if (Date.now() - last >= minutes * 60000) show();
     else if (displayOff && !overlay) show();   // an earlier switch-on failed: keep the saver up and try again
     if (needOn) switchOn();

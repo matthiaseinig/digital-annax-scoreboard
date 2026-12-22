@@ -5,6 +5,7 @@ import {holdSender, hornHold} from './horn-hold.js';
 import {clockDialog, isSd, penaltyDialog} from './dialogs.js';
 import {phaseText, powerplayChip} from './board.js';
 import {clockFace} from './clockface.js';
+import {liveClock} from './livetime.js';
 import {RESERVE, endPeriodQuestion, misconductTiles, nextPeriodQuestion, penOf, penaltyEditDialog, reserveRef, reserveTens, waitingTags} from './penalties.js';
 import {fitName} from './fitname.js';
 import {icon} from './icons.js';
@@ -23,11 +24,11 @@ import {pregamePage} from './pregame.js';
 import {gameView, setGameView, verlaufView} from './verlauf.js';
 import {WIDE, gamePbp} from './game-pbp.js';
 import {testBand} from './testgame.js';
-import {goalPrompt} from './scorer.js';
 import {markGameKey} from './multifield.js';
 import {markTestLocked, testBlocks} from './testmode.js';
 import {offerMark} from './ho-offer.js';
 import {hoSheet} from './ho.js';
+import {cupName, cupTeams} from './cup.js';
 import {timeoutUndoHold} from './timeout-undo.js';
 
 const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
@@ -65,8 +66,9 @@ function teamColumn(side) {
     const p = ref == null ? null : penOf(side, ref);
     if (p && p.remaining > 0) penaltyEditDialog(side, ref); else penaltyDialog(side, slot === RESERVE ? null : slot);   // #262: a free row 1 or 2 takes the penalty exactly there
   }},
-    h('span.g-pen-id', h('span.g-pen-line', h('span.g-pen-num'), h('span.g-pen-tags')), h('span.g-pen-name')),
+    h('span.g-pen-id', h('span.g-pen-line', h('span.g-pen-num'), h('span.g-pen-name'))),
     h('span.g-pen-right', h('span.g-pen-time')),
+    h('span.g-pen-tags'),                // a row of its own under number, name and time (#422)
     h('span.g-pen-bar', h('i'))));
   const pens = [0, 1].map(penRow);
   const reserve = penRow(RESERVE);
@@ -102,7 +104,7 @@ function teamColumn(side) {
     h('div.g-score-row',
       markGameKey(h('button.btn.g-score-btn', {'aria-label': t('game.goalMinus', {team: teamName(side)}), onclick: () => post('/api/score', {team: side, delta: -1})}, icon('minus', 40))),
       score, chip,
-      markGameKey(h('button.btn.g-score-btn.g-score-plus', {'aria-label': t('game.goalPlus', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(s => { setState(s); goalPrompt(side, s.goal_id, () => el.querySelector('.g-pens')); }).catch(() => {})}, icon('plus', 40)))),
+      markGameKey(h('button.btn.g-score-btn.g-score-plus', {'aria-label': t('game.goalPlus', {team: teamName(side)}), onclick: () => api('/api/score', {team: side, delta: 1}).then(setState).catch(() => {})}, icon('plus', 40)))),
     h('div.g-pens', ...pens.map((row, i) => h('div.g-pen-row', row, ms.tiles[i])),
       h('div.g-pen-row.g-pen-row-reserve', reserve, ms.tiles[2])),
     h('div.g-actions',
@@ -387,8 +389,13 @@ export default {
       if (state?.prestart?.active) post('/api/prestart', {time: !state.prestart.time});
     }});
     const sub = h('span.tk-sub');
+    const cupPair = h('span.tk-cup-teams', {hidden: true});      // a phone shows the short names only: the full ones of a cup game (cup.css, #394)
     const run = markTestLocked(h('button.btn.startstop', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : post('/api/clock/toggle'))},
       h('span.startstop-label')));
+    // the last minute (#423): the hundredths count on every screen refresh between two state messages; what is repainted
+    // follows the last update (the centre face, or the game clock in the timeout caption)
+    let liveFace = false, liveSub = false;
+    const live = liveClock(text => { if (liveFace) face.set(text); if (liveSub) sub.textContent = t('board.gameClock', {time: text}); });
     const periodBtn = h('button.btn.btn-large.btn-blue.g-period');
     periodBtn.addEventListener('click', async () => {
       const s = state;
@@ -424,7 +431,7 @@ export default {
     const ctl = h('div.tk-ctl', setClock, verlaufBtn, lq.el);   // Uhr stellen, Verlauf, Licht: the row under the action row (#300); wide Verlauf view (game-pbp.js): this row moves to the key group right of the clock
     const card = h('div.tk-clock-card', {onclick: e => {      // #258: after a final a tap anywhere on the card (caption, label) is the key, except its controls
       if (tapDark && !e.target.closest('.tk-ctl') && !e.target.closest('.tk-clock-btn')) api('/api/board/time', {}).catch(() => {});
-    }}, ctl, h('div.tk-head', phase, pp.el, hoInd.el), clockBtn, sub, prestartBtn);
+    }}, ctl, h('div.tk-head', phase, pp.el, hoInd.el), clockBtn, sub, cupPair, prestartBtn);
     const allPensBtn = h('button.btn.btn-large.g-all-pens', {onclick: () => ui.navigate('#penalties')}, icon('penalty', 22), h('span', t('game.allPenalties')));
     const center = h('section.g-center',
       h('div.g-center-actions',
@@ -496,17 +503,19 @@ export default {
         // the centre shows what is counting: a timeout, the intermission or the game clock
         const pause = s.phase === 'intermission', to = s.timeout.active;
         const resume = pause && !!s.intermission.resumes;   // a manual break inside a period: Start continues it
-        let text = s.clock.display, label = phaseText(s), subText = '';
+        const gameText = page.hidden ? (live.stop(), s.clock.display) : live.feed(s.clock);   // a hidden page counts nothing per frame
+        // a cup game has one period, so this line is free: "U13, Spiel 1" (#394)
+        let text = gameText, label = phaseText(s) || (s.cup ? cupName(s.cup) : ''), subText = '', onFace = true;
         if (to) {
           text = mm_ss(s.timeout.remaining); label = t('game.timeoutLabel', {team: teamName(s.timeout.team)});
-          subText = t('board.gameClock', {time: s.clock.display});
+          subText = t('board.gameClock', {time: gameText}); onFace = false;
         } else if (pause) {
-          text = s.intermission.display; label = t('game.pause');
+          text = s.intermission.display; label = t('game.pause'); onFace = false;
           subText = resume ? t('game.interruption') : t('game.pauseAfter', {n: s.period});
         } else if (fn && s.postgame?.board && s.postgame.time) {
-          text = s.postgame.time; subText = t('pre.timeOfDay');
+          text = s.postgame.time; subText = t('pre.timeOfDay'); onFace = false;
         } else if (s.prestart?.shown) {
-          text = s.prestart.shown; subText = t('pre.timeOfDay');   // before the first start: the time of day (default)
+          text = s.prestart.shown; subText = t('pre.timeOfDay'); onFace = false;   // before the first start: the time of day (default)
         } else if (s.clock.tenths_active && !s.clock.count_down) {
           subText = t('game.remaining');   // a counting-up clock in its last minute: the board shows the time left (#259)
         }
@@ -519,6 +528,9 @@ export default {
         clockBtn.setAttribute('aria-label', t(tapDark ? 'pre.timeOfDay' : 'game.setClock'));
         // otherwise the game clock itself has no caption (the counting direction is a setting, not news)
         phase.textContent = label;
+        cupPair.hidden = !s.cup || fn;
+        if (s.cup) cupPair.textContent = cupTeams(s);
+        liveFace = onFace; liveSub = to;
         face.set(text);
         sub.textContent = subText;
         face.el.classList.toggle('alt', to || pause);
@@ -532,7 +544,7 @@ export default {
         periodBtn.textContent = fn ? t('game.newGame') : pause ? t('game.nextPeriod') : t('game.endPeriod');
         periodBtn.hidden = resume || (!tr.el.hidden && isPristine(s));   // an untouched training keeps the row for Zurück ins Pregame next to Dauer und Hupe (nothing to end yet)
       },
-      destroy() { offView(); document.removeEventListener('keydown', onKey); wideMq.removeEventListener('change', onWide); pre.destroy(); gp.destroy(); view.classList.remove('has-band'); },
+      destroy() { live.stop(); vl.stop(); offView(); document.removeEventListener('keydown', onKey); wideMq.removeEventListener('change', onWide); pre.destroy(); gp.destroy(); view.classList.remove('has-band'); },
     };
     return this_;
   },

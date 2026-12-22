@@ -64,6 +64,10 @@ Token comparison is constant time. A refused command keeps the channel open. Com
 | `penalty_edit` | `team`, `slot` 0..1 or `pid` `[a, b]` (a running or waiting penalty, from the state's `queued_penalties[].pid`; exactly one of them), optional `remaining` (mm:ss or seconds, 0 clears), `adjust` (+-600 s), `number` with `set_number`, `hold`, `name` (`POST /api/penalty/edit`; a `pid` that is gone is refused) |
 | `penalty_clear` | `team`, optional `slot` 0..1 or `pid` `[a, b]` (not both); neither ends the running penalty with the least time (`POST /api/penalty/clear`) |
 
+`start`, `set_clock` and `stop` with `at_game_time` are refused with `code: "stored_game"` and a `confirm` in the ack while an unfinished game
+is still offered (#442, [API.md](API.md#the-question-before-a-game-is-replaced)): ask, then send the command again with `confirm` in `args`.
+`penalty_edit` is refused before "Spiel beginnen", as on the panel.
+
 Ack ordering: the ack is sent first, then a state push if the snapshot changed.
 
 ## Findings

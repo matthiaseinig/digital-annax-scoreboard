@@ -134,6 +134,7 @@ class EventSet(Strict):
     lead_id: str | None = Field(None, max_length=64)     # an effect tile played before the song; null clears it
     combo: str | None = Field(None, max_length=16)        # after | together
     gap_ms: int | None = Field(None, ge=0, le=2000)
+    youth_playlist_id: str | None = Field(None, max_length=64)    # the list a youth game plays instead (issue #425); null clears it
 
 
 class RestoreBody(Strict):
@@ -351,6 +352,22 @@ def create_sound_router(sound: Any, auth: Auth, on_volume: Any = None, mode_now:
                 raise HTTPException(409, detail=TOO_MANY_OWN)
         return Response(res.raw, media_type="application/json")
 
+    @r.post("/playlists/{pid}/clone")
+    def playlist_clone(pid: str, ident: Identity = ungated):
+        """Issue #447: a copy of a list, made by the sound process in one board write. Same rights as creating one."""
+        pid = pid[:64]
+        if not ident.trainer:
+            return call("playlist_clone", {"id": pid})
+        with own_mu:
+            trainer_create_check(ident)
+            res = ask("playlist_clone", {"id": pid})
+            new = res.json().get("id")
+            if not isinstance(new, str) or not auth.config.own_playlist(ident.device_id or "", new):
+                if isinstance(new, str):
+                    ask("playlist_delete", {"id": new})      # never an unowned list left behind by a trainer
+                raise HTTPException(409, detail=TOO_MANY_OWN)
+        return Response(res.raw, media_type="application/json")
+
     @r.put("/playlists/{pid}")
     def playlist_update(pid: str, body: PlaylistUpdate, ident: Identity = ungated):
         own_playlist_only(ident, pid[:64])
@@ -376,6 +393,8 @@ def create_sound_router(sound: Any, auth: Auth, on_volume: Any = None, mode_now:
         args = {"event": event[:32], "playlist_id": body.playlist_id, "auto": body.auto, "combo": body.combo, "gap_ms": body.gap_ms}
         if "lead_id" in body.model_fields_set:
             args["lead_id"] = body.lead_id
+        if "youth_playlist_id" in body.model_fields_set:
+            args["youth_playlist_id"] = body.youth_playlist_id
         return call("event_set", args)
 
     # The music player (Musik tab, Eisdisco page): a playlist or a USB stick queue. Pause is always allowed and only pauses

@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,7 +28,7 @@ async function waitUp(base, ms = 20000) {
 }
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
-const post = (base, p, body = {}) => fetch(base + p, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.status);
+const post = (base, p, body = {}) => postTo(base, p, body).then(r => r.status);
 
 async function open(browser, base, w, h) {
   const ctx = await browser.newContext({viewport: {width: w, height: h}, hasTouch: true});

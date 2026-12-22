@@ -347,7 +347,7 @@ def test_the_next_game_started_on_the_pi_during_a_shootout_reaches_the_next_game
 
 def test_the_same_host_mode_again_reads_no_journal_and_writes_nothing(fake, rig, tmp_path):
     """Every welcome and mode frame runs under the scoreboard lock: the Pi's game is read from the journal only at a
-    next game, and the outbox is written only when the mode changes or a next game is detected."""
+    next game and when a host game that got nothing becomes Final, and the outbox is written only when the mode changes or a next game is detected."""
     g = Game(tmp_path)
     hf = rig(g)
     ids = pair_fields(fake, hf, "A")
@@ -360,8 +360,10 @@ def test_the_same_host_mode_again_reads_no_journal_and_writes_nothing(fake, rig,
     a.outbox._save = lambda *x, **k: saves.append(1) or real_save(*x, **k)
     assert [a._on_host_mode("live") for _ in range(3)] == [False] * 3
     assert reads == [] and saves == []
-    assert a._on_host_mode("final") is False and reads == [] and saves == [1]
-    assert a._on_host_mode("pregame") is True and reads == [1] and len(saves) == 2    # a next game: read and written
+    # Final and nothing acknowledged: was the game on the board begun yet (#452)
+    assert a._on_host_mode("final") is False and reads == [1] and saves == [1]
+    assert a._on_host_mode("final") is False and reads == [1] and saves == [1]
+    assert a._on_host_mode("pregame") is True and reads == [1, 1] and len(saves) == 2    # a next game: read and written
 
 
 def test_restart_with_a_stored_final_and_a_pregame_welcome_is_the_next_game(fake, rig, tmp_path):

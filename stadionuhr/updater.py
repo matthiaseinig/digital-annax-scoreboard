@@ -52,7 +52,7 @@ ERROR_TEXT = {
 REFUSAL_TEXT = {
     "clock_running": "Die Spieluhr läuft. Update erst nach dem Spiel starten.",
     "no_update": "Kein Update verfügbar. Zuerst prüfen.",
-    "game_on_board": "Ein Spiel ist auf der Tafel. Update erst nach dem Spielende.",
+    "game_on_board": "Ein Spiel ist auf der Tafel. Update erst nach dem Spielende, vor dem Spiel erst „Zurücksetzen“.",
     "already_running": "Ein Update läuft bereits.",
     "start_failed": "Der Update-Dienst konnte nicht gestartet werden.",
     "server_unreachable": "Der StadionUhr-Dienst antwortet nicht, ob die Spieluhr läuft. Update nicht gestartet "

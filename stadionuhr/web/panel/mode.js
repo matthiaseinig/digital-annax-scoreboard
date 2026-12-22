@@ -4,7 +4,7 @@ import {icon} from './icons.js';
 import {applyCrestState, crestPicker} from './crests.js';
 import {colorDialog} from './teamcolor.js';
 import {teamPicker} from './teamlib.js';
-import {loadPresets, presetLabel, presetSummary} from './start.js';
+import {loadPresets, modeText} from './start.js';
 import {confirmEndTest, testKind} from './testgame.js';
 import {markTestLocked} from './testmode.js';
 
@@ -118,7 +118,8 @@ export default {
               h('button.btn.stepper-btn', {onclick: () => setPeriod(1), 'aria-label': t('mode.periodPlus')}, '+'))),
           h('div.card-actions',
             h('button.btn.btn-large.btn-danger', {onclick: async () => {
-              if (await (testKind(state) ? confirmEndTest() : confirmDialog(t('mode.resetConfirm'), {danger: true, ok: t('mode.reset')}))) api('/api/reset', {}).then(setState).catch(() => {});
+              const confirm = state?.game_token;       // the game the question is about (#442)
+              if (await (testKind(state) ? confirmEndTest() : confirmDialog(t('mode.resetConfirm'), {danger: true, ok: t('mode.reset')}))) api('/api/reset', {confirm}).then(setState).catch(() => {});
             }}, t('mode.reset')),
             markTestLocked(h('button.btn.btn-large', {onclick: async () => {
               if (await confirmDialog(t('mode.clearConfirm'), {ok: t('mode.clear')})) api('/api/board/clear', {}).catch(() => {});
@@ -130,9 +131,9 @@ export default {
     loadPresets().then(({builtIn, custom}) => { presets = [...builtIn, ...custom]; if (state) this_update(state); });
     function this_update(s) {
       teams.home.update(s); teams.guest.update(s);
-      const p = presets.find(x => x.key === s.preset);
-      current.children[1].textContent = p ? presetLabel(p) : s.preset;
-      current.children[2].textContent = p ? presetSummary(p) : '';
+      const m = modeText(presets, s);
+      current.children[1].textContent = m.name;
+      current.children[2].textContent = m.summary;
       periodOut.textContent = s.period;
       if (!dirty) {
         steppers.periods.set(s.periods);

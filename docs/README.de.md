@@ -30,6 +30,7 @@ Beginne mit der [Projekt-README](../README.md), um zu erfahren, was die StadionU
 | [guides/punktrichter.de.html](guides/punktrichter.de.html) | [guides/punktrichter.html](guides/punktrichter.html) | Handzettel für den Punktrichter (im Browser öffnen, druckt auf eine A4-Seite) |
 | [SOUND.de.md](SOUND.de.md) | [SOUND.md](SOUND.md) | Offline-Soundboard: Bibliothek, Kacheln, Playlists, Ereignismusik, Bluetooth, Prüfungen auf dem Pi |
 | [LIGHTS.de.md](LIGHTS.de.md) | [LIGHTS.md](LIGHTS.md) | Daslight-Showlichter und das Shelly-Hallenlicht: Einrichtung, Regeln, Protokoll, API |
+| [SIGNAGE.de.md](SIGNAGE.de.md) | [SIGNAGE.md](SIGNAGE.md) | Koppeln mit den Hockey-Signage-Bildschirmen im Hallennetz und Umschalten nach Modus: die gesendeten Modusnamen, wann, erlaubte Adressen, Status |
 | [EISPLAN-ANALYSE.md](EISPLAN-ANALYSE.md) | nur Englisch | Der Eisplan-Feed (Eisbelegung aus einem ICS-Kalender): Formatanalyse und Regeln |
 
 ## Einbinden und erweitern

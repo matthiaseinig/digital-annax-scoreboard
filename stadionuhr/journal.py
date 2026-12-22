@@ -8,8 +8,11 @@ Entry (JSON Lines, ``<data>/journal/<epoch>.jsonl``; a test game: ``<data>/ho/te
 
 * ``id``: ``suj_`` plus a ULID (26 characters of Crockford base32, monotonic within one millisecond), never ``#`` and
   never ``su_`` (API tokens): it becomes the hockey-online event id in P2, so a resend is idempotent end to end.
-* ``epoch``: the generation of the journal, one per game: a new game ("Neues Spiel", a mode chosen at the start) starts
-  the next epoch at ``seq`` 1. ``seq`` is gapless within the epoch (the relay's resend rule).
+* ``epoch``: the generation of the journal: every reset of the board ("Neues Spiel", a mode, a practice) starts the next
+  epoch at ``seq`` 1. ``seq`` is gapless within the epoch (the relay's resend rule). It only ever rises.
+* ``game``: the number of the game the entry belongs to (``number_of``), written only when it is not the epoch (#433). It is what
+  hockey-online tells the games apart by (#419). See "The game number" below.
+* ``local``: true for an entry of a game that is time only (``clock_only``): it never goes to hockey-online.
 * ``gs``: absolute game seconds as hockey-online counts them, counting up over all periods; overtime counts on from
   ``periods x regular length``. ``elapsed``: seconds played in the period. ``wall_ok`` is false while the Pi's clock is
   not synchronised (wallclock.py); then no wall clock goes to hockey-online.
@@ -20,8 +23,8 @@ line is flushed and fsynced before the action returns (the folder of a new journ
 ``seq`` is given when the line is on the card, so it is gapless on disk: a write that fails (full card) consumes no seq, the file is cut back to the last good line at once (and again
 before the next append when that cut failed too), the entry waits in ``pending`` (the Verlauf shows it, ``head()``
 reports the error) and is written first by the next successful append. The action itself always happens on the board.
-A torn last line (power cut) is dropped at the next start; a bad line in the middle (left by an older build) is skipped
-and every good line after it is kept. ``transaction()`` holds the entries of a multi-step action (Eisplan "Übernehmen")
+A torn last line (power cut) is dropped at the next start; a damaged line is mended where the rest of the file says what it was
+(``_mend``), else skipped, and every good line after it is kept. ``transaction()`` holds the entries of a multi-step action (Eisplan "Übernehmen")
 and writes them only when it succeeds; a rollback drops them. ``attach`` wraps the Scoreboard's public actions: an action
 that raises or changes nothing writes no line; an action called from inside another (start_clock -> next_period) is part
 of the outer one. The journal is the one source of period events (the relay sends them): ``period.end`` for
@@ -32,6 +35,31 @@ every end of a live period, whatever action ended it, and ``period.start`` for t
 ``target`` (the goal the board took back); stadionuhr/journal_events.py derives them. Test journals (``test``) never outlive their game: leaving one deletes its file (only once the pointer
 that names the next game is on the card; else the test keeps running and ``pointer_error`` says why), and ``_prune``
 removes any other leftover under ``ho/test/journal``.
+
+The game number (#433), ``Journal.game``: a value of its own next to the epoch, because the epoch names files and orders
+entries and so can never go back, and the number must.
+
+* A new game takes its epoch as its number. ``export_state`` of an attached board carries it (``game_no``), so game.json and the
+  marker of an update hold it, read in one hold with the game; ``import_state`` ("Spiel fortsetzen", also after an
+  accidental "Neues Spiel" or a mode) goes back to it: the epoch stays, the entries from then on carry the old number.
+* After a restart the board is fresh and the journal's game is not on it (``_away``). The first thing that makes the board another
+  game than that one (an entry, a save, the end of the wait for "Spiel fortsetzen" or of a stored warm-up for the clock, #420)
+  draws a new number, in the same epoch.
+* No number is given twice: a new one is above every epoch and number the card knows. One that is not an epoch of the
+  pointer is kept by an (empty) journal file of its name, which 1.9.7 steps over too. Until the card has taken it no clock
+  position carries it (``number_on_card``); an entry is on the card before it goes anywhere.
+* After every restore of a backup with a link or a number the next new game is far above all numbers known, at a random distance
+  (``_jump``): another clock may have given more on that link since the backup, or may hold the same backup. ``since``: a link
+  this clock did not hold counts in another clock's numbers: the game on the board is a new one too, and a save from before
+  has no number any more (``take_over``). With the link it holds the game on the board keeps its number (``at_least``). The
+  numbers are on the card before the config is, so a power cut between the two never leaves a link with numbers of another
+  clock; a config that is refused or rolled back puts them back (``put_back``).
+* One bound for every number read (``NUMBER_MAX``, ``is_number``): above it is damage and ignored.
+* On the journal of a local test (a practice) the practice's own number is the epoch. Nothing with it leaves the clock (``local``,
+  #441). A real game that has to run on such a journal (the card took no pointer) has another number, so it is sent.
+* Two games can share an epoch (the one before a restart and the one begun on the fresh board). The ``period.start`` of a
+  period the epoch has had already is marked ``numbered``: it completes the game for a relay that takes the number, and a
+  relay that knows the epochs only never gets it (1.9.7 wrote none).
 """
 from __future__ import annotations
 
@@ -51,12 +79,40 @@ from .config import atomic_write_json
 from .durable import fsync_dir
 from .journal_events import PenaltyRows, penalty_rows, relay_entry, relay_fields
 
-__all__ = ["Journal", "Ulid", "attach", "game_seconds", "relay_entry"]
+__all__ = ["GAME_KEY", "Journal", "Ulid", "attach", "game_seconds", "number_of", "relay_entry"]
 
 log = logging.getLogger(__name__)
 
 _B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 KEEP_EPOCHS = 60
+GAME_KEY = "game_no"          # the game number in a stored game (export_state of an attached board)
+LINK_TEST = "manual-test"     # a HockeyOnline test game: it may use the link. Every other kind of test stays on the clock
+NUMBER_MAX = 2 ** 30          # the one bound of every number and epoch read or given; above it is damage (the relay takes 2 ** 31)
+GAP, SPREAD = 1000, 2 ** 22   # numbers left out where the clock cannot know which ones were given: see _jump
+RETRY_S = 1.0                 # a number the card did not take: tried again this often
+
+
+def number_of(entry: dict) -> int:
+    """The number of the game a journal entry belongs to; a line without one (1.9.7, and every game never resumed): its epoch."""
+    n = entry.get("game")
+    return n if is_number(n) else entry["epoch"]
+
+
+def is_number(n: object) -> bool:
+    """A game number (or an epoch) that can be one. Anything else is damage, wherever it was read."""
+    return isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= NUMBER_MAX
+
+
+def _jump() -> int:
+    """How far above every known number this clock goes on when another one may have given more: GAP (more games than any backup
+    is old) and a random distance, so two spares with the same backup do not meet. Two clocks that each give 500 numbers
+    in a season share one with a chance of (500 + 500) / 2 ** 22, 1 in 4000; NUMBER_MAX is 255 of the widest jumps away,
+    about 510 on average: more than 12 seasons with 20 restores each, 25 on average."""
+    return GAP + 1 + secrets.randbelow(SPREAD)
+
+
+def _finite(v: object) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e9
 
 
 class Ulid:
@@ -106,17 +162,39 @@ class Journal:
         self.wall, self.wall_ok = wall, wall_ok
         self.ulid = Ulid(wall)
         self.epoch, self.seq, self.test = 1, 0, None
+        self.game = 1                         # the number of the game on the board (module doc); set it through the methods only
+        self._since = 0                       # numbers up to here are another clock's (take_over)
+        self._top = 0                         # the highest number given in this process
+        self._card = 0                        # ... and the highest one the card keeps from being given again
+        self._away = False                    # after a restart: the board does not show the game ``game`` names
+        self._stale = False                   # the card still has the pointer of a restore that was taken back (put_back)
+        self._retry_at = float("-inf")
+        self._practice = False                # see practice_on_board
         self.board_mute = False               # "Tafel nicht ansteuern" of this game (kept across a restart)
         self.started: list[int] = []          # periods whose start is journaled in this epoch
+        self.begun: set[int] = set()          # periods of the game on the board that have their start
         self.mem: list[dict] = []             # the entries of this epoch on the card (also without a data folder)
         self.pending: list[dict] = []         # entries not on the card yet (write failed, or held by a transaction)
         self.error: str | None = None         # the last write error while entries are pending
         self.pointer_error: str | None = None # a test journal could not end: its pointer was not saved (test runs on)
         self.listeners: list[Callable[[dict], None]] = []
+        self.time_only = False                # (clock_only)
         self._hold: list[list[str]] = []      # open transactions: the ids each one added
         self._good: tuple[Path, int] | None = None   # (file, size up to the last good line)
         self._new: Path | None = None         # a journal file this process created whose folder is not fsynced yet (#294)
         self._load()
+
+    @property
+    def practice_on_board(self) -> bool:
+        """The game on the board is a practice: it is never saved (#229, Engine.practice_on_board). Only while the journal
+        says so too: when in doubt a game is saved. False on a practice journal that could not end (the card took no
+        pointer) once the board holds another game: after a reset (``attach``), the resume of the stored game or a
+        restart (server.py, #397). Set under the Scoreboard lock only."""
+        return self._practice and self.test == "practice"
+
+    @practice_on_board.setter
+    def practice_on_board(self, on: bool) -> None:
+        self._practice = bool(on)
 
     # ---- files ---------------------------------------------------------------------------------------------------
     def _dir(self, test: str | None = None) -> Path | None:
@@ -132,31 +210,64 @@ class Journal:
         return None if self.root is None else self.root / "journal" / "current.json"
 
     def _load(self) -> None:
+        """What is on the card. No damage there stops the start: a pointer or a journal file that cannot be read starts a new
+        epoch, far above every number the card still shows."""
         p = self._pointer()
-        if p is None or not p.exists():
-            self._save_pointer()
+        if p is None:
             return
+        if not os.path.exists(p) and not self._max_epoch():
+            self._save_pointer()              # a new clock
+            return
+        cur: object = None
         try:
             cur = json.loads(p.read_text("utf-8"))
-            self.epoch = int(cur["epoch"])
-            self.test = cur.get("test") or None
+            test = cur.get("test") or None
+            if not is_number(cur["epoch"]) or test not in (None, LINK_TEST, "practice"):
+                raise ValueError("no epoch or no kind of test")
+            self.epoch, self.test = cur["epoch"], test
+            self.mem, self.seq = self._read(self.path())
             self.board_mute = bool(cur.get("board_mute"))
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            log.warning("journal pointer unreadable (%s): a new epoch starts", e)
-            self.epoch = self._max_epoch() + 1
-            self.test = None
-        self.mem = self._read(self.path())
-        self.seq = self.mem[-1]["seq"] if self.mem else 0
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as e:
+            log.warning("journal pointer or file unreadable (%s): a new epoch starts", e)
+            cur = cur if isinstance(cur, dict) else {}
+            self._top = max([self._top, *(cur[k] for k in ("epoch", "game", "since") if is_number(cur.get(k)))])
+            self.epoch, self.test, self.mem, self.seq = 1, None, [], 0
+            self.epoch = self._next(_jump())  # an epoch without entries left no file: step over it
+            cur = {"since": cur.get("since")}
+        self.practice_on_board = self.test == "practice"
+        self._load_number(cur)
+        if "epoch" not in cur:
+            self._save_pointer()
         self.started = sorted({e["period"] for e in self.mem if e["type"] == "period.start"})
         self._prune()
 
+    def _load_number(self, cur: dict) -> None:
+        """The number of the journal's game from the pointer, else from the last line (a pointer 1.9.7 wrote, or a test
+        journal's), else the epoch."""
+        since, game = cur.get("since"), cur.get("game")
+        self._since = since if is_number(since) else 0
+        self.game = game if is_number(game) else number_of(self.mem[-1]) if self.mem else self.epoch
+        # a game never begun goes on as the fresh board, unless the pointer is damaged there: its number is not certain then
+        lost = (game is not None and not is_number(game)) or not set(cur) <= {"epoch", "test", "board_mute", "game", "since"}
+        self._away = lost or any(number_of(e) == self.game for e in self.mem)
+        self._top = max([self.epoch, self.game, self._since, self._top, *map(number_of, self.mem)])
+        self._card = max(cur.get("epoch", 0), self._max_epoch())
+        self._keep(self._top)
+
+    @staticmethod
+    def _names(d: Path | None) -> list[Path]:
+        try:
+            return [d / n for n in os.listdir(d) if n.endswith(".jsonl")] if d is not None else []
+        except OSError:                       # no such folder (yet), or not readable
+            return []
+
+    def _files(self) -> list[tuple[int, Path]]:
+        """Every journal file, also of a test and the empty ones that only keep a number, with its number."""
+        fs = [f for d in (self._dir(None), self._dir("x")) for f in self._names(d) if f.stem.isascii() and f.stem.isdigit()]
+        return [(int(f.stem), f) for f in fs if is_number(int(f.stem))]
+
     def _max_epoch(self) -> int:
-        best = 0
-        for d in (self._dir(None), self._dir("x")):
-            for f in d.glob("*.jsonl") if d and d.exists() else []:
-                if f.stem.isdigit():
-                    best = max(best, int(f.stem))
-        return best
+        return max((n for n, _ in self._files()), default=0)
 
     @staticmethod
     def _parse(line: bytes) -> dict | None:
@@ -166,48 +277,253 @@ class Journal:
                 continue
             try:
                 e = json.loads(line[start:])
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
-            if isinstance(e, dict) and isinstance(e.get("seq"), int) and isinstance(e.get("type"), str):
+            if isinstance(e, dict) and isinstance(e.get("type"), str):
                 return e
         return None
 
-    @classmethod
-    def _read(cls, path: Path | None) -> list[dict]:
-        """The entries of a file. Only a torn LAST line (no newline, or not an entry) is cut off the file; a bad line in
-        the middle is skipped and the good lines after it stay."""
-        if path is None or not path.exists():
-            return []
-        data = path.read_bytes()
+    def _mend(self, e: dict) -> dict | None:
+        """The entry of a damaged line as far as it is certain: the name of the file says the epoch, the body of a period's start
+        and end its period. None when a field that everything needs is gone. The same entry when nothing is wrong."""
+        body = e.get("body") or {}
+        if not isinstance(body, dict):
+            return None
+        fix: dict = {}
+        if not is_number(e.get("epoch")) or e["epoch"] != self.epoch:
+            fix["epoch"] = self.epoch
+        if not is_number(e.get("period")) and e["type"] in ("period.start", "period.end"):
+            fix["period"] = body.get("period")
+        if e.get("wall_ok"):
+            try:
+                datetime.fromisoformat(e["wall"].replace("Z", "+00:00")).astimezone()
+            except (ValueError, KeyError, AttributeError, TypeError, OverflowError, OSError):
+                fix["wall_ok"] = False
+        e = {**e, **fix} if fix else e
+        ok = isinstance(e.get("id"), str) and is_number(e.get("period")) and _finite(e.get("gs")) and _finite(e.get("elapsed"))
+        return e if ok else None
+
+    def _read(self, path: Path) -> tuple[list[dict], int]:
+        """The entries of the epoch's file and the last seq given in it. Only a torn LAST line (no newline) is cut off the file. A
+        damaged line is mended or skipped, and stays in the file; its seq is never given again (the relay's outbox remembers
+        how far it took them). The good lines after it stay."""
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            return [], 0
         lines = data.splitlines(keepends=True)
-        out, good = [], len(data)
+        out, good, seq = [], len(data), 0
         for i, line in enumerate(lines):
-            e = cls._parse(line) if line.endswith(b"\n") else None
-            if e is None:
+            if not line.endswith(b"\n"):
                 if i == len(lines) - 1:
                     good = len(data) - len(line)
                 else:
                     log.warning("journal %s: bad line %d skipped", path, i + 1)
                 continue
-            out.append(e)
+            raw = self._parse(line)
+            if raw is None:
+                seq += 1
+                log.warning("journal %s: bad line %d skipped", path, i + 1)
+                continue
+            e = self._mend(raw if is_number(raw.get("seq")) else {**raw, "seq": seq + 1})      # gapless: the next one
+            seq = max(seq, raw["seq"] if is_number(raw.get("seq")) else seq + 1)
+            if e is not raw:
+                log.warning("journal %s: damaged line %d %s", path, i + 1, "skipped" if e is None else "mended")
+            if e is not None:
+                out.append(e)
+            elif is_number(raw.get("game")):
+                self._top = max(self._top, raw["game"])
         if good != len(data):
             log.warning("journal %s: torn last line dropped (%d bytes)", path, len(data) - good)
             try:
                 os.truncate(path, good)
             except OSError as err:
                 log.warning("journal %s: torn last line not cut (%s)", path, err)
-        return out
+        return out, seq
 
     def _save_pointer(self) -> str | None:
         """None when the pointer is on the card (or there is no data folder), else the error."""
         p = self._pointer()
         if p is not None:
+            cur = {"epoch": self.epoch, "test": self.test, "board_mute": self.board_mute}
+            if self.game != self.epoch:
+                cur["game"] = self.game
+            if self._since:
+                cur["since"] = self._since
             try:
-                atomic_write_json(p, {"epoch": self.epoch, "test": self.test, "board_mute": self.board_mute})
+                atomic_write_json(p, cur)
+                self._card, self._stale = max(self._card, self.epoch), False
             except OSError as e:
                 log.warning("journal pointer not saved (%s)", e)
                 return f"{type(e).__name__}: {e.strerror or e}"
         return None
+
+    # ---- the game number (under the Scoreboard lock, like every change here) --------------------------------------
+    def top(self) -> int:
+        """The highest number that may have been given: a new one is above it."""
+        return max(self.epoch, self.game, self._since, self._top, self._card, self._max_epoch())
+
+    def _next(self, gap: int = 1) -> int:
+        """A number never given, ``gap`` above the highest one that may have been. Only damage brings them to NUMBER_MAX
+        (``_jump``): from then on every one is drawn, so the numbering never ends (one of a thousand given ones again: 1 in
+        500 000)."""
+        n = self.top() + gap
+        if n > NUMBER_MAX:
+            log.warning("journal: a damaged game number is at the end of the numbers: the next one is drawn")
+            half = NUMBER_MAX // 2
+            known = {self.epoch, self.game, self._top, *(x for x, _ in self._files()), *map(number_of, self.mem)}
+            self._since = self._since if self._since <= half else 0      # every later number is above it
+            n = self._since
+            while n == self._since or n in known:
+                n = self._since + 1 + secrets.randbelow(half)
+        return n
+
+    def _keep(self, n: int) -> bool:
+        """Number ``n`` is never given again, also after a power cut: the pointer's epoch, else a journal file of its name."""
+        if self.root is None or n <= self._card:
+            return True
+        f, before = self._dir(None) / f"{n}.jsonl", self._dir(None) / f"{self._card}.jsonl"
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            with open(f, "ab") as fd:
+                os.fsync(fd.fileno())
+        except OSError as e:
+            log.warning("journal: the card does not take the game number %d (%s)", n, e)
+            return False
+        fsync_dir(f.parent)
+        if self._card > self.epoch:           # only the highest one is kept: at most one empty file, never a pile
+            with contextlib.suppress(OSError):
+                if before.stat().st_size == 0:
+                    before.unlink()
+        self._card = n
+        return True
+
+    def _set_game(self, n: int) -> None:
+        self.game, self._away = n, False
+        self._top = max(self._top, n)
+        self._keep(n)
+        if self.test is None:                 # a test journal's pointer is as it was: its lines say the number
+            self._save_pointer()
+
+    def new_number(self) -> None:
+        """The board holds another game than the journal's, and the epoch goes on: a number never given."""
+        self.begun = set()
+        self._set_game(self._next())
+
+    def leave(self) -> None:
+        """The game from before the restart does not come back to the board (a no-op when it did, or when there was none)."""
+        if self._away:
+            self.new_number()
+
+    def stored(self, n: object) -> None:
+        """At the start: the number in the stored game. The card may have taken it and not the pointer."""
+        if is_number(n) and n > self._since:
+            self._top = max(self._top, n)
+            self._keep(n)
+            # (above a game never begun: the journal was lost, and with it which numbers were given)
+            self._away = self._away or n == self.game or (n > self.game and not self.mem)
+
+    def resume(self, n: object, begun: set[int] = frozenset()) -> None:
+        """The stored game ``n`` is on the board again, with the periods ``begun``. Without a number (stored by 1.9.7) it is
+        the journal's own game right after a restart; once something else began its number is not known any more and it
+        gets a new one."""
+        if is_number(n) and n > self._since:
+            if n == self.game:
+                self._away = False
+            else:
+                self._set_game(n)
+        elif self._away and not self._since:
+            self._away = False
+        else:
+            self.new_number()
+        self.begun = set(begun) | {e["period"] for e in self.entries()
+                                   if e["type"] == "period.start" and number_of(e) == self.game}
+
+    def at_least(self, floor: int, *, fresh: bool = False) -> None:
+        """A backup was restored, ``floor`` the highest number it knows (0: none), and the link stays: another clock may have
+        given more on it, so the next new game is far above all of them. The game on the board keeps its number; a
+        ``fresh`` board nothing was entered on is the next new game. OSError when the card does not take it."""
+        was = self.numbers()
+        self._top = max(self._top, floor)
+        n = self._top = self._next(_jump())
+        if fresh and self.test is None and not self._away and not any(number_of(e) == self.game for e in self.entries()):
+            self.game, self.begun = n, set()
+        self._on_card(n, was)
+
+    def take_over(self, floor: int) -> None:
+        """A link of another clock comes with its backup, ``floor`` as in ``at_least``. From here on this clock counts above all
+        that one may have given since: also the game on the board is a new one for hockey-online (but a practice stays what
+        it is, #441), and a save from before has no number any more. OSError when the card does not take it."""
+        was = self.numbers()
+        self._top = max(self._top, floor)
+        n = self._top = self._next(_jump())
+        self._since = n - 1
+        if not self.local:
+            self.game, self._away = n, False
+        self._on_card(n, was)
+
+    def _on_card(self, n: int, was: tuple) -> None:
+        if not self._keep(n) or (self.numbers() != was and self._save_pointer()):
+            _, self.game, self._since, self._away = was
+            raise OSError("the game number could not be saved")
+
+    def numbers(self) -> tuple[int, int, int, bool]:
+        """For ``put_back``: what a restore changes."""
+        return self.epoch, self.game, self._since, self._away
+
+    def put_back(self, was: tuple, now: tuple) -> None:
+        """The config of a restore was refused or rolled back: the numbers are as before it (``was``), unless another game began
+        since (``now``: right after ``at_least`` or ``take_over``). The numbers left out stay so. A pointer the card refuses
+        now is tried again (``number_on_card``); a restart before that gives a new number, never one twice."""
+        if was != now and self.numbers() == now:
+            _, self.game, self._since, self._away = was
+            self._stale = self._save_pointer() is not None
+
+    @property
+    def played(self) -> bool:
+        """The game on the board has an entry."""
+        return not self._away and any(number_of(e) == self.game for e in self.mem)
+
+    def on_board(self) -> int | None:
+        """The number of the game on the board; None for the fresh board after a restart, which is no game yet."""
+        return None if self._away else self.game
+
+    def number_on_card(self) -> int | None:
+        """``on_board`` for the wire: also None until the card keeps the number from being given again."""
+        if self._stale and time.monotonic() >= self._retry_at:
+            self._retry_at = time.monotonic() + RETRY_S
+            self._save_pointer()
+        if self._away:
+            return None
+        if self.game > self._card:
+            now = time.monotonic()
+            if now < self._retry_at:
+                return None
+            if not self._keep(self.game):
+                self._retry_at = now + RETRY_S
+                return None
+        return self.game
+
+    @property
+    def local(self) -> bool:
+        """A practice (or any test that is not HockeyOnline's) or a game that is time only is on the board: nothing of it goes to a
+        scoresheet."""
+        return self.clock_only or (self.test not in (None, LINK_TEST) and self.game == self.epoch)
+
+    @property
+    def clock_only(self) -> bool:
+        """The game on the board is time only: a U11 slot of the Celtics Cup (api_cup.py sets ``time_only``, #394). No goals and
+        penalties either (server.py)."""
+        return self.time_only and self.test is None
+
+    def local_entry(self, e: dict) -> bool:
+        """The entry, one of this epoch, was written in a local test or a game that is time only. Told from the line alone, so also
+        after a restart."""
+        return e.get("local") is True or (self.test not in (None, LINK_TEST) and number_of(e) == self.epoch)
+
+    def test_again(self) -> None:
+        """Another test of the kind whose journal could not end: it runs on that journal, under the journal's own number."""
+        self.game, self._away, self.begun = self.epoch, False, set()
 
     # ---- epochs --------------------------------------------------------------------------------------------------
     def new_game(self, *, test: str | None = None) -> bool:
@@ -215,11 +531,14 @@ class Journal:
         the old game that never reached the card are dropped; the journal of a test game that ends is deleted, but only
         once the pointer that says so is on the card (one retry). When it is not, the test game keeps running on its own
         file (nothing changes), ``pointer_error`` says why and False comes back; True otherwise (a test that starts on a card
-        without pointer runs anyway, ``pointer_error`` says so)."""
+        without pointer runs anyway, ``pointer_error`` says so). A file the card does not delete changes nothing: it goes
+        with the next new game or at the next start (``_prune``)."""
         old = (self.epoch, self.seq, self.started, self.mem, self.test, self.pending, self.error, self.board_mute,
                [list(ids) for ids in self._hold])
+        number = self.game, self._away, self.begun
         ended, old_test = self.test, self.path() if self.test else None
-        self.epoch = max(self.epoch, self._max_epoch()) + 1
+        self.epoch = self.game = self._next()
+        self._away, self.begun = False, set()
         self.seq, self.started, self.mem, self.test = 0, [], [], test
         self.pending, self.error, self.board_mute = [], None, False
         for ids in self._hold:
@@ -228,17 +547,22 @@ class Journal:
         if err and ended:
             (self.epoch, self.seq, self.started, self.mem, self.test, self.pending, self.error, self.board_mute,
              holds) = old
+            self.game, self._away, self.begun = number
             for ids, kept in zip(self._hold, holds):
                 ids[:] = kept
             self.pointer_error = f"pointer: {err}"
             log.warning("journal: the %s game could not end, its pointer was not saved (%s): it keeps running",
                         ended, err)
             return False
+        self._top = self.game
+        self._keep(self.game)                 # a pointer the card did not take: the number is kept all the same
         if old[5]:
             log.warning("journal: %d entries of epoch %d were never written", len(old[5]), old[0])
+        if test:
+            self.practice_on_board = test == "practice"
         self.pointer_error = f"pointer: {err}" if err and test else None   # a test that starts: a restart would not know
         if old_test is not None:
-            old_test.unlink(missing_ok=True)
+            self._remove(old_test)
         self._prune()
         return True
 
@@ -247,16 +571,23 @@ class Journal:
             self.board_mute = bool(on)
             self._save_pointer()
 
-    def _prune(self) -> None:
-        d = self._dir(None)
-        files = sorted((f for f in d.glob("*.jsonl") if f.stem.isdigit()), key=lambda f: int(f.stem)) if d and d.exists() else []
-        for f in files[:max(0, len(files) - KEEP_EPOCHS)]:
+    @staticmethod
+    def _remove(f: Path) -> None:
+        """Delete a file nothing uses any more. A failure is only logged: it never stops the change that made it so."""
+        try:
             f.unlink(missing_ok=True)
-        td = self._dir("test")                # a test journal is never kept past its game
-        keep = self.path() if self.test else None
-        for f in td.glob("*.jsonl") if td and td.exists() else []:
+        except OSError as e:
+            log.warning("journal: the old file %s could not be deleted (%s)", f, e)
+
+    def _prune(self) -> None:
+        d, keep = self._dir(None), self.path()
+        files = sorted((x for x in self._files() if x[1].parent == d), key=lambda x: x[0])
+        for _, f in files[:max(0, len(files) - KEEP_EPOCHS)]:
             if f != keep:
-                f.unlink(missing_ok=True)
+                self._remove(f)
+        for f in self._names(self._dir("test")):        # a test journal is never kept past its game
+            if f != keep:
+                self._remove(f)
 
     # ---- writing -------------------------------------------------------------------------------------------------
     def append(self, board, type_: str, body: dict | None = None, *, target: str | None = None,
@@ -273,6 +604,10 @@ class Journal:
                 elapsed = round(max(0.0, min(board.clock.period_length, elapsed + gs - now_gs)), 1)
             else:
                 gs = now_gs
+        of = self.get(target) if target else None        # a correction belongs to the game of the entry it corrects
+        if of is None:
+            self.leave()
+        number = self.game if of is None else number_of(of)
         now = self.wall()
         e = {"id": "suj_" + self.ulid(), "epoch": self.epoch, "seq": self.seq + 1, "type": type_, "period": period,
              "elapsed": elapsed, "gs": gs,
@@ -280,9 +615,17 @@ class Journal:
              "wall_ok": bool(self.wall_ok()), "by": "pi", "body": body or {}}
         if target:
             e["target"] = target
+        if number != self.epoch:
+            e["game"] = number
+        if self.clock_only:
+            e["local"] = True
         del e["seq"]                          # given when the line is on the card
-        if type_ == "period.start" and period not in self.started:
-            self.started.append(period)
+        if type_ == "period.start":
+            self.begun.add(period)
+            if period not in self.started:
+                self.started.append(period)
+            elif any(x["type"] == "period.start" and x["period"] == period and not self.local_entry(x) for x in self.entries()):
+                e["numbered"] = True          # (a practice's start went nowhere, #441: the real game's is the first one)
         self.pending.append(e)
         if self._hold:
             self._hold[-1].append(e["id"])
@@ -367,6 +710,13 @@ class Journal:
     def entries(self) -> list[dict]:
         """Every entry of this epoch in action order, also those not on the card yet (``seq`` None): the Verlauf."""
         return [dict(e) for e in self.mem] + [{**e, "seq": None} for e in self.pending]
+
+    def entries_of(self, epoch: object) -> list[dict]:
+        """The entries of one real game, this one or an earlier one that is still kept; empty when it is not."""
+        if epoch == self.epoch:
+            return self.entries()
+        p = self.path(epoch, None) if isinstance(epoch, int) else None
+        return [] if p is None else self._read(p)[0]
 
     def get(self, entry_id: str) -> dict | None:
         return next((e for e in self.entries() if e["id"] == entry_id), None)
@@ -473,7 +823,8 @@ def _entries(name: str, before: dict, after: dict, args: dict, journal: Journal)
         out.append(("period.end", {"period": before["period"]}, at))
     if name == "start_clock":
         if not before["running"] and after["running"]:
-            if after["period"] not in journal.started:     # the first start of this period, wherever its clock stood
+            # the first start of this period, wherever its clock stood: in this epoch, or in this game
+            if after["period"] not in journal.started or after["period"] not in journal.begun:
                 out.append(("period.start", {"period": after["period"]}, None))
             out.append(("clock.run", {"running": True}, None))
     elif name == "stop_clock":
@@ -503,6 +854,12 @@ def _entries(name: str, before: dict, after: dict, args: dict, journal: Journal)
     if name not in ("end_game",) and after["final"] and not before["final"]:
         out.append(("game.end", {"reason": "aborted"} if name == "abort_game" else {}, None))
     return out
+
+
+def _begun(board) -> set[int]:
+    """The periods of the game on the board that have started."""
+    now = not board.pregame_active and (board.phase != "game" or board.clock.running or board.clock.elapsed() > 0)
+    return set(range(1, board.period + (1 if now else 0)))
 
 
 def attach(board, journal: Journal, *, on_new_game: Callable[[], None] | None = None) -> None:
@@ -536,6 +893,10 @@ def attach(board, journal: Journal, *, on_new_game: Callable[[], None] | None = 
         if hasattr(board, name):
             wrap(name)
 
+    with board.lock:
+        if not board.is_pristine():         # a game that is on the board already is the journal's
+            journal.resume(None, _begun(board))
+
     orig_import = board.import_state
 
     def import_state(*a, **kw):
@@ -545,15 +906,30 @@ def attach(board, journal: Journal, *, on_new_game: Callable[[], None] | None = 
                 log.warning("board state imported: the penalty rows of earlier penalties are not tracked any more "
                             "(their edits and ends are not sent to hockey-online)")
             rows.reset()
+            d = a[0] if a else kw.get("d")
+            n = d.get(GAME_KEY) if isinstance(d, dict) else None
+            if n is not None or GAME_KEY not in d:  # None: the fresh board as it was (a rollback of the Eisplan), no game
+                journal.resume(n, _begun(board))    # "Spiel fortsetzen": the game's own number
             return r
     board.import_state = import_state
+
+    orig_export = board.export_state
+
+    def export_state(*a, **kw):
+        with board.lock:
+            if not board.is_pristine() or board.pregame_touched() or board.sequence_on:
+                journal.leave()                 # a game worth saving that is not the one from before the restart
+            return {**orig_export(*a, **kw), GAME_KEY: journal.on_board()}
+    board.export_state = export_state
 
     orig_reset = board.reset
 
     def reset(*a, **kw):
         with board.lock:
             r = orig_reset(*a, **kw)
-            journal.new_game()
+            journal.practice_on_board = False   # a fresh board is no practice, also when the practice's journal cannot end
+            if not journal.new_game():          # a test journal that cannot end: the new game runs on it, under its own number
+                journal.new_number()
             rows.reset()
             if on_new_game is not None:
                 on_new_game()

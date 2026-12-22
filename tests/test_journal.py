@@ -4,7 +4,7 @@ import json
 import re
 
 import pytest
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 
 from stadionuhr.engine import Engine
 from stadionuhr.journal import Journal, Ulid, attach, game_seconds, relay_entry

@@ -1,0 +1,1551 @@
+{
+ "schema": 1,
+ "slug": "celticscup2026",
+ "club": "esvt",
+ "name": "Celtics Cup 2026",
+ "scoring": {
+  "win": 3,
+  "draw": 1,
+  "loss": 0,
+  "tieBreakers": [
+   "headToHead",
+   "goalDifference",
+   "goalsFor",
+   "shootout"
+  ]
+ },
+ "divisions": [
+  {
+   "id": "u13",
+   "name": "U13",
+   "date": "2026-12-28",
+   "groups": [
+    {
+     "id": "u13-rr",
+     "name": {
+      "de": "Tabelle",
+      "en": "Table"
+     },
+     "teams": [
+      "u13-1",
+      "u13-2",
+      "u13-3",
+      "u13-4",
+      "u13-5"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "u20",
+   "name": "U20",
+   "date": "2026-12-28",
+   "groups": [
+    {
+     "id": "u20-rr",
+     "name": {
+      "de": "Tabelle",
+      "en": "Table"
+     },
+     "teams": [
+      "u20-a1",
+      "u20-a2",
+      "u20-b1",
+      "u20-a3"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "u11",
+   "name": "U11",
+   "date": "2026-12-29",
+   "groups": [
+    {
+     "id": "u11-rr",
+     "name": {
+      "de": "Tabelle",
+      "en": "Table"
+     },
+     "teams": [
+      "u11-t1",
+      "u11-t2",
+      "u11-t3",
+      "u11-t4",
+      "u11-t5",
+      "u11-t6",
+      "u11-t7",
+      "u11-t8"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "u15",
+   "name": "U15",
+   "date": "2026-12-29",
+   "groups": [
+    {
+     "id": "u15-a",
+     "name": {
+      "de": "Gruppe A",
+      "en": "Group A"
+     },
+     "teams": [
+      "u15-a1",
+      "u15-a2",
+      "u15-b2"
+     ]
+    },
+    {
+     "id": "u15-b",
+     "name": {
+      "de": "Gruppe B",
+      "en": "Group B"
+     },
+     "teams": [
+      "u15-b1",
+      "u15-a3",
+      "u15-b3"
+     ]
+    }
+   ]
+  }
+ ],
+ "teams": [
+  {
+   "id": "u13-1",
+   "division": "u13",
+   "name": "ESV Türkheim",
+   "logo": "celtics-logo.png",
+   "shortName": "ESVT"
+  },
+  {
+   "id": "u13-2",
+   "division": "u13",
+   "name": "EHC Klostersee",
+   "logo": "klostersee.png",
+   "shortName": "EHCK"
+  },
+  {
+   "id": "u13-3",
+   "division": "u13",
+   "name": "EHC Nürnberg",
+   "logo": "nuernberg.png",
+   "shortName": "EHCN"
+  },
+  {
+   "id": "u13-4",
+   "division": "u13",
+   "name": "ESC River Rats Geretsried",
+   "logo": "geretsried.png",
+   "shortName": "ESCG"
+  },
+  {
+   "id": "u13-5",
+   "division": "u13",
+   "name": "EV Pfronten",
+   "logo": "pfronten.png",
+   "shortName": "EVP"
+  },
+  {
+   "id": "u20-a1",
+   "division": "u20",
+   "name": "ESV Türkheim",
+   "logo": "celtics-logo.png",
+   "shortName": "ESVT"
+  },
+  {
+   "id": "u20-a2",
+   "division": "u20",
+   "name": "EVM Moosburg",
+   "logo": "moosburg.png",
+   "shortName": "EVM"
+  },
+  {
+   "id": "u20-a3",
+   "division": "u20",
+   "name": "EC Pfaffenhofen",
+   "logo": "pfaffenhofen.png",
+   "shortName": "ECP"
+  },
+  {
+   "id": "u20-b1",
+   "division": "u20",
+   "name": "ECDC Memmingen",
+   "logo": "memmingen.png",
+   "shortName": "ECDCM"
+  },
+  {
+   "id": "u15-a1",
+   "division": "u15",
+   "name": "ESV Türkheim",
+   "logo": "celtics-logo.png",
+   "shortName": "ESVT"
+  },
+  {
+   "id": "u15-a2",
+   "division": "u15",
+   "name": "EV Pfronten",
+   "logo": "pfronten.png",
+   "shortName": "EVP"
+  },
+  {
+   "id": "u15-a3",
+   "division": "u15",
+   "name": "EV Königsbrunn",
+   "logo": "koenigsbrunn.png",
+   "shortName": "EVK"
+  },
+  {
+   "id": "u15-b1",
+   "division": "u15",
+   "name": "ERSC Ottobrunn",
+   "logo": "ottobrunn.png",
+   "shortName": "ERSCO"
+  },
+  {
+   "id": "u15-b2",
+   "division": "u15",
+   "name": "Traunsee Sharks Gmunden",
+   "logo": "gmunden.png",
+   "shortName": "TSG"
+  },
+  {
+   "id": "u15-b3",
+   "division": "u15",
+   "name": "Freising Black Bears",
+   "logo": "freising.png",
+   "shortName": "FBB"
+  },
+  {
+   "id": "u11-t1",
+   "division": "u11",
+   "name": "ESV Türkheim",
+   "logo": "celtics-logo.png",
+   "shortName": "ESVT"
+  },
+  {
+   "id": "u11-t2",
+   "division": "u11",
+   "name": "EHC Klostersee",
+   "logo": "klostersee.png",
+   "shortName": "EHCK"
+  },
+  {
+   "id": "u11-t3",
+   "division": "u11",
+   "name": "EV Bad Wörishofen",
+   "logo": "bad-woerishofen.png",
+   "shortName": "EVBW"
+  },
+  {
+   "id": "u11-t4",
+   "division": "u11",
+   "name": "ESV Kaufbeuren",
+   "logo": "kaufbeuren.png",
+   "shortName": "ESVK"
+  },
+  {
+   "id": "u11-t5",
+   "division": "u11",
+   "name": "SC Riessersee",
+   "logo": "riessersee.png",
+   "shortName": "SCR"
+  },
+  {
+   "id": "u11-t6",
+   "division": "u11",
+   "name": "ECDC Memmingen",
+   "logo": "memmingen.png",
+   "shortName": "ECDCM"
+  },
+  {
+   "id": "u11-t7",
+   "division": "u11",
+   "name": "ERC Ingolstadt",
+   "logo": "ingolstadt.png",
+   "shortName": "ERCI"
+  },
+  {
+   "id": "u11-t8",
+   "division": "u11",
+   "name": "EV Pfronten",
+   "logo": "pfronten.png",
+   "shortName": "EVP"
+  }
+ ],
+ "schedule": [
+  {
+   "kind": "game",
+   "id": "u13-g1",
+   "division": "u13",
+   "no": 1,
+   "date": "2026-12-28",
+   "start": "08:00",
+   "end": "08:20",
+   "stage": "group",
+   "home": {
+    "team": "u13-1"
+   },
+   "away": {
+    "team": "u13-5"
+   },
+   "decidedByShootout": false,
+   "group": "u13-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u13-g2",
+   "division": "u13",
+   "no": 2,
+   "date": "2026-12-28",
+   "start": "08:27",
+   "end": "08:47",
+   "stage": "group",
+   "home": {
+    "team": "u13-3"
+   },
+   "away": {
+    "team": "u13-4"
+   },
+   "decidedByShootout": false,
+   "group": "u13-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u13-g3",
+   "division": "u13",
+   "no": 3,
+   "date": "2026-12-28",
+   "start": "09:09",
+   "end": "09:29",
+   "stage": "group",
+   "home": {
+    "team": "u13-2"
+   },
+   "away": {
+    "team": "u13-1"
+   },
+   "decidedByShootout": false,
+   "group": "u13-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u13-g4",
+   "division": "u13",
+   "no": 4,
+   "date": "2026-12-28",
+   "start": "09:36",
+   "end": "09:56",
+   "stage": "group",
+   "home": {
+    "team": "u13-5"
+   },
+   "away": {
+    "team": "u13-3"
+   },
+   "decidedByShootout": false,
+   "group": "u13-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u13-g5",
+   "division": "u13",
+   "no": 5,
+   "date": "2026-12-28",
+   "start": "10:18",
+   "end": "10:38",
+   "stage": "group",
+   "home": {
+    "team": "u13-4"
+   },
+   "away": {
+    "team": "u13-2"
+   },
+   "decidedByShootout": false,
+   "group": "u13-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u13-g6",
+   "division": "u13",
+   "no": 6,
+   "date": "2026-12-28",
+   "start": "10:45",
+   "end": "11:05",
+   "stage": "group",
+   "home": {
+    "team": "u13-1"
+   },
+   "away": {
+    "team": "u13-3"
+   },
+   "decidedByShootout": false,
+   "group": "u13-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u13-g7",
+   "division": "u13",
+   "no": 7,
+   "date": "2026-12-28",
+   "start": "11:27",
+   "end": "11:47",
+   "stage": "group",
+   "home": {
+    "team": "u13-5"
+   },
+   "away": {
+    "team": "u13-4"
+   },
+   "decidedByShootout": false,
+   "group": "u13-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u13-g8",
+   "division": "u13",
+   "no": 8,
+   "date": "2026-12-28",
+   "start": "11:54",
+   "end": "12:14",
+   "stage": "group",
+   "home": {
+    "team": "u13-2"
+   },
+   "away": {
+    "team": "u13-3"
+   },
+   "decidedByShootout": false,
+   "group": "u13-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u13-g9",
+   "division": "u13",
+   "no": 9,
+   "date": "2026-12-28",
+   "start": "12:36",
+   "end": "12:56",
+   "stage": "group",
+   "home": {
+    "team": "u13-1"
+   },
+   "away": {
+    "team": "u13-4"
+   },
+   "decidedByShootout": false,
+   "group": "u13-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u13-g10",
+   "division": "u13",
+   "no": 10,
+   "date": "2026-12-28",
+   "start": "13:03",
+   "end": "13:23",
+   "stage": "group",
+   "home": {
+    "team": "u13-5"
+   },
+   "away": {
+    "team": "u13-2"
+   },
+   "decidedByShootout": false,
+   "group": "u13-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u13-g11",
+   "division": "u13",
+   "no": 11,
+   "date": "2026-12-28",
+   "start": "13:45",
+   "end": "14:05",
+   "stage": "placement",
+   "home": {
+    "standing": {
+     "rank": 3,
+     "group": "u13-rr"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 4,
+     "group": "u13-rr"
+    }
+   },
+   "decidedByShootout": true,
+   "label": {
+    "de": "Spiel um Platz 3",
+    "en": "3rd place game"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u13-g12",
+   "division": "u13",
+   "no": 12,
+   "date": "2026-12-28",
+   "start": "14:12",
+   "end": "14:32",
+   "stage": "final",
+   "home": {
+    "standing": {
+     "rank": 1,
+     "group": "u13-rr"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 2,
+     "group": "u13-rr"
+    }
+   },
+   "decidedByShootout": true,
+   "label": {
+    "de": "Finale",
+    "en": "Final"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u20-g1",
+   "division": "u20",
+   "no": 1,
+   "date": "2026-12-28",
+   "start": "15:27",
+   "end": "15:47",
+   "stage": "group",
+   "home": {
+    "team": "u20-a1"
+   },
+   "away": {
+    "team": "u20-a3"
+   },
+   "decidedByShootout": false,
+   "group": "u20-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u20-g2",
+   "division": "u20",
+   "no": 2,
+   "date": "2026-12-28",
+   "start": "15:54",
+   "end": "16:14",
+   "stage": "group",
+   "home": {
+    "team": "u20-a2"
+   },
+   "away": {
+    "team": "u20-b1"
+   },
+   "decidedByShootout": false,
+   "group": "u20-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u20-g3",
+   "division": "u20",
+   "no": 3,
+   "date": "2026-12-28",
+   "start": "16:36",
+   "end": "16:56",
+   "stage": "group",
+   "home": {
+    "team": "u20-b1"
+   },
+   "away": {
+    "team": "u20-a1"
+   },
+   "decidedByShootout": false,
+   "group": "u20-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u20-g4",
+   "division": "u20",
+   "no": 4,
+   "date": "2026-12-28",
+   "start": "17:03",
+   "end": "17:23",
+   "stage": "group",
+   "home": {
+    "team": "u20-a3"
+   },
+   "away": {
+    "team": "u20-a2"
+   },
+   "decidedByShootout": false,
+   "group": "u20-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u20-g5",
+   "division": "u20",
+   "no": 5,
+   "date": "2026-12-28",
+   "start": "17:45",
+   "end": "18:05",
+   "stage": "group",
+   "home": {
+    "team": "u20-a2"
+   },
+   "away": {
+    "team": "u20-a1"
+   },
+   "decidedByShootout": false,
+   "group": "u20-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u20-g6",
+   "division": "u20",
+   "no": 6,
+   "date": "2026-12-28",
+   "start": "18:12",
+   "end": "18:32",
+   "stage": "group",
+   "home": {
+    "team": "u20-b1"
+   },
+   "away": {
+    "team": "u20-a3"
+   },
+   "decidedByShootout": false,
+   "group": "u20-rr"
+  },
+  {
+   "kind": "game",
+   "id": "u20-g7",
+   "division": "u20",
+   "no": 7,
+   "date": "2026-12-28",
+   "start": "19:56",
+   "end": "20:16",
+   "stage": "placement",
+   "home": {
+    "standing": {
+     "rank": 3,
+     "group": "u20-rr"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 4,
+     "group": "u20-rr"
+    }
+   },
+   "decidedByShootout": true,
+   "label": {
+    "de": "Spiel um Platz 3",
+    "en": "3rd place game"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u20-g8",
+   "division": "u20",
+   "no": 8,
+   "date": "2026-12-28",
+   "start": "20:23",
+   "end": "20:43",
+   "stage": "final",
+   "home": {
+    "standing": {
+     "rank": 1,
+     "group": "u20-rr"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 2,
+     "group": "u20-rr"
+    }
+   },
+   "decidedByShootout": true,
+   "label": {
+    "de": "Finale",
+    "en": "Final"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u11-g1",
+   "division": "u11",
+   "no": 1,
+   "date": "2026-12-29",
+   "start": "07:50",
+   "end": "08:06",
+   "stage": "group",
+   "home": {
+    "team": "u11-t1"
+   },
+   "away": {
+    "team": "u11-t2"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "1"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g2",
+   "division": "u11",
+   "no": 2,
+   "date": "2026-12-29",
+   "start": "07:50",
+   "end": "08:06",
+   "stage": "group",
+   "home": {
+    "team": "u11-t3"
+   },
+   "away": {
+    "team": "u11-t7"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "2"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g3",
+   "division": "u11",
+   "no": 3,
+   "date": "2026-12-29",
+   "start": "07:50",
+   "end": "08:06",
+   "stage": "group",
+   "home": {
+    "team": "u11-t4"
+   },
+   "away": {
+    "team": "u11-t8"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "3"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g4",
+   "division": "u11",
+   "no": 4,
+   "date": "2026-12-29",
+   "start": "08:13",
+   "end": "08:29",
+   "stage": "group",
+   "home": {
+    "team": "u11-t1"
+   },
+   "away": {
+    "team": "u11-t6"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "1"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g5",
+   "division": "u11",
+   "no": 5,
+   "date": "2026-12-29",
+   "start": "08:13",
+   "end": "08:29",
+   "stage": "group",
+   "home": {
+    "team": "u11-t2"
+   },
+   "away": {
+    "team": "u11-t7"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "2"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g6",
+   "division": "u11",
+   "no": 6,
+   "date": "2026-12-29",
+   "start": "08:13",
+   "end": "08:29",
+   "stage": "group",
+   "home": {
+    "team": "u11-t4"
+   },
+   "away": {
+    "team": "u11-t5"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "3"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g7",
+   "division": "u11",
+   "no": 7,
+   "date": "2026-12-29",
+   "start": "08:34",
+   "end": "08:50",
+   "stage": "group",
+   "home": {
+    "team": "u11-t2"
+   },
+   "away": {
+    "team": "u11-t5"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "1"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g8",
+   "division": "u11",
+   "no": 8,
+   "date": "2026-12-29",
+   "start": "08:34",
+   "end": "08:50",
+   "stage": "group",
+   "home": {
+    "team": "u11-t3"
+   },
+   "away": {
+    "team": "u11-t4"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "2"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g9",
+   "division": "u11",
+   "no": 9,
+   "date": "2026-12-29",
+   "start": "08:34",
+   "end": "08:50",
+   "stage": "group",
+   "home": {
+    "team": "u11-t6"
+   },
+   "away": {
+    "team": "u11-t8"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "3"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g10",
+   "division": "u11",
+   "no": 10,
+   "date": "2026-12-29",
+   "start": "09:08",
+   "end": "09:24",
+   "stage": "group",
+   "home": {
+    "team": "u11-t1"
+   },
+   "away": {
+    "team": "u11-t4"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "1"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g11",
+   "division": "u11",
+   "no": 11,
+   "date": "2026-12-29",
+   "start": "09:08",
+   "end": "09:24",
+   "stage": "group",
+   "home": {
+    "team": "u11-t5"
+   },
+   "away": {
+    "team": "u11-t8"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "2"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g12",
+   "division": "u11",
+   "no": 12,
+   "date": "2026-12-29",
+   "start": "09:08",
+   "end": "09:24",
+   "stage": "group",
+   "home": {
+    "team": "u11-t6"
+   },
+   "away": {
+    "team": "u11-t7"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "3"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g13",
+   "division": "u11",
+   "no": 13,
+   "date": "2026-12-29",
+   "start": "09:29",
+   "end": "09:45",
+   "stage": "group",
+   "home": {
+    "team": "u11-t2"
+   },
+   "away": {
+    "team": "u11-t6"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "1"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g14",
+   "division": "u11",
+   "no": 14,
+   "date": "2026-12-29",
+   "start": "09:29",
+   "end": "09:45",
+   "stage": "group",
+   "home": {
+    "team": "u11-t3"
+   },
+   "away": {
+    "team": "u11-t5"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "2"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g15",
+   "division": "u11",
+   "no": 15,
+   "date": "2026-12-29",
+   "start": "09:29",
+   "end": "09:45",
+   "stage": "group",
+   "home": {
+    "team": "u11-t7"
+   },
+   "away": {
+    "team": "u11-t8"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "3"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g16",
+   "division": "u11",
+   "no": 16,
+   "date": "2026-12-29",
+   "start": "09:50",
+   "end": "10:06",
+   "stage": "group",
+   "home": {
+    "team": "u11-t1"
+   },
+   "away": {
+    "team": "u11-t5"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "1"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g17",
+   "division": "u11",
+   "no": 17,
+   "date": "2026-12-29",
+   "start": "09:50",
+   "end": "10:06",
+   "stage": "group",
+   "home": {
+    "team": "u11-t2"
+   },
+   "away": {
+    "team": "u11-t3"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "2"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g18",
+   "division": "u11",
+   "no": 18,
+   "date": "2026-12-29",
+   "start": "09:50",
+   "end": "10:06",
+   "stage": "group",
+   "home": {
+    "team": "u11-t4"
+   },
+   "away": {
+    "team": "u11-t6"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "3"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g19",
+   "division": "u11",
+   "no": 19,
+   "date": "2026-12-29",
+   "start": "10:24",
+   "end": "10:40",
+   "stage": "group",
+   "home": {
+    "team": "u11-t1"
+   },
+   "away": {
+    "team": "u11-t8"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "1"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g20",
+   "division": "u11",
+   "no": 20,
+   "date": "2026-12-29",
+   "start": "10:24",
+   "end": "10:40",
+   "stage": "group",
+   "home": {
+    "team": "u11-t3"
+   },
+   "away": {
+    "team": "u11-t6"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "2"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g21",
+   "division": "u11",
+   "no": 21,
+   "date": "2026-12-29",
+   "start": "10:24",
+   "end": "10:40",
+   "stage": "group",
+   "home": {
+    "team": "u11-t5"
+   },
+   "away": {
+    "team": "u11-t7"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "3"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g22",
+   "division": "u11",
+   "no": 22,
+   "date": "2026-12-29",
+   "start": "10:45",
+   "end": "11:01",
+   "stage": "group",
+   "home": {
+    "team": "u11-t1"
+   },
+   "away": {
+    "team": "u11-t7"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "1"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g23",
+   "division": "u11",
+   "no": 23,
+   "date": "2026-12-29",
+   "start": "10:45",
+   "end": "11:01",
+   "stage": "group",
+   "home": {
+    "team": "u11-t3"
+   },
+   "away": {
+    "team": "u11-t8"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "2"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g24",
+   "division": "u11",
+   "no": 24,
+   "date": "2026-12-29",
+   "start": "10:45",
+   "end": "11:01",
+   "stage": "group",
+   "home": {
+    "team": "u11-t5"
+   },
+   "away": {
+    "team": "u11-t6"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "3"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g25",
+   "division": "u11",
+   "no": 25,
+   "date": "2026-12-29",
+   "start": "11:06",
+   "end": "11:22",
+   "stage": "group",
+   "home": {
+    "team": "u11-t1"
+   },
+   "away": {
+    "team": "u11-t3"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "1"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g26",
+   "division": "u11",
+   "no": 26,
+   "date": "2026-12-29",
+   "start": "11:06",
+   "end": "11:22",
+   "stage": "group",
+   "home": {
+    "team": "u11-t2"
+   },
+   "away": {
+    "team": "u11-t8"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "2"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g27",
+   "division": "u11",
+   "no": 27,
+   "date": "2026-12-29",
+   "start": "11:06",
+   "end": "11:22",
+   "stage": "group",
+   "home": {
+    "team": "u11-t4"
+   },
+   "away": {
+    "team": "u11-t7"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "3"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g28",
+   "division": "u11",
+   "no": 28,
+   "date": "2026-12-29",
+   "start": "11:27",
+   "end": "11:43",
+   "stage": "group",
+   "home": {
+    "team": "u11-t2"
+   },
+   "away": {
+    "team": "u11-t4"
+   },
+   "decidedByShootout": false,
+   "group": "u11-rr",
+   "rink": "1"
+  },
+  {
+   "kind": "game",
+   "id": "u11-g29",
+   "division": "u11",
+   "no": 29,
+   "date": "2026-12-29",
+   "start": "12:01",
+   "end": "12:25",
+   "stage": "placement",
+   "home": {
+    "standing": {
+     "rank": 5,
+     "group": "u11-rr"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 6,
+     "group": "u11-rr"
+    }
+   },
+   "decidedByShootout": true,
+   "rink": "1",
+   "label": {
+    "de": "Spiel um Platz 5",
+    "en": "5th place game"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u11-g30",
+   "division": "u11",
+   "no": 30,
+   "date": "2026-12-29",
+   "start": "12:01",
+   "end": "12:25",
+   "stage": "placement",
+   "home": {
+    "standing": {
+     "rank": 7,
+     "group": "u11-rr"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 8,
+     "group": "u11-rr"
+    }
+   },
+   "decidedByShootout": true,
+   "rink": "2",
+   "label": {
+    "de": "Spiel um Platz 7",
+    "en": "7th place game"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u11-g31",
+   "division": "u11",
+   "no": 31,
+   "date": "2026-12-29",
+   "start": "12:30",
+   "end": "12:54",
+   "stage": "final",
+   "home": {
+    "standing": {
+     "rank": 1,
+     "group": "u11-rr"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 2,
+     "group": "u11-rr"
+    }
+   },
+   "decidedByShootout": true,
+   "rink": "1",
+   "label": {
+    "de": "Finale",
+    "en": "Final"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u11-g32",
+   "division": "u11",
+   "no": 32,
+   "date": "2026-12-29",
+   "start": "12:30",
+   "end": "12:54",
+   "stage": "placement",
+   "home": {
+    "standing": {
+     "rank": 3,
+     "group": "u11-rr"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 4,
+     "group": "u11-rr"
+    }
+   },
+   "decidedByShootout": true,
+   "rink": "2",
+   "label": {
+    "de": "Spiel um Platz 3",
+    "en": "3rd place game"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u15-g1",
+   "division": "u15",
+   "no": 1,
+   "date": "2026-12-29",
+   "start": "14:07",
+   "end": "14:27",
+   "stage": "group",
+   "home": {
+    "team": "u15-a1"
+   },
+   "away": {
+    "team": "u15-a2"
+   },
+   "decidedByShootout": false,
+   "group": "u15-a"
+  },
+  {
+   "kind": "game",
+   "id": "u15-g2",
+   "division": "u15",
+   "no": 2,
+   "date": "2026-12-29",
+   "start": "14:34",
+   "end": "14:54",
+   "stage": "group",
+   "home": {
+    "team": "u15-b1"
+   },
+   "away": {
+    "team": "u15-a3"
+   },
+   "decidedByShootout": false,
+   "group": "u15-b"
+  },
+  {
+   "kind": "game",
+   "id": "u15-g3",
+   "division": "u15",
+   "no": 3,
+   "date": "2026-12-29",
+   "start": "15:16",
+   "end": "15:36",
+   "stage": "group",
+   "home": {
+    "team": "u15-b2"
+   },
+   "away": {
+    "team": "u15-a1"
+   },
+   "decidedByShootout": false,
+   "group": "u15-a"
+  },
+  {
+   "kind": "game",
+   "id": "u15-g4",
+   "division": "u15",
+   "no": 4,
+   "date": "2026-12-29",
+   "start": "15:43",
+   "end": "16:03",
+   "stage": "group",
+   "home": {
+    "team": "u15-b3"
+   },
+   "away": {
+    "team": "u15-b1"
+   },
+   "decidedByShootout": false,
+   "group": "u15-b"
+  },
+  {
+   "kind": "game",
+   "id": "u15-g5",
+   "division": "u15",
+   "no": 5,
+   "date": "2026-12-29",
+   "start": "16:25",
+   "end": "16:45",
+   "stage": "group",
+   "home": {
+    "team": "u15-a2"
+   },
+   "away": {
+    "team": "u15-b2"
+   },
+   "decidedByShootout": false,
+   "group": "u15-a"
+  },
+  {
+   "kind": "game",
+   "id": "u15-g6",
+   "division": "u15",
+   "no": 6,
+   "date": "2026-12-29",
+   "start": "16:52",
+   "end": "17:12",
+   "stage": "group",
+   "home": {
+    "team": "u15-a3"
+   },
+   "away": {
+    "team": "u15-b3"
+   },
+   "decidedByShootout": false,
+   "group": "u15-b"
+  },
+  {
+   "kind": "game",
+   "id": "u15-g7",
+   "division": "u15",
+   "no": 7,
+   "date": "2026-12-29",
+   "start": "17:34",
+   "end": "17:54",
+   "stage": "semifinal",
+   "home": {
+    "standing": {
+     "rank": 1,
+     "group": "u15-a"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 2,
+     "group": "u15-b"
+    }
+   },
+   "decidedByShootout": true,
+   "label": {
+    "de": "Halbfinale 1",
+    "en": "Semifinal 1"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u15-g8",
+   "division": "u15",
+   "no": 8,
+   "date": "2026-12-29",
+   "start": "18:01",
+   "end": "18:21",
+   "stage": "semifinal",
+   "home": {
+    "standing": {
+     "rank": 1,
+     "group": "u15-b"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 2,
+     "group": "u15-a"
+    }
+   },
+   "decidedByShootout": true,
+   "label": {
+    "de": "Halbfinale 2",
+    "en": "Semifinal 2"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u15-g9",
+   "division": "u15",
+   "no": 9,
+   "date": "2026-12-29",
+   "start": "18:43",
+   "end": "19:03",
+   "stage": "placement",
+   "home": {
+    "standing": {
+     "rank": 3,
+     "group": "u15-a"
+    }
+   },
+   "away": {
+    "standing": {
+     "rank": 3,
+     "group": "u15-b"
+    }
+   },
+   "decidedByShootout": true,
+   "label": {
+    "de": "Spiel um Platz 5",
+    "en": "5th place game"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u15-g10",
+   "division": "u15",
+   "no": 10,
+   "date": "2026-12-29",
+   "start": "19:10",
+   "end": "19:30",
+   "stage": "placement",
+   "home": {
+    "loserOf": "u15-g7"
+   },
+   "away": {
+    "loserOf": "u15-g8"
+   },
+   "decidedByShootout": true,
+   "label": {
+    "de": "Spiel um Platz 3",
+    "en": "3rd place game"
+   }
+  },
+  {
+   "kind": "game",
+   "id": "u15-g11",
+   "division": "u15",
+   "no": 11,
+   "date": "2026-12-29",
+   "start": "19:52",
+   "end": "20:12",
+   "stage": "final",
+   "home": {
+    "winnerOf": "u15-g7"
+   },
+   "away": {
+    "winnerOf": "u15-g8"
+   },
+   "decidedByShootout": true,
+   "label": {
+    "de": "Finale",
+    "en": "Final"
+   }
+  }
+ ]
+}

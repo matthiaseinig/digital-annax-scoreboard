@@ -8,6 +8,10 @@ entry rules in order (nack, resend, ack, dup), latest-wins anchors within [now -
 frame to the Pi is over 4,096 bytes (``Room.violations``). The relay clock runs
 ``skew_ms`` ahead of this machine, so only a correct server-offset estimate passes the anchor window.
 
+``FakeRelay.takes_game`` (off: the relay before hockey-online PR #2020): the welcome ends with ``"game":true`` and the game
+number is taken in entry bodies and anchors (4.2b) and ignored when an entry is compared with a stored one. Off, the key
+is refused like every unknown one.
+
 The host is virtual: tests drive it (``host_result``, ``host_mode``, ``end_by_host``) and read what it received.
 """
 from __future__ import annotations
@@ -47,7 +51,7 @@ def _only(o, req, opt=()):
     return all(k in o for k in req) and all(k in req or k in opt for k in o)
 
 
-from ho_relay_wire import parse_entry_input
+from ho_relay_wire import parse_entry_input, without_game
 
 
 def parse_body(type_, body):
@@ -62,8 +66,9 @@ def parse_body(type_, body):
     return body
 
 
-def parse_pi(frame, version=1):
-    """The relay's client message parser for role pi: a message dict, or ("error", code) / ("nack", code, id, seq)."""
+def parse_pi(frame, version=1, game=False):
+    """The relay's client message parser for role pi: a message dict, or ("error", code) / ("nack", code, id, seq).
+    ``game``: the relay takes the game number."""
     if not isinstance(frame, str) or len(frame.encode()) > 4096:
         return ("error", "bad-frame")
     try:
@@ -85,14 +90,15 @@ def parse_pi(frame, version=1):
             return ("nack", "invalid", nid, nseq)
         if not ok_id or not _int_in(o["epoch"], 1, MAX_INT) or not _int_in(o["seq"], 1, MAX_INT):
             return ("nack", "invalid", nid, nseq)
-        ok, got = parse_entry_input(o, version)
+        ok, got = parse_entry_input(o, version, game)
         if not ok:
             return ("nack", got, nid, nseq)
         return {**o, "body": got["body"]}
     if t == "anchor":
         a = o.get("anchor")
         ok = (_only(o, ("t", "anchor")) and isinstance(a, dict)
-              and _only(a, ("rev", "running", "gsMs", "atServerMs", "lastStop"))
+              and _only(a, ("rev", "running", "gsMs", "atServerMs", "lastStop"), ("game",) if game else ())
+              and _int_in(a.get("game", 1), 1, MAX_INT)
               and _int_in(a["rev"], 1, MAX_INT) and isinstance(a["running"], bool)
               and _int_in(a["gsMs"], 0, 36_000_000) and _int_in(a["atServerMs"], 0, MAX_SAFE)
               and (a["lastStop"] is None or _int_in(a["lastStop"], 0, MAX_SAFE)))
@@ -124,6 +130,7 @@ class Room:
     host_present: bool = True
     host_frames: list = field(default_factory=list)   # what the virtual host received
     pi_frames: list = field(default_factory=list)     # every frame the pi sent (raw)
+    wire: list = field(default_factory=list)          # (connect number, frame): the same, by connection
     pi_sent: list = field(default_factory=list)       # every frame sent to the pi
     pi_socket: object = None
     connects: int = 0
@@ -136,6 +143,8 @@ class Room:
     started: set = field(default_factory=set)         # periods the auto host saw started
     ended: set = field(default_factory=set)           # periods the auto host saw ended
     version: int = 1                                  # the protocol of the Pi's current socket (its welcome's v)
+    takes_game: bool = False                          # the Pi's current socket was told "game": true in its welcome
+    rate_ids: set = field(default_factory=set)        # entries dropped for the rate (error rate with the id) while in here
     violations: list = field(default_factory=list)    # spec violations of the relay itself (a frame to the Pi over 4 KB)
     refuse_anchors: int = 0                           # the next anchors are answered anchor-time (a bad offset estimate)
     game: int = 0                                     # the host's game: hockey-online's next game by its modes
@@ -147,17 +156,7 @@ class Room:
 
 class FakeRelay:
     def __init__(self, skew_ms: int = 123_456):
-        self.skew_ms = skew_ms
-        self.rooms: dict[str, Room] = {}
-        self.codes: dict[str, str] = {}
-        self.redeems: list[dict] = []          # {headers, body}
-        self.handshakes: list[dict] = []       # {path, headers}
-        self.switched_off = False
-        self.v2 = False                        # the relay selects tk.v2 when offered (TK_RELAY_V2 "on"), else tk.v1
-        self.v3 = False                        # the relay selects tk.v3 when offered (proposal TK_RELAY_V3, #335)
-        self.refuse_ws = False                 # offline: the WebSocket server answers 503
-        self.refuse_status: int | None = None  # the handshake is refused with this HTTP status (401 of a proxy)
-        self.refuse_links: set = set()         # these links are offline (their handshake answers 503), the others not
+        self._fresh(skew_ms)
         self.loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self.loop.run_forever, name="fake-relay", daemon=True)
         self._thread.start()
@@ -167,6 +166,21 @@ class FakeRelay:
         self.http_port = self.http.server_address[1]
         self._http_thread = threading.Thread(target=self.http.serve_forever, name="fake-relay-http", daemon=True)
         self._http_thread.start()
+
+    def _fresh(self, skew_ms: int) -> None:
+        """The relay's state without its servers (ho_frames.py runs the room on a loop of its own)."""
+        self.skew_ms = skew_ms
+        self.rooms: dict[str, Room] = {}
+        self.codes: dict[str, str] = {}
+        self.redeems: list[dict] = []          # {headers, body}
+        self.handshakes: list[dict] = []       # {path, headers}
+        self.switched_off = False
+        self.v2 = False                        # the relay selects tk.v2 when offered (TK_RELAY_V2 "on"), else tk.v1
+        self.v3 = False                        # the relay selects tk.v3 when offered (proposal TK_RELAY_V3, #335)
+        self.takes_game = False                # the relay takes the game number (PR #2020): read at every welcome
+        self.refuse_ws = False                 # offline: the WebSocket server answers 503
+        self.refuse_status: int | None = None  # the handshake is refused with this HTTP status (401 of a proxy)
+        self.refuse_links: set = set()         # these links are offline (their handshake answers 503), the others not
 
     # ---- plumbing ---------------------------------------------------------------------------------------------------
     @property
@@ -412,11 +426,13 @@ class FakeRelay:
         if old is not None:
             await old.close(4001, "replaced")
         room.version = {"tk.v3": 3, "tk.v2": 2}.get(conn.subprotocol, 1)
+        room.takes_game = self.takes_game
         await self._send_pi(room, {"t": "welcome", "v": room.version, "role": "pi",
                                    "linkId": room.welcome_link_id or room.link_id, "future": True,
                                    "serverNow": self.now_ms(),
                                    "peer": room.host_present, "epoch": room.epoch, "lastSeq": room.last_seq,
-                                   "anchor": room.anchor, "mode": room.mode})
+                                   "anchor": room.anchor and without_game(room.anchor), "mode": room.mode,
+                                   **({"game": True} if room.takes_game else {})})
         if room.version >= 3 and room.game_info is not None:       # the stored game info replayed after the welcome
             for f in [room.game_info, *room.rosters]:
                 await self._send_pi(room, f)
@@ -440,6 +456,7 @@ class FakeRelay:
 
     async def _message(self, room: Room, conn, frame):
         room.pi_frames.append(frame)
+        room.wire.append((room.connects, frame))
         if not self._take(room):
             dropped = {}
             try:
@@ -449,11 +466,10 @@ class FakeRelay:
             except ValueError:
                 pass
             return await self._send_pi(room, {"t": "error", "code": "rate", **dropped})
-        m = parse_pi(frame, room.version)
+        m = parse_pi(frame, room.version, room.takes_game)
         if isinstance(m, tuple) and m[:2] == ("nack", "type"):     # 4.2a: an entry stored already is acked dup first
-            full = parse_pi(frame, 2)
-            if isinstance(full, dict) and any(r["id"] == full["id"] and r["type"] == full["type"]
-                                              and r["body"] == full["body"] for r in room.entries.values()):
+            full = parse_pi(frame, 2, room.takes_game)
+            if isinstance(full, dict) and any(self._same(room, r, full) for r in room.entries.values()):
                 m = full
         if isinstance(m, tuple):
             if m[0] == "nack":
@@ -462,6 +478,8 @@ class FakeRelay:
             if m[1] == "bad-frame" and isinstance(frame, str) and len(frame.encode()) > 4096:
                 await conn.close(1009, "too large")
             return
+        if m["t"] == "entry" and m["id"] in room.rate_ids:
+            return await self._send_pi(room, {"t": "error", "code": "rate", "id": m["id"]})
         if m["t"] in room.drop_next:            # a frame lost on the way (the test asked for it)
             room.drop_next.discard(m["t"])
             return
@@ -487,6 +505,12 @@ class FakeRelay:
                 room.clock_info = m
                 room.host_frames.append(m)
 
+    @staticmethod
+    def _same(room: Room, row: dict, e: dict) -> bool:
+        """The same entry (sameEntry); a relay that takes the game number compares the bodies without it."""
+        a, b = (without_game(row["body"]), without_game(e["body"])) if room.takes_game else (row["body"], e["body"])
+        return row["id"] == e["id"] and row["type"] == e["type"] and a == b
+
     async def _entry(self, room: Room, e: dict):
         """Section 4.2, the rules in the spec's order; the first row that matches answers."""
         def nack(code):
@@ -495,7 +519,7 @@ class FakeRelay:
         def ack(epoch, seq, at, **extra):
             return self._send_pi(room, {"t": "ack", "id": e["id"], "epoch": epoch, "seq": seq, "status": "stored",
                                         "atServerMs": at, **extra})
-        same = lambda row: row["id"] == e["id"] and row["type"] == e["type"] and row["body"] == e["body"]   # noqa: E731
+        same = lambda row: self._same(room, row, e)                                                         # noqa: E731
         if e["epoch"] < room.epoch:                                                           # 3
             return await nack("epoch-stale")
         if e["epoch"] == room.epoch and e["seq"] <= room.last_seq:                            # 4, 5

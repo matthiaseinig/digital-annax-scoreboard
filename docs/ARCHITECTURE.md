@@ -59,10 +59,12 @@ StadionUhr holds the whole game state itself and sends finished time, score and 
 | **Chromium kiosk** | Chromium in full screen on the desktop session (labwc) opens `http://localhost:8080/panel?kiosk=1` at boot. The panel is plain JavaScript, no build step | `deploy/kiosk.sh` |
 | **FastAPI server** | The one Python process `stadionuhr serve`: serial lines, game engine, HTTP API, WebSocket, roles and PIN, all the services below. Documented API: [API.md](API.md) | `stadionuhr/server.py` |
 | **Engine and state** | The game: clock, periods, intermission, overtime, shootout, penalties (locked to the game clock), timeouts, horns, presets. It decides what the board shows and sends the telegrams | `engine.py`, `state.py`, `presets.py`, `protocol.py`, `transport.py` |
+| **Time before the game** | Warm-up, horn and the countdown to the planned start of a game from the Eisplan, worked out from that start and the time of day only (#420) | `stadionuhr/warmup.py`, [SPEC.md](SPEC.md) 4.11 |
 | **Journal** | An append-only file with one line per game action in game seconds (the Spielverlauf). It works without hockey-online and feeds the relay | `journal.py` |
 | **Sound worker (mpv)** | A separate process that plays music and effects through the USB audio adapter, so a slow or broken sound can never hold up the board. One mpv per voice. MUSIK STOPP is decided by the server and acknowledged by the worker | `stadionuhr/sound/`, [SOUND.md](SOUND.md) |
 | **Lights** | Daslight: the Pi is one more remote of the Daslight 5 laptop on the LAN (goal lights, entrance cues). Shelly: a relay for the hall light, local HTTP, with a webhook back to the Pi | `stadionuhr/lights/`, [LIGHTS.md](LIGHTS.md) |
 | **Eisplan** | The rink's ice schedule from a private Google Calendar ICS feed: what is on the ice now and next, with a suggested mode and teams. Parsed in an isolated child process | `stadionuhr/eisplan/`, [EISPLAN-ANALYSE.md](EISPLAN-ANALYSE.md) |
+| **Signage link** | Pairs with the hockey-signage screens on the rink network and switches them by mode over their LAN API (http, port 8080, private addresses only). One background thread with 2 s timeouts; the game never waits for a screen | `stadionuhr/signage.py`, `stadionuhr/signage_link.py`, [SIGNAGE.md](SIGNAGE.md) |
 | **hockey-online link and relay** | Read-only game data from hockey-online, and the relay link as the timekeeper device. See below | `stadionuhr/ho/`, `stadionuhr/horelay/` |
 | **Updater** | A systemd timer checks GitHub for a newer release tag every 6 hours; an admin installs it from the panel; a failed update rolls back by itself | `stadionuhr/updater.py`, `deploy/update.sh` |
 | **Trainer phone page** | A phone paired with a trainer QR code may only control music and the main hall light | `stadionuhr/trainer.py` |
@@ -181,11 +183,11 @@ Not paired, the relay code does nothing: no thread, no network, no file writes.
 |---|---|---|
 | **On connect** (linking a game) | hockey-online to StadionUhr, read channel | The **teams** (name, short name), their **colours** (only when the scorekeeper chose them), the **crests** (PNG logos, fetched once per game and team with an ETag), the game **setup** (number and length of periods, intermission length), the **lineups** (player numbers, names, goalies, starting players) and the venue and start time. The sides on the board take the teams only at link time and at "Aktualisieren", never from a background read, so an operator's edit during the game is never undone |
 | **Before the game** | StadionUhr to hockey-online, relay | After the welcome the clock anchor (see below) is sent once, so the app knows the state of the clock before the first face-off |
-| **During the game: clock start and stop** | StadionUhr to hockey-online, relay | The **clock anchor**: whether the clock runs, the game seconds at that moment (in milliseconds), and the time of the last stop. A new anchor goes out on every start, stop, clock set, period change and after every reconnect |
+| **During the game: clock start and stop** | StadionUhr to hockey-online, relay | The **clock anchor**: whether the clock runs, the game seconds at that moment (in milliseconds), and the time of the last stop. A new anchor goes out on every start, stop, clock set, period change and after every reconnect, and for a new game also when the clock already stood at 0:00 (only to a relay that takes the game number) |
 | **During the game: period start and end** | StadionUhr to hockey-online, relay | A **journal entry** `period.start` (the first clock start of each period) or `period.end` (every end of a live period, whatever action ended it; an early end by "Drittel beenden" or "Nächstes Drittel" is stamped at the period's nominal end, #206), with the period number, the **game seconds** and, if the Pi's clock is synchronised, the wall clock time as `HH:mm` |
 | **During the game: goals, penalties, timeouts, goalie changes** | StadionUhr to hockey-online, relay (tk.v2) | Written to the **journal** with their game seconds the moment the timekeeper acts, and sent as journal entries when the relay speaks tk.v2: `goal.mark` (a goal without a scorer; `ends` names the `penalty.start` the goal released on the Pi), `goal.revoke` (names the goal taken back), `penalty.start` (kinds 2, 2+2, 2+10, 5, 10; 5+SD goes as 5; the number or null; whether it queued), `penalty.correct` (a live edit of the number or the end), `penalty.end` (a penalty ended by hand; a natural expiry is not sent), `timeout` and `goalie.change`. A correction, end or revoke of something that never went out is not sent. The Pi offers tk.v2 then tk.v1 and reads the welcome's `v`; on a tk.v1 relay only the period entries go out and the v2 entries wait in the outbox (state "lokal") until a later v2 welcome, in order, with the same ids and bodies. Local edits in the Verlauf (corrections, deletions, scorer) are not sent yet. The scorekeeper's goals, penalties and goalie changes come the other way: they are part of the live reading from hockey-online and show in the panel's **Verlauf** next to the local rows (marked "HockeyOnline" or "nur lokal") |
 | **During the game: results** | hockey-online to StadionUhr, relay | For every journal entry the relay sends an acknowledgement (`stored`) and later the host's result: `waiting`, `applied`, `merged`, `rejected` (with a code) or `superseded`. The panel shows the state per entry. Also: whether the scorekeeper's app is online, and the game's mode |
-| **At the end** | both | hockey-online's phase turns `final`; the read channel stops polling once it has read that answer. The journal records `game.end`. Entries the host refused because the game was final are sent again if the game is reopened |
+| **At the end** | both | hockey-online's phase turns `final`; the read channel stops polling once it has read that answer. The journal records `game.end`. Entries of the next game that the signed scoresheet refused go to the next scoresheet (below) |
 
 How often the read channel asks: the live snapshot every 10 seconds while the StadionUhr clock runs, every 30 seconds
 otherwise, every 60 seconds while the game is not yet published; the league game (lineups) at link and every 5
@@ -204,7 +206,25 @@ the action returns:
 ```
 
 * `id`: `suj_` plus a ULID. It becomes the event id at hockey-online, so a resend never creates a second event.
-* `epoch`: one per game (a new game starts the next epoch at `seq` 1). `seq` has no gaps within an epoch.
+* `epoch`: every reset of the board ("Neues Spiel", a mode, a practice) starts the next epoch at `seq` 1. It only ever rises;
+  `seq` has no gaps within an epoch.
+* `game`: the number of the game the entry belongs to, written only when it is not the epoch (#433). Hockey-online gets it with
+  every entry and every clock anchor, once the relay's `welcome` says it takes it (`"game": true`, #419), and tells the
+  games of one link apart by it alone. A new game takes its epoch as its number. "Spiel fortsetzen" brings back the number the
+  game had, also after an accidental "Neues Spiel"; what was entered in between keeps its own. The epoch stays meanwhile: it
+  names the file and orders the entries, so it cannot go back. After a restart with nothing to resume (or after
+  "Verwerfen") the fresh board is a new game with a new number. No number is given twice, also after a power cut.
+* After every restore of a backup that carries a link or a number, the next new game starts far above every number known: 1000
+  plus a random distance of up to 4 million (2^22). So a device with an old backup, or two spares with the same one, do not
+  meet: with 500 numbers each in a season the chance is 1 in 4000. A running game keeps its number when its link stays; with
+  the link of another device it becomes a new game for hockey-online. A restore that fails leaves the number as it was.
+* Numbers up to 2^30 are valid, whatever file they come from; above that they are damage and ignored. Normal use never gets there:
+  that is 255 restores with the widest distance, about 510 on average, so 12 to 25 seasons with 20 restores each.
+* Damage in the journal never stops the start. A damaged line is completed where the rest of the file says what it was (the file
+  name is the epoch), else left out; a pointer or file that cannot be read starts a new epoch above every number known.
+* The anchor of the game on the board goes out before the first entry of that game, on every connection: the latest anchor says
+  which game the clock plays. Entries of an earlier game may go at any time. Only an anchor that does not get through for
+  10 seconds lets an entry go first, so no goal is ever held back for good.
 * `gs`: game seconds as hockey-online counts them, counting up over all periods (overtime counts on after the regular
   periods). `elapsed` is the time played in the period.
 * `wall_ok`: false while the Pi's clock is not synchronised; then no wall clock time goes out.
@@ -217,6 +237,52 @@ the action returns:
   the journal entries after its journal mark again; the id makes this harmless.
 * **Idempotent resends.** The id of an entry never changes, so sending it twice stores it once. The relay can ask for a
   resend (`resend` from a sequence number); the Pi also resends an entry that got no answer within 10 seconds.
+* **The next scoresheet (#451, #452).** A signed scoresheet (`final`) takes nothing more. When the next one takes the link over
+  (the mode leaves `final`, or goes back from `live`), the game on the board goes on with it: its periods and everything entered
+  from then on go there, unless it is the game the signed scoresheet had: the earliest one it was sent and held in any form
+  (taken, waiting or superseded; a refusal as Final proves nothing). No other game goes by itself: a horn test, a false start or a
+  game on paper has no scoresheet, so what it entered stays and is counted until the next takeover. It goes only when that game is
+  resumed and plays on.
+
+  What the game on the board entered before the takeover (goals, penalties) goes only when it provably is not the signed
+  scoresheet's, and only once it is in play: its clock runs at the takeover, or it starts again (or something but a period end is
+  entered). With a standing clock it may be a test or a game that is over; until then it waits and is counted. Wrong goals on a
+  scoresheet are worse than missing goals that are shown. The proof is one of two:
+  * its game number differs from a game the signed scoresheet took entries of (a period it merged proves no game);
+  * the game began after this clock itself saw the scoresheet Final: on a blank board, or after a "Neues Spiel" (a spare clock with
+    a restored backup, a code typed late). A game the board held without a number (a restored backup) proves nothing by this.
+
+  What goes, in the journal's order: one entry the relay never stored (refused `final`, or not sent yet) with its own id; one it
+  stored and the signed scoresheet then refused (`superseded`, `rejected` with `final`) with a new id, because the relay answers a
+  stored id as a duplicate for good (corrections, ends and revokes name the new id from then on; the ids follow from the old id, so
+  a restart or a power cut in the middle sends nothing twice); the period entries as copies, as before. A correction whose entry
+  stayed with the signed scoresheet stays, too. While the scoresheet is Final, a correction or revoke of an entry it refused waits
+  here with that entry, so it never reaches the next scoresheet first.
+
+  "Spiel fortsetzen" follows the same rule: a game that was on the board at the takeover belongs to the scoresheet that took over.
+  So does one not resumed yet after a restart, if the scoresheet before was Final when it began or had taken an earlier game; if
+  that one was open and empty when the game began, it was the game's own. A game the signed scoresheet had is held apart from the
+  next one; what it enters then is not sent, but counted.
+
+  Everything else stays where it is and is counted (`lost`, `refused`): the panel's relay chip shows a mark with the count ("!3")
+  first, at every width, and the notice first in its line. Not counted is what only closes the signed game (its period end, a
+  period reopened, a penalty cleared), nor a period of a game that is not on the board (a false start). The game info (tk.v3) names the
+  scoresheet: another one in the same game took the link over while this clock was away, so what was acknowledged before proves
+  nothing; without it such a takeover cannot be seen. The game info comes after the mode, so a takeover after an outage is decided
+  with what this clock knew before it.
+
+  `final` followed by `live` may be the signed scoresheet open again (a withdrawn signature) as well as the next one, live already.
+  Then only the period copies go, as before; the rest waits, refused as Final, and is counted. So does a result that comes only
+  now (a link drop over the signature: an entry of game 2 the signed scoresheet refuses as Final late), and so does every correction,
+  end or revoke naming something that waits, whatever state that one is in. The game info naming another scoresheet sends it, each
+  entry before what names it; otherwise the next takeover decides it like everything the signed scoresheet refused.
+
+  The outbox file stays small over a two-day cup: at each takeover what scoresheets applied or merged two takeovers ago leaves it
+  (with whatever names it or is named by it, only all of it), one entry per game number stays. Nothing that is refused, waits or
+  is not answered yet leaves it. With more than one field only the period entries
+  go, decided as before, and a field that is `final` sits the round out (spec 2.9.6). A relay without the number gets what
+  e3a05e07 sent where the proof would need the number (two games in one journal epoch), the periods of the game on the board also in
+  a break, and the rest is shown.
 * **Flow control.** At most 4 entries in flight, paced at 4 frames per second (the relay allows a burst of 5 and 5 per
   second). A frame is at most 4096 bytes.
 * **Reconnect.** After a drop the Pi reconnects with a back-off of 1, 2, 5, 10, then 30 seconds. A link that stayed up
@@ -285,4 +351,22 @@ sequenceDiagram
 
 The HockeyOnline sheet can also link a hockey-online **test game**, and the panel has a practice mode ("Übung"). Test games
 use the relay the same way, but their journal and game copy are deleted when the test ends, so a test never leaves a
-trace in a real game.
+trace in a real game. A practice has nothing to do with a scoresheet: while one is on the board, no entry, no clock anchor and
+no `clock-info` goes out on any link, with one field or several (#441); the link goes on with the game after it.
+
+A practice is never autosaved: while one is on the board, `game.json` stays byte for byte as it is, so a real game that
+waits for "Spiel fortsetzen" survives the practice, its end, a restart or a power cut in it. "Spiel fortsetzen" ends a
+practice that is still on and brings back the real game. A restart or a power cut ends the practice, with its journal and its
+"Tafel nicht ansteuern": the panel is out of practice mode, and a game begun then is a real one. Only the restart of an update
+brings a practice back as a practice ([UPDATING.md](UPDATING.md#what-an-update-does)). Version 1.9.7 and older did not write down
+whether the game was a practice: after the first update from there the practice mode is off and the game on the board is a real
+one, saved as usual. A game of that marker that is not the stored one is not restored, the stored one stays and is offered.
+
+No other game replaces a game unasked (#442). Every route that puts something else on the board, or makes the game on the board the
+one to store, runs its change inside the guard (`stadionuhr/gameguard.py`): check and change in one hold, in the lock order save
+lock, team library, board, offers. Under the guard lies a net without a question: the first save of the next game moves a played
+game from `game.json` to `game.replaced.json` (`Engine._make_room_locked`). Which game is offered is one function, `Engine.offered`
+([SPEC.md](SPEC.md) 4.6); the guard, the card, the anchor hold and the age limit go by it. `GameGuard.question()` reads it without a 409,
+for a dialog that asks more than this. The teams of a save are in `stadionuhr/gameteams.py`, their crest pictures in `game-teams/`. A seeded
+random test (`tests/test_stored_game_model_442.py`) plays evenings with restarts and power cuts against a model of its own. `tests/test_guarded_routes_442.py` lists every route that
+can reach the board; a new one fails there until it is guarded or says why it needs no question.

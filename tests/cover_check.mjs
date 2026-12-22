@@ -15,6 +15,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -145,7 +146,7 @@ async function musik(browser, base, size, list) {
 
 async function strip(browser, base, size, list) {
   const tag = `${size.w}x${size.h} Spiel: `;
-  for (const p of ['/api/reset', '/api/pregame/begin']) await fetch(base + p, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});   // out of the pregame: the Spiel page has its strip
+  for (const p of ['/api/reset', '/api/pregame/begin']) await postTo(base, p);   // out of the pregame: the Spiel page has its strip
   const {ctx, page} = await newPage(browser, size);
   await page.goto(`${base}/panel#game`);
   await page.waitForSelector('.sound-strip', {state: 'attached'});

@@ -1,0 +1,160 @@
+// Celtics Cup 2026 (#394), the part during a game: before it begins the line with its class, number and teams, the reminder for the last
+// 2 minutes of a final, "Nächstes Spiel" and the shootout key at the end, the hint in the penalty dialog;
+// for a U11 slot, which is time only, the games on the fields. Mounted once from app.js; it reads state.cup (absent unless the game on the board was loaded from the cup pages) and
+// makes no request until a key is pressed. The strips sit in the flow of #view above the page, like the Testspiel band of the Spiel
+// page, and the page gives them their room (.view.has-cup in cup.css, the same rules as .view.has-band): never over a control.
+// The clock is never touched by the reminder. A failed save of the cup games (AC22) is one line here; the game goes on.
+// For U13, U15 and U20 the HockeyOnline key of the pregame says whether the scoresheet is connected (state.cup.link, ho.js hoCard,
+// stadionuhr/horelay/cup_offer.py; AC17) with the code one tap away; the title line names the game only. Once the clock ran without a
+// connected scoresheet a red strip says so. Nothing here waits for it.
+// AC21: "Spiel starten" in the HockeyOnline console asks here, on every page: "HockeyOnline: U13, Spiel 3 laden?" (state.cup_call).
+// "Laden" is the normal cup load with all its questions; "Nein" or no answer changes nothing. The call itself never touches the
+// board, the clock or the horn. Its strip is in the same flow as the others (never over START, the horn or the clock); while it
+// shows, the title line makes room for it; the red strip of AC17 stays. Several strips at once share one line on a panel or a tablet
+// (.cup-strips.many in cup.css): the texts take two lines at most, the keys stay whole, the red strip becomes its sign and its key.
+import {$, api, confirmDialog, h, isOperator, lang, onState, setState, state, t, toast, ui} from './core.js';
+import {errorText} from './cup-archive.js';
+import {cupName, cupTeams, fetchCup, fieldRows, loadGame} from './cup.js';
+import {onPenaltyDialog} from './dialogs.js';
+import {hoSheet} from './ho.js';
+import {icon} from './icons.js';
+
+const LAST_S = 120;
+
+/** In the penalty dialog of a U13, U15 or U20 game while the clock runs: "Uhr bei Strafen anhalten". These classes play with running
+ * time and stop it for a penalty; entering one never stops it, the operator does. One line in the dialog's head, so no key is covered. */
+function penaltyStopHint(box) {
+  const el = h('p.cup-pen-hint', {role: 'status', hidden: true}, icon('stopwatch', 22), h('span', t('cup.penaltyStop')));
+  box.querySelector('.dialog-header h2').after(el);
+  const sync = s => { el.hidden = !(s?.cup?.penalty_stop && s.clock.running); };
+  sync(state);
+  return onState(sync);      // ended with the dialog
+}
+
+export function mountCupGame() {
+  onPenaltyDialog(penaltyStopHint);
+  let route = 'game', dismissed = null;
+  const key = s => `${s.cup.slot}:${s.cup.epoch}`;
+
+  // the texts are set in sync(): this runs at module load, before the translations are there (and they follow a language change)
+  const text = h('span.cup-reminder-text');
+  const dismissText = h('span.cup-dismiss-text');      // in a line shared with other strips the key shows an x (cup.css), its name stays
+  const dismiss = h('button.btn.cup-dismiss', {onclick: () => { if (state?.cup) { dismissed = key(state); sync(state); } }}, dismissText, h('span.cup-dismiss-x', {'aria-hidden': 'true'}, '\u00d7'));
+  const reminder = h('div.cup-reminder', {role: 'status', hidden: true}, icon('clock', 26), text, dismiss);
+
+  let loading = false;
+  const nextGame = async () => {
+    const from = state?.cup;         // the game that is over names the next one: a second tap wants the same game, never the one after it
+    if (loading || !from) return;
+    loading = nextBtn.disabled = true;
+    try {
+      const v = from.next ? await fetchCup() : null;      // the one GET before the next game
+      const div = v?.divisions?.find(d => d.id === from.division);
+      const slot = div?.slots.find(s => s.id === from.next);
+      if (!slot) { ui.navigate('#cup'); return; }         // none left: the cup page
+      await loadGame(div, slot);
+    } finally { loading = nextBtn.disabled = false; }
+  };
+  const shootout = async () => {
+    if (!(await confirmDialog(t('game.shootoutConfirm')))) return;
+    try { setState(await api('/api/game/shootout', {})); } catch { /* toast shown */ }
+  };
+  const nextBtn = h('button.btn.btn-large.cup-next', {onclick: nextGame});
+  const tieBtn = h('button.btn.btn-large.btn-primary.cup-tie', {onclick: shootout});
+  const sheet = h('p.cup-sheet-hint');
+  const bar = h('div.cup-final', {hidden: true}, sheet, tieBtn, nextBtn);
+  const name = h('strong'), teams = h('span');
+  const title = h('p.cup-title', {hidden: true}, name, ' ', teams);     // the game only: the link's state is in the HockeyOnline key (ho.js)
+  const warnText = h('span.cup-link-warn-text');
+  const warnCode = h('button.btn.cup-code', {type: 'button', onclick: e => { e.currentTarget.blur(); hoSheet(); }});
+  const warn = h('div.cup-link-warn', {role: 'alert', hidden: true}, icon('unlink', 26), warnText, warnCode);
+  const onFields = h('span.cup-on-fields'), timeOnly = h('span.cup-time-only');
+  const fields = h('div.cup-u11', {hidden: true}, onFields, timeOnly);
+  let calling = false;
+  const callText = h('span.cup-call-text');
+  const callTeams = h('span.cup-call-teams');
+  const callLoad = async () => {
+    const c = state?.cup_call;
+    if (calling || !c) return;
+    calling = callYes.disabled = callNo.disabled = true;
+    try {
+      const v = await fetchCup();
+      const div = v?.divisions?.find(d => d.id === c.division);
+      const slot = div?.slots.find(x => x.id === c.slot);
+      // every question of a load; the call's teams where they differ from this copy of the plan; the server answers it once loaded
+      if (div && slot) await loadGame(div, slot, c.pick || {});
+    } finally { calling = callYes.disabled = callNo.disabled = false; }
+  };
+  const callDecline = async () => {
+    const c = state?.cup_call;
+    if (calling || !c) return;
+    calling = true;
+    try { setState(await api('/api/cup/call', {id: c.id, answer: 'declined'}, {allow: [404], quiet: true})); }
+    catch (e) { if (e.status !== 404) toast(t('cup.call.failed'), 'bad'); }   // 404: the call is gone already
+    finally { calling = false; }
+  };
+  const callYes = h('button.btn.btn-primary.cup-call-yes', {type: 'button', onclick: callLoad});
+  const callNo = h('button.btn.cup-call-no', {type: 'button', onclick: callDecline});
+  const call = h('div.cup-call', {role: 'alert', hidden: true}, icon('clock', 26), h('span.cup-call-words', callText, ' ', callTeams), callYes, callNo);
+  const saveText = h('span.cup-arch-error-text');
+  const saveError = h('p.cup-arch-error', {role: 'alert', hidden: true}, saveText);      // AC22: saving the cup games failed; the game goes on
+  const strips = h('div.cup-strips', call, title, fields, warn, reminder, bar, saveError);
+  const view = $('#view');
+
+  function sync(s) {
+    const show = isOperator() && route === 'game' && !!s?.cup;
+    const c = show ? s.cup : null;
+    if (c) {
+      text.textContent = t('cup.reminder'); dismissText.textContent = t('cup.reminder.dismiss'); dismiss.setAttribute('aria-label', dismissText.textContent);
+      nextBtn.textContent = t('cup.nextGame'); tieBtn.textContent = t('cup.tieShootout'); sheet.textContent = t('cup.sheetShootout');
+    }
+    title.hidden = !s?.pregame?.active || !c;
+    if (c) { name.textContent = cupName(c) + (c.nos.length === 1 ? ':' : ''); teams.textContent = cupTeams(s); }
+    const l = c?.link;
+    if (l) { warnCode.textContent = t('cup.link.code'); warnText.textContent = t('cup.link.warn'); }
+    warn.hidden = !(l && l.warn && s.phase !== 'final');
+    const k = isOperator() ? s?.cup_call : null;          // on every page
+    call.hidden = !k;
+    if (k) {
+      const what = `${k.division_name}, ${t(k.nos.length === 1 ? 'cup.call.game' : 'cup.call.games', {nos: k.nos.join(', ')})}`;
+      callText.textContent = t('cup.call.ask', {what});
+      const g = k.games.length === 1 ? k.games[0] : null;
+      const home = k.teams?.home?.name || g?.home?.team?.name, away = k.teams?.away?.name || g?.away?.team?.name;
+      callTeams.textContent = k.time_only ? t('cup.timeOnly') : home && away ? `${home} : ${away}` : '';
+      callYes.textContent = t('cup.call.load'); callNo.textContent = t('cup.call.no');
+      title.hidden = true;                                // room for the question; the red strip stays (AC17)
+    }
+    // time only: also after "Neues Spiel" from a U11 slot, which has no cup game any more, only its rule
+    fields.hidden = !(isOperator() && route === 'game' && s?.time_only);
+    const games = fields.hidden ? '' : JSON.stringify([lang, c?.games || null]);
+    if (games && fields.dataset.games !== games) {
+      fields.dataset.games = games;
+      onFields.replaceChildren(...(c ? fieldRows(c) : []));
+      timeOnly.textContent = t('cup.timeOnly');
+    }
+    const left = c ? s.clock.period_length - s.clock.elapsed : Infinity;
+    reminder.hidden = !(c && c.effective_end && s.phase === 'game' && !s.pregame?.active && s.clock.elapsed > 0 && left <= LAST_S && dismissed !== key(s));
+    const end = !!c && s.phase === 'final';
+    const tie = end && s.final_reason === 'period_end' && !!s.tied && c.shootout === 'panel';
+    bar.hidden = !end;
+    tieBtn.hidden = !tie;
+    sheet.hidden = !(end && c.shootout === 'sheet');
+    nextBtn.classList.toggle('btn-primary', !tie);
+    const err = isOperator() && route === 'game' ? s?.cup_archive?.error : null;
+    saveError.hidden = !err;
+    if (err) saveText.textContent = errorText(err);
+    const shown = [call, title, fields, warn, reminder, bar, saveError].filter(x => !x.hidden).length;
+    if (shown) {      // renderPage() empties #view: the strips come back with the next sync
+      if (strips.parentNode !== view) view.prepend(strips);
+      view.classList.add('has-cup');
+      // more than one: on a panel or a tablet they share one line (cup.css), so the page keeps the room of one strip
+      strips.classList.toggle('many', shown > 1);
+    } else {
+      strips.remove();
+      view.classList.remove('has-cup');
+    }
+  }
+  onState(sync);
+  sync(state);
+  return {route(name) { route = name; sync(state); }};
+}

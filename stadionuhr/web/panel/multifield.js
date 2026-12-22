@@ -6,6 +6,7 @@ import {onState, state, t, toast} from './core.js';
 import {multiOn} from './fields-math.js';
 
 let on = multiOn(state);
+const why = () => t(state?.time_only ? 'cup.timeOnly.hint' : 'multi.hint');      // a U11 slot of the Celtics Cup is time only (#394)
 // the marked keys (class mf-key) are found in the page when the flag toggles, never kept in a list: a list held every key of
 // every page mounted since the start, and with each key its whole removed page (#317)
 
@@ -26,7 +27,7 @@ onState(s => {
 export function unlessLocked(fn) {
   return (...a) => {
     if (!on) return fn(...a);
-    toast(t('multi.hint'), 'bad mf-hint');
+    toast(why(), 'bad mf-hint');
     return undefined;
   };
 }
@@ -38,7 +39,7 @@ export function markGameKey(el) {
     if (!on) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    toast(t('multi.hint'), 'bad mf-hint');
+    toast(why(), 'bad mf-hint');
   }, true);
   paint(el);
   return el;

@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -65,7 +66,7 @@ async function serve(n) {
 }
 // a pooled connection of the old server can fail the first try: once more then
 const post = async (u, body = {}) => {
-  const go = () => fetch(base + u, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+  const go = () => postTo(base, u, body);
   const r = await go().catch(go);
   if (!r.ok) throw new Error(`${u}: ${r.status}`);
 };

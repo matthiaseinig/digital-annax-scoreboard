@@ -3,8 +3,9 @@
 // clock (time of day or warm-up countdown), the horn, the Einlauf and "Spiel beginnen" (the only green button), RIGHT the
 // light (master switch, hall light, the Einlauf scenes). The operator does the whole setup here, lets the music run and plans
 // the Einlauf. No goals, penalties or timeouts exist before the first faceoff.
-import {api, h, onState, openDialog, setState, state, stepper, t, teamName, toast, ui} from './core.js';
+import {api, h, onState, openDialog, setState, state, t, teamName, toast, ui} from './core.js';
 import {clockFace} from './clockface.js';
+import {countdownDialog} from './dialogs.js';
 import {eisplanCard} from './eisplan.js';
 import {applyChoice, checkBeforeStart, gameUsesLight} from './lightcheck.js';
 import {hoBegin, hoCard, hoSheet, paintBegin} from './ho.js';
@@ -20,7 +21,8 @@ import {mmssMs, soundCall} from './sound.js';
 import {coverThumb} from './cover.js';
 import {clashBar, teamEditDialog} from './teamedit.js';
 import {teamPicker} from './teamlib.js';
-import {loadPresets, presetLabel, presetSummary} from './start.js';
+import {loadPresets, modeText, presetLabel, presetSummary} from './start.js';
+import {MAX_COUNTDOWN_S, countdownView} from './warmup-math.js';
 
 const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
 const LIGHT_POLL_MS = 3000;   // one GET status and one GET config per open pregame panel, only while the pregame page shows
@@ -172,7 +174,7 @@ function setupSheet() {
       const home = teamBtn('home'), guest = teamBtn('guest');
       const modeName = h('strong'), modeSub = h('small.muted');
       let presets = [];
-      const paintMode = s => { const p = presets.find(x => x.key === s.preset); modeName.textContent = p ? presetLabel(p) : s.preset; modeSub.textContent = p ? presetSummary(p) : ''; };
+      const paintMode = s => { const m = modeText(presets, s); modeName.textContent = m.name; modeSub.textContent = m.summary; };
       const sheetClash = clashBar();
       const paint = s => { home.paint(s); guest.paint(s); paintMode(s); sheetClash.update(s); };
       // "Spielmodus wählen" opens the mode list inside the sheet and changes the mode without a reset (POST /api/preset keep)
@@ -229,11 +231,13 @@ export function pregamePage() {
   const seg = k => h('button.btn.seg.pg-seg', {onclick: () => post('/api/pregame', {mode: k})}, t('pre.mode.' + k));
   const segs = {clock: seg('clock'), countdown: seg('countdown')};
   const hint = h('p.pg-hint', {role: 'status'});
-  const step = stepper({value: 20, min: 1, max: 60, label: t('pre.minutes'), fmt: v => v + ' Min', onChange: v => post('/api/pregame', {minutes: v})});
+  const setTime = h('button.btn.pg-cd-set', {onclick: () => { if (state?.pregame?.active) countdownDialog(countdownView(state).seconds, MAX_COUNTDOWN_S); }},
+    icon('stopwatch', 24), h('span', t('pre.setTime')));
   const go = markTestLocked(h('button.btn.btn-blue.pg-cd-go', {onclick: () => post(state?.pregame?.countdown?.state === 'running' ? '/api/pregame/pause' : '/api/pregame/start')}));
   const reset = h('button.btn.pg-cd-reset', {onclick: () => post('/api/pregame/reset')}, icon('repeat', 22), h('span', t('pre.reset')));
   const cdHint = h('span.pg-cd-hint');
-  const cd = h('div.pg-cd', h('h3', t('pre.countdown'), cdHint), h('div.pg-cd-row', step.el, go, reset));
+  const cdName = h('span.pg-cd-name');
+  const cd = h('div.pg-cd', h('h3', cdName, cdHint), h('div.pg-cd-row', setTime, go, reset));
   const clockCard = h('div.pg-clock-card', clock, h('div.seg-row.pg-modes', segs.clock, segs.countdown), hint, cd);
 
   // centre: horn and Einlauf
@@ -303,22 +307,21 @@ export function pregamePage() {
       music.update(s); light.update(s); eis.update();
       home.update(s); guest.update(s); clash.update(s); ho.update(s); offer.update(s); hoDlg.update(s); paintBegin(begin, s);
       score.textContent = `${s.home.score}:${s.guest.score}`;
-      for (const [k, b] of Object.entries(segs)) { b.classList.toggle('selected', pg.mode === k); b.setAttribute('aria-pressed', String(pg.mode === k)); }
-      const st = pg.countdown.state, running = st === 'running';
-      cd.hidden = pg.mode !== 'countdown';
-      if (step.get() !== pg.minutes) step.set(pg.minutes);
-      step.el.querySelectorAll('button').forEach(b => { b.disabled = running; });
-      go.textContent = running ? t('pre.pause') : st === 'paused' ? t('pre.resume') : t('pre.countdown.start');
-      go.disabled = st === 'done';
-      reset.disabled = st === 'ready';
-      const ic = s.idle_clock || {};
-      hint.textContent = ic.active && ic.dark ? t('pre.hint.cleared') : ic.active ? t('pre.hint.clock') : !ic.synced ? t('pre.hint.unsynced') : t('pre.hint.noClock');
-      hint.hidden = pg.mode === 'countdown';
-      cdHint.textContent = st === 'done' ? t('pre.hint.done') : t('pre.hint.countdown');
-      // the face shows what the board shows: the time of day, the warm-up countdown or the start
-      const cdOn = pg.mode === 'countdown' && st !== 'done';
+      const v = countdownView(s), line = t(v.hint.key, v.hint.vars), clockMode = v.mode !== 'countdown';
+      for (const [k, b] of Object.entries(segs)) { b.classList.toggle('selected', v.mode === k); b.setAttribute('aria-pressed', String(v.mode === k)); }
+      cd.hidden = clockMode;
+      go.textContent = t(v.go);
+      go.disabled = !v.canGo;
+      reset.disabled = !v.canReset;
+      hint.textContent = clockMode ? line : '';
+      hint.hidden = !clockMode;
+      cdName.textContent = t(v.name || 'pre.countdown');
+      cdHint.textContent = line;
+      // the face shows what the board shows (the time of day, the warm-up countdown or the start), only the countdown to the planned
+      // start is the panel's alone (#420)
+      const ic = s.idle_clock || {}, cdOn = v.face !== null;
       let text = s.clock.display, sub2 = '';
-      if (cdOn) { text = pg.countdown.display; sub2 = t('pre.warmup'); }
+      if (cdOn) { text = v.face; sub2 = t(v.name); }
       else if (ic.active) { text = ic.time; sub2 = t('pre.timeOfDay'); }
       else sub2 = t('pre.ready');
       const tap = !!ic.active && !!ic.dark && !cdOn;      // the board is blank while the time of day would show

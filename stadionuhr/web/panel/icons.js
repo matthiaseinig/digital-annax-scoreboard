@@ -16,6 +16,7 @@ const P = {
   speaker: '<path d="M3 10v4a1 1 0 0 0 1 1h2l5 4V5L6 9H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
   usb: '<path d="M12 3v13M12 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 11l5-3v-2M12 13l-5-3v-2"/><rect x="15.5" y="3.5" width="3" height="3"/><circle cx="7" cy="7" r="1.5"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h3.5"/>',
   upload: '<path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/>',
   volume: '<path d="M3 10v4h3l5 4V6L6 10z"/><path d="M15.5 9a4 4 0 0 1 0 6"/>',
   mute: '<path d="M1.7 10v4h3l5 4V6L4.7 10z"/><path class="mute-x" d="M14.7 9.5l5 5M19.7 9.5l-5 5"/>',

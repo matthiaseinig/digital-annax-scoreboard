@@ -369,7 +369,7 @@ der Pi aktualisiert sie ein paar Mal am Tag und behält die letzte gute Kopie f�
    privaten Schlüssel.
 2. Admin > **System** > Karte **Eisplan**: die Adresse einfügen, zum Beispiel `https://example.invalid/calendar/<secret>.ics`, und
    speichern. Nach dem Speichern wird die Adresse nie wieder angezeigt; **Entfernen** löscht sie.
-3. Das Panel zeigt **Eisplan heute** in der Spielvorbereitung, die volle Tagesansicht im Tab **Eisplan** und den Rest von heute und morgen in der Eisplan-Spalte der Startseite. Einträge können mit **Aus dem Eisplan übernehmen** ins Spiel übernommen werden; auf der Startseite startet ein Tipp auf einen Termin den Modus seiner Altersklasse, wie die Modus-Kachel.
+3. Das Panel zeigt **Eisplan heute** in der Spielvorbereitung, die volle Tagesansicht im Tab **Eisplan** und den Rest von heute und morgen in der Eisplan-Spalte der Startseite. Einträge können mit **Aus dem Eisplan übernehmen** ins Spiel übernommen werden; auf der Startseite startet ein Tipp auf einen Termin den Modus seiner Altersklasse, wie die Modus-Kachel; ein Spiel von heute wird auf einer unberührten Tafel mit beiden Mannschaften und dem geplanten Spielbeginn übernommen.
 
 Regeln: nur Hostnamen (keine IP-Adressen), nur öffentliche Adressen (Namen, die auf private oder Loopback-Adressen auflösen, werden
 abgelehnt). Ein defekter Eintrag im Feed wird übersprungen, ohne die Aktualisierung scheitern zu lassen. Eine Konfigurationssicherung

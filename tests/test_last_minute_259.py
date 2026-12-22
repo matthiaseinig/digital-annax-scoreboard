@@ -405,9 +405,9 @@ def test_count_up_overtime_with_a_length(sim):
     ft, b, e, q = sim
     b.clock.count_down = False
     b.periods = 1
-    b.set_clock_display(1199.95)
+    b.set_clock_display(1199.96)                              # (less than one step left: it ends at the first one)
     b.start_clock()
-    run(ft, e, q, 0.2)                                        # the period and the game end
+    run(ft, e, q, 4.0)                                        # the period and the game end, with the three blasts (#424)
     assert b.phase == "final"
     b.start_overtime(minutes=5)
     assert not b.clock.count_down and b.clock.period_length == 300
@@ -702,8 +702,11 @@ def test_329_period_end_at_0_00_stays_static(sim, final):
     start_at(ft, b, 1.0)
     run(ft, e, q, 4.0)
     xp = q["xp"].log
-    i = next(i for i, (_, _, f) in enumerate(xp) if f == b"e\x03")
-    after = [f for _, _, f in xp[i + 1:] if f[:1] == b"a"]
+    i = next(i for i, (_, _, f) in enumerate(xp) if f == b"a?000=???0?002\x03")
+    horn = [(k, f[:1]) for k, (_, _, f) in enumerate(xp) if f[:1] in (b"e", b"f")]
+    # one blast: the board's "e" right before the sequence; the end of the game: three "f" blasts behind it (#424)
+    assert [c for _, c in horn] == ([b"f"] * 3 if final else [b"e"]) and (horn[0][0] == i + 2 if final else horn[0][0] == i - 1)
+    after = [f for _, _, f in xp[i:] if f[:1] == b"a"]
     assert after and after[0] == b"a?000=???0?002\x03"
     assert all(f[1:5] != b"????" for f in after)              # 0.00 at the end never blinks
     assert len(after) == 2                                    # the captured end sequence only: stop and dark repeat

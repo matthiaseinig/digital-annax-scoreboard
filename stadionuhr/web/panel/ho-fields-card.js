@@ -51,7 +51,7 @@ export function fieldsSection({onCount = () => {}} = {}) {
     const dot = h('span.ho-dot.' + v.tone);
     const conn = h('span.hof-conn', dot, h('span', (v.connKey === 'online' ? t('horelay.fields.connected') : t('horelay.card.' + v.connKey)) + (v.since ? ' ' + t('horelay.fields.since', {time: v.since}) : '')));
     const mode = h('span.hof-mode' + (v.free ? '.hof-free' : ''), v.modeKey ? t('horelay.fields.mode.' + v.modeKey) : '-');
-    const open = h('span.hof-open', v.paired ? t('horelay.pending', {n: v.open}) : '-');
+    const open = h('span.hof-open', !v.paired ? '-' : v.lost ? t('horelay.lost', {n: v.lost}) : t('horelay.pending', {n: v.open}));
     const pairing = h('span.hof-pairing', v.paired ? t('horelay.fields.paired') : t('horelay.fields.unpaired'));
     const action = v.paired
       ? h('button.btn.hof-act', {onclick: () => unpair(v.field), disabled: busy}, t('horelay.fields.unpair'))

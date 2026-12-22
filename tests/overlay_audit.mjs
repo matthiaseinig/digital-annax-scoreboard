@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {post, postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -54,7 +55,6 @@ const GAME = ['.page-game:not([hidden]) .startstop', '.page-game:not([hidden]) .
 const VERLAUF = ['.page-verlauf:not([hidden]) .vl-run', '.page-verlauf:not([hidden]) .vl-act', '.page-verlauf:not([hidden]) .vl-plus',
   '.page-verlauf:not([hidden]) .vl-back', '.page-verlauf:not([hidden]) .vl-pen'];
 
-const post = (page, p, body = {}) => page.evaluate(([u, b]) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).then(r => r.status), [p, body]);
 const view = (page, v) => page.evaluate(k => localStorage.setItem('stadionuhr.game.view', k), v);
 
 const SCENES = [
@@ -260,7 +260,7 @@ async function main() {
       }
       await ctx.close();
     }
-    await fetch(`${base}/api/reset`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
+    await postTo(base, '/api/reset').catch(() => {});
   } finally {
     if (browser) await browser.close();
     if (srv) {

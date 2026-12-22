@@ -344,6 +344,17 @@ class GameInfo:
             return
         self.clear()
 
+    def reapply(self) -> None:
+        """The board shows other teams than the sheet's (a resumed game held apart from it left the board, #442): the sheet's
+        teams and crests go on the board again, as for a game info of another game."""
+        with self._lock:
+            if self._d["info"] is None:
+                return
+            self._d["applied"] = {s: None for s in TEAMS}
+            self._d["applied_logo"] = {s: None for s in TEAMS}
+            self._save()
+        self.kick()
+
     def on_other_game(self, copy: dict | None) -> None:
         """The P1 reader linked a game (server.py ``ho_read_done``): data of another game is over."""
         if not self.matches(copy):

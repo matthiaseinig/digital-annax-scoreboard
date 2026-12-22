@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {post} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -82,7 +83,7 @@ async function run(browser, base, ids) {
   {
     const {ctx, page} = await mk(browser, 1280, 800, ids['Zebra164']);
     await page.goto(`${base}/panel#game`);
-    await page.evaluate(async () => { await fetch('/api/reset', {method: 'POST'}); });
+    await post(page, '/api/reset');
     const sh = await sheetNames(page, '.pg-picker');
     const opts = mine(sh.names);
     check(same(opts, SORTED), `pregame picker sorted (${JSON.stringify(opts)})`);

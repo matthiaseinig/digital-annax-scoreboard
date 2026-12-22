@@ -48,6 +48,7 @@ export function relaySection() {
     word.textContent = txt;
     const parts = [];
     if (st.state === 'wrong_link') parts.push(t('horelay.card.wrongLinkHint'));
+    if (st.lost > 0) parts.push(t('horelay.lost', {n: st.lost}));
     if (st.pending > 0) parts.push(t('horelay.pending', {n: st.pending}));
     detail.textContent = parts.join(' · ');
     detail.hidden = !parts.length;

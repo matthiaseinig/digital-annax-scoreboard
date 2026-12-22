@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,7 +46,7 @@ async function startServer(noLights) {
   for (let i = 0; i < 150; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch { /* wait */ } await sleep(200); }
   return {base};
 }
-const json = (base, p, body) => fetch(base + p, body === undefined ? {} : {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.json());
+const json = (base, p, body) => body === undefined ? fetch(base + p).then(r => r.json()) : postTo(base, p, body).then(r => r.body);
 const active = async (base) => { const d = (await json(base, '/api/state')).disco; return d?.active ? d.kind : null; };
 
 async function newPage(browser, base, size) {

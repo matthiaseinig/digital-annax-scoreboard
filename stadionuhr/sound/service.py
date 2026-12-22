@@ -64,6 +64,7 @@ from .board import (
     MAX_DISCO_TRACKS,
     MAX_PLAYLIST_TILES,
     MAX_PLAYLISTS,
+    MAX_TILES,
     MAX_SYNC_RECORD_BYTES,
     OWN_LISTS,
     SHUFFLE_DEFAULT,
@@ -82,7 +83,7 @@ from .board import (
     sound_usages,
 )
 from .errors import SoundError
-from .events import EventDetector, outcome
+from .events import EventDetector, outcome, youth_game
 from .library import Library
 from .mixer import Mixer, Track, Voice
 from .player import TONE, MpvPlayer, Player, PlayerError
@@ -753,18 +754,22 @@ class SoundService:
         with self._data:
             board = self.board
             b = board["events"].get(name)
-            if not b or not b["playlist_id"] or (auto and not b["auto"]):
-                return None, None
-            playlist = next((p for p in board["playlists"] if p["id"] == b["playlist_id"]), None)
-            if not playlist:
+            if not b or not self._bound(b) or (auto and not b["auto"]):
                 return None, None
             tiles = {t["id"]: t for t in board["tiles"]}
-            for _ in range(len(playlist["tile_ids"])):
-                tid = self.rotation.next_tile(playlist)
-                track = self._track(tiles[tid]) if tid else None
-                if track:
-                    return tiles[tid], track
+            # issue #425: a youth game plays the event's youth list; one without a playable song plays the normal list
+            for pid in (b.get("youth_playlist_id") if youth_game(self._state) else None, b["playlist_id"]):
+                playlist = next((p for p in board["playlists"] if p["id"] == pid), None) if pid else None
+                for _ in range(len(playlist["tile_ids"]) if playlist else 0):
+                    tid = self.rotation.next_tile(playlist)
+                    track = self._track(tiles[tid]) if tid else None
+                    if track:
+                        return tiles[tid], track
         return None, None
+
+    def _bound(self, b: dict) -> str | None:
+        """The list an event binding plays in the game that runs now (youth game: its youth list, else the normal one)."""
+        return (b.get("youth_playlist_id") if youth_game(self._state) else None) or b["playlist_id"]
 
     def _event_song(self) -> Voice | None:
         """The event song that is playing now (music layer, from an event, not background, not fading, not held)."""
@@ -858,7 +863,7 @@ class SoundService:
             return None
         if auto and name in BACKGROUND and self._running_event() is not None:
             b = self.board["events"].get(name)
-            if b and b["playlist_id"] and b["auto"]:
+            if b and self._bound(b) and b["auto"]:
                 self._pending_bg = name
             return None
         tile, track = self._next(name, auto)
@@ -1076,7 +1081,8 @@ class SoundService:
                            "album": (snd or {}).get("album", ""), "track": (snd or {}).get("track"),
                            "duration_ms": (snd or {}).get("duration_ms"), "cover": (snd or {}).get("cover_v") or "",
                            "missing": snd is None})
-        bound = sorted(e for e, b in self.board["events"].items() if pl and b["playlist_id"] == pl["id"])
+        bound = sorted(e for e, b in self.board["events"].items()
+                       if pl and pl["id"] in (b["playlist_id"], b.get("youth_playlist_id")))
         return {"id": pl["id"] if pl else pid, "name": (pl["name"] or pl["id"]) if pl else name, "tracks": tracks,
                 "shuffle": bool(pl) and pl["mode"] == "shuffle", "repeat": pl.get("repeat", True) if pl else True,
                 "bound": bound, "rank": pl.get("rank") if pl else None, "group": pl.get("group") if pl else None}
@@ -1110,6 +1116,47 @@ class SoundService:
             pl = {"id": pid, "name": name, "tile_ids": [], "mode": "cycle", "repeat": True}
             self._write_board(normalize_board({**board, "playlists": board["playlists"] + [pl]}))
             return self._view(self._playlist(pid))
+
+    def clone_playlist(self, pid: str) -> dict:
+        """A new ordinary list with the same entries in the same order (issue #447), written to the board in one step.
+        Every entry gets a tile of its own (a copy: same sound, start point, end, fade, label), owned by the new list, so
+        changing or removing in one list never touches the other; no audio file is copied. The copy keeps shuffle and
+        repeat, takes no event or youth binding, no ``rank`` or ``group`` (so no music sync reorders it) and is a plain
+        list even when the source is a mode list. Named "<name> (Kopie)", "<name> (Kopie 2)" ... when that is taken."""
+        with self._data:
+            board = self.board
+            old = self._playlist(pid)
+            if old is None and pid not in OWN_LISTS:
+                raise SoundError("not_found", "Playlist nicht gefunden.", 404)
+            if len(board["playlists"]) >= MAX_PLAYLISTS:
+                raise SoundError("too_many", f"Es gibt schon {MAX_PLAYLISTS} Playlists: zum Duplizieren zuerst eine löschen.", 422)
+            src_ids = list(old["tile_ids"]) if old else []
+            if len(board["tiles"]) + len(src_ids) > MAX_TILES:
+                raise SoundError("too_many", "Zu viele Kacheln auf dem Board: zum Duplizieren zuerst Titel löschen.", 422)
+            used = {p["id"] for p in board["playlists"]}
+            new_pid = "pl" + uuid.uuid4().hex[:8]
+            while new_pid in used:
+                new_pid = "pl" + uuid.uuid4().hex[:8]
+            taken = {(p["name"] or p["id"]).casefold() for p in board["playlists"]} | {n.casefold() for n in OWN_LISTS.values()}
+            base = (old["name"] or old["id"]) if old else OWN_LISTS[pid]
+            n, name = 1, ""
+            while True:
+                suffix = " (Kopie)" if n == 1 else f" (Kopie {n})"
+                name = base[:60 - len(suffix)].rstrip() + suffix
+                if name.casefold() not in taken:
+                    break
+                n += 1
+            by_id = {t["id"]: t for t in board["tiles"]}
+            ids, fresh = set(by_id), []
+            for tid in src_ids:
+                src = by_id[tid]
+                new_tid = self._new_tile_id(new_pid, src["sound_id"] or "tile", ids)
+                fresh.append({**src, "id": new_tid, "origin": origin_of(new_pid)})
+            pl = {"id": new_pid, "name": name, "tile_ids": [t["id"] for t in fresh],
+                  "mode": old["mode"] if old else "cycle", "repeat": old.get("repeat", True) if old else True,
+                  **({"order_set": True} if old and old.get("order_set") else {})}
+            self._write_board(normalize_board({**board, "tiles": board["tiles"] + fresh, "playlists": board["playlists"] + [pl]}))
+            return self._view(self._playlist(new_pid))
 
     def update_playlist(self, pid: str, name: str | None = None, tile_ids: list[str] | None = None,
                         add_sound_ids: list[str] | None = None, shuffle: bool | None = None,
@@ -1188,7 +1235,9 @@ class SoundService:
         merged = [t for t in board["tiles"] if t["id"] not in drop] + fresh
         events = board["events"]
         if pl is None:          # a deleted playlist leaves its events without music, never a dangling id
-            events = {e: ({**b, "playlist_id": None} if b["playlist_id"] == pid else b) for e, b in events.items()}
+            events = {e: ({**b, "playlist_id": None if b["playlist_id"] == pid else b["playlist_id"],
+                           "youth_playlist_id": None if b.get("youth_playlist_id") == pid else b.get("youth_playlist_id")}
+                        if pid in (b["playlist_id"], b.get("youth_playlist_id")) else b) for e, b in events.items()}
         gone = [e for e, b in events.items() if b.get("lead_id") in drop]     # a dropped tile was a lead-in: cleared
         if gone:
             events = {e: ({**b, "lead_id": None} if e in gone else b) for e, b in events.items()}
@@ -1238,26 +1287,32 @@ class SoundService:
         return self.get_disco()
 
     def set_event(self, name: str, playlist_id: str | None, auto: bool | None = None, lead_id: Any = _UNSET,
-                  combo: str | None = None, gap_ms: int | None = None) -> dict:
-        """Bind a game event to a playlist (the game settings page; operators). Never to the Eisdisco or Freier Lauf list."""
+                  combo: str | None = None, gap_ms: int | None = None, youth_playlist_id: Any = _UNSET) -> dict:
+        """Bind a game event to a playlist (the game settings page; operators). Never to the Eisdisco or Freier Lauf list.
+        ``youth_playlist_id`` (issue #425): the list a youth game plays instead; None clears it, unset leaves it."""
         if name not in EVENTS:
             raise SoundError("bad_event", "Unbekanntes Ereignis.", 422)
-        if playlist_id in OWN_LISTS:
-            raise SoundError("bad_binding", f"Die Playlist {OWN_LISTS[playlist_id]} gehört keinem Spielereignis.", 409)
+        for pid in (playlist_id, None if youth_playlist_id is _UNSET else youth_playlist_id):
+            if pid in OWN_LISTS:
+                raise SoundError("bad_binding", f"Die Playlist {OWN_LISTS[pid]} gehört keinem Spielereignis.", 409)
         with self._data:
             board = self.board
-            if playlist_id is not None and self._playlist(playlist_id) is None:
-                raise SoundError("not_found", "Playlist nicht gefunden.", 404)
+            for pid in (playlist_id, None if youth_playlist_id is _UNSET else youth_playlist_id):
+                if pid is not None and self._playlist(pid) is None:
+                    raise SoundError("not_found", "Playlist nicht gefunden.", 404)
             cur = board["events"][name]
             b = {**cur, "playlist_id": playlist_id, "auto": cur["auto"] if auto is None else bool(auto)}
             if lead_id is not _UNSET:
                 b["lead_id"] = lead_id
+            if youth_playlist_id is not _UNSET:
+                b["youth_playlist_id"] = youth_playlist_id
             if combo is not None:
                 b["combo"] = combo
             if gap_ms is not None:
                 b["gap_ms"] = gap_ms
             new = normalize_board({**board, "events": {**board["events"], name: b}})
-            if name in SHUFFLE_DEFAULT and playlist_id is not None and playlist_id != cur["playlist_id"]:
+            if name in SHUFFLE_DEFAULT and (playlist_id is not None and playlist_id != cur["playlist_id"]
+                                            or b.get("youth_playlist_id") != cur.get("youth_playlist_id")):
                 new = order_defaults(new, (name,))[0]   # issue #349: a list bound to background music shuffles and repeats
             self._write_board(new)
             return self.board["events"][name]
@@ -2127,6 +2182,9 @@ class SoundService:
     def _op_playlist_create(self, a, blob, fds):
         return self.create_playlist(a.get("name", ""))
 
+    def _op_playlist_clone(self, a, blob, fds):
+        return self.clone_playlist(a.get("id", ""))
+
     def _op_playlist_update(self, a, blob, fds):
         return self.update_playlist(a.get("id", ""), a.get("name"), a.get("tile_ids"), a.get("add_sound_ids"),
                                     a.get("shuffle"), a.get("repeat"))
@@ -2136,7 +2194,8 @@ class SoundService:
 
     def _op_event_set(self, a, blob, fds):
         return self.set_event(a.get("event", ""), a.get("playlist_id"), a.get("auto"),
-                              a.get("lead_id", _UNSET), a.get("combo"), a.get("gap_ms"))
+                              a.get("lead_id", _UNSET), a.get("combo"), a.get("gap_ms"),
+                              a.get("youth_playlist_id", _UNSET))
 
     def _op_notices(self, a, blob, fds):
         return self.notices()

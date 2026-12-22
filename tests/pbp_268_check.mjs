@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {post, postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,7 +33,6 @@ async function waitUp(base, ms = 20000) {
 }
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
-const post = (page, p, body = {}) => page.evaluate(([u, b]) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).then(r => r.status), [p, body]);
 const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await new Promise(r => setTimeout(r, 40)); } return false; };
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, name + '.png')}); } };
 
@@ -280,6 +280,7 @@ async function hint273(browser, base, size) {
   await post(page, '/api/reset'); await post(page, '/api/practice/stop').catch(() => {});
   await page.reload(); await page.waitForSelector('#app[data-role]');
   // item 3: the hint is a status region
+  await page.waitForSelector(hintSel, {state: 'attached'});
   check(await page.evaluate(q => document.querySelector(q).getAttribute('role') === 'status', hintSel), `${tag} #273: the hint has role=status`);
   // item 2: a goal from another device: the hint never flashes a score computed with the old rows
   await post(page, '/api/reset'); await post(page, '/api/pregame/begin'); await post(page, '/api/clock/start'); await post(page, '/api/clock/stop');
@@ -318,7 +319,7 @@ async function main() {
     await compact(browser, base);
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) await hint273(browser, base, size);
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) await marks(browser, base, size);
-    await fetch(`${base}/api/reset`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
+    await postTo(base, '/api/reset').catch(() => {});
   } finally {
     if (browser) await browser.close();
     if (srv) {

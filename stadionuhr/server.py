@@ -25,6 +25,8 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, S
 from starlette.concurrency import run_in_threadpool
 
 from . import crests, hdindex, hdkey, modememory, protocol, teams
+from . import signage as signage_mod
+from . import signage_link as signage_link_mod
 from .ho import parse as ho_parse
 from .ho import venue as hovenue
 from .display_power import DisplayPower
@@ -34,11 +36,14 @@ from .capture import read_any
 from . import eismeister_link
 from .web_assets import PanelFiles, RevalidatedFiles, build_id, versioned_html
 from .config import Config, last_minute_interval_s
-from .engine import Engine, BoardTimeRefused
+from .engine import BoardTimeRefused, Engine, Offer
+from .gameguard import GameGuard, confirmation
+from .gameteams import GameTeams
 from . import linetest
 from .linetest import ends_test
 from .presets import PRESETS, Preset
 from .resume import Resume
+from .clubcolors import game_colors
 from .state import DEFAULT_TEAM_COLORS, Refused
 from .testmode import TEXT as TEST_MODE_TEXT, TestMode, TestModeActive
 from .wallclock import WallClock
@@ -52,6 +57,7 @@ class ClockSet(BaseModel):
     display: str | None = Field(None, description="mm:ss")
     count_down: bool | None = None
     period_length: float | None = Field(None, gt=0, le=99 * 60 + 59)   # the board shows at most 99:59
+    confirm: str | None = Field(None, max_length=200)      # the guard's question was answered (gameguard.py, #442)
 
 
 class UndoEnd(BaseModel):
@@ -68,6 +74,7 @@ class ScoreChange(BaseModel):
 
 class PeriodSet(BaseModel):
     value: int = Field(ge=0, le=9)  # small single digit between the scores
+    confirm: str | None = Field(None, max_length=200)      # the guard's question was answered (gameguard.py, #442)
 
 
 class PenaltyAdd(BaseModel):
@@ -123,6 +130,7 @@ class MisconductClear(BaseModel):
 class OvertimeStart(BaseModel):
     minutes: float | None = Field(None, gt=0, le=30, description="default: the preset's overtime, else 5")
     sudden_death: bool = True
+    confirm: str | None = Field(None, max_length=200)      # the guard's question was answered (gameguard.py, #442)
 
 
 class ShootoutAttempt(BaseModel):
@@ -211,6 +219,13 @@ class BeginBody(BaseModel):
     """"Spiel beginnen"; ``override``: begin although hockey-online is not Live ("Trotzdem beginnen")."""
     model_config = ConfigDict(extra="forbid")
     override: bool = False
+    confirm: str | None = Field(None, max_length=200)      # the guard's question was answered (gameguard.py, #442)
+
+
+class RestoreBody(BaseModel):
+    """"Spiel fortsetzen"; ``id``: the ``id`` of GET /api/game/saved the operator saw (409 ``changed`` when it is another)."""
+    id: str | None = Field(None, max_length=64)
+    confirm: str | None = Field(None, max_length=200)      # the guard's question was answered (gameguard.py, #442)
 
 
 class MuteBody(BaseModel):
@@ -232,6 +247,7 @@ class DiscoSet(BaseModel):
     active: bool
     kind: Literal["disco", "free", "figure", "training"] = "disco"      # Eisdisco, Freier Lauf, Eiskunstlauf or Training (the
     # same mechanism); ignored when leaving
+    confirm: str | None = Field(None, max_length=200)      # the guard's question was answered (gameguard.py, #442)
 
 
 class ModeMemorySet(BaseModel):
@@ -253,6 +269,7 @@ class PresetSet(BaseModel):
     key: str
     keep: bool = False      # pregame only: change the mode of the pristine game without resetting it (409 otherwise)
     midgame: bool = False   # after "Spiel beginnen": new rules for the rest of the game, score and events stay (the confirmation)
+    confirm: str | None = Field(None, max_length=200)      # the guard's question was answered (gameguard.py, #442)
 
 
 class EisplanAdopt(BaseModel):
@@ -261,6 +278,7 @@ class EisplanAdopt(BaseModel):
     date: str = Field(max_length=10)
     start: str = Field(max_length=40)
     title: str = Field(max_length=400)
+    confirm: str | None = Field(None, max_length=200)      # the guard's question was answered (gameguard.py, #442)
 
 
 class PrestartSet(BaseModel):
@@ -270,10 +288,18 @@ class PrestartSet(BaseModel):
 
 
 class PregameSet(BaseModel):
-    """Pregame display (docs/SPEC.md 4.11): "clock" (time of day) or "countdown" (warm-up), and its minutes."""
+    """Pregame display (docs/SPEC.md 4.11): "clock" (time of day) or "countdown" (warm-up), and its time in seconds (0:01 to
+    60:00, #420). ``minutes`` is the old field of clients before it: one of the two."""
     model_config = ConfigDict(extra="forbid")
     mode: Literal["clock", "countdown"] | None = None
     minutes: StrictInt | None = Field(None, ge=1, le=60)
+    seconds: StrictInt | None = Field(None, ge=1, le=3600)
+
+    @model_validator(mode="after")
+    def one_time(self) -> PregameSet:
+        if self.minutes is not None and self.seconds is not None:
+            raise ValueError("minutes or seconds, not both")
+        return self
 
 
 class GameSettings(BaseModel):
@@ -320,6 +346,7 @@ class HornHoldMsg(BaseModel):
 
 class Intermission(BaseModel):
     minutes: float | None = Field(None, ge=0, le=60)
+    confirm: str | None = Field(None, max_length=200)      # the guard's question was answered (gameguard.py, #442)
 
 
 class RawSend(BaseModel):
@@ -449,6 +476,7 @@ def remaining_arg(value):
 ROTATION_RETRY_S = 5.0        # a rotation that could not be applied (no compositor yet) is retried this often ...
 ROTATION_RETRY_MAX_S = 300.0  # ... for this long after it was set or the server started
 ENTRANCE_GRACE_S = 3.0   # the Einlauf song may not show in the snapshot for a moment after it was started
+SEQUENCE_RECHECK_S = 2.0      # a stored warm-up waits for the synchronised clock after a restart (#420): asked this often
 ANCHOR_HOLD_RECHECK_S = 30.0  # while the anchor hold is on: this often, has the stored game expired (AnchorHold)
 
 
@@ -469,15 +497,14 @@ class _RestoreHold(threading.Event):
 
 
 class AnchorHold:
-    """No clock anchor to hockey-online after a restart while a stored game waits for "Spiel fortsetzen" (staging test
-    2026-12-08, P1): the fresh board shows gs 0, and its anchor sent every scoresheet clock back to the start of the
-    game. ``hold`` at startup (the lifespan, after the update resume, before the relay threads) only when the start page
-    offers the stored game (create_app's ``resume_offered``, the rule of GET /api/game/saved). It ends on the first of:
-    the resume, "Neues Spiel" (/api/reset), "Spiel beginnen" of a new game, a game clock start, or the stored game
-    discarded or expired (the panel offers nothing any more). Eisdisco, Freier Lauf, Training and the practice reset
-    the board but do not end it: the stored game stays offered. Then ``after`` runs (every field samples the clock at
-    once). Journal entries are not held. ``held`` is a plain attribute read: the relay threads ask it, also under the
-    scoreboard lock."""
+    """No clock anchor to hockey-online while a game waits for "Spiel fortsetzen" (Engine.offered; staging test 2026-12-08, P1,
+    and #442): the fresh board shows gs 0, and its anchor sent every scoresheet clock back to the start of the game. ``hold``
+    at startup (the lifespan, after the update resume, before the relay threads) and before every reset of the board that
+    leaves a game offered (gameguard.py: "Neues Spiel", a mode, the abort of a mistaken game). It ends on the first of: the
+    resume, "Spiel beginnen" of a new game, a game clock start, or nothing is offered any more (discarded, expired).
+    Eisdisco, Freier Lauf, Training and the practice do not end it: the game stays offered. Then ``after`` runs (every field
+    samples the clock at once). Journal entries are not held. ``held`` is a plain attribute read: the relay threads ask it,
+    also under the scoreboard lock."""
 
     def __init__(self, after: Callable[[], object]):
         self._on = False
@@ -487,6 +514,9 @@ class AnchorHold:
         return self._on
 
     def hold(self) -> None:
+        """A game is offered and the board shows another one. Never blocks."""
+        if self._on:
+            return
         self._on = True
         logging.getLogger(__name__).info("stored game not resumed yet: no clock anchor to hockey-online until it is "
                                          "resumed or a new game starts")
@@ -516,8 +546,10 @@ def discard_changed(reason: str) -> HTTPException:
 
 
 ABORT_WARNINGS = {   # the answer of "Spiel abbrechen" when the clear did not go through everywhere (#233); the panel shows them
-    "journal_error": {"code": "journal_error", "message": "Das Spiel ist entfernt, aber die Speicherkarte nimmt gerade nichts "
-                      "an: das Testspiel läuft weiter. Bitte gleich \"Testspiel beenden\" tippen."},
+    # (journal_error in its own language, i18n abort.journalError, the same text). "Testspiel beenden" clears the board, also
+    # of a real game begun meanwhile (#229): the advice must hold whenever it is read
+    "journal_error": {"code": "journal_error", "message": "Das Spiel ist entfernt. Die Speicherkarte nimmt gerade nichts an, "
+                      "das Testspiel-Band bleibt stehen. \"Testspiel beenden\" nur tippen, wenn kein Spiel auf der Tafel ist."},
     "step": {"code": "abort_incomplete", "message": "Das Spiel ist entfernt, aber nicht alles wurde zurückgesetzt (Details im "
              "Protokoll). Im Zweifel \"Neues Spiel\" wählen."},
 }
@@ -536,7 +568,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                hd_key: str | None = None, lights=None, ho_relay_kw: dict | None = None,
                ho_device_kw: dict | None = None, ho_offer_kw: dict | None = None,
                ho_http: Callable | None = None, network=None, display: DisplayPower | None = None,
-               rotation: DisplayRotation | None = None) -> FastAPI:
+               rotation: DisplayRotation | None = None, cup_http: Callable | None = None,
+               ho_cup_kw: dict | None = None) -> FastAPI:
     """``pin``: initial admin PIN, used only if the config has none yet (default 0000).
     ``data_dir``: config.json and game.json live here. None keeps config in memory and disables autosave.
     ``trusted_hosts``: client hosts treated as the panel itself (default 127.0.0.1 and ::1).
@@ -559,7 +592,10 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     ``network``: a NetPin for the static IP address (stadionuhr/netpin.py); default: the root helper on Linux, a
     simulation elsewhere (``serve --mock`` passes the simulation).
     ``display``: panel display power (stadionuhr/display_power.py); the display is switched on at every start.
-    ``rotation``: panel picture rotation (stadionuhr/display_rotation.py); applied at every start and on a config change."""
+    ``rotation``: panel picture rotation (stadionuhr/display_rotation.py); applied at every start and on a config change.
+    ``cup_http``: transport of the two public Celtics Cup files (stadionuhr/cup.py; tests pass a fake).
+    ``ho_cup_kw``: keyword arguments of the cup offers (stadionuhr/horelay/cup_offer.py, CupOffers: mono, wall, tick_s, client;
+    tests pass a fake client or time). They go through the enrolled device's transport (``ho_device_kw``)."""
     captures_dir = Path(captures_dir)
     asset_build = build_id(WEB)       # the /panel/v/<build>/ prefix of the page assets, taken once at startup (web_assets.py, #103)
     display = display or DisplayPower()
@@ -608,7 +644,16 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     # are plain attribute reads: multi() asks clock_running under board.lock (engine tick, gated routes).
     from .horelay.fields import HoFields
 
-    anchor_hold = AnchorHold(lambda: ho_fields.resample())    # set in the lifespan (a stored game not resumed yet)
+    def game_left() -> None:
+        """Nothing stored can come back to the board by itself any more (the anchor hold ended, or the wait of a stored warm-up
+        for the clock). Unless it is on the board, the board is another game from here on: a number of its own, before the
+        next anchor (#433)."""
+        with board.lock:
+            if not engine.sequence_waits():
+                journal.leave()
+        ho_fields.resample()
+
+    anchor_hold = AnchorHold(game_left)    # set in the lifespan (a stored game not resumed yet)
     ho_fields = HoFields(config, data_dir, board=board, wallclock=engine.wallclock,
                          clock_running=lambda: board.clock.running,
                          relay_kw=ho_relay_kw, anchor_hold=anchor_hold.held)
@@ -619,7 +664,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     relay_info = GameInfo(None if data_dir is None else Path(data_dir) / "ho-relay" / "gameinfo.json")
     ho_relay.game_info_listeners.append(relay_info.on_frame)
     ho_relay.on_done.append(relay_info.clear)   # the link of a game that is over ended: its teams never reach the next game
-    board.game_events_locked = ho_fields.multi          # goals, penalties, timeouts: 409 multi_field (state.py)
+    # goals, penalties, timeouts: 409 multi_field (state.py); also for a game that is time only (a U11 slot of the cup, #394)
+    board.game_events_locked = lambda: ho_fields.multi() or journal.clock_only
     engine.multi_field_count = ho_fields.count          # state()["multi_field"]["count"]; engine.score_dark stays the
                                                         # board predicate, so keys, board and state() agree
     async def end_line_test(request: Request) -> None:
@@ -638,6 +684,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     # After an update the device comes back where it was (stadionuhr/resume.py, docs/UPDATING.md#what-an-update-does)
     resume = Resume(data_dir, engine, lights=lights, sound=sound)
     memory = modememory.ModeMemory(config, engine, sound)    # per-mode memory of playlist and volume (issue #20)
+    signage_link = signage_link_mod.SignageLink(config, lambda: signage_mod.mode_name(engine))   # the signage screens (docs/SIGNAGE.md)
     # While a restore applies (backup.py) the game clock stays stopped. The restore sets the hold under board.lock
     # after checking that the clock is not running; every start (panel routes, remote commands) checks it under the
     # same lock, so a start either happens before the check (the restore is refused) or is refused itself.
@@ -650,9 +697,10 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
 
     def release_hold_for_a_game() -> None:
         """A game clock starts or a new game begins on the board: its clock is the truth, the anchor hold ends. Not for
-        Eisdisco, Freier Lauf or Training (engine.disco) nor a practice (journal "practice"): they reset the board, the
-        stored game stays offered for "Spiel fortsetzen". Plain attribute reads, never blocks (under board.lock)."""
-        if not engine.disco and journal.test != "practice":
+        Eisdisco, Freier Lauf or Training (engine.disco) nor a practice on the board: they reset the board, the stored
+        game stays offered for "Spiel fortsetzen". A practice's journal that could not end (the card took no pointer) does
+        not count: the game on the board is a real one then. Plain attribute reads, never blocks (under board.lock)."""
+        if not engine.disco and not journal.practice_on_board:
             anchor_hold.release()
 
     def start_clock_unless_restoring() -> None:
@@ -664,19 +712,32 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     board.start_clock = start_clock_unless_restoring
     # the local journal of every state action in game seconds (stadionuhr/journal.py); after the wrapper above, so a
     # start refused by the restore hold writes nothing
-    from .journal import Journal
+    from .journal import LINK_TEST, Journal
     from .journal import attach as attach_journal
     journal = Journal(data_dir, wall_ok=lambda: bool(engine.wallclock.synced()))
+    with board.lock:
+        for number in engine.saved_numbers():
+            journal.stored(number)                 # a number the card took with the game and not with the journal
 
     ho_offers = None                               # the offers to hockey-online, made below (stadionuhr/horelay/offer.py)
+    cup_offers = None                              # the cup offers (#394, stadionuhr/horelay/cup_offer.py), made below
+
+    own_teams = False                              # the next game brings its own teams (new_game_reset)
 
     def journal_new_game() -> None:
         engine.board_mute = journal.board_mute     # a new game ends "Tafel nicht ansteuern"
         # the last game's hockey-online data is over, unless a v3 link holds it (its host sends the next game's)
         relay_info.on_new_game(paired=ho_relay.paired, v3=ho_relay.speaks_info())
+        if ho_relay.left_apart() and not own_teams:
+            relay_info.reapply()                   # after a resumed game held apart: the sheet's teams again (#442)
         if ho_offers is not None:
             ho_offers.on_new_game()                # an open offer is withdrawn (never waits for the network)
+        if cup_offers is not None:
+            cup_offers.load(None)                  # what belongs to the cup game before ends (a cup load tells its own next)
     attach_journal(board, journal, on_new_game=journal_new_game)
+    guard = engine.guard = GameGuard(engine, journal)     # its team library lock: below
+    guard.on_offer, guard.on_game = anchor_hold.hold, release_hold_for_a_game
+    guard.settle = lambda: recheck_anchor_hold()
     ho_fields.attach_journal(journal)      # period start and end go to hockey-online while paired (stadionuhr/horelay)
     app_journal = journal
 
@@ -741,59 +802,109 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             t.start()
 
     def saved_game_offer() -> tuple[bool, dict | None]:
-        """The rule of "Spiel fortsetzen" in one place: GET /api/game/saved and the anchor hold. Returns (expired,
-        summary). A save without activity for more than 4 h (clock synchronised, engine.discard_saved_if_stale) is
-        discarded here: (True, None). No save, a discarded or an unreadable one: (False, None). Else its summary with
-        ``on_board``: a game is on the board, so the start page shows no resume card (start.js; "Spiel abbrechen" is the
-        way to remove it) and "Verwerfen" must state ``live: true`` (DELETE /api/game/saved). A game ended by "Spiel
-        beenden" (#331) is offered only while it is on the board (for "Verwerfen"); after a restart it is nothing to
-        resume: (False, None), the file stays on the card."""
-        if engine.discard_saved_if_stale():
-            return True, None
-        s = engine.saved_summary()
+        """GET /api/game/saved: (expired, summary). While a game is on the board its own save (the start page shows no card,
+        ``on_board``; "Verwerfen" must state ``live: true``), else the offered game (Engine.offered), None without one.
+        What is older than 4 h is discarded here (Engine.discard_saved_if_stale). ``confirm``: what "Spiel beginnen" will ask
+        about; a panel that asks anyway names it at once."""
+        expired = engine.discard_saved_if_stale()
+        live = engine.game_kept()
+        s, confirm = (engine.saved_summary(), None) if live and not journal.practice_on_board else guard.question()
         if s is not None:
-            s["on_board"] = engine.game_on_board()
-            if s["ended"] and not s["on_board"]:
-                return False, None
-        return False, s
+            s.update(on_board=live, confirm=confirm)
+        return expired and s is None, s
 
     def resume_offered() -> bool:
-        """The start page offers a stored game for "Spiel fortsetzen" (saved_game_offer): the anchor hold at startup."""
+        """A game is offered and not on the board: the anchor hold at startup."""
         try:
-            _, s = saved_game_offer()
+            engine.discard_saved_if_stale()
+            return engine.offered() is not None and (journal.practice_on_board or not engine.game_kept())
         except Exception:   # noqa: BLE001 - a save the panel cannot offer is no game to wait for
             logging.getLogger(__name__).exception("stored game check")
             return False
-        return s is not None and not s["on_board"]
 
     def recheck_anchor_hold() -> None:
-        """While held: the stored game was discarded or expired, the panel offers nothing any more, the hold ends. A
-        game on the board (a practice that ran its clock) does not end it: only a new game, a resume or a game clock
-        start does. Takes the save lock (file reads): never under board.lock."""
+        """While held: nothing is offered any more (discarded, expired), the hold ends. A game on the board (a practice that ran
+        its clock, a countdown) does not end it: only a new game, a resume or a game clock start does. Takes the save lock (file
+        reads): never under board.lock."""
         if not anchor_hold.held():
             return
         try:
-            _, s = saved_game_offer()
+            engine.discard_saved_if_stale()
+            offered = engine.offered()
         except Exception:   # noqa: BLE001 - checked again on the next round
             logging.getLogger(__name__).exception("anchor hold check")
             return
-        if s is None:
+        if offered is None:
             anchor_hold.release()
 
+    def hold_again() -> None:
+        """The board is back before "Spiel beginnen", which had ended the hold: it is on again while a game is offered. Under the
+        board lock."""
+        if board.pregame_active and board.is_pristine() and engine.offered() is not None:
+            anchor_hold.hold()
+
     async def watch_anchor_hold() -> None:
-        """A stored game expires (4 h, once the clock is synchronised: the morning boot) without anyone asking for it:
-        looked at every ANCHOR_HOLD_RECHECK_S while the hold is on, then this ends."""
-        while anchor_hold.held():
+        """An offered game expires (4 h, once the clock is synchronised: the morning boot) without anyone asking for it:
+        looked at every ANCHOR_HOLD_RECHECK_S while the hold is on."""
+        while True:
             await asyncio.sleep(ANCHOR_HOLD_RECHECK_S)
-            await asyncio.to_thread(recheck_anchor_hold)
+            if anchor_hold.held():
+                await asyncio.to_thread(recheck_anchor_hold)
+
+    def resume_sequence() -> bool:
+        """A game from the Eisplan whose time before the game ran by itself goes on after a restart without a tap (#420);
+        everything else still waits for "Spiel fortsetzen". Never raises: the server must start."""
+        try:
+            with removal_lock:
+                if not engine.resume_sequence():
+                    return False
+        except Exception:   # noqa: BLE001
+            logging.getLogger(__name__).exception("the warm-up before the planned start could not go on")
+            return False
+        # (a stored real game stays offered, and while it is the anchor hold stays on)
+        logging.getLogger(__name__).info("restart: the time before the planned start goes on")
+        return True
+
+    def operator_choices() -> tuple:
+        """What ends the wait of a stored warm-up for the clock (Engine.await_sequence): a new journal epoch ("Neues Spiel", a
+        mode, a practice), Eisdisco, the teams and their colours, the game mode, an entry of the Eisplan, the pregame keys. A
+        linked HockeyOnline that changed a team meanwhile ends it too: going on would put the old team back."""
+        return journal.epoch, engine.disco, board.pregame_choices, config.get("teams", {}), board.export_state()
+
+    def await_sequence() -> bool:
+        """Never raises, as ``resume_sequence``: a damaged save must not keep the server from starting."""
+        try:
+            return engine.await_sequence(operator_choices)
+        except Exception:   # noqa: BLE001
+            logging.getLogger(__name__).exception("the stored warm-up cannot wait for the clock")
+            return False
+
+    async def watch_sequence() -> None:
+        """The Pi starts without a battery clock: a stored warm-up goes on as soon as the time is synchronised, unless the
+        operator chose anything meanwhile."""
+        while await asyncio.to_thread(engine.sequence_waits):
+            if engine.wallclock.synced():
+                await asyncio.to_thread(resume_sequence)
+                break
+            await asyncio.sleep(SEQUENCE_RECHECK_S)
+        if not anchor_hold.held():
+            await asyncio.to_thread(game_left)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         await asyncio.to_thread(display.set, True)   # a restart while the panel display was off: it comes back on
         await asyncio.to_thread(apply_rotation)     # the saved rotation at every start; retried while labwc is not up
-        resume.on_start()          # before the lines and the engine loop: the first telegrams already show it
+        resumed = resume.on_start()    # before the lines and the engine loop: the first telegrams already show it
+        if resumed is None or not resume.practice:
+            end_practice_at_start()    # no practice came back with the restart: it is over (#397, #229)
+        waits = resumed is None and not resume_sequence() and await_sequence()   # no synchronised clock yet
+        app.state.cup.on_start()   # the Celtics Cup game loaded last stands on the board, in its mode (#394)
+        app.state.cup.archive.start()      # one daemon thread: the cup games played, off the board's way (AC22)
         if resume_offered():
             anchor_hold.hold()     # before the relay threads: no anchor of the fresh board (AnchorHold)
+        elif not waits:
+            with board.lock:
+                journal.leave()    # nothing to resume: the fresh board is a new game, not the one from before (#433)
         for line in engine.lines.values():
             line.start()
         if sound is not None:
@@ -802,24 +913,31 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             lights.start()         # one worker thread, socket timeouts only (docs/LIGHTS.md, "Isolation")
         eisplan_service.start()    # one daemon thread, fetches only once a feed address is set (stadionuhr/eisplan)
         ho_service.start()         # one daemon thread, reads only while a hockey-online game is linked (stadionuhr/ho)
+        signage_link.start()       # one daemon thread, short timeouts, idle while no screen is paired (stadionuhr/signage_link)
         task = asyncio.create_task(engine.run())
         ho_fields.start()          # one thread per field, only while paired (stadionuhr/horelay)
         if ho_offers is not None:
             ho_offers.start()      # the 10 s discovery of the venue's game (#322): local, the schedule's cache only
-        hold_watch = asyncio.create_task(watch_anchor_hold()) if anchor_hold.held() else None
+        cup_offers.start()         # after the cup game stands on the board again: its stored offer is polled, else withdrawn
+        hold_watch = asyncio.create_task(watch_anchor_hold())
+        sequence_watch = asyncio.create_task(watch_sequence()) if waits else None
         yield
         rot_stop.set()
         task.cancel()
-        if hold_watch is not None:
-            hold_watch.cancel()
+        for watch in (hold_watch, sequence_watch):
+            if watch is not None:
+                watch.cancel()
         await asyncio.to_thread(ho_fields.close, 2.0)
         relay_info.close()
         if ho_offers is not None:
             await asyncio.to_thread(ho_offers.close, 2.0)
+        await asyncio.to_thread(cup_offers.close, 2.0)
         resume.on_shutdown()       # the update's restart: the marker with the latest state (otherwise nothing)
         engine.autosave(force=True)
+        await asyncio.to_thread(app.state.cup.close, 2.0)      # the cup archive's last pass (AC22)
         await asyncio.to_thread(eisplan_service.close, 2.0)     # after the state is saved, never on the event loop
         await asyncio.to_thread(ho_service.close, 2.0)
+        await asyncio.to_thread(signage_link.close, 2.0)
         if lights is not None:
             lights.close()
         if sound is not None:
@@ -834,6 +952,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                   openapi_url=None)
     app.state.config, app.state.auth = config, auth
     app.state.mode_memory = memory
+    app.state.signage = signage_link
+    app.state.resume_sequence = resume_sequence     # tests
     from .apiguard import ApiGuard
     from .apiguard import install_log_redaction as install_token_log_mask
     install_token_log_mask()
@@ -852,8 +972,10 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             return "Ein Testspiel läuft: Musik und Licht nur am Panel."
         if engine.disco:
             return None if engine.disco_kind in trainer_mod.TRAINER_KINDS else "Eisdisco läuft: Musik und Licht nur am Panel."
-        if not (board.pregame_active and board.is_pristine() and not board.pregame_touched()):
+        if not (board.pregame_active and board.is_pristine()):
             return "Ein Spiel ist auf der Tafel: Musik und Licht nur am Panel."
+        if board.pregame_touched():
+            return "Auf der Tafel steht die Zeit vor einem Spiel: Musik und Licht erst nach „Zurücksetzen“ am Panel."
         return None
     auth.trainer_gate = trainer_gate
 
@@ -918,10 +1040,13 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             engine.refresh_board()
             memory.restore()     # a mode picked in the pregame starts like one picked on the start page
             return state()
-        engine.disco, engine.disco_kind = False, "disco"     # picking a game mode leaves Eisdisco and Freier Lauf
-        engine.god_stop()                                    # ... and Gott-Modus
-        end_test_game(reset=False)                           # ... and a test game (the panel asked first)
-        board.apply_preset(body.key)
+        sides = ho_service.test_sides()
+        with guard.replaces(body.confirm):                       # a game that began on the board: 409 game_begun (#442)
+            engine.disco, engine.disco_kind = False, "disco"     # picking a game mode leaves Eisdisco and Freier Lauf
+            engine.god_stop()                                    # ... and Gott-Modus
+            test_over = end_test_step(sides)                     # ... and a test game (the panel asked first)
+            board.apply_preset(body.key)
+        test_over()
         one_game_colours_end()
         engine.refresh_board()   # like selecting the sport mode on the XP 280: 0:00 stopped, then the score
         if lights is not None:
@@ -929,25 +1054,27 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         memory.restore()         # the mode's last volume; the playlist is preselected by the panel, nothing plays
         return state()
 
-    def disco_apply(body: DiscoSet) -> bool:
-        """The switch of ``POST /api/disco``; True when a mode (re)starts (its remembered volume is to be restored)."""
+    def disco_apply(body: DiscoSet, sides: set[str] = frozenset()) -> tuple[bool, Callable[[], None]]:
+        """The switch of ``POST /api/disco``, under the library and the board lock: whether a mode (re)starts (its remembered
+        volume is to be restored), and the rest of the end of a test game (end_test_step, ``sides``), to call after the locks."""
+        test_over: Callable[[], None] = lambda: None
         if not body.active:
             if not engine.disco:
-                return False
-            end_test_game(reset=False)
+                return False, test_over
+            test_over = end_test_step(sides)
             board.reset()
             engine.disco, engine.disco_kind = False, "disco"
             one_game_colours_end()           # leaving Eisdisco is a fresh game: a one-game colour ends
         elif engine.disco:
             engine.disco_kind = body.kind
-            return True
+            return True, test_over
         else:
             engine.god_stop()                # Eisdisco / Freier Lauf leaves Gott-Modus
-            end_test_game(reset=False)       # ... and a test game (the panel asked first)
+            test_over = end_test_step(sides)         # ... and a test game (the panel asked first)
             board.reset()
             engine.disco, engine.disco_kind = True, body.kind
         engine.refresh_board()
-        return body.active
+        return body.active, test_over
 
     def trainer_disco(body: DiscoSet) -> None:
         """A trainer phone (issue #29): only Training, Freier Lauf and Eiskunstlauf; started only from an untouched board
@@ -987,11 +1114,17 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if not ident.trainer:
             engine.line_test.end_for_game()   # after the role check, ahead of the change (#185)
         if ident.trainer:
-            with board.lock:         # the check and the switch in one hold (the gate rules out a test game and Gott-Modus)
+            # the check and the switch in one hold (the gate rules out a test game and Gott-Modus); the team library first:
+            # leaving a mode ends the one-game colours, which read it (#416)
+            with library.lock, board.lock:
                 trainer_disco(body)
-                started = disco_apply(body)
+                started, test_over = disco_apply(body)
         else:
-            started = disco_apply(body)
+            sides = ho_service.test_sides()
+            # a game that began on the board: 409 game_begun (#442), and it stays stored; leaving a mode takes no game away
+            with guard.replaces(body.confirm, waits=True, begun=body.active):
+                started, test_over = disco_apply(body, sides)
+        test_over()
         if started:
             memory.restore()     # the mode's last volume (a switch between the kinds too); nothing plays
         return state()
@@ -1085,8 +1218,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         return "Eisdisco is on: the game clock cannot start. Leave Eisdisco first (Eisdisco beenden)."
 
     @op.post("/api/clock/start")
-    def clock_start():
-        with board.lock:   # the god check and the start in one hold: god_play checks and sets under this lock too
+    def clock_start(confirm: str | None = Depends(confirmation)):
+        with guard.begins(confirm, when=lambda: not (engine.disco or engine.god.active)):   # one hold of the board lock: the god check and the start in one hold: god_play checks and sets under this lock too
             if engine.disco or engine.god.active:
                 raise HTTPException(409, disco_no_clock())
             if board.phase == "final":
@@ -1101,8 +1234,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         return state()
 
     @op.post("/api/clock/toggle")
-    def clock_toggle():
-        with board.lock:
+    def clock_toggle(confirm: str | None = Depends(confirmation)):
+        with guard.begins(confirm, when=lambda: not (engine.disco or engine.god.active)):
             if not board.clock.running and (engine.disco or engine.god.active):
                 raise HTTPException(409, disco_no_clock())
             board.stop_clock() if board.clock.running else tx_guard(board.start_clock)
@@ -1110,7 +1243,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
 
     @op.post("/api/clock")
     def clock_set(body: ClockSet):
-        with board.lock:
+        with guard.begins(body.confirm, when=lambda: body.display is not None or body.seconds is not None):
             if body.period_length is not None:
                 board.set_period_length(body.period_length)   # overtime guard
             if body.count_down is not None and body.count_down != board.clock.count_down:
@@ -1125,19 +1258,27 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         return state()
 
     @op.post("/api/period/next")
-    def period_next():
-        return refuse_409(board.next_period)
-
-    @op.post("/api/period/end")
-    def period_end():
-        board.end_period()
+    def period_next(confirm: str | None = Depends(confirmation)):
+        with guard.begins(confirm):
+            or_409(board.next_period)
         return state()
 
-    def refuse_409(fn, *args):
+    @op.post("/api/period/end")
+    def period_end(confirm: str | None = Depends(confirmation)):
+        with guard.begins(confirm):
+            board.end_period()
+        return state()
+
+    def or_409(fn, *args) -> None:
+        """Runs ``fn``; its ValueError is a 409. No answer is built, so it may run with the board locked."""
         try:
             fn(*args)
         except ValueError as e:
             raise HTTPException(409, str(e)) from e
+
+    def refuse_409(fn, *args):
+        """``or_409`` and then the state as the answer: never with the board locked (``state`` reads the team library)."""
+        or_409(fn, *args)
         return state()
 
     def refuse_409_coded(fn, *args):
@@ -1158,22 +1299,26 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if body is not None:
             seconds = parse_mmss(body.display) if body.display is not None else body.seconds
         with board.lock:
-            refuse_409(board.undo_period_end, seconds)
+            or_409(board.undo_period_end, seconds)
         engine.refresh_board()   # the period end left the digits dark: show the stopped clock again
         return state()
 
     @op.post("/api/game/overtime")
     def game_overtime(body: OvertimeStart):
-        return refuse_409(board.start_overtime, body.minutes, body.sudden_death)
+        with guard.begins(body.confirm):
+            or_409(board.start_overtime, body.minutes, body.sudden_death)
+        return state()
 
     @op.post("/api/game/shootout")
-    def game_shootout():
-        with gated("shootout"):
-            return refuse_409(board.start_shootout)
+    def game_shootout(confirm: str | None = Depends(confirmation)):
+        with guard.begins(confirm), gated("shootout"):
+            or_409(board.start_shootout)
+        return state()
 
     @op.post("/api/game/end")
-    def game_end():
-        board.end_game()
+    def game_end(confirm: str | None = Depends(confirmation)):
+        with guard.begins(confirm):
+            board.end_game()
         return state()
 
     # "Spiel abbrechen", "Verwerfen" and "Spiel fortsetzen" one at a time (#233): taken first (outermost), only by them;
@@ -1186,13 +1331,16 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         the journal writes its period end and game.end, the relay outbox takes the period end and the history keeps them
         in the game's own journal epoch; ``abort_required`` (the abort route): 409 when no game runs, nothing changes.
         Then the clear of "Neues Spiel" and the stored game is discarded (engine.discard_saved): no "Spiel fortsetzen".
+        Only a practice leaves the stored game alone (#229): it is never saved, so that one is a real game.
         Abort and board reset happen under one hold of the board lock: no engine step, broadcast or relay sample sees the
-        aborted final. "Tafel nicht ansteuern" stays as it was (an operator who muted the board does not expect it to
-        light up). Once the removal is under way the clear always finishes: a step that fails (a test game whose journal
-        cannot end, 503 journal_error elsewhere) is logged and comes back as a warning {code, message}. ``check`` runs first
-        in the same hold of the board lock and refuses by raising (nothing has changed then). Returns the warnings and
-        whether a stored game was discarded. Callers hold ``removal_lock``."""
+        aborted final. The files and sides of a test game go after it (end_test_files: lock order). "Tafel nicht
+        ansteuern" stays as it was (an operator who muted the board does not expect it to light up). Once the removal is
+        under way the clear always finishes: a step that fails (a test game whose journal cannot end, 503 journal_error
+        elsewhere) is logged and comes back as a warning {code, message}. ``check`` runs first in the same hold of the board
+        lock and refuses by raising (nothing has changed then). Returns the warnings and whether a stored game was
+        discarded. Callers hold ``removal_lock``."""
         warnings: list[dict] = []
+        test_sides = ho_service.test_sides()
         with board.lock:
             if check is not None:
                 check()
@@ -1202,26 +1350,28 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 except ValueError as e:
                     raise HTTPException(409, str(e)) from e
             muted = engine.board_mute
+            practice = journal.practice_on_board      # never saved: the stored game is another, real one (#229)
             engine.disco, engine.disco_kind = False, "disco"
             try:
                 engine.god_stop()
             except Exception:   # noqa: BLE001 - the game is being removed: the clear goes on
                 logging.getLogger(__name__).exception("remove game: god mode did not stop")
                 warnings.append(ABORT_WARNINGS["step"])
-            test_failed = False
-            try:
-                end_test_game(reset=False)   # before the reset: a test game ends with its files
-            except Exception:   # noqa: BLE001 - 503 journal_error (the card takes no pointer) or anything else
-                logging.getLogger(__name__).exception("remove game: the test game did not end")
-                test_failed = True
-            board.reset()
-            if test_failed:     # the reset tried the journal once more: does the test game still run?
-                warnings.append(ABORT_WARNINGS["journal_error" if journal.test else "step"])
+            test, number = journal.test, journal.on_board()
+            board.reset()                    # ends the journal of a test game too
+            test_ended = bool(test) and not journal.test
+            if journal.test:                 # the card takes no pointer: the test keeps its journal, files and link
+                logging.getLogger(__name__).warning("remove game: the test game's journal could not end")
+                warnings.append(ABORT_WARNINGS["journal_error"])
             if muted:
                 set_board_mute(True)         # the reset ended it with the journal epoch: the board stays dark
+        if test_ended and not end_test_files(test_sides, careful=True):
+            warnings.append(ABORT_WARNINGS["step"])
         if new_game_after(careful=True):
             warnings.append(ABORT_WARNINGS["step"])
-        discarded = engine.discard_saved()   # after the reset: an autosave still writing the old game finishes first (save lock)
+        # after the reset: an autosave still writing the old game finishes first (save lock)
+        discarded = False if practice else engine.discard_saved(number)
+        recheck_anchor_hold()           # the game it had replaced may be offered now: then the hold stays (AnchorHold)
         return list({w["code"]: w for w in warnings}.values()), discarded
 
     @op.post("/api/game/abort", dependencies=[Depends(auth.require_same_origin)])
@@ -1239,17 +1389,22 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     # ---- pregame and postgame (docs/SPEC.md 4.11) -------------------------
     @op.post("/api/pregame")
     def pregame_set(body: PregameSet):
-        return refuse_409(board.set_pregame, body.mode, body.minutes)
+        return refuse_409(board.set_pregame, body.mode, body.minutes, body.seconds)
 
     @op.post("/api/pregame/start")
-    def pregame_start():
-        if engine.disco:
-            raise HTTPException(409, disco_no_clock())
-        return refuse_409(board.pregame_start)
+    def pregame_start(confirm: str | None = Depends(confirmation)):
+        with guard.begins(confirm, when=lambda: board.pregame_active and not engine.disco):
+            if engine.disco:
+                raise HTTPException(409, disco_no_clock())
+            or_409(board.pregame_start)
+        return state()
 
     @op.post("/api/pregame/pause")
-    def pregame_pause():
-        return refuse_409(board.pregame_pause)
+    def pregame_pause(confirm: str | None = Depends(confirmation)):
+        # only the pause of the warm-up that runs by itself (#420) makes the countdown the operator's, and so a game to store
+        with guard.begins(confirm, when=board.pregame_touched):
+            or_409(board.pregame_pause)
+        return state()
 
     @op.post("/api/pregame/reset")
     def pregame_reset():
@@ -1258,7 +1413,11 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     @op.post("/api/pregame/back")
     def pregame_back():
         """"Zurück ins Pregame" after an accidental "Spiel beginnen": only while the game is pristine (409 otherwise)."""
-        refuse_409_coded(board.back_to_pregame)
+        def back() -> None:
+            with board.lock:
+                board.back_to_pregame()
+                hold_again()
+        refuse_409_coded(back)
         engine.refresh_board()
         return state()
 
@@ -1274,13 +1433,13 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         Linked to hockey-online: while hockey-online is not Live (or cannot be read) the answer is 409
         ``ho_not_live`` / ``ho_offline`` and nothing changes, unless ``override`` is true ("Trotzdem beginnen")."""
         ho = ho_service.status()
-        if board.pregame_active and ho.get("linked") and not ho.get("live") and not (body and body.override):
-            if not ho.get("reachable"):
-                raise HTTPException(409, {"code": "ho_offline", "message": "Ohne Verbindung zu HockeyOnline beginnen?"})
-            raise HTTPException(409, {"code": "ho_not_live", "message": "Der Punktrichter hat noch nicht auf Live "
-                                      "geschaltet. Trotzdem beginnen?"})
-        with board.lock:
+        with guard.begins(body.confirm if body else None, when=lambda: board.pregame_active):
             begins = board.pregame_active
+            if begins and ho.get("linked") and not ho.get("live") and not (body and body.override):
+                if not ho.get("reachable"):
+                    raise HTTPException(409, {"code": "ho_offline", "message": "Ohne Verbindung zu HockeyOnline beginnen?"})
+                raise HTTPException(409, {"code": "ho_not_live", "message": "Der Punktrichter hat noch nicht auf Live "
+                                          "geschaltet. Trotzdem beginnen?"})
             board.begin_game()
             if begins:
                 release_hold_for_a_game()   # a new game begins (not a practice): its clock is the truth
@@ -1401,29 +1560,35 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     def shootout_attempt(body: ShootoutAttempt):
         team_or_400(body.team)
         with gated("shootout"):
-            return refuse_409(board.attempt, body.team, body.scored)
+            or_409(board.attempt, body.team, body.scored)
+        return state()
 
     @op.post("/api/shootout/undo")
     def shootout_undo():
         with gated("shootout"):
-            return refuse_409(board.undo_attempt)
+            or_409(board.undo_attempt)
+        return state()
 
     @op.post("/api/shootout/finish")
     def shootout_finish(body: ShootoutFinish):
         team_or_400(body.winner)
         with gated("shootout"):
-            return refuse_409(board.finish_shootout, body.winner)
+            or_409(board.finish_shootout, body.winner)
+        return state()
 
     @op.post("/api/intermission")
     def intermission(body: Intermission):
-        with board.lock:   # check and start in one hold (see clock_start)
+        with guard.begins(body.confirm):   # check and start in one hold (see clock_start)
             if engine.god.active:
                 raise HTTPException(409, "Gott-Modus is on: no intermission countdown. Leave Gott-Modus first.")
-            return refuse_409(board.start_intermission, None if body.minutes is None else body.minutes * 60)
+            or_409(board.start_intermission, None if body.minutes is None else body.minutes * 60)
+        return state()
 
     @op.post("/api/period")
     def period(body: PeriodSet):
-        return refuse_409(board.set_period, body.value)
+        with guard.begins(body.confirm):
+            or_409(board.set_period, body.value)
+        return state()
 
     def multi_gate(what: str) -> None:
         """Multi-field mode (#217): game events are entered on the Spielbericht. 409 {"code": "multi_field", "message"}."""
@@ -1434,7 +1599,9 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
 
     @contextlib.contextmanager
     def gated(what: str):
-        """The multi_field check and the mutation in one hold of the board lock (the gate cannot turn on in between)."""
+        """The multi_field check and the mutation in one hold of the board lock (the gate cannot turn on in between).
+        The answer is built after the hold: ``state()`` reads the team library, and the lock order is the team library
+        first, then the board (a team save holds the library while it goes for the board, #416)."""
         with board.lock:
             multi_gate(what)
             yield
@@ -1465,8 +1632,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                         gid = mine[-1]["id"] if mine else None
             else:
                 raise HTTPException(400, "give delta or value")
-            out = state()
-            return {**out, "goal_id": gid} if gid else out
+        out = state()      # after the hold, like every answer (see gated)
+        return {**out, "goal_id": gid} if gid else out
 
     @op.post("/api/penalty/add")
     def penalty_add(body: PenaltyAdd):
@@ -1478,7 +1645,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                                   misconduct=body.misconduct, slot=body.slot)
             except ValueError as e:
                 raise HTTPException(409 if str(e).startswith("slot") and "taken" in str(e) else 400, str(e)) from e
-            return state()
+        return state()
 
     def one_target(slot: int | None, pid: list[int] | None, required: bool) -> tuple | None:
         """The pid as the board takes it; 400 for both a slot and a pid (or for neither, when one is required)."""
@@ -1500,12 +1667,13 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                     board.clear_penalty(body.team, pid=pid)
                 except ValueError as e:      # it has ended or moved on meanwhile (another panel, the clock)
                     raise HTTPException(409, str(e)) from e
-            return state()
+        return state()
 
     @op.post("/api/penalty/edit")
     def penalty_edit(body: PenaltyEdit):
         team_or_400(body.team)
         with gated("penalty"):
+            no_pregame("penalty")      # nor one typed into a free row: it would store this board as a game (#442)
             pid = one_target(body.slot, body.pid, required=True)
             remaining = remaining_arg(body.remaining)
             if remaining is not None and not 0 <= remaining <= 1200:
@@ -1517,25 +1685,26 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                                    name=None if body.name is None else body.name.strip(), **extra)
             except ValueError as e:
                 raise HTTPException(409, str(e)) from e
-            return state()
+        return state()
 
     @op.post("/api/misconduct/edit")
     def misconduct_edit(body: MisconductEdit):
         team_or_400(body.team)
         with gated("penalty"):
+            no_pregame("penalty")      # nor one typed into a free row: it would store this board as a game (#442)
             remaining = remaining_arg(body.remaining)
             if remaining is not None and not 0 <= remaining <= 1200:
                 raise HTTPException(400, "remaining must be between 0 and 20:00")
             board.edit_misconduct(body.team, body.row, remaining=remaining, number=body.number, adjust=body.adjust,
                                   set_number=body.set_number, name=None if body.name is None else body.name.strip())
-            return state()
+        return state()
 
     @op.post("/api/misconduct/clear")
     def misconduct_clear(body: MisconductClear):
         team_or_400(body.team)
         with gated("penalty"):
             board.clear_misconduct(body.team, body.row)
-            return state()
+        return state()
 
     @op.post("/api/penalty/undo-release")
     def penalty_undo_release():
@@ -1544,7 +1713,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 board.undo_release()
             except ValueError as e:
                 raise HTTPException(409, str(e)) from e
-            return state()
+        return state()
 
     @op.post("/api/penalty/auto-release")
     def penalty_auto_release(body: AutoRelease):
@@ -1559,7 +1728,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         with gated("penalty"):
             no_pregame("penalty")
             board.set_penalty(body.team, body.slot, body.minutes, body.number)
-            return state()
+        return state()
 
     @op.post("/api/timeout")
     def timeout(body: TeamOnly):
@@ -1573,7 +1742,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                     board.call_timeout(body.team)
                 except ValueError as e:
                     raise HTTPException(409, str(e)) from e
-            return state()
+        return state()
 
     @op.post("/api/timeout/cancel")
     def timeout_cancel():
@@ -1630,23 +1799,36 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         tx_guard(engine.clear_board)          # 409 while "Tafel nicht ansteuern" is on
         return {"cleared": True}
 
-    def new_game_reset() -> None:
-        """"Neues Spiel" (/api/reset) and the clear after "Spiel abbrechen" (#233): the board back to a fresh game in
-        its idle state (time of day when the idle clock is on), out of every mode and test game, a new journal epoch."""
-        engine.disco, engine.disco_kind = False, "disco"
-        engine.god_stop()
-        end_test_game(reset=False)   # a test game ends with its files (the panel asked "Testspiel beenden?" first)
-        board.reset()
+    def new_game_reset(hold: contextlib.AbstractContextManager | None = None, put: Callable[[], None] | None = None) -> None:
+        """"Neues Spiel" (/api/reset): the board back to a fresh game in its idle state (time of day when the idle clock is
+        on), out of every mode and test game, a new journal epoch. ``hold``: the guard's check and its locks (#442). ``put``: puts
+        the next game with its mode and its teams on the fresh board, in the same hold (a Celtics Cup load, #394)."""
+        nonlocal own_teams
+        sides = ho_service.test_sides()
+        with hold if hold is not None else contextlib.nullcontext():
+            engine.disco, engine.disco_kind = False, "disco"
+            engine.god_stop()
+            test_over = end_test_step(sides)   # a test game ends with its files (the panel asked "Testspiel beenden?" first)
+            if put is None:
+                board.reset()
+            else:
+                own_teams = True
+                try:
+                    board.reset()
+                finally:
+                    own_teams = False
+                put()
+        test_over()
         set_board_mute(False)    # "Neues Spiel" ends "Tafel nicht ansteuern"
-        new_game_after()
+        new_game_after(teams=put is None)
 
-    def new_game_after(*, careful: bool = False) -> list[str]:
+    def new_game_after(*, careful: bool = False, teams: bool = True) -> list[str]:
         """The steps of a new game after ``board.reset`` (shared by "Neues Spiel" and the abort). ``careful`` (the abort,
         #233): a step that fails is logged and the steps after it still run; the names of the failed ones come back.
-        Otherwise the first failure raises, as before."""
-        steps = [("anchor_hold", anchor_hold.release),   # its clock is the truth, the stored game is not resumed
+        Otherwise the first failure raises, as before. ``teams`` false: the new game's own teams stand on the board already."""
+        steps = [("anchor_hold", recheck_anchor_hold),   # the fresh board's clock goes out unless a game is offered
                  ("ho_unlink", ho_service.unlink),       # the hockey-online game link ends
-                 ("colours", one_game_colours_end),
+                 *([("colours", one_game_colours_end)] if teams else []),
                  ("refresh", engine.refresh_board)]
         if lights is not None:
             steps.append(("lights", lights.new_game))    # light automation is opt-in per game (docs/LIGHTS.md)
@@ -1663,8 +1845,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         return failed
 
     @op.post("/api/reset")
-    def reset():
-        new_game_reset()
+    def reset(confirm: str | None = Depends(confirmation)):
+        new_game_reset(guard.replaces(confirm))
         return state()
 
     # ---- frame lab ----------------------------------------------------
@@ -2113,13 +2295,17 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             out[f"{side}_short"] = c.get("short") or None
         return out
 
-    engine.autosave_extra = saved_team_names
+    def autosave_extra() -> dict:
+        """The teams (gameteams.py), and whether it is a HockeyOnline test game: that one is never kept as a replaced game (#442)."""
+        test = journal.test == LINK_TEST and journal.game == journal.epoch       # else a real game on a test's stuck journal
+        return {**saved_team_names(), "teams": game_teams.of_board(), **({"test": LINK_TEST} if test else {})}
+
+    engine.practice_on_board = lambda: journal.practice_on_board      # a practice never overwrites the stored game (#229)
 
     @app.get("/api/game/saved", dependencies=[Depends(auth.require_operator)])
     def game_saved():
         expired, s = saved_game_offer()     # more than 4 h without activity, clock synchronised (engine.py)
-        if s is None:
-            anchor_hold.release()           # nothing to resume any more: normal anchoring (AnchorHold)
+        recheck_anchor_hold()           # nothing to resume any more: normal anchoring (AnchorHold)
         if expired:
             raise HTTPException(404, "saved game expired")
         if s is not None:
@@ -2127,16 +2313,18 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 s.setdefault(k, v)
         return s
 
-    def discard_check(body: DiscardBody | None) -> Callable[[], bool]:
+    def discard_check(body: DiscardBody | None) -> Callable[[], Offer | None]:
         """The check of "Verwerfen" (#233), run under the board lock in the same hold as the change: the board and the
         stored game must still be what the question showed. Returns a function that raises 409 ``changed`` (or 404 when
-        nothing is stored and the request named no game) and otherwise returns whether a game is live on the board."""
+        nothing is stored and the request named no game) and otherwise returns the offered game (Engine.Offer), or None for the
+        one that is live on the board."""
         want_live = bool(body and body.live)
         want_id = body.id if body else None
 
-        def check() -> bool:
-            live = engine.game_on_board()
-            s = engine.saved_summary()
+        def check() -> Offer | None:
+            live = engine.game_kept()
+            o = None if live else engine.offered()
+            s = engine.saved_summary() if live else o and {"id": o.id}
             if live and not want_live:
                 raise discard_changed("live")
             if want_live and not live:
@@ -2147,27 +2335,34 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 raise discard_changed("saved")
             if live and not engine.saved_is_on_board():
                 raise discard_changed("unsaved")   # an old id must never remove a newer or unsaved game on the board
-            return live
+            return o
         return check
 
-    def discard_to_idle(check: Callable[[], bool]) -> bool:
+    def discard_to_idle(check: Callable[[], Offer | None]) -> bool:
         """"Verwerfen" while no game is live (#233, owner: only the time of day remains): the stored game is discarded
         and the board gets its idle telegrams again, so nothing of the discarded game stays on it (after a restart the
         board may still show it). Never a board reset (no new journal epoch, a test game and its link stay as they are):
         a fresh game that was begun but not started goes back into the pregame as "Zurück ins Pregame" does
         (/api/pregame/back); the pregame itself (its mode, a prepared warm-up countdown, hockey-online offers) is not
-        touched. A begun game that cannot go back is refused (409, nothing changed). Returns whether the file was
-        discarded."""
-        with board.lock:
-            check()
-            if not board.pregame_active:
-                try:
-                    board.back_to_pregame()
-                except ValueError as e:     # not untouched any more: the check above rules this out
-                    raise discard_changed("live") from e
-            engine.refresh_board()
-        discarded = engine.discard_saved()
-        anchor_hold.release()               # nothing to resume any more, normal anchoring (AnchorHold)
+        touched. A begun game that cannot go back is refused (409, nothing changed). Check and discard are one hold of the save
+        lock, so no game that begins meanwhile is in that file. Returns whether the file was discarded."""
+        with engine.saving():
+            with board.lock:
+                o = check()
+                if o is None:               # went live since: the next look at it says so
+                    raise discard_changed("live")
+                if not board.pregame_active:
+                    try:
+                        board.back_to_pregame()
+                    except ValueError as e:     # not untouched any more: the check above rules this out
+                        raise discard_changed("live") from e
+                engine.refresh_board()
+            discarded = engine.discard_offered_locked(o)
+            if discarded:
+                app.state.cup.discarded(o.game)      # a cup game in it is marked so in the archive (AC22)
+            with board.lock:
+                hold_again()                # the game the discarded one had replaced is offered now
+        recheck_anchor_hold()               # nothing to resume any more, normal anchoring (AnchorHold)
         return discarded
 
     @app.delete("/api/game/saved", dependencies=[Depends(auth.require_operator), Depends(auth.require_same_origin)])
@@ -2186,7 +2381,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         with removal_lock:
             try:
                 with board.lock:
-                    live = check()      # refused here: nothing changed, not even a running line test
+                    live = check() is None      # refused here: nothing changed, not even a running line test
                 if live:
                     engine.line_test.end_for_game()    # the board changes: a running line test ends first (#185)
                     warnings, discarded = remove_game(abort_required=False, check=check)
@@ -2201,15 +2396,49 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 raise
 
     @app.post("/api/game/restore", dependencies=[Depends(auth.require_operator)])
-    def game_restore():
+    def game_restore(body: RestoreBody | None = None):
+        """"Spiel fortsetzen": the game GET /api/game/saved offers, ``id`` names it (409 ``changed`` when it is another one now).
+        The game another one replaced last (#442) comes back the same way, under its own number. Never over a game that has
+        begun on the board (409 ``game_begun`` without ``confirm``): a tap on a panel that still shows the card."""
         engine.line_test.end_for_game()
+        confirm = body.confirm if body else None
+
+        def never_over_a_game() -> None:
+            if not journal.practice_on_board and engine.game_kept():
+                guard.refuse_begun(confirm)
         with removal_lock:          # never between the check of "Verwerfen" and its discard (#233)
-            if engine.discard_saved_if_stale() or not engine.restore_saved():
+            engine.discard_saved_if_stale()
+            test_sides, practice_ended = ho_service.test_sides(), False
+            with engine.saving():           # one hold: no save of a game begun meanwhile comes between the look and the files
+                with board.lock:
+                    never_over_a_game()         # another device may have begun one
+                    o = engine.offered()
+                    if o is not None and body and body.id not in (None, o.id):
+                        raise discard_changed("saved")
+                    resumed = o is not None and engine.load_offered(o)
+                    if resumed:
+                        journal.practice_on_board = False       # the stored game is a real one, whatever the journal says (#229)
+                        if journal.test == "practice":
+                            number, begun = journal.game, journal.begun
+                            practice_ended = end_test_journal()
+                            if practice_ended:
+                                journal.resume(number, begun)       # the new journal is the resumed game's, not a new game's
+                            if not practice_ended:  # the card takes no pointer: the game goes on and is saved (journal_error)
+                                logging.getLogger(__name__).warning("resume: the practice's journal could not end")
+                        app.state.cup.resumed(o.game)   # after the journal's last change: a cup game is tied to its epoch (#394)
+                        ho_fields.resumed(o.game.get("game_no"))     # its entries go only to a sheet of its own (#442)
+                if resumed:
+                    engine.take_place_locked(o)
+            if not resumed:
                 recheck_anchor_hold()           # expired or gone: nothing to resume any more (AnchorHold)
                 raise HTTPException(404, "no saved game")
             anchor_hold.release()       # after the import: the first anchor is the resumed game's
             engine.disco, engine.disco_kind = False, "disco"
             engine.god_stop()
+            if practice_ended:
+                end_test_files(test_sides, careful=True)
+                set_board_mute(False)
+                engine.refresh_board()
         return state()
 
     # ---- club logo for the screensaver ----------------------------------
@@ -2324,8 +2553,11 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         c = team_cfg(side)
         return library.key_for(c["name"]) if c.get("name") else None
 
+    # Lock order: the team library, then the board. With the board locked nothing may read the library, ``state()`` included
+    # (add_team_info), unless the library is held already: a team save that waits for the board would hang both (#416).
     library = teams.TeamLibrary(None if data_dir is None else Path(data_dir) / "teams.json",
                                 in_use=lambda: {k for k in map(team_key_of, ("home", "guest")) if k})
+    guard.library_lock = library.lock
 
     def jersey_of(side: str, e: dict | None) -> str | None:
         """The jersey of ``side`` now: what the team config says, else (an older game) the library colour the board shows."""
@@ -2589,29 +2821,39 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                       if e["start"] == body.start and e["title"] == body.title), None)
         if entry is None:
             raise team_problem(404, "entry_gone", "Der Termin ist nicht mehr im Eisplan.")
+        if entry.get("cup"):                     # its own way to the board, with its own questions (api_cup.py): POST /api/cup/load
+            raise team_problem(409, "cup_game", "Ein Spiel des Celtics Cup wird auf seinem eigenen Weg geladen: bitte die Seite neu laden.")
         kind, key = entry["mode_kind"], entry["mode"] if entry["mode_kind"] == "game" else None
         wanted = ({"home": entry["home"], "guest": entry["away"]} if entry["home"] and entry["away"] else {})
         if not (key or kind in modememory.KINDS or wanted):
             raise team_problem(409, "nothing", "Dieser Termin schlägt nichts vor.")
-        with library.lock, board.lock:
+        # a game on the board is refused below; the stored game stays, unless the panel asked and the request names it (#442)
+        with guard.replaces(body.confirm, begun=False):
             if journal.test:                     # every kind, also Freier Lauf / Eisdisco: the panel ends the test first
                 raise team_problem(409, "test_running", "Ein Testspiel oder eine Übung läuft: erst beenden.")
             if engine.disco:
                 if kind in modememory.KINDS:
-                    disco_apply(DiscoSet(active=True, kind=kind))       # switches the kind or changes nothing
+                    disco_apply(DiscoSet(active=True, kind=kind))       # no test runs (above); switches the kind or changes nothing
                     started.append(True)
                     return state()
                 raise team_problem(409, "disco_on", "Eisdisco, Freier Lauf, Eiskunstlauf oder Training läuft: erst beenden.")
             if not board.pregame_active:
                 raise team_problem(409, "not_pregame", "Nur vor dem Spiel möglich.")
-            if not board.is_pristine() or board.pregame_cd.state() != "ready":
-                raise team_problem(409, "touched", "Das Spiel ist schon angefasst (Aufwärmzeit gestartet oder Spielstand).")
+            if (not board.is_pristine() or board.pregame_cd.state() != "ready"
+                    or (kind in modememory.KINDS and board.pregame_touched())):      # the automatic warm-up runs: only a game may follow it
+                raise team_problem(409, "touched", "Das Spiel ist schon angefasst (Aufwärmzeit gestartet oder Spielstand). "
+                                   "Vor dem Spiel erst „Zurücksetzen“.")
             if key and board.find_preset(key) is None:
                 raise team_problem(409, "unknown_preset", f"Der Spielmodus {key} ist auf dieser Uhr nicht vorhanden.")
             changes = {side: n for side, n in wanted.items() if (team_cfg(side).get("name") or "") != n}
             if key and board.preset.key == key:
                 key = None
-            if not (key or changes or kind in modememory.KINDS):
+            # the planned start of this game: the time before it then runs by itself (#420). Taking an entry again takes over a
+            # changed start, also while the warm-up runs, and switches a stopped sequence on again
+            fo = dt.datetime.fromisoformat(entry["faceoff"]).timestamp() if entry.get("faceoff") else None
+            planned = kind == "game" or bool(wanted)
+            replan = planned and (fo != board.faceoff_at or (board.sequence_possible(fo) and not board.sequence_on))
+            if not (key or changes or replan or kind in modememory.KINDS):
                 raise team_problem(409, "same", "Modus und Teams stehen schon so.")
             fresh = {teams.fold(n) for n in changes.values() if library.key_for(n) is None}
             # library.all() is a small in-memory list (at most library.max clubs), not a database query
@@ -2631,9 +2873,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                         board.change_preset(key)
                     for side, name in changes.items():
                         team_set_locked(side, TeamBody(name=name))
-                    fo = entry.get("faceoff")
-                    if kind == "game" or key or wanted:   # the faceoff of this game: the panel's prestart switch
-                        board.set_faceoff(dt.datetime.fromisoformat(fo).timestamp() if fo else None)
+                    if planned:         # also the panel's prestart switch
+                        board.set_faceoff(fo)
                 engine.refresh_board()
                 answer = state()
                 if key:
@@ -2780,6 +3021,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     app.state.hd = hd
     from .api_hdkey import install as install_hdkey
     install_hdkey(app, config, auth, hd, override=hd_key)
+    from .api_signage import install as install_signage
+    install_signage(app, auth, signage_link)
 
     def hd_call(fn, *a, **kw):
         try:
@@ -3193,7 +3436,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         logos = HoClient(http=ho_http)
 
         def enabled(self) -> bool:
-            return not ho_fields.multi()
+            # never over a resumed game whose sheet is another game's (#442, HoRelay.resumed) or a U11 slot of the cup (#394)
+            return not ho_fields.multi() and not ho_relay.apart() and not journal.clock_only
 
         def fetch_logo(self, path: str) -> bytes | None:
             return self.logos.crest(path)
@@ -3205,8 +3449,19 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             return crest_exists(cid)
 
         def apply_team(self, side: str, name: str, short: str, bg: str | None) -> None:
-            with board.lock:
-                if bg:
+            with library.lock, board.lock:       # this order: key_for reads the team library (#416)
+                if app.state.cup.on_board():     # the scoresheet of a cup game never changes the colours of ESV Türkheim (#394)
+                    # nor the names the cup gave the clock ("ET" for "ESVT", staging 2026-12-22): the sheet fills only what is missing
+                    have = team_cfg(side)
+                    name, short = have.get("name") or name, have.get("short") or short
+                    # the other side by its cup team and its name: the short name on the board may be built from the name ("ESVT")
+                    ids = app.state.cup.team_ids()
+                    names = {s: {"name": name, "short": short} if s == side else
+                             {"name": team_cfg(s).get("name") or "", "id": ids.get(s)} for s in ("home", "guest")}
+                    colors = {s: bg if bg and s == side else board.team(s).color for s in names}
+                    for s, color in game_colors(names, colors, eisplan_service.aliases).items():
+                        board.set_team_color(s, color)
+                elif bg:
                     board.set_team_color(side, bg)
                 kw: dict = {"ho_team_id": None} if team_cfg(side).get("name") != name else {}   # another team
                 if bg:      # hockey-online's game colour: a one-game colour on a library club (like a P1 link)
@@ -3217,11 +3472,15 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         def apply_crest(self, side: str, cid: str) -> None:
             data, ctype = crest_read(cid)
             with board.lock:
+                if app.state.cup.on_board() and team_logo_path(side) is not None:
+                    return                       # the crest of the cup game stays (#394); a side without one takes the sheet's
                 write_team_logo(side, data, ctype)
                 board.touch()
 
         def clear_crest(self, side: str) -> None:
             with board.lock:
+                if app.state.cup.on_board():
+                    return                       # the sheet has no crest for it: the cup game's own stays (#394)
                 clear_team_logo(side)
                 board.touch()
 
@@ -3230,6 +3489,17 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 board.touch()
 
     relay_info.hooks = RelayInfoHooks()
+
+    def crest_or_none(cid: str) -> tuple[bytes, str] | None:
+        try:
+            return crest_read(cid)
+        except HTTPException:
+            return None
+
+    game_teams = GameTeams(engine.autosave_path.with_name("game-teams") if engine.autosave_path else None,
+                           cfg=team_cfg, update=team_update, logo=current_logo, write_logo=write_team_logo,
+                           clear_logo=clear_team_logo, crest=crest_or_none)
+    engine.autosave_extra, engine.on_save, engine.on_resumed = autosave_extra, game_teams.keep, game_teams.resumed
 
     @op.post("/api/team/{side}/logo")
     async def team_logo_put(side: str, file: UploadFile = File(...)):
@@ -3447,6 +3717,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         not end (the card takes no pointer): the journal and everything else stay as they were."""
         with board.lock:
             if journal.test == kind:
+                journal.practice_on_board = kind == "practice"    # (a reset before it on a practice journal that stayed)
+                journal.test_again()
                 return True
             if not journal.new_game(test=kind):      # a practice journal that was running is deleted
                 return False
@@ -3457,9 +3729,12 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         """A test link or a practice starts only from the untouched pregame of a fresh game (also of a test or practice
         game that was not begun): never over a game that runs (409 ``game_running``)."""
         with board.lock:
-            if not (board.pregame_active and board.is_pristine() and board.pregame_cd.state() == "ready"):
+            if not (board.pregame_active and board.is_pristine()):
                 raise HTTPException(409, {"code": "game_running", "message": "Ein Spiel läuft: Testspiel und Übung nur "
                                           "vor dem Spiel (erst \u201eNeues Spiel\u201c)."})
+            if board.pregame_touched():
+                raise HTTPException(409, {"code": "game_running", "message": "Auf der Tafel steht die Zeit vor einem Spiel: "
+                                          "Testspiel und Übung erst nach „Zurücksetzen“."})
 
     def ho_before_link(test: bool) -> None:
         if test:
@@ -3470,8 +3745,10 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         test or practice game ends now. The crests the real game just read stay, also when the test added them. A test
         link checks again (the clock may have started during the read)."""
         if test:
-            refuse_unless_pristine_pregame()
-            if not test_journal("manual-test"):      # before the link is applied
+            with board.lock:                         # one hold: no game begins between the check and the test's journal (#442)
+                refuse_unless_pristine_pregame()
+                begun = test_journal("manual-test")
+            if not begun:                            # before the link is applied
                 raise HTTPException(503, {"code": "journal_error", "message": "Die Speicherkarte nimmt gerade nichts an: "
                                           "die laufende Übung bleibt, es wurde nichts verbunden. Bitte gleich noch "
                                           "einmal versuchen."})
@@ -3517,6 +3794,32 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             if cid not in used and (f := crest_file(cid)) is not None:
                 f.unlink(missing_ok=True)
 
+    def end_test_journal() -> bool:
+        """The first step of every end of a test or practice game, under the board lock: the journal's next epoch is real.
+        False when the card takes no pointer: nothing has changed and the test keeps running."""
+        journal.new_game()
+        journal_new_game()
+        return not journal.test
+
+    def end_test_files(test_sides: set[str], keep_crests: set[str] = frozenset(), *, careful: bool = False) -> bool:
+        """The second step, after the board lock is released (it takes the team library and deletes files; the lock order is
+        the library first, then the board): the test game copies, the sides they named (``test_sides``, read before the
+        first step) and the crests only they added. ``careful``: a failure is logged and the steps after it still run;
+        False comes back then. Otherwise the first failure raises."""
+        added: list[str] = []
+        failed = False
+        for step in (lambda: added.extend(ho_service.end_test()),
+                     lambda: clear_ho_test_sides(sorted(test_sides)),
+                     lambda: prune_test_crests(added, keep_crests)):
+            try:
+                step()
+            except Exception:   # noqa: BLE001 - the game on the board comes first, a leftover is removed at the next start
+                if not careful:
+                    raise
+                logging.getLogger(__name__).exception("end of a test game: a step failed")
+                failed = True
+        return not failed
+
     def end_test_game(*, reset: bool, keep_crests: set[str] = frozenset()) -> bool:
         """Ends the running test or practice game. Whether one runs is the journal's call alone
         (``journal.test``): without one nothing is touched and False comes back, so a real game, its journal and its
@@ -3526,28 +3829,47 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         anyway pass False). ``keep_crests``: crests that stay although the test added them (a real game read them).
         Only the sides the test's own record filled are cleared, decided before anything is deleted or applied. When the
         card takes no journal pointer the test keeps running, its files and link stay and 503 ``journal_error`` comes
-        back (journal.new_game runs first: nothing else, the board included, has changed then)."""
+        back (end_test_journal runs first: nothing else, the board included, has changed then). A practice leaves the board
+        in the same hold as the journal, whatever ``reset`` says, and a file step that fails is only logged then: no
+        failure leaves it on the board without its label, where the next game would not be saved (#229).
+        Never call it with the board lock held while a test may run: end_test_files takes the team library (lock order).
+        The callers that hold it (a trainer's mode, the Eisplan) have refused a test game in the same hold."""
         with board.lock:
             if not journal.test:
                 return False
         test_sides = ho_service.test_sides()
+        with board.lock:
+            if not journal.test:              # another device ended it meanwhile: the game on the board may be a real one
+                return False
+            rest = end_test_step(test_sides, reset=reset, keep_crests=keep_crests)
+        rest()
+        return True
+
+    def end_test_step(test_sides: set[str], *, reset: bool = False, keep_crests: set[str] = frozenset()) -> Callable[[], None]:
+        """The part of ``end_test_game`` in the hold of the board lock; the rest (files, mute) comes back, to be called after it.
+        ``test_sides``: ho_service.test_sides(), read before the hold. Nothing happens without a test game."""
         with board.lock:                      # the journal switch first: a card that takes no pointer changes nothing
-            journal.new_game()
-            journal_new_game()
-            if journal.test:
+            if not journal.test:
+                return lambda: None
+            practice = journal.practice_on_board
+            if not end_test_journal():
                 raise HTTPException(503, {"code": "journal_error", "message": "Die Speicherkarte nimmt gerade nichts an: "
                                           "das Testspiel läuft weiter, es wurde nichts geändert. Bitte gleich noch "
                                           "einmal versuchen."})
             if reset:
                 engine.god_stop()
-                board.reset()                 # the reset wrapper starts one more (real) epoch
-        added = ho_service.end_test()
-        if test_sides:
-            clear_ho_test_sides(sorted(test_sides))
-        prune_test_crests(added, keep_crests)
-        set_board_mute(False)
-        engine.refresh_board()
-        return True
+            if reset or practice:
+                guard.leaving = "practice" if practice else "test"
+                try:
+                    board.reset()             # the reset wrapper starts one more (real) epoch
+                finally:
+                    guard.leaving = None
+
+        def rest() -> None:
+            end_test_files(test_sides, keep_crests, careful=practice)
+            set_board_mute(False)
+            engine.refresh_board()
+        return rest
 
     def reconcile_test_state() -> None:
         """At start: the journal and the hockey-online link agree on "test" (the journal decides). A test copy without
@@ -3565,6 +3887,26 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             ho_service.unlink()
     reconcile_test_state()
 
+    def end_practice_at_start() -> None:
+        """A practice is never saved (#229), so after a restart its board is empty: it ends here (#397), else a real game
+        begun on the fresh board would run as a practice, unsaved. Not when an update's resume brought the practice back
+        (the caller; a marker of 1.9.7 does not say "practice", its game stays on the board as a real one), and never a
+        hockey-online test game. The stored game is not touched. Never raises: on a card that
+        takes no writes the practice's journal stays (journal_error), but the board is no practice any more and not
+        muted, so a game begun there is saved as soon as the card takes it."""
+        with board.lock:
+            if journal.test != "practice":
+                return
+            journal.practice_on_board = False
+        try:
+            end_test_game(reset=False)
+        except Exception:   # noqa: BLE001 - the server must start
+            logging.getLogger(__name__).warning("start: the practice's journal could not end", exc_info=True)
+            set_board_mute(False)
+            with board.lock:
+                if journal.test == "practice":
+                    journal.new_number()      # what begins on the board is a real game: it is sent, the practice is not (#441)
+
     @op.post("/api/practice/start")
     def practice_start():
         """Mehr > Uebungsmodus "ohne HockeyOnline ueben": a fresh game in pregame whose journal is a test
@@ -3574,8 +3916,10 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         engine.disco, engine.disco_kind = False, "disco"
         end_test_game(reset=False)
         ho_service.unlink()
-        board.reset()
-        test_journal("practice")
+        with board.lock:      # one hold: nothing starts on the fresh board before it is a practice (#229)
+            refuse_unless_pristine_pregame()      # nor since the check above (#442)
+            board.reset()
+            test_journal("practice")
         engine.refresh_board()
         return state()
 
@@ -3592,6 +3936,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     _state_before_ho = engine.state
     engine.state = lambda: {**_state_before_ho(), "ho": ho_service.status(), "journal": journal.head(),
                             "goalies": journal.goalies(), "board_mute": journal.board_mute,
+                            "game_token": guard.begun(),         # names the game a panel shows, for ``confirm`` (gameguard.py)
                             "journal_error": journal.error or journal.pointer_error,   # entries wait for the card
                                                                                            # (journal.head()["pending"])
                             "ho_info": relay_info.summary()}       # tk.v3 game info of the relay (#335), no names
@@ -3766,11 +4111,26 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         with board.lock:
             board.touch()
 
+    # a cup game of U13, U15 or U20 connects to its scoresheet by itself (#394, protocol 9.12): one offer of the device, so while
+    # a cup fixture is loaded the league offers stay quiet (a post of theirs would withdraw it)
+    from . import cup as cup_data
+    from .horelay.cup_offer import CupOffers
+
+    def cup_offer_reason() -> str | None:
+        return "test" if journal.test else "disco" if engine.disco else "fields" if ho_fields.count() > 1 else None
+
+    cup_offers = CupOffers(ho_device, ho_relay, path=None if data_dir is None else Path(data_dir) / "ho-relay" / "cup-offer.json",
+                           allowed=cup_offer_reason, planned_again=lambda fid, since: app.state.cup.planned_again(fid, since),
+                           on_change=offer_changed, calls_for=(cup_data.CLUB, cup_data.SLUG),
+                           calls_active=lambda: app.state.cup.calls_active(), **(ho_cup_kw or {}))
+    ho_relay.on_pair.append(cup_offers.on_code_link)
+    app.state.cup_offers = cup_offers
     # one HoOffers per field (#322, hockey-online D156): field A is the offer of before; a code on a field withdraws that
     # field's offer (offer_fields.py hooks every relay's on_pair); the discovery ticks every 10 s from the lifespan
     ho_offers = HoOfferFields(ho_device, ho_fields, games=offer_games, synced=lambda: bool(engine.wallclock.synced()),
                               teams=lambda: (local_team(team_cfg("home"), library), local_team(team_cfg("guest"), library)),
-                              allowed=lambda: not journal.test and not engine.disco,
+                              allowed=lambda: (not journal.test and not engine.disco and not journal.clock_only
+                                               and not cup_offers.loaded()),
                               clubs=lambda: eisplan_service.aliases.index(), link_read=offer_read_link,
                               unlink_read=offer_read_unlink, on_change=offer_changed, config=config,
                               board_fresh=board_fresh, call_words=call_words, read_other=read_link_other,
@@ -3799,11 +4159,18 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         return s
 
     engine.state = state_with_entrance
+    from .api_cup import install as install_cup      # Celtics Cup 2026 (#394): its own pages, nothing without them
+    install_cup(app, engine=engine, auth=auth, data_dir=data_dir, journal=journal, library=library, memory=memory,
+                new_game=new_game_reset, removal_lock=removal_lock, team_update=team_update,
+                write_logo=write_team_logo, clear_logo=clear_team_logo, state=state, default_colors=DEFAULT_TEAM_COLORS,
+                before=end_line_test, http=cup_http, offers=cup_offers)
+    eisplan_service.overlay = app.state.cup.eisplan_day      # every reader of the Eisplan sees the games of the cup on its days
+    app.state.cup.aliases = eisplan_service.aliases          # the club spellings with the team library's: who is ESV Türkheim (AC19)
     for factory in extra_routers or []:
         app.include_router(factory(engine, config, auth))
     from .backup import install as install_backup
     install_backup(app, engine=engine, config=config, auth=auth, data_dir=data_dir, sound=sound, lights=lights,
-                   teams=library, restore_hold=restore_hold, apply_rotation=apply_rotation)
+                   teams=library, restore_hold=restore_hold, apply_rotation=apply_rotation, journal=journal)
     if (WEB / "panel").is_dir():
         app.mount("/panel/", PanelFiles(web_dir=WEB), name="panel-assets")   # also /panel/v/<build>/{panel,i18n}/ (#103)
     if (WEB / "i18n").is_dir():

@@ -33,6 +33,8 @@ import {pregameOpen} from './pregame-open.js';
 import {mountRelayStatus} from './horelay.js';
 import {createTopbar} from './topbar.js';
 import {mountTestBanner} from './testmode.js';
+import cup from './cup.js';
+import {mountCupGame} from './cup-game.js';
 import {watchBuild} from './build-watch.js';
 
 // nothing above fetches at import time, so the mock can still patch fetch and WebSocket before boot()
@@ -102,6 +104,7 @@ const ROUTES = {
   'sound/events': {page: soundEvents, tab: 'sound'},   // Playlisten für Ereignisse, from the Musik tab (issue #350), operator without PIN
   light: {page: light, tab: 'light'},
   eisplan: {page: eisplan, tab: 'eisplan'},   // the Eisplan tab after Licht (#193)
+  cup: {page: cup, tab: null, param: true},   // Celtics Cup 2026 (#394): #cup and #cup/u13 ...
   disco: {page: disco, tab: null},
   free: {page: free, tab: null},
   figure: {page: figure, tab: null},
@@ -148,7 +151,10 @@ function syncHome() {
 function syncGameTab() {
   const tab = $('#tabbar .tab[data-tab="game"]');
   if (!tab) return;
-  const on = gameOn(state), prep = !on && pregameOpen(state);      // the pregame of a picked mode lights the tab too (the Start page's red bar, #208)
+  // the pregame of a picked mode lights the tab too (the Start page's red bar, #208). Asked on every state, not only while no game is on:
+  // the flag of this tab ends with its pregame, so it never outlives the game and a restart of the clock (#394)
+  const picked = !!state && pregameOpen(state);
+  const on = gameOn(state), prep = !on && picked;
   const live = isOperator() && (on || prep);
   const label = prep ? t('tab.gamePrep') : t('tab.gameRunning');
   tab.classList.toggle('live', live);
@@ -197,6 +203,7 @@ function renderPage() {
     const r = ROUTES[name];
     app.dataset.route = name;
     routeName = name;
+    cupGame.route(name);
     topbar.closeVolume();
     $$('#tabbar .tab').forEach(b => {
       b.classList.toggle('active', b.dataset.tab === r.tab);
@@ -228,6 +235,7 @@ let updateInfo = null;
 const bannerEl = h('div.update-banner', {role: 'status', hidden: true});
 $('#view').before(bannerEl);
 mountTestBanner();           // the Testmodus banner (#223) sits right under the top bar
+const cupGame = mountCupGame();   // Celtics Cup 2026 (#394): the last-2-minutes reminder and the end-of-game keys, in the flow under the page
 const bannerKey = 'update-dismissed';
 const dismissedFor = () => { try { return localStorage.getItem('su.' + bannerKey); } catch { return null; } };
 // A paired phone (operator on a narrow screen: the Pi panel and laptops are wider) is offered the Eismeister page once.

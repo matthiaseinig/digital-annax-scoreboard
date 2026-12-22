@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -129,7 +130,7 @@ async function main() {
       const bannerOn = () => page.evaluate(() => { const b = document.querySelector('.tm-banner'); return !!b && !b.hidden && b.getBoundingClientRect().height > 0; });
       const toastText = () => page.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.textContent : ''; });
 
-      await fetch(`${base}/api/reset`, {method: 'POST'});
+      await postTo(base, '/api/reset');
       if (REAL) await ctx.request.post(`${base}/api/admin/unlock`, {data: {pin: '0000'}, headers: {Origin: base}});
       await page.goto(`${base}/panel?mock=1&role=admin${Q}#admin`);
       await page.waitForSelector('.tile-admin', {timeout: 15000});

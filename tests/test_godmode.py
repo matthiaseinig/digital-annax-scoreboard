@@ -8,11 +8,11 @@ import threading
 import time
 
 import pytest
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 
 from stadionuhr import engine as engine_mod
 from stadionuhr import godmode, protocol
-from stadionuhr.engine import Engine
+from stadionuhr.engine import Engine, Offer
 from stadionuhr.remote.commands import CommandError, Dispatcher
 from stadionuhr.server import create_app
 from stadionuhr.state import Scoreboard
@@ -593,7 +593,8 @@ def test_new_game_preset_and_disco_leave_god_mode(leave):
         elif leave == "restore":
             assert c.post("/api/game/restore").status_code == 404   # no saved game: nothing changes
             assert e.god.active is True
-            e.restore_saved = lambda: True
+            e.offered = lambda *a, **kw: Offer({}, "x", at_stake=True, replaced=False)
+            e.load_offered = lambda o: True
             r = c.post("/api/game/restore")
         else:
             r = c.post("/api/disco", json={"active": True, "kind": leave})

@@ -221,6 +221,12 @@ class HoFields:
         for r in self._relays.values():
             r.start()
 
+    def resumed(self, before: int | None = None) -> None:
+        """"Spiel fortsetzen" brought a stored game back: each field looks whether its sheet is that game's (HoRelay.resumed;
+        ``before``: the number in the save). Under the scoreboard lock."""
+        for r in self._relays.values():
+            r.resumed(before)
+
     def resample(self) -> None:
         """Every field samples the clock at once (the anchor hold ended). Never blocks."""
         for r in self._relays.values():
@@ -247,7 +253,8 @@ class HoFields:
         free = bool(st["paired"] and last is not None
                     and (last["state"] == "waiting" or (last["state"] == "refused" and last["code"] == "final")))
         return {"field": f, "paired": st["paired"], "state": st["state"], "since": st["since"], "peer_mode": mode,
-                "open_entries": sum(1 for e in entries if e["state"] in OPEN_STATES), "free": free}
+                "open_entries": sum(1 for e in entries if e["state"] in OPEN_STATES), "free": free,
+                "lost": st["lost"]}
 
     def status(self) -> dict:
         """``GET /api/ho/fields``: the fields that are set up and any other that still holds a link (its end is under

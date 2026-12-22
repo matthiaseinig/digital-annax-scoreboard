@@ -27,8 +27,8 @@ export const eventNames = board => Object.keys(board?.events || {});
 /** An event's readable name for an event without its own label: "post_game" -> "Post game". */
 export const plainEventName = ev => { const s = String(ev).replace(/_/g, ' ').trim(); return s ? s[0].toUpperCase() + s.slice(1) : '-'; };
 
-/** The events a playlist plays at, in the order of ``events`` (the board's event names). */
-export const eventsOf = (board, playlistId) => Object.keys(board.events || {}).filter(e => board.events[e]?.playlist_id === playlistId);
+/** The events a playlist plays at (as the list of the event or as its youth list, issue #425), in the order of ``events`` (the board's event names). */
+export const eventsOf = (board, playlistId) => Object.keys(board.events || {}).filter(e => board.events[e]?.playlist_id === playlistId || board.events[e]?.youth_playlist_id === playlistId);
 
 /** Library sounds or tiles that match every word of ``query`` in the fields ``pick`` returns (accents and umlauts folded). */
 export function filterBy(items, query, pick) {

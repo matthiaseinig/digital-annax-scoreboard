@@ -62,6 +62,24 @@ assert.deepEqual(p.changes, [{kind: 'preset', key: 'DEB_U11_A'}, {kind: 'team', 
 assert.equal(offerPlan({type: 'training', mode_kind: null, mode: null, home: null, away: null}, testing, false).reason, 'nothing');
 assert.equal(offerPlan(game, pre, true).endsTest, undefined);
 
+// ---- the planned start (issue #420): a changed one, a switched off countdown and a missing one are offered again ----
+import {canAdopt} from '../stadionuhr/web/panel/eisplan-math.js';
+{
+  const T = '2026-11-28T10:30:00+01:00', now = at(9), g = {...game, faceoff: T};
+  const held = {...pre, preset: 'DEB_U11_A', home: {name: 'ESV Türkheim'}, guest: {name: 'EV Buchloe'}, idle_clock: {synced: true}, prestart: {faceoff_at: Date.parse(T)},
+    pregame: {active: true, auto: {phase: 'warmup'}}};
+  assert.equal(offerPlan(g, held, true, now).reason, 'same');
+  assert.deepEqual(offerPlan({...g, faceoff: '2026-11-28T11:00:00+01:00'}, held, false, now).changes, [{kind: 'start', at: '2026-11-28T11:00:00+01:00'}]);   // while the warm-up runs
+  const off = {...held, pregame: {active: true, auto: null}};
+  assert.deepEqual(offerPlan(g, off, true, now).changes, [{kind: 'start', at: T}]);                   // switched off by hand: on again
+  assert.equal(offerPlan(g, off, true, at(11)).reason, 'same');                                       // after the start nothing can begin
+  assert.equal(offerPlan(g, {...off, idle_clock: {synced: false}}, true, now).reason, 'same');
+  assert.deepEqual(offerPlan(game, held, true, now).changes, [{kind: 'start', at: null}]);            // the entry lost its start
+  assert.equal(offerPlan(g, {...held, pregame: {active: true, auto: null}}, false, now).reason, 'running');
+  const disco = {type: 'party', mode_kind: 'disco', mode: null};
+  assert.deepEqual([canAdopt(g, held, false), canAdopt(disco, held, false), canAdopt(disco, held, true)], [true, false, true]);
+}
+
 // ---- the Start page's Eisplan column (issue #193) ----
 import {slotStart, startSlots} from '../stadionuhr/web/panel/eisplan-math.js';
 {

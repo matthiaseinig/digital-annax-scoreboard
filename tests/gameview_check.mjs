@@ -25,6 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {post, postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,7 +54,6 @@ async function waitUp(base, ms = 20000) {
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
 
-const post = (page, p, body = {}) => page.evaluate(([u, b]) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).then(r => r.status), [p, body]);
 const pen = (page, team, number, minutes) => post(page, '/api/penalty/add', {team, number, minutes, double: false, name: '', misconduct: false});
 // two running minors, one waiting, and two 10-min misconducts per team
 async function fullGame(page) {
@@ -374,10 +374,10 @@ async function run(browser, base, size) {
   if (kiosk800) check(free.length === 0 && (await rects(page, '.page-game .g-pen-badge')).length === 0, `${tag} 8: without a waiting penalty there is no badge on the Strafe key`);
   else check(free.length === 1 && free[0].text === '-' && !/wartet/.test(free[0].text), `${tag} 8: without a waiting penalty the reserve row is a free row like row 1 ("${free[0] && free[0].text}")`);
 
-  // ---- 10: the docked scorer pad after a goal: every key stays whole inside the window (and the Strafe key inside its team column) ----
+  // ---- 10: a goal ("+") opens nothing (issue #421): every key stays whole inside the window (and the Strafe key inside its team column) ----
   await post(page, '/api/reset'); await post(page, '/api/pregame/begin'); await goView(page, 'spiel');
   await page.reload(); await page.waitForSelector('#app[data-role]'); await settle(page, 900);
-  await page.click('.g-home .g-score-plus'); await page.waitForSelector('.sc-dock', {timeout: 3000}); await settle(page, 400);
+  await page.click('.g-home .g-score-plus'); await settle(page, 600);
   const pad = await page.evaluate(() => {
     const out = [], W = innerWidth, H = innerHeight, col = document.querySelector('.page-game .g-home').getBoundingClientRect();
     for (const b of document.querySelectorAll('.page-game button, .page-game .btn')) {
@@ -385,15 +385,15 @@ async function run(browser, base, size) {
       const r = b.getBoundingClientRect();
       if (r.bottom > H + 0.5 || r.right > W + 0.5 || r.top < -0.5 || r.left < -0.5) out.push(`${(b.textContent || b.className).trim().replace(/\s+/g, ' ').slice(0, 20)} ${Math.round(r.top)}..${Math.round(r.bottom)} in ${W}x${H}`);
     }
-    const st = document.querySelector('.page-game .g-home .btn-penalty'), dock = document.querySelector('.sc-dock');
-    const sr = st && st.getBoundingClientRect(), dr = dock && dock.getBoundingClientRect();
-    return {out, strafeInCol: !!sr && sr.bottom <= col.bottom + 0.5 && sr.top >= col.top - 0.5, strafeUnderPad: !sr || !dr || sr.top >= dr.bottom - 0.5 || sr.bottom <= dr.top + 0.5, padH: dr && Math.round(dr.height)};
+    const st = document.querySelector('.page-game .g-home .btn-penalty'), sr = st && st.getBoundingClientRect();
+    return {out, strafeInCol: !!sr && sr.bottom <= col.bottom + 0.5 && sr.top >= col.top - 0.5, opened: document.querySelectorAll('.sc-dock, .sc-open, .sc-sheet').length};
   });
   if (!phone) {
-    check(pad.out.length === 0, `${tag} 10: with the scorer pad open every key of the game page is whole inside the window (${pad.out.join('; ')}; pad ${pad.padH} px)`);
-    check(pad.strafeInCol && pad.strafeUnderPad, `${tag} 10: the Strafe key stays inside its team column and clear of the pad`);
+    check(pad.out.length === 0, `${tag} 10: after a goal every key of the game page is whole inside the window (${pad.out.join('; ')})`);
+    check(pad.strafeInCol, `${tag} 10: after a goal the Strafe key stays inside its team column`);
   }
-  await shot(page, `pad-${tag}`);
+  check(pad.opened === 0, `${tag} 10: a goal opens no pad, button or dialog`);
+  await shot(page, `goal-${tag}`);
   await keyChecks(page, tag, phone, ['intermission']);
   await ctx.close();
 }
@@ -412,7 +412,7 @@ async function main() {
     await waitUp(base);
     browser = await loadPlaywright().chromium.launch();
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}, {w: 390, h: 844}, {w: 844, h: 390}, {w: 740, h: 360}]) await run(browser, base, size);
-    await fetch(`${base}/api/reset`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
+    await postTo(base, '/api/reset').catch(() => {});
   } finally {
     if (browser) await browser.close();
     if (srv) {

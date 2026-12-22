@@ -16,7 +16,7 @@ import {hallButton} from './hall.js';
 import {icon} from './icons.js';
 import {needsKeep, orderedLists, showsPause} from './player-math.js';
 import {playlistPicker} from './playlist-picker.js';
-import {addFromLibrary} from './player.js';
+import {addFromLibrary, duplicatePlaylist} from './player.js';
 import {mmssMs} from './sound.js';
 import {coverEl, coverThumb} from './cover.js';
 import {busyOf, isIdle, isOwn, kindOf, pickList, TRAINER_KINDS, withoutTrack} from './trainer-math.js';
@@ -32,6 +32,7 @@ async function act(path, body, opts = {}) {
   try {
     return await api(path, body, {quiet: true, allow: [401, 403, 404, 409, 422, 423], ...opts});
   } catch (e) {
+    if (e.cancelled) return null;          // the operator said no (#442)
     const d = detailOf(e);
     if (e.status === 401) { await refreshSession().catch(() => {}); ui.onSessionChange(); return null; }
     let msg = d?.message;
@@ -191,6 +192,15 @@ function controlPage() {
     editing = d.id;
     drawPicker(); drawMine();
   }
+  /** Duplizieren (issue #447): the copy is one of this phone's lists, opened for editing. */
+  async function duplicate(p) {
+    const d = await duplicatePlaylist(p.id);
+    if (!d) return;
+    await refreshSession().catch(() => {});
+    await loadLists();
+    editing = d.id;
+    drawPicker(); drawMine();
+  }
   async function remove(p) {
     if (!(await confirmDialog(t('trainer.deleteConfirm', {name: p.name}), {danger: true, ok: t('common.delete')}))) return;
     const r = await act('/api/sound/playlists/' + enc(p.id), undefined, {method: 'DELETE'});
@@ -220,6 +230,7 @@ function controlPage() {
       : [h('p.muted', t('trainer.listEmpty'))];
     return h('div.tr-editor', h('div.tr-tracks', tracks),
       h('button.btn.tr-wide', {onclick: () => addFromLibrary(new Set(p.tracks.map(x => x.sound_id)), ids => put(p.id, {add_sound_ids: ids}))}, icon('plus', 24), h('span', t('trainer.addTracks'))),
+      h('button.btn.tr-wide.tr-clone', {onclick: () => duplicate(p)}, icon('copy', 24), h('span', t('trainer.clone'))),
       h('button.btn.btn-danger.tr-wide', {onclick: () => remove(p)}, icon('trash', 24), h('span', t('trainer.deleteList'))));
   }
   function drawMine() {

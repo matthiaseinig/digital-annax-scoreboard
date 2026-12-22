@@ -28,18 +28,20 @@ export function sinceLabel(since, locale = 'de') {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale, {hour: '2-digit', minute: '2-digit'});
 }
 
-/** One field of the answer as the row shows it: {field, paired, tone ('ok'|'warn'|'bad'|'off'), connKey, since, modeKey, open, free}.
- * modeKey is '' for a field that is not paired; "Feld frei" (free) wins over the mode of the game report. */
+/** One field of the answer as the row shows it: {field, paired, tone ('ok'|'warn'|'bad'|'off'), connKey, since, modeKey, open, free, lost}.
+ * modeKey is '' for a field that is not paired; "Feld frei" (free) wins over the mode of the game report. ``lost``: entries
+ * of the game on the board the relay refused for good (#452). */
 export function fieldRow(f, locale = 'de') {
   const paired = f?.paired === true;
   const st = paired ? (f.state || 'connecting') : 'off';
-  const tone = st === 'online' ? 'ok' : st === 'wrong_link' ? 'bad' : paired ? 'warn' : 'off';
+  const lost = paired ? Math.max(0, Number(f.lost) || 0) : 0;
+  const tone = lost ? 'bad' : st === 'online' ? 'ok' : st === 'wrong_link' ? 'bad' : paired ? 'warn' : 'off';
   const known = ['online', 'connecting', 'offline', 'ending', 'wrong_link'].includes(st) ? st : 'off';
   const modeKey = !paired ? '' : f.free ? 'free' : MODES.includes(f.peer_mode) ? f.peer_mode : '';
   return {
     field: String(f?.field || ''), paired, tone, connKey: known,
     since: paired && st === 'online' ? sinceLabel(f.since, locale) : '',
-    modeKey, open: paired ? Math.max(0, Number(f.open_entries) || 0) : 0, free: paired && f.free === true,
+    modeKey, open: paired ? Math.max(0, Number(f.open_entries) || 0) : 0, free: paired && f.free === true, lost,
   };
 }
 

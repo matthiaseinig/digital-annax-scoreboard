@@ -22,9 +22,10 @@ fs.writeFileSync(path.join(dir, 'multifield.js'), 'export const markGameKey = el
 fs.writeFileSync(path.join(dir, 'timeout-undo.js'), 'export const timeoutUndoHold = () => ({stop() {}});');
 fs.writeFileSync(path.join(dir, 'testmode.js'), 'export const markTestLocked = el => el; export const testBlocks = () => false; export const testActive = () => false;');
 fs.writeFileSync(path.join(dir, 'icons.js'), 'export const icon = () => ({});');
-fs.writeFileSync(path.join(dir, 'scorer.js'), 'export const goalPrompt = () => {}; export const closeGoalPrompt = () => {}; export const scorerSheet = () => {};');
+fs.writeFileSync(path.join(dir, 'scorer.js'), 'export const scorerSheet = () => {};');
 fs.writeFileSync(path.join(dir, 'pbp.js'), 'export const goalieWhat = () => ""; export const pbpList = () => ({el: {classList: {add() {}}}, set() {}, setNewestFirst() {}});');
 fs.writeFileSync(path.join(dir, 'penalties.js'), 'export const penaltyEditDialog = () => {}; export const endPeriodQuestion = () => ""; export const nextPeriodQuestion = () => null;');
+fs.copyFileSync(path.join(panel, 'livetime.js'), path.join(dir, 'livetime.js'));      // it imports nothing (#423)
 fs.copyFileSync(path.join(panel, 'verlauf.js'), path.join(dir, 'verlauf.js'));
 const {penaltySlots} = await import(pathToFileURL(path.join(dir, 'verlauf.js')).href);
 const team = (short, pens) => ({short, penalties: pens});

@@ -196,9 +196,8 @@ def test_panel_texts_and_wiring():
     for lang in ("de", "en"):
         assert not sorted(k for k in keys if k not in texts[lang]), lang
     assert "\u2014" not in src and "\u2013" not in src
-    for mod in ("game.js", "verlauf.js"):
-        assert "scorer.js" in (web / "panel" / mod).read_text("utf-8")
-    assert "index: -1" not in src and "goal_id: goalId" in src          # the pad targets the goal the answer named
+    assert "scorer.js" in (web / "panel" / "verlauf.js").read_text("utf-8")        # the entry is opened from a goal row (issue #421: no entry after "+")
+    assert "index: -1" not in src and "goal_id: row.id" in src          # the entry targets the goal row it was opened from
     assert "/api/goal/scorer" in src and "ho-ext.css" in (web / "panel.html").read_text("utf-8")
 
 

@@ -19,7 +19,8 @@ Every step builds the wanted telegrams from one state snapshot and queues those 
   the time of day HH:MM: two telegrams (40 ms apart) at each minute change, nothing in between (2 per minute). A period end sends the captured sequence ("e" if the end horn is wanted, stop,
   dark repeat). Pregame (docs/SPEC.md 4.11): mode "clock" is the idle clock above; mode "countdown" shows the warm-up
   countdown on the main clock like a game clock (running telegrams twice per new second, a stop telegram while it
-  stands) and then the game's starting time. Postgame: once the final time has been visible for
+  stands) and then the game's starting time; before a game from the Eisplan it runs by itself (#420, warmup.py), the
+  time of day follows from its horn on and the starting time from 1 minute before the planned start. Postgame: once the final time has been visible for
   ``postgame_delay_s`` (or the operator asks), the main clock shows the time of day, the score stays, the penalty
   rows go blank.
 * Score and period digit ("b", XP line): on change.
@@ -28,7 +29,9 @@ Every step builds the wanted telegrams from one state snapshot and queues those 
   for up to a minute, so a lost telegram (a third penalty that moved up) would leave the board behind until then. With
   no penalty left the clearing telegram goes once, as before. Penalty times are locked to the game clock (state.py),
   and one step reads the clock once: the XD rows change in the same step as the clock second.
-* Horns: "e" (automatic, timed by the board) for the other automatic horns, an "f" stream for the manual horn.
+* Horns: "e" (automatic, timed by the board) for the other automatic horns (one blast: a break end, a period end but the
+  last), an "f" stream for the manual horn and for the automatic horns whose length matters: the intermission warning
+  (3 s), the end of the warm-up (2 s, #420) and the three blasts where the game ends (#424).
   The HUPE button holds the horn (HornLeases): while any operator's lease is alive the engine keeps the XP line fed
   with back-to-back "f" ETX in chunks of HOLD_CHUNK_S, each chunk handed to the TX thread when the previous one has
   left the line, so a release stops the stream within one chunk. Time and score telegrams queued meanwhile go out
@@ -45,17 +48,19 @@ import hashlib
 import json
 import logging
 import math
+import secrets
 import threading
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
-from . import godmode, protocol
+from . import godmode, protocol, warmup
 from .capture import JsonlWriter
 from .config import atomic_write_json
 from .durable import fsync_dir
 from .effects import EffectPlayer
+from .journal_events import game_time
 from .linetest import LineTest
 from .sound.events import EventDetector, game_over, outcome
 from .testmode import TestModeActive
@@ -79,11 +84,44 @@ class BoardTimeRefused(PermissionError):
 
 
 SAVED_MAX_AGE_S = 4 * 3600   # a saved game with no activity for this long is discarded (game.discarded.json)
-AUTOSAVE_EXTRA_KEYS = ("home_name", "home_short", "guest_name", "guest_short")   # what autosave_extra may add
+AGE_KEYS = ("aged_from", "aged_boot", "aged_mono")     # how old a save is (Engine._stale): never its content
+AGE_STEP_S = 600.0           # the age counted on the monotonic clock goes to the card this often (a power cut keeps it)
+UNFINISHED, RESUMABLE, FINISHED, DAMAGED = "unfinished", "resumable", "finished", "damaged"      # Engine.standing
+AUTOSAVE_EXTRA_KEYS = ("home_name", "home_short", "guest_name", "guest_short", "test", "teams", "cup_slot", "time_only")   # what autosave_extra may add
 MAX_CLOCK_S = 99 * 60 + 59   # four clock digits
 PEN_REPEAT_S = 1.0           # the XD penalty telegrams go again after this long while a penalty runs or waits (#318)
 WIN_BOARD_S = 15.0           # a home win: the board's Torjubel plays once in full (about 7 s, loops=1); this cap only guards it (owner 2026-12-12, #354)
 WIN_BOARD_EFFECT = "celebrate"   # the lab page's Torjubel (effects.py)
+
+
+_PROCESS = "process-" + secrets.token_hex(8)
+
+
+def boot_id() -> str:
+    """Names this boot of the device: the monotonic clock counts from it. Linux says it; elsewhere every start of the process
+    counts as a boot of its own (an age counted there is kept, the time in between counts as nothing)."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text("ascii").strip() or _PROCESS
+    except (OSError, ValueError):
+        return _PROCESS
+
+
+def _finite(v: object) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+class Offer(NamedTuple):
+    """The game "Spiel fortsetzen" offers (Engine.offered)."""
+    game: dict          # the save
+    id: str             # its name (Engine.save_id)
+    at_stake: bool      # unfinished: nothing takes its place without a question
+    replaced: bool      # from game.replaced.json, the game another one took the place of
+
+
+def tie_to_play(b: Scoreboard) -> bool:
+    """A tie after the last period in a mode that states an overtime: overtime, shootout or "Spiel beenden" still decides it. In a
+    mode without one (youth, training) both can still be started by hand, but the game is over."""
+    return b.decision_pending and (b.preset.overtime_minutes or 0) > 0
 
 
 class HornLeases:
@@ -216,7 +254,8 @@ class HornLeases:
 class Engine:
     # Horn on the board: "f" ETX back to back while it sounds. Blast lengths as in the web UI horn.
     HORN_PATTERNS = {"short": [(0.9, 0.0)], "long": [(1.5, 0.0)], "end": [(0.9, 0.35)] * 3,
-                     "warn": [(3.0, 0.0)]}      # intermission warning (#253): one 3 s blast
+                     "warn": [(3.0, 0.0)],      # intermission warning (#253): one 3 s blast
+                     "warmup": [(2.0, 0.0)]}    # the end of the warm-up before a game from the Eisplan (#420): one 2 s blast
     HORN_PAUSE_S = 0.35          # least pause between two blasts, also between two separate horns
     HOLD_CHUNK_S = 0.05          # held horn: "f" telegrams per TX job (24 telegrams); a release stops within one
     HOLD_LEAD_S = 0.01           # a paced chunk is handed out this much before the previous one would end
@@ -251,6 +290,7 @@ class Engine:
         self.test_mode: Any = None
         # Idle clock: time of day while no game runs. No wallclock = off (engine tests); create_app wires the real one.
         self.wallclock = wallclock
+        board.wall = self._wall_time        # the time before a game from the Eisplan follows it (#420, warmup.py)
         self.idle_clock = True              # operator setting (config "idle_clock")
         self.disco = False                  # Eisdisco mode: time of day on the board, whatever the game state, until left
         # multi-field mode (#217): only the time on the board. Follows the game-event gate by default, so the key gate, the
@@ -290,6 +330,7 @@ class Engine:
         self._time_kind: str | None = None  # kind of the last queued time telegram
         self._clock_running = False         # clock state at the previous step (period end detection)
         self._end_horn = False              # the state sounded a period end of a running clock: "e" goes first
+        self._end_blasts = False            # ... as three blasts (#424): the "f" stream follows the period-end sequence
         self._held_frame: bytes | None = None  # wanted time frame deliberately not sent (period end sequence went out)
         # Last minute of a countdown (#259): a paced chain of one TX job at a time whose frame is built when it is sent.
         # Lock order: board.lock (step), then _lastmin_lock, then the XP queue; the TX thread takes the board lock only
@@ -313,6 +354,7 @@ class Engine:
         self._horn_end = -math.inf          # monotonic time the last blast left the line
         self._manual_end = -math.inf        # ... the last blast of the manual chain only (a rhythm keeps the pause)
         self._horn_job: dict | None = None  # the manual blast handed to the XP queue (cancelled when a rhythm starts)
+        self._warmup_job: dict | None = None     # the horn at the end of the automatic warm-up (#420): a clock start ends it
         # Held horn (HUPE button): leases from the routes, the "f" stream chained chunk by chunk on the TX thread
         self.horn_leases = HornLeases()
         self._hold_lock = threading.Lock()
@@ -338,11 +380,30 @@ class Engine:
         self._last_autosave = 0.0
         self._saved_version = -1
         self._last_saved: dict | None = None
+        self._last_extra: dict = {}
         # (board version, save id) of the save this engine wrote or loaded last: the stored game is the one on the board
         # while both still hold (saved_is_on_board, #233)
         self._save_mark: tuple[int, str] | None = None
+        # An untouched game before its planned start (#420) has a file of its own, so it never replaces a stored real game.
+        # ``_sequence_waits``: after a restart without a synchronised clock it waits there (await_sequence)
+        self._last_sequence: dict | None = None
+        self._sequence_waits: tuple[Callable[[], object], object] | None = None
         self._save_lock = threading.Lock()
-        self.autosave_extra: Callable[[], dict] | None = None   # extra keys for the save (server.py: the team names)
+        # the game number the stored file belongs to, as far as this engine wrote or loaded it (#442, _make_room_locked)
+        self._stored_no: object = None
+        # the age of a save without a synchronised clock (_stale): the monotonic clock of this boot (tests replace both)
+        self.monotonic: Callable[[], float] = time.monotonic
+        self.boot_id = boot_id()
+        # the offered games the operator answered "new game" for (give_up): never asked about again; game.given.json
+        self._given: frozenset[str] | None = None
+        self._given_dirty = False
+        self._ages: dict[str, dict] | None = None      # save id -> its age on the monotonic clock (game.ages.json, _mono_age)
+        self.guard: Any = None      # the question before a game is replaced (gameguard.GameGuard, set by server.py)
+        self.autosave_extra: Callable[[], dict] | None = None   # extra keys for the save (server.py: the teams)
+        self.on_save: Callable[[dict, Callable], None] = lambda save, others: None      # before a save is written (gameteams.py)
+        self.on_resumed: Callable[[dict], None] = lambda save: None         # after "Spiel fortsetzen", with the save
+        # the board holds a practice (#229): it is never saved, the stored game of a real game stays (server.py: the journal)
+        self.practice_on_board: Callable[[], bool] = lambda: False
         self._saving: asyncio.Future | None = None
         for name, line in self.lines.items():
             line.on_frame(lambda data, t, name=name: self._record(data, "rx", t, name))
@@ -629,6 +690,10 @@ class Engine:
             return None
         return self.wallclock.hhmm()
 
+    def _wall_time(self) -> float | None:
+        """The time of day as epoch seconds, None while it cannot be trusted."""
+        return self.wallclock.now().timestamp() if self.wallclock is not None and self.wallclock.synced() else None
+
     def prestart_hhmm(self) -> tuple[int, int] | None:
         """The time of day on the clock digits after "Spiel beginnen" until the first start of the game clock, unless the
         operator switched to the game time (``board.prestart_time``). Score and period stay. None when the idle clock
@@ -692,6 +757,15 @@ class Engine:
             self.refresh_board()
 
     # ---- wanted telegrams (call under the board lock) ----------------
+    def _to_start_frame(self, left: float, countdown: tuple[bytes, str, int]) -> tuple[bytes, str, int] | None:
+        """What the clock digits show in the countdown to the planned start (#420, owner 2026-12-20): "the clock", and from
+        START_SHOWN_S before the start on the game's starting time (None). "The clock" is read as the time of day (to be confirmed); were it the
+        countdown itself, the last line would be ``return countdown`` and nothing else would change."""
+        if left <= warmup.START_SHOWN_S:
+            return None
+        hhmm = self.wallclock.hhmm() if self.wallclock is not None and self.idle_clock else None
+        return (protocol.encode_time_of_day(*hhmm), "prestart", 0) if hhmm else None
+
     def _time_frame(self, now: float | None = None) -> tuple[bytes, str, int]:
         """(telegram, kind, clock seconds shown) at ``now`` (the step's tick instant). Kinds: idle, post (postgame time
         of day), break, timeout, pregame (warm-up countdown running), lastmin, running, stopped, lastmin_stop (stopped
@@ -717,7 +791,16 @@ class Engine:
         if tenths and rem <= 0:
             shown = 0       # the period is over in the last-minute display: the end sequence shows 0:00, also counting up
         cd = b.pregame_cd
-        if b.pregame_active and b.pregame_mode == "countdown" and not cd.done:
+        if b.sequence_on:
+            # before a game from the Eisplan (#420): the warm-up on the board, then _to_start_frame, then the game's starting
+            # time (below)
+            phase, rem = b.sequence_now()
+            countdown = (protocol.encode_time(math.ceil(rem - 1e-9), home_timeout=marks[0], guest_timeout=marks[1]), "pregame", shown)
+            if phase == "warmup":
+                return countdown
+            if phase == "start" and (frame := self._to_start_frame(rem, countdown)) is not None:
+                return frame
+        elif b.pregame_active and b.pregame_mode == "countdown" and not cd.done:
             # warm-up countdown on the main clock, with the lamp semantics of the game clock; done: the game's start
             rem = cd.remaining(now)
             left = min(math.ceil(rem - 1e-9), MAX_CLOCK_S)
@@ -803,10 +886,13 @@ class Engine:
         if kind != "lastmin" and arm_in is None:
             self._lastmin_stop()    # first: no paced telegram is built once the step has moved on
         end_horn, self._end_horn = self._end_horn, False
-        if end_horn or period_end:
+        end_blasts, self._end_blasts = self._end_blasts, False
+        if end_horn or end_blasts or period_end:
             # captured at a period end: "e", stop telegram, stop telegram with dark digits; an intermission follows
             seq = protocol.encode_period_end(shown, horn=end_horn)
             self._submit("xp", seq, 0.02)
+            if end_blasts:
+                self._horn("end")   # three blasts (#424): the board's "e" is one, so the sequence goes without it, the stream after it
             # record what went out; a stopped frame (final period, no intermission) is not sent on top of the
             # sequence (timeout lamps are not in it), so it is held back instead of being claimed as sent
             self._last["time"], self._time_kind = seq[-1], "stopped"
@@ -1080,119 +1166,496 @@ class Engine:
 
     # ---- autosave -----------------------------------------------------
     def autosave(self, force: bool = False) -> bool:
-        """Write the game to disk if one is active and it changed. Returns True when a file was written."""
+        """Write the game to disk if one is active and it changed. Returns True when a file was written. A practice is
+        never written, also not with ``force`` (#229): the file may hold a real game that waits for "Spiel fortsetzen"."""
         if not self.autosave_path:
             return False
         with self._save_lock:
+            self._keep_given_locked()
             now = time.monotonic()
             if not force and not self._autosave_due(now):
                 return False
             self._last_autosave = now
-            self._saved_version = self.board.version
-            if self.board.is_pristine() and not self.board.pregame_touched():
+            with self.board.lock:      # one hold: the practice check and the export see the same game
+                self._saved_version = self.board.version
+                practice = self.practice_on_board()
+                game = not practice and self.game_kept()
+                sequence = not practice and not game and self.board.sequence_on
+                left = not sequence and self._sequence_left()
+                data = self.board.export_state() if game or sequence else None
+                # told in this hold: a restored backup may give the game another number right after it (renumbered)
+                moves = game and data.get("game_no") != self._stored_no
+            if left:
+                self._drop_sequence()
+            if data is None or (sequence and data == self._last_sequence):
                 return False
-            data = self.board.export_state()
-            if data == self._last_saved:
+            extra = self._extra()
+            if game and data == self._last_saved and extra == self._last_extra:     # (a team changed by hand is a change too)
                 if self._save_mark is not None:   # nothing new to write: the stored game is still the board's
                     self._save_mark = (self._saved_version, self._save_mark[1])
                 return False
             try:
-                extra = {}
-                if self.autosave_extra is not None:
-                    try:
-                        got = dict(self.autosave_extra())
-                        # only the known name keys, plain strings or None: never a game key, never unwritable JSON
-                        extra = {k: got[k] for k in AUTOSAVE_EXTRA_KEYS
-                                 if k in got and (got[k] is None or isinstance(got[k], str))}
-                    except Exception:   # a missing extra must never cost the save
-                        log.exception("autosave extras failed")
-                # saved_synced: was the clock trustworthy when saved_at was written (the Pi starts at a stale time)
-                synced = bool(self.wallclock is not None and self.wallclock.synced())
-                payload = {**data, **extra, "saved_at": int(time.time()), "saved_synced": synced}
-                atomic_write_json(self.autosave_path, payload)
+                payload = self._payload(data, extra)
+                if moves:
+                    self._make_room_locked(data.get("game_no"))
+                if game:
+                    self._keep_teams(payload)
+                atomic_write_json(self.sequence_path if sequence else self.autosave_path, payload)
+                if game and self._last_saved is None:
+                    self._drop_copy_locked(payload)
             except Exception:  # also runs in an executor, where nobody would see it
                 log.exception("autosave failed")
                 return False
-            self._last_saved = data
-            self._save_mark = (self._saved_version, self._save_id(payload))
+            if sequence:
+                self._last_sequence, self._sequence_waits = data, None
+                return True
+            self._last_saved, self._last_extra = data, extra
+            self._save_mark = (self._saved_version, self.save_id(payload))
             return True
 
+    def _extra(self) -> dict:
+        """What the server adds to a save: the teams (gameteams.py) and whether it is a test."""
+        if self.autosave_extra is None:
+            return {}
+        try:
+            got = dict(self.autosave_extra())
+            # only the known keys, plain strings or None: never a game key, never unwritable JSON
+            extra = {k: got[k] for k in AUTOSAVE_EXTRA_KEYS if k in got and (got[k] is None or isinstance(got[k], str))}
+            if isinstance(got.get("teams"), dict):
+                extra["teams"] = json.loads(json.dumps(got["teams"]))
+            return extra
+        except Exception:   # a missing extra must never cost the save
+            log.exception("autosave extras failed")
+            return {}
+
+    def _keep_teams(self, payload: dict) -> None:
+        try:
+            self.on_save(payload, lambda: map(self._read_saved, (self.autosave_path, self.replaced_path, self.discarded_path)))
+        except Exception:       # a crest must never cost the save
+            log.exception("the crests of the game could not be kept")
+
+    def _payload(self, data: dict, extra: dict | None = None) -> dict:
+        """``data`` (export_state) as it goes into a file: with the teams and the time of the save."""
+        extra = self._extra() if extra is None else extra
+        # saved_synced: was the clock trustworthy when saved_at was written (the Pi starts at a stale time)
+        synced = bool(self.wallclock is not None and self.wallclock.synced())
+        # aged_boot, aged_mono: the last activity on the monotonic clock of this boot, for an age without a synchronised clock
+        return {**data, **extra, "saved_at": int(time.time()), "saved_synced": synced, "aged_boot": self.boot_id,
+                "aged_mono": round(self.monotonic(), 3)}
+
+    @property
+    def sequence_path(self) -> Path:
+        """The untouched game from the Eisplan whose time before the game runs by itself (#420), in the autosave format."""
+        return self.autosave_path.with_name("warmup.json")
+
+    def _sequence_left(self) -> bool:
+        """The stored warm-up is over: the board does not hold it, and it does not wait for the clock (await_sequence) any
+        more, or the operator chose something since. Under the board lock."""
+        return self._sequence_waits is None or self._sequence_waits[0]() != self._sequence_waits[1]
+
+    def _drop_sequence(self) -> None:
+        """Nothing to go on with, and a restart must not bring it back. Under the save lock; game.json is never touched."""
+        self._last_sequence = self._sequence_waits = None
+        try:
+            if self.sequence_path.exists():
+                self.sequence_path.unlink(missing_ok=True)
+                fsync_dir(self.sequence_path.parent)
+        except OSError:
+            log.exception("the stored warm-up could not be removed")
+
     @staticmethod
-    def _save_id(d: dict) -> str:
-        """Names a save by its content (as written to and read from game.json): any other save has another id."""
-        plain = json.loads(json.dumps(d, default=str))
+    def save_id(d: dict) -> str:
+        """Names a save by its content (as written to and read from game.json): any other save has another id. How old it is
+        (``AGE_KEYS``, discard_saved_if_stale) is no content."""
+        plain = json.loads(json.dumps({k: v for k, v in d.items() if k not in AGE_KEYS}, default=str))
         return hashlib.sha256(json.dumps(plain, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
-    def _read_saved(self) -> dict | None:
-        if not self.autosave_path or not self.autosave_path.exists():
+    def _read_saved(self, path: Path | None = None) -> dict | None:
+        path = path or self.autosave_path
+        if not path or not path.exists():
             return None
         try:
-            d = json.loads(self.autosave_path.read_text(encoding="utf-8"))
-            if d.get("version") != 1 or not all(k in d for k in ("settings", "home", "guest", "period", "phase")):
+            d = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(d, dict) or d.get("version") != 1 or not all(k in d for k in ("settings", "home", "guest", "period", "phase")):
                 return None
             at = d.get("saved_at")
             if isinstance(at, float) and not math.isfinite(at):
                 d.pop("saved_at")          # a hand-edited NaN or Infinity: treated as unknown, never discarded, never sent
             return d
         except (OSError, ValueError):
-            log.warning("unreadable autosave %s", self.autosave_path)
+            log.warning("unreadable autosave %s", path)
             return None
+
+    def saved_numbers(self) -> list[object]:
+        """The game numbers in the stored game, the stored warm-up and the replaced game (journal.py, #433, #442), None where
+        there is none."""
+        files = (self.autosave_path, self.sequence_path, self.replaced_path) if self.autosave_path else ()
+        return [(self._read_saved(p) or {}).get("game_no") for p in files]
+
+    # ---- the game that is offered (#442) ----------------------------------------------------------------------------
+    @property
+    def replaced_path(self) -> Path:
+        """The last real game that another one took the place of, in the autosave format (_make_room_locked): the way back
+        from a mistake."""
+        return self.autosave_path.with_name("game.replaced.json")
+
+    @property
+    def discarded_path(self) -> Path:
+        return self.autosave_path.with_name("game.discarded.json")
+
+    def _probe(self, d: dict) -> Scoreboard | None:
+        probe = Scoreboard()
+        probe.preset_lookup = self.board.preset_lookup
+        try:
+            probe.import_state(d)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
+        return probe
 
     @staticmethod
-    def saved_ended(d: dict) -> bool:
-        """A save of a game ended by "Spiel beenden" (#331): over, nothing to resume ("Spiel fortsetzen")."""
-        final = d.get("final")
-        return d.get("phase") == "final" and isinstance(final, dict) and final.get("reason") == "end_game"
+    def standing(b: Scoreboard) -> str:
+        """What the game on ``b`` is when another one comes. UNFINISHED: something happened in it and it is not over, so it is
+        at stake; a tie in a mode with an overtime is not over. FINISHED: ended, aborted or decided, nothing to resume.
+        RESUMABLE: "Spiel fortsetzen" can bring it back, but nothing is lost with it: an untouched 0:0 (also with a warm-up
+        countdown), or a game that only the horn of the last period ended (it can be reopened)."""
+        if b.is_pristine():
+            return RESUMABLE
+        if b.phase != "final" or tie_to_play(b):
+            return UNFINISHED
+        return RESUMABLE if b.final_reason in (None, "period_end") else FINISHED    # None: a save of an old version
+
+    def _standing_of(self, d: dict) -> str:
+        """``standing`` of a save. A HockeyOnline test game is never at stake. DAMAGED: it does not load, so it is not offered."""
+        b = self._probe(d)
+        if b is None:
+            return DAMAGED
+        kind = self.standing(b)
+        return RESUMABLE if d.get("test") and kind == UNFINISHED else kind
+
+    def _empty(self, d: dict) -> bool:
+        """Nothing anybody would want back: an untouched 0:0 game (also with a warm-up countdown), or a HockeyOnline test."""
+        b = None if d.get("test") else self._probe(d)
+        return bool(d.get("test")) or (b is not None and b.is_pristine())
+
+    def _aged_from(self, d: dict) -> float | None:
+        """The moment the age of a save counts from: its last activity when a synchronised clock wrote that, else the first
+        look at it with a synchronised clock (discard_saved_if_stale); None: not known yet."""
+        def at(v: object) -> float | None:
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+        saved = at(d.get("saved_at")) if d.get("saved_synced") is True else None
+        return at(d.get("aged_from")) if saved is None else saved
+
+    @property
+    def ages_path(self) -> Path:
+        return self.autosave_path.with_name("game.ages.json")
+
+    def _age_records(self) -> dict[str, dict]:
+        """save id -> {"boot", "mono", "s"}: since ``mono`` on the monotonic clock of ``boot`` the save is ``s`` seconds older.
+        A file of its own, so a look never changes a save."""
+        if self._ages is None:
+            got: object = None
+            try:
+                got = json.loads(self.ages_path.read_text("utf-8")) if self.autosave_path else None
+            except (OSError, ValueError):
+                pass
+            self._ages = {k: v for k, v in got.items() if isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("boot"), str)
+                          and _finite(v.get("mono")) and _finite(v.get("s")) and v["s"] >= 0} if isinstance(got, dict) else {}
+        return self._ages
+
+    def _age_base(self, d: dict) -> tuple[float, float] | None:
+        """(mono, seconds counted before it) of the save in this boot, None when this boot knows nothing of it yet."""
+        rec = self._age_records().get(self.save_id(d))
+        if rec is not None and rec["boot"] == self.boot_id:
+            return float(rec["mono"]), float(rec["s"])
+        if d.get("aged_boot") == self.boot_id and _finite(d.get("aged_mono")):
+            return float(d["aged_mono"]), 0.0           # written in this boot: its last activity
+        return None
+
+    def _mono_age(self, d: dict) -> float | None:
+        """The age of a save on the monotonic clock, also while the clock is not synchronised: since its save in this boot, or
+        since the first look in this boot (discard_saved_if_stale) with what the boots before counted. The time the device
+        was off is not known: it counts as nothing. None: not looked at in this boot yet."""
+        base = self._age_base(d)
+        return None if base is None else base[1] + max(0.0, self.monotonic() - base[0])
+
+    def _stale(self, d: dict) -> bool:
+        """More than SAVED_MAX_AGE_S old: by a synchronised clock (``_aged_from``), or by the monotonic clock (``_mono_age``),
+        which runs also while the clock is not synchronised."""
+        at, age = self._aged_from(d), self._mono_age(d)
+        return ((at is not None and self.wallclock is not None and self.wallclock.synced()
+                 and self.wallclock.now().timestamp() - at > SAVED_MAX_AGE_S)
+                or (age is not None and age > SAVED_MAX_AGE_S))
+
+    # ---- the answer "new game" (#442): a stored game is asked about once
+    @property
+    def given_path(self) -> Path:
+        return self.autosave_path.with_name("game.given.json")
+
+    def _given_ids(self) -> frozenset[str]:
+        if self._given is None:
+            ids: object = None
+            try:
+                d = json.loads(self.given_path.read_text("utf-8")) if self.autosave_path else None
+                ids = d.get("ids") if isinstance(d, dict) else None
+            except (OSError, ValueError):
+                pass
+            self._given = frozenset(i for i in ids if isinstance(i, str) and len(i) == 16) if isinstance(ids, list) else frozenset()
+        return self._given
+
+    def give_up(self, oid: str) -> None:
+        """The operator answered "new game" for the offered game ``oid``: it is never asked about again. It stays offered
+        without a question (``offered``) until it is resumed, discarded or too old. A plain attribute change, so it may run
+        under the board lock; it goes to the card with the next save (``_keep_given_locked``)."""
+        given = self._given_ids()
+        if oid not in given:
+            self._given, self._given_dirty = given | {oid}, True
+
+    def keep_given(self) -> None:
+        """``_keep_given_locked`` for a caller that holds the save lock (``saving``) already."""
+        self._keep_given_locked()
+
+    def _keep_given_locked(self) -> None:
+        """The answers to the card, only for the games that are still offered from a file. Under the save lock."""
+        if not self._given_dirty or not self.autosave_path:
+            return
+        self._given_dirty = False
+        given = self._given_ids()
+        ids = sorted(given & {self.save_id(d) for d in map(self._read_saved, (self.autosave_path, self.replaced_path)) if d})
+        try:
+            if ids:
+                atomic_write_json(self.given_path, {"ids": ids})
+            elif self.given_path.exists():
+                self._remove_locked(self.given_path)
+        except OSError:
+            self._given_dirty = True            # tried again with the next save
+            log.exception("the answer for the stored game could not be kept")
+
+    def offered(self, without: object = None) -> Offer | None:
+        """THE game that "Spiel fortsetzen" offers, the only place that says so: the guard's question and its confirmation, the
+        anchor hold, the card of the Start page, "Verwerfen" and the age limit all ask here.
+
+        game.json when it holds an unfinished game, else the replaced game (game.replaced.json) when that is one; both are at
+        stake unless the operator answered "new game" for them already (``give_up``). With neither, what game.json holds and
+        can still be resumed, at no stake (``standing``). Nothing older than 4 h.
+        ``without``: as if the save of the game with this number were gone. Reads files only, so it may run under the board
+        lock; under the save lock the files stay as they are."""
+        if not self.autosave_path:
+            return None
+        stored, replaced = self._read_saved(), self._read_saved(self.replaced_path)
+        number = None if stored is None else stored.get("game_no")
+        if stored is not None and ((without is not None and number == without)
+                                   or (self._stale(stored) and not (self.board_is_stored(number) and self.game_kept()))):
+            stored = None               # (a game that stands still on the board is in use, however long)
+        if replaced is not None and (self._stale(replaced) or (number is not None and replaced.get("game_no") == number)
+                                     or (without is not None and replaced.get("game_no") == without)):
+            replaced = None             # (the same game in both files: a power cut or a card error while it moved)
+        kind = None if stored is None else self._standing_of(stored)
+        sid = None if stored is None else self.save_id(stored)
+        rid = None if replaced is None or self._standing_of(replaced) != UNFINISHED else self.save_id(replaced)
+        given = self._given_ids()
+        if kind == UNFINISHED:
+            return Offer(stored, sid, at_stake=sid not in given, replaced=False)
+        if rid is not None:
+            return Offer(replaced, rid, at_stake=rid not in given, replaced=True)
+        if kind == RESUMABLE:
+            return Offer(stored, sid, at_stake=False, replaced=False)
+        return None
+
+    def offered_summary(self, o: Offer) -> dict:
+        """The offered game as the Start page shows it; ``replaced``: it is the one another game had replaced."""
+        return {**self.summary_of(o.game), **({"replaced": True} if o.replaced else {})}
+
+    def board_is_stored(self, number: object) -> bool:
+        """The game ``number`` on the board has had its place on the card already, whatever it looks like now (a goal that was
+        taken back): no other game is at stake in it any more."""
+        return number is not None and number == self._stored_no
+
+    # ---- the files: game.json, the replaced game, the discarded copy
+    def _move_locked(self, src: Path, dst: Path) -> bool:
+        try:
+            src.replace(dst)
+            fsync_dir(src.parent)      # #275: a power cut must not bring the game back to its old place
+        except FileNotFoundError:
+            return False
+        except OSError:
+            log.exception("%s could not be moved to %s", src.name, dst.name)
+            return False
+        return True
+
+    def _remove_locked(self, path: Path) -> bool:
+        try:
+            path.unlink(missing_ok=True)
+            fsync_dir(path.parent)
+        except OSError:
+            log.exception("%s could not be removed", path.name)
+            return False
+        return True
+
+    def _put_aside_locked(self, d: dict) -> bool:
+        """``d``, the content of game.json, leaves it for another game. An unfinished one becomes the replaced game, and the one
+        that was that before (a question named it) the discarded copy. A stale one, or one that only the horn ended, goes to
+        that copy. A finished, an empty or a test game stays where it is: the next save takes its place."""
+        kind = self._standing_of(d)
+        if kind == UNFINISHED and not self._stale(d):
+            before = self._read_saved(self.replaced_path)
+            if (before is not None and self._standing_of(before) == UNFINISHED
+                    and (d.get("game_no") is None or before.get("game_no") != d.get("game_no"))):
+                self._move_locked(self.replaced_path, self.discarded_path)
+            return self._move_locked(self.autosave_path, self.replaced_path)
+        if kind == FINISHED or self._empty(d) or (kind != UNFINISHED and self._copy_is_unfinished()):
+            return True
+        return self._move_locked(self.autosave_path, self.discarded_path)
+
+    def _played(self, d: dict) -> tuple:
+        """How much was played in save ``d``, to compare two: something at all (not empty), not over (a game that is over never
+        pushes an unfinished one out, ``_copy_is_unfinished``), the game seconds, the goals."""
+        b = None if d.get("test") else self._probe(d)
+        if b is None or b.is_pristine():
+            return (0, 0, 0.0, 0)
+        return (1, int(self._standing_of(d) == UNFINISHED), round(game_time(b), 1), b.home.score + b.guest.score)
+
+    def _copy_has_more(self, d: dict) -> bool:
+        """A stale save ``d`` leaves the card for the discarded copy (one file). The copy holds a game with more played in it:
+        that one stays and ``d`` goes. Either way a played game that goes is named in the log, never lost silently. Under the
+        save lock."""
+        kept = self._read_saved(self.discarded_path)
+        if kept is None:
+            return False
+        mine, theirs = self._played(d), self._played(kept)
+        lost, more = (d, True) if theirs > mine else (kept, False)
+        if self._played(lost)[0]:
+            log.warning("one discarded copy for two games: %d:%d (game %s) is dropped, the one with more played in it stays",
+                        lost["home"]["score"], lost["guest"]["score"], lost.get("game_no"))
+        return more
+
+    def _copy_is_unfinished(self) -> bool:
+        """The discarded copy holds an unfinished game: no game that is over pushes it out by itself."""
+        d = self._read_saved(self.discarded_path)
+        return d is not None and self._standing_of(d) == UNFINISHED
+
+    def _make_room_locked(self, number: object) -> None:
+        """Before the game ``number`` is written: what another game has in the file is put aside first. The net under the guard:
+        no way to a new game loses the stored one, also one that nobody thought of."""
+        if number is None or number == self._stored_no:
+            return
+        d = self._read_saved()
+        if d is None or d.get("game_no") == number or self._put_aside_locked(d):
+            self._stored_no = number
+
+    def _drop_copy_locked(self, payload: dict) -> None:
+        """The game just written is not the replaced one any more (a card that refused the move of ``take_place_locked``)."""
+        d, number = self._read_saved(self.replaced_path), payload.get("game_no")
+        if d is not None and number is not None and d.get("game_no") == number:
+            self._remove_locked(self.replaced_path)
+
+    def saving(self) -> threading.Lock:
+        """The save lock, for a step that moves the stored game together with a change of the board. Taken before the team
+        library and the board, never inside them; no autosave runs meanwhile."""
+        return self._save_lock
+
+    def game_payload(self) -> dict:
+        """The game on the board as its save would be. Under the board lock."""
+        return self._payload(self.board.export_state())
+
+    def keep_stored(self, payload: dict) -> None:
+        """Something else took the board: its game ``payload`` (``game_payload``, taken in the hold of the change) is stored as it
+        was in that moment, not as the last autosave saw it, so a game ended since then is not offered. One with nothing in it
+        leaves no save behind. Under the save lock, not under the board lock."""
+        if not self.autosave_path:
+            return
+        number = payload.get("game_no")
+        if self._empty(payload):
+            stored = self._read_saved()
+            if stored is not None and stored.get("game_no") == number and not payload.get("test"):
+                self._remove_locked(self.autosave_path)
+            return
+        self._make_room_locked(number)
+        self._keep_teams(payload)
+        try:
+            atomic_write_json(self.autosave_path, payload)
+        except OSError:             # the last autosave of it is there
+            log.exception("the game could not be saved")
+        self._keep_given_locked()
+
+    def renumbered(self, old: object, new: object) -> None:
+        """The game on the board goes on under another number (a restored link, backup.py): its save is still its own.
+        Under the board lock."""
+        if old is not None and self._stored_no == old:
+            self._stored_no = new
 
     def saved_summary(self) -> dict | None:
-        """The stored game for the Start page and "Verwerfen"; ``ended``: a game ended by "Spiel beenden" (#331)."""
+        """What game.json holds, offered or not: the save of the game on the board. ``ended``: over, nothing to resume (#331)."""
         d = self._read_saved()
-        if d is None:
-            return None
+        return None if d is None else self.summary_of(d)
+
+    def summary_of(self, d: dict) -> dict:
         preset = self.board.find_preset(d["preset"])
         s = d["settings"]
         shown = s["period_length"] - d["clock_elapsed"] if s["count_down"] else d["clock_elapsed"]
         # ``id``: names this save (its content), so "Verwerfen" can say which save the question showed (#233): any newer
         # autosave or another game's save has another id
-        out = {"id": self._save_id(d), "saved_at": d.get("saved_at"), "preset": d["preset"],
+        out = {"id": self.save_id(d), "saved_at": d.get("saved_at"), "preset": d["preset"],
                "preset_label": preset.label if preset else d["preset"],
                "period": d["period"], "periods": s["periods"], "phase": d["phase"], "clock": fmt_clock(shown),
-               "home": d["home"]["score"], "guest": d["guest"]["score"], "ended": self.saved_ended(d)}
+               "home": d["home"]["score"], "guest": d["guest"]["score"], "ended": self._standing_of(d) == FINISHED}
         out.update({k: d[k] for k in ("home_name", "home_short", "guest_name", "guest_short") if k in d})   # newer saves
+        if d.get("test"):
+            out["test"] = d["test"]
         return out
 
     def _discard_locked(self) -> bool:
-        try:
-            self.autosave_path.replace(self.autosave_path.with_name("game.discarded.json"))
-            fsync_dir(self.autosave_path.parent)      # #275: a power cut must not bring the discarded game back
-        except FileNotFoundError:
-            return False
-        except OSError:
-            log.exception("saved game could not be discarded")
-            return False
-        return True
+        """The stored game becomes the discarded copy. One with nothing in it never pushes a played game out of it (#442)."""
+        d, kept = self._read_saved(), self._read_saved(self.discarded_path)
+        if d is not None and kept is not None and self._empty(d) and not self._empty(kept):
+            return self._remove_locked(self.autosave_path)
+        return self._move_locked(self.autosave_path, self.discarded_path)
 
-    def discard_saved(self) -> bool:
+    def discard_saved(self, number: object = None) -> bool:
         """Move the autosave to game.discarded.json (a single file, an older one is overwritten): the way back is manual.
-        Returns False when there was no autosave. A game on the board stays there and is saved again on its next change."""
+        Returns False when there was no autosave. A game on the board stays there and is saved again on its next change.
+        ``number``: only the save of that game, never the one it has not pushed out yet (#442). A save of v1.9.7 has no number:
+        it is that game's only when this engine loaded or wrote it as that."""
         if not self.autosave_path:
             return False
         with self._save_lock:
-            return self._discard_locked()
+            stored = (self._read_saved() or {}).get("game_no")
+            return (number is None or number in (stored, self._stored_no)) and self._discard_locked()
+
+    def discard_offered_locked(self, o: Offer) -> bool:
+        """"Verwerfen" of the offered game, under the save lock since ``offered()`` gave it."""
+        return self._move_locked(self.replaced_path, self.discarded_path) if o.replaced else self._discard_locked()
 
     def saved_is_on_board(self) -> bool:
         """The game on the board is the stored one, unchanged since this engine wrote or loaded that save (#233:
         "Verwerfen" with ``live: true`` removes only the game the stored file holds, never a newer or unsaved one). Any
         change of the game since (a goal, "Neues Spiel", another game) bumps the board version; another save has
         another id. Call under the board lock (a file read, no save lock)."""
-        if not self.game_on_board() or self._save_mark is None:
+        if not self.game_kept() or self._save_mark is None:
             return False
         d = self._read_saved()
-        return d is not None and self._save_mark == (self.board.version, self._save_id(d))
+        return d is not None and self._save_mark == (self.board.version, self.save_id(d))
+
+    def saved_is_another(self, game: dict) -> bool:
+        """A game is stored and it is not ``game`` (export_state format). The break and the warm-up countdown count on by
+        themselves, so their remaining time does not matter."""
+        def same(d: dict) -> dict:
+            pregame = d.get("pregame")
+            return {**{k: d.get(k) for k in game if k != "intermission_remaining"},
+                    "pregame": {**pregame, "remaining": None} if isinstance(pregame, dict) else None}
+        d = self._read_saved()
+        return d is not None and same(d) != same(game)
 
     def game_on_board(self) -> bool:
-        """A game is running or paused on the board (the same test as the autosave's "worth saving")."""
+        """A game is running or paused on the board, also a warm-up countdown that was started, by hand or by itself (#420)."""
         return not (self.board.is_pristine() and not self.board.pregame_touched())
+
+    def game_kept(self) -> bool:
+        """The game on the board belongs into game.json, in the place of the one stored there: the game began, or a countdown
+        was started by hand. The time before a game from the Eisplan that runs by itself (#420) is no action of the operator:
+        it blocks like a game (``game_on_board()``) but has a file of its own."""
+        b = self.board
+        with b.lock:
+            return not (b.is_pristine() and not (b.pregame_active and b.pregame_cd.state() != "ready"))
 
     def game_blocks_update(self) -> bool:
         """A game is on the board that an update must not interrupt: ``game_on_board()`` but not a finished game (board
@@ -1204,40 +1667,148 @@ class Engine:
         b = self.board
         # a tie after the last period blocks only where the mode states an overtime; in a mode without one (youth,
         # training) an overtime or a shootout can still be started by hand, and the resume after the update keeps that
-        return b.phase != "final" or (b.decision_pending and (b.preset.overtime_minutes or 0) > 0)
+        return b.phase != "final" or tie_to_play(b)
 
     def discard_saved_if_stale(self) -> bool:
-        """Discard the autosave when its last activity is more than SAVED_MAX_AGE_S ago. Never
-        - while a game is on the board (a paused game with no change looks stale, but it is in use),
-        - unless the time was written with a synchronised clock (``saved_synced``; the Pi has no battery clock and starts
-          at a stale time, so an old save without it, or one written before NTP, is never judged by its age),
-        - with a system clock that is not synchronised now, for a saved time in the future, or without a saved time.
+        """Discard what is stored and older than SAVED_MAX_AGE_S (the stored and the replaced game). Never while a game is on
+        the board (a paused game with no change looks stale, but it is in use).
+        The age counts from the last activity when a synchronised clock wrote it. The Pi has no battery clock and starts at a
+        stale time, so the time in a save without ``saved_synced`` says nothing: that one's age counts from the first look at it
+        with a synchronised clock (written into it here, so a restart does not start it again). Without a synchronised clock
+        the monotonic clock counts (``_mono_age``): from the save in this boot, from the first look here after a power cut,
+        with what the boots before counted (game.ages.json, written every AGE_STEP_S: a look never changes a save for it).
         Reading, comparing and moving happen under the save lock, so a fresher autosave cannot be discarded."""
-        if not self.autosave_path or self.wallclock is None or self.game_on_board():
+        if not self.autosave_path or self.game_kept():
             return False
+        synced = self.wallclock is not None and self.wallclock.synced()
         with self._save_lock:
-            d = self._read_saved()
-            at = d.get("saved_at") if d else None
-            if (d is None or d.get("saved_synced") is not True or isinstance(at, bool) or not isinstance(at, (int, float))
-                    or not math.isfinite(at)):
-                return False
-            if not self.wallclock.synced():
-                return False
-            if self.wallclock.now().timestamp() - at <= SAVED_MAX_AGE_S:
-                return False
-            return self._discard_locked()
+            self._keep_given_locked()
+            gone, ages, now = False, {}, round(self.monotonic(), 3)
+            for path in (self.replaced_path, self.autosave_path):       # the older one first: the copy is the newer one
+                d = self._read_saved(path)
+                if d is None:
+                    continue
+                if self._stale(d):
+                    if self._copy_has_more(d):       # the copy keeps the game with more played in it (#442)
+                        gone = self._remove_locked(path) or gone
+                    elif path == self.replaced_path:
+                        gone = self._move_locked(path, self.discarded_path)
+                    elif self._standing_of(d) != UNFINISHED and self._copy_is_unfinished():
+                        gone = self._remove_locked(path) or gone
+                    else:
+                        gone = self._discard_locked() or gone
+                    continue
+                sid, base = self.save_id(d), self._age_base(d)
+                rec = self._age_records().get(sid)
+                if base is None:                # written or last looked at in another boot: counts on from here
+                    ages[sid] = {"boot": self.boot_id, "mono": now, "s": rec["s"] if rec is not None else 0.0}
+                elif now - base[0] >= AGE_STEP_S:   # what this boot counted survives a power cut
+                    ages[sid] = {"boot": self.boot_id, "mono": now, "s": round(base[1] + now - base[0], 1)}
+                else:
+                    ages[sid] = rec if rec is not None else None
+                if self._aged_from(d) is None and synced:
+                    try:
+                        atomic_write_json(path, {**d, "aged_from": int(self.wallclock.now().timestamp())})
+                    except OSError:             # tried again on the next look
+                        log.exception("%s could not be given an age", path.name)
+            self._keep_ages_locked({k: v for k, v in ages.items() if v is not None})
+            return gone
+
+    def _keep_ages_locked(self, ages: dict[str, dict]) -> None:
+        """The ages of the saves there are now (``_age_records``), to the card when they changed. Under the save lock."""
+        if ages == self._age_records():
+            return
+        self._ages = ages
+        try:
+            if ages:
+                atomic_write_json(self.ages_path, ages)
+            elif self.ages_path.exists():
+                self._remove_locked(self.ages_path)
+        except OSError:
+            log.exception("the age of the stored game could not be kept")
 
     def restore_saved(self) -> bool:
-        """"Spiel fortsetzen": load the stored game. A game ended by "Spiel beenden" is not resumed (#331): False."""
-        d = self._read_saved()
-        if d is None or self.saved_ended(d):
+        """"Spiel fortsetzen": load the offered game. A game that is over is not resumed (#331): False."""
+        with self._save_lock:
+            with self.board.lock:
+                o = self.offered()
+                if o is None or not self.load_offered(o):
+                    return False
+            self.take_place_locked(o)
+            return True
+
+    def load_offered(self, o: Offer) -> bool:
+        """The offered game goes on the board, under its own number. Under the save and the board lock: the files are as
+        ``offered()`` read them, and no other game can begin meanwhile. ``take_place_locked`` comes next."""
+        if not self.restore_state(o.game, persist=False):
             return False
-        sid = self._save_id(d)
-        if not self.restore_state(d, persist=False):
-            return False
-        self._last_saved = self.board.export_state()
-        self._save_mark = (self.board.version, sid)
+        game = self.board.export_state()
+        # a save without its game number (#433, 1.9.7): written again with the one it has now
+        self._last_saved = game if game.get("game_no") == o.game.get("game_no") else None
+        self._last_extra = {k: o.game[k] for k in AUTOSAVE_EXTRA_KEYS if k in o.game}
+        self._stored_no = game.get("game_no")
+        self._save_mark = (self.board.version, o.id)
+        given = self._given_ids()
+        if o.id in given:                       # on the board again: once it leaves it, it is asked about like any other
+            self._given, self._given_dirty = given - {o.id}, True
         return True
+
+    def take_place_locked(self, o: Offer) -> None:
+        """The resumed game is the stored one again: its teams are back and its file is in place. Under the save lock, not under
+        the board lock: no step of the engine waits for the card, and no autosave runs before it is done."""
+        self._keep_given_locked()
+        self.on_resumed(o.game)
+        with self.board.lock:
+            same = self._save_mark == (self.board.version, o.id)
+            self.board.touch()                  # the teams go out to the panels
+            if same:
+                self._save_mark = (self.board.version, o.id)
+        if not o.replaced:
+            return
+        d = self._read_saved()
+        if d is not None:
+            self._put_aside_locked(d)
+        if not self._move_locked(self.replaced_path, self.autosave_path):
+            self._last_saved = None             # the next autosave writes it there
+
+    def _saved_sequence(self) -> tuple[dict, warmup.Plan] | None:
+        """The stored game whose time before the game ran by itself (#420), and its plan."""
+        d = self._read_saved(self.sequence_path) if self.autosave_path else None
+        pg = (d or {}).get("pregame")
+        p = warmup.from_dict(pg.get("auto")) if isinstance(pg, dict) and pg.get("active") is True else None
+        return (d, p) if p is not None else None
+
+    def await_sequence(self, choices: Callable[[], object]) -> bool:
+        """After a restart without a synchronised clock: the stored warm-up, if there is one, waits for ``resume_sequence``.
+        ``choices``: everything the operator can choose, as a value; called under the board lock. Once it is another value
+        than now the wait is over and the file goes with the next save."""
+        if self._saved_sequence() is None:
+            return False
+        with self.board.lock:
+            self._sequence_waits = (choices, choices())
+        return True
+
+    def sequence_waits(self) -> bool:
+        with self.board.lock:
+            return not self._sequence_left()
+
+    def resume_sequence(self) -> bool:
+        """After a restart (server.py): the stored game from the Eisplan goes on where the time of day puts it, as if the
+        service had never stopped. Only once the clock is synchronised, onto an untouched board, when the operator chose
+        nothing since the start, and not when the game never began (warmup.expired). game.json stays as it is."""
+        if self.wallclock is None or not self.wallclock.synced():
+            return False
+        with self.board.lock:
+            b, waits = self.board, self._sequence_waits
+            left = waits is not None and self._sequence_left()
+            self._sequence_waits = None            # one try: what cannot go on now goes with the next save
+            if (left or self.game_kept() or b.sequence_on or self.disco
+                    or not (b.pregame_active and b.pregame_mode == "clock")):
+                return False
+            got = self._saved_sequence()
+            if got is None or warmup.expired(got[1], self.wallclock.now().timestamp()):
+                return False
+            return self.restore_state(got[0], persist=False)
 
     def restore_state(self, d: dict, persist: bool = True) -> bool:
         """Load a game in the autosave format (export_state; the clock comes back stopped). ``persist``: write it to
@@ -1249,6 +1820,8 @@ class Engine:
             return False
         if persist:
             self._last_saved = None
+            if d.get("game_no") is None:         # an update from 1.9.7: the stored save without a number is this game
+                self._stored_no = self.board.export_state().get("game_no")
             self.autosave(force=True)
         return True
 
@@ -1267,6 +1840,7 @@ class Engine:
         b = self.board
         sending = self._sending()
         xd = self.lines.get("xd")
+        warmup_horn = False
         with b.lock:   # one consistent snapshot: tick, events and every wanted telegram, all at one clock read
             now = self._step_now = time.monotonic()
             b.tick(now)
@@ -1306,12 +1880,19 @@ class Engine:
                             continue                           # a rhythm sounds: its cap covers all the sound
                         self._horn(ev.get("pattern", "short"))  # "f" stream, as the T7 key
                 elif reason == "period_end":
-                    self._end_horn = True                      # goes first in the period-end sequence
+                    if ev.get("pattern") == "end":
+                        self._end_blasts = True                # three blasts: an "f" stream behind the period-end sequence (#424)
+                    else:
+                        self._end_horn = True                  # one blast: "e" goes first in the period-end sequence
+                elif ev.get("pattern") == "end" and reason in ("period_end_manual", "overtime_goal", "shootout_end"):
+                    self._horn("end")                          # three blasts (#424): the board's "e" is one
                 elif reason == "intermission_warning":
                     with self._rhythm_lock:                    # like the pregame horn: one horn at a time, never over a rhythm or a held horn
                         if self.rhythm.active or self.horn_leases.wanted() or self._hold_busy or self._horn_busy:
                             continue
                         self._horn("warn")                     # "f" stream, 3 s (HORN_PATTERNS)
+                elif reason == "warmup_end":
+                    warmup_horn = True                         # after the time of day: 2 s on the line would hold it back
                 elif reason == "pregame_end":
                     with self._rhythm_lock:                    # one horn at a time: a rhythm or a held horn already sounds
                         if (self.rhythm.active or self.horn_leases.wanted() or self._hold_busy
@@ -1324,6 +1905,12 @@ class Engine:
                                  on_fail=lambda _e: log.error("automatic horn did not go out and is not repeated"))
         self._rhythm_step(now)                         # checks god mode and the TX gate itself, under the board lock
         self._hold_step()                              # also in Eisdisco and during effects, as the manual horn
+        if self._warmup_job is not None and (running or not b.pregame_active):
+            # the running clock, or the starting time of "Spiel beginnen", would wait up to 2 s behind it on the line
+            self._tx["xp"].cut(self._warmup_job)
+            self._warmup_job = None
+        if warmup_horn and self.effects.current:
+            self._warmup_horn()                        # (an effect has the board: no time of day to wait for)
         if not sending or self.effects.current or god_frame is not None or dark:
             self._lastmin_stop()                       # only _time_step drives the last-minute chain
         if not sending:
@@ -1352,8 +1939,10 @@ class Engine:
             return
         self._effect_dirty = False
         if disco:                                   # Eisdisco: no period-end sequence (the time of day stays)
-            self._end_horn = False
+            self._end_horn = self._end_blasts = False
         self._time_step(*time_frame, period_end=was_running and expired and not running and not disco, arm_in=arm_in)
+        if warmup_horn:
+            self._warmup_horn()
         if pens is not None and (pens != self._last.get("pen")
                                  or (pen_live and now - self._pen_sent_at >= PEN_REPEAT_S - 1e-6)):
             self._last["pen"], self._pen_sent_at = pens, now
@@ -1361,6 +1950,14 @@ class Engine:
         if score != self._last.get("score"):        # the XP 280 sends the score only on change
             self._last["score"] = score
             self._submit("xp", [score])
+
+    def _warmup_horn(self) -> None:
+        """The horn at the end of the automatic warm-up (#420): an "f" stream of 2 s (HORN_PATTERNS). One horn at a time, never
+        over a rhythm or a held horn, as the other automatic horns before a game and in a break."""
+        with self._rhythm_lock:
+            if not (self.rhythm.active or self.horn_leases.wanted() or self._hold_busy or self._horn_busy):
+                self._horn("warmup")
+                self._warmup_job = self._horn_job
 
     def _autosave_due(self, now: float) -> bool:
         if not self.autosave_path or now - self._last_autosave < self.autosave_interval_s:
@@ -1441,6 +2038,9 @@ class Engine:
                            "dark": self.idle_dark()}
         with b.lock:
             pre = self.prestart_hhmm()
+            if s["pregame"]["auto"] is not None:       # #420: the clock digits of the board, for the panel's line
+                digits = self._time_frame(now)[0][1:5].decode("ascii").replace("?", "0")
+                s["pregame"]["auto"]["board"] = f"{digits[:2]}:{digits[2:]}"
         ps = s.get("prestart") or {}
         fo = ps.get("faceoff_at")
         # the panel offers the switch on the game view from a minute before the Eisplan faceoff (always in Uhr stellen)

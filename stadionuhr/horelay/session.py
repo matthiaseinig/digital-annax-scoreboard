@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from . import protocol as p
 from .gameinfo import clock_info_frame
-from .outbox import Outbox
+from .outbox import Outbox, number_of
 from .timesync import OffsetEstimator
 
 log = logging.getLogger(__name__)
@@ -42,6 +42,7 @@ class AnchorState:
     running: bool
     gs_ms: int
     mono: float                 # the instant gs_ms describes (time.monotonic)
+    game: int | None = None     # the number of the game this clock is of (#419)
 
     def gs_at(self, mono: float) -> int:
         gs = self.gs_ms + ((mono - self.mono) * 1000 if self.running else 0)
@@ -80,7 +81,8 @@ class Session:
                  ping_first_s: float = 1.0, ping_every_s: float = 30.0, ack_timeout_s: float = 10.0,
                  mono: Callable[[], float] = time.monotonic, pacer: Pacer | None = None, link_id: str | None = None,
                  multi: Callable[[], bool] = lambda: False, host_mode: Callable[[object], bool] | None = None,
-                 game_info: Callable[[dict], None] | None = None, clock_info: Callable[[], dict | None] | None = None):
+                 game_info: Callable[[dict], None] | None = None, clock_info: Callable[[], dict | None] | None = None,
+                 board_game: Callable[[], int | None] = lambda: None):
         self.conn, self.outbox, self.est = conn, outbox, estimator
         self._multi = multi                 # more than one field paired: only period start and end go out (spec 2.1a)
         # the host's mode to the outbox (HoRelay: with the journal's current Pi game, under the scoreboard lock)
@@ -92,11 +94,18 @@ class Session:
         self.kick = asyncio.Event()
         self.welcomed = False
         self.version = 1                    # the protocol of this session (the welcome's ``v``)
+        self.takes_game = False             # its welcome said ``"game": true``: entries and anchors carry the game number
         self.inflight: dict[str, float] = {}
         self.anchor_dirty = True            # once after each (re)connect
         self.anchor_tries = 0
         self.anchor_sent: int | None = None
         self.anchor_acked: int | None = None
+        # the order of a relay that takes the number (#433): the game on the board is named by an anchor before its first
+        # entry goes out on this connection (``_waits``)
+        self._board_game = board_game       # the number of the game on the board now, None: no game
+        self._anchor_numbers: dict[int, int | None] = {}     # rev -> number of the anchors without an answer yet
+        self.named: int | None = None       # the number in the latest anchor the relay took on this connection
+        self.waiting: tuple[int, float] | None = None     # (the number an entry waits for, since when)
         self._welcome_evt = asyncio.Event()
         self._ping_now = asyncio.Event()
         self.welcome_rev = 0
@@ -187,7 +196,9 @@ class Session:
         at_server = int(mono * 1000 + offset)
         rev = self.outbox.next_rev(self.welcome_rev)
         self.anchor_sent, self.anchor_dirty = rev, False
-        await self._send(p.anchor_frame(rev, a.running, a.gs_at(mono), at_server, self._last_stop()))
+        self._anchor_numbers[rev] = a.game
+        await self._send(p.anchor_frame(rev, a.running, a.gs_at(mono), at_server, self._last_stop(),
+                                        a.game if self.takes_game else None))
 
     async def _send_clock_info(self) -> None:
         if self.version < p.INFO_VERSION:
@@ -209,18 +220,42 @@ class Session:
             if e["id"] in self.inflight or (p.entry_version(e["type"]) > self.version and not e.get("pin")):
                 continue                    # the outbox holds v2 entries on a v1 session; only a pinned one (maybe
                                             # stored before the link dropped) is sent: the relay acks it as a duplicate
-            await self._send_entry(e["id"])
+            if not await self._send_entry(e["id"]):
+                return                      # and nothing after it: the entries keep their order
 
-    async def _send_entry(self, entry_id: str) -> None:
+    def _waits(self, e: dict) -> bool:
+        """The entry is of the game on the board and no anchor the relay took on this connection names that game yet: the
+        latest anchor says which game the clock plays (#433). Entries of an earlier game go at any time. An anchor that does
+        not get through never holds a goal back longer than the ack timeout."""
+        n = number_of(e)
+        if not self.takes_game or n is None or n == self.named or n != self._board_game():
+            return False
+        now = self.mono()
+        if self.waiting is None or self.waiting[0] != n:
+            self.waiting = n, now
+        return now - self.waiting[1] < self.ack_timeout_s
+
+    async def _send_entry(self, entry_id: str) -> bool:
         """One entry as the outbox holds it right now: the list above is a snapshot, and while this coroutine waited for
-        the pacer or the socket the receiver may have handled a ``mode`` (the next game refuses the old one) or a nack."""
+        the pacer or the socket the receiver may have handled a ``mode`` (the next game refuses the old one) or a nack.
+        False: it has to wait for the anchor of its game."""
+        e = self.outbox.entry(entry_id)
+        if e is not None and self._waits(e):
+            return False
         await self.pacer.take()
         async with self._send_lock:
             e = self.outbox.entry(entry_id)
             if e is None or e["state"] != "queued" or (self._multi() and e["type"] not in p.V1_TYPES):
-                return
+                return True
+            if self._waits(e):              # the board went on to its game while this coroutine waited
+                return False
+            if not self.outbox.sending(entry_id):
+                return True                 # the signed scoresheet refused what it names: both go to the next one
             self.inflight[entry_id] = self.mono()
-            await self.conn.send(p.entry_frame(e["id"], e["epoch"], e["seq"], e["type"], e["body"]))
+            # the number of the game it was written in, however late and in whatever epoch it goes out
+            await self.conn.send(p.entry_frame(e["id"], e["epoch"], e["seq"], e["type"], e["body"],
+                                               number_of(e) if self.takes_game else None))
+            return True
 
     async def _pinger(self) -> None:
         """5 pings 1 s apart after the welcome, then one every 30 s; at once when the anchor needs a new estimate."""
@@ -251,6 +286,8 @@ class Session:
             if any(now - at > self.ack_timeout_s for at in self.inflight.values()):
                 self.inflight.clear()
                 self.kick.set()
+            if self.waiting is not None:
+                self.kick.set()             # an entry waits for an anchor: is it time to send it all the same
             if self._end_outstanding() and self.end_at is not None and now - self.end_at > self.ack_timeout_s:
                 self._reopen_end()
                 self.kick.set()
@@ -306,7 +343,8 @@ class Session:
                 self._status(error="falscher Link")
                 return SessionEnd(False, None, "wrong-link", False)
             self.version = m["v"]
-            self.outbox.on_welcome(m["epoch"], m["lastSeq"], m["v"])
+            self.takes_game = m.get("game") is True
+            self.outbox.on_welcome(m["epoch"], m["lastSeq"], m["v"], self.takes_game)
             self.welcome_rev = m["anchor"]["rev"] if m["anchor"] else 0
             self.welcomed, self.pull_due = True, True
             self._welcome_evt.set()
@@ -317,7 +355,9 @@ class Session:
         elif t == "peer":
             self._status(peer=m["connected"])
         elif t == "ack":
-            self.outbox.on_ack(m["id"], m["epoch"], m["seq"], m["atServerMs"])
+            if (self.outbox.on_ack(m["id"], m["epoch"], m["seq"], m["atServerMs"])
+                    and self.outbox.entry(m["id"]).get("g", 0) < self.outbox.get("game")):
+                self.pull_due = True           # sent again for the next game, but the one before had it: what did that say
             self.inflight.pop(m["id"], None)
         elif t == "nack":
             self._status(error=m["code"])
@@ -337,6 +377,9 @@ class Session:
             self.outbox.on_resend(m["epoch"], m["from"])
             self.inflight.clear()
         elif t == "anchor-ack":
+            if m["rev"] in self._anchor_numbers:
+                self.named, self.waiting = self._anchor_numbers[m["rev"]], None
+                self._anchor_numbers = {r: n for r, n in self._anchor_numbers.items() if r > m["rev"]}
             if m["rev"] == self.anchor_sent:
                 self.anchor_acked = m["rev"]
                 self._status(anchor_rev=m["rev"])
@@ -350,6 +393,7 @@ class Session:
                 asyncio.ensure_future(self._send(p.dumps({"t": "pull", "epoch": m["epoch"], "fromSeq": last + 1})))
         elif t == "mode":
             self._status(mode=m["mode"])
+            self.outbox.on_way = bool(self.inflight)
             if self._host_mode(m["mode"]):
                 self.inflight.clear()          # the next game: the old one's entries never go again, a new epoch
         elif t in ("game-info", "roster"):

@@ -64,6 +64,11 @@ export async function eventsTab(ctx) {
     const leadPick = playlistPicker({cls: 'ev-picker ev-lead-picker', label: t('sound.ev.lead'), none: t('sound.ev.leadNone'), empty: t('sound.ev.leadNone'),
       hintOf: () => t('sound.kindEffect'), onPick: id => save({lead_id: id || null})});
     leadPick.set(effects().map(x => ({id: x.id, name: x.label || x.id})), effects().some(x => x.id === b.lead_id) ? b.lead_id : null);
+    // issue #425: the list a youth game (U7 to U17) plays at this event instead; "(wie oben)" plays the list above
+    const youthPick = playlistPicker({cls: 'ev-picker ev-youth-picker', label: t('sound.ev.youth'), none: t('sound.ev.youthNone'), empty: t('sound.ev.youthNone'),
+      onPick: async id => { try { await saveEvent(ev, {youth_playlist_id: id || null}); } catch { /* toast */ } paint(ev); }});
+    youthPick.set(board.playlists.filter(p => !APP_LISTS.includes(p.id)).map(p => ({...p, tracks: p.tile_ids, bound: eventsOf(board, p.id)})), b.youth_playlist_id || null);
+    const youth = h('div.ev-lead.ev-youth', h('span.field-label', t('sound.ev.youth')), youthPick.el, h('small.muted', t('sound.ev.youthHint')));
     const parts = [h('span.field-label', t('sound.ev.lead')), leadPick.el];
     if (b.lead_id) {
       let timer = null;
@@ -74,7 +79,7 @@ export async function eventsTab(ctx) {
       parts.push(segs([['after', t('sound.ev.after')], ['together', t('sound.ev.together')]], b.combo || 'after', v => save({combo: v})),
         gap.el, h('small.muted', t('sound.ev.combo.' + (b.combo || 'after'))));
     }
-    return h('div.ev-row', {dataset: {event: ev}}, main, h('div.ev-lead', ...parts));
+    return h('div.ev-row', {dataset: {event: ev}}, main, youth, h('div.ev-lead', ...parts));
   };
   function paint(ev) {
     const old = rows.get(ev);

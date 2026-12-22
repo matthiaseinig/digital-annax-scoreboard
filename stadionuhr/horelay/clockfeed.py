@@ -40,6 +40,8 @@ class ClockSample:
     pregame: bool
     resumes: bool               # a manual intermission inside a period (Start resumes it)
     final_reason: str | None
+    game: int | None = None     # the number of the game at the read (#419, journal.py ``number_on_card``); None without a journal
+    local: bool = False         # a practice is on the board (#441): its clock is nobody's but the panel's
 
     @property
     def base_s(self) -> float:
@@ -57,8 +59,9 @@ class ClockSample:
         return self.elapsed >= self.length - 1e-6
 
 
-def read_clock(board, mono: float | None = None) -> ClockSample:
-    """One consistent read of the scoreboard (stadionuhr/state.py Scoreboard)."""
+def read_clock(board, mono: float | None = None, journal=None) -> ClockSample:
+    """One consistent read of the scoreboard (stadionuhr/state.py Scoreboard), with the number of the game it shows when the
+    ``journal`` is given: a new game changes both under the same lock (journal.py ``attach``)."""
     with board.lock:
         now = time.monotonic() if mono is None else mono
         clock = board.clock
@@ -69,7 +72,9 @@ def read_clock(board, mono: float | None = None) -> ClockSample:
                            regular_length=float(regular if regular is not None else clock.period_length),
                            overtime=bool(board.overtime_active), pregame=bool(board.pregame_active),
                            resumes=bool(board.intermission_resumes),
-                           final_reason=board.final_reason if board.phase == "final" else None)
+                           final_reason=board.final_reason if board.phase == "final" else None,
+                           game=None if journal is None else journal.number_on_card(),
+                           local=journal is not None and journal.local)
 
 
 def _gs(seconds: float) -> int:

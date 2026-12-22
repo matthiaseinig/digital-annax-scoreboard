@@ -33,6 +33,22 @@ async function scenario(browser, base, name, reply, fn) {
   const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
   const page = await ctx.newPage();
   const calls = [];
+  // the state stream passes through; page.__push(change) adds keys to every state from then on (a state of the server as it would send it)
+  let toPage = null, last = null, extra = {};
+  const withExtra = st => ({...st, ...extra});
+  await page.routeWebSocket(u => new URL(u).pathname === '/ws', ws => {
+    const server = ws.connectToServer();
+    toPage = ws;
+    server.onMessage(m => {
+      let o = null;
+      try { o = JSON.parse(m); } catch { /* not ours */ }
+      if (o?.type !== 'state') return ws.send(m);
+      last = o.state;
+      ws.send(JSON.stringify({...o, state: withExtra(o.state)}));
+    });
+    ws.onMessage(m => server.send(m));
+  });
+  page.__push = change => { extra = {...extra, ...change}; if (toPage && last) toPage.send(JSON.stringify({type: 'state', state: withExtra(last)})); };
   await page.route('**/api/display', async route => {
     const on = JSON.parse(route.request().postData() || '{}').on;
     calls.push(on);
@@ -146,6 +162,26 @@ async function main() {
     await scenario(browser, base, 'unsupported: asked once, not again', on => ({json: {supported: false, ok: false, on, method: null}}), async (page, calls) => {
       await run(page, 70000 + 130000 + 300000);
       check(calls.filter(c => c === false).length === 1 && await saver(page) === 1, 'unsupported: one off call only: ' + JSON.stringify(calls));
+    });
+
+    // #394 (staging test 2026-12-22): a call of the tournament console ("HockeyOnline: U13, Spiel 3 laden?", state.cup_call) wakes the
+    // panel and the display, and the saver stays away while the call waits, so the question is never hidden behind it
+    const CALL = {id: 'c394wake', slot: 'u13-g3', division: 'u13', division_name: 'U13', nos: [3], label: 'Spiel 3', games: [],
+      teams: {home: {name: 'ESV Türkheim'}, away: {name: 'EV Pfronten'}}, pick: null, time_only: false};
+    await scenario(browser, base, 'a call of the tournament console wakes the display and keeps the saver away', ok, async (page, calls) => {
+      await run(page, 70000 + 130000);
+      check(calls.includes(false) && await saver(page) === 1, 'display off');
+      page.__push({cup_call: CALL});
+      await page.waitForTimeout(500);
+      await run(page, 2000);
+      check(calls[calls.length - 1] === true && await saver(page) === 0, 'the call switched on and hid the saver: ' + JSON.stringify(calls));
+      check(await page.locator('.cup-call:not([hidden])').count() === 1, 'the question shows');
+      await run(page, 5 * 60000);
+      check(await saver(page) === 0 && calls[calls.length - 1] === true, 'no saver while the call waits (5 minutes): ' + JSON.stringify(calls));
+      page.__push({cup_call: undefined});
+      await page.waitForTimeout(300);
+      await run(page, 70000);
+      check(await saver(page) === 1, 'once the call is gone the saver comes back after its minute');
     });
 
     await scenario(browser, base, 'a game change wakes the display too', ok, async (page, calls) => {

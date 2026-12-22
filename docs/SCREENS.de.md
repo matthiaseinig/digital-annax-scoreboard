@@ -57,10 +57,22 @@ danach die gespeicherten eigenen Modi und **Eigener Modus**. Ein Spielmodus öff
 
 Die Spalte **Eisplan** listet, was heute noch kommt, und die Termine von morgen, jeweils mit Uhrzeit, Titel und Altersklasse, der laufende Termin markiert.
 Ein Termin, der einen Modus vorschlägt, hat einen Button **Start**: ein Tipp startet diesen Modus (zum Beispiel U13 bei einem U13-Spiel), genau wie seine Kachel.
-Ist ein Spiel auf der Tafel, kommt dieselbe Rückfrage zuerst, nichts wird stillschweigend ersetzt. Termine ohne Modusvorschlag (Training, Vermietung) erscheinen ohne Button.
+Ist ein Spiel auf der Tafel, kommt dieselbe Rückfrage zuerst, nichts wird stillschweigend ersetzt. Ein **Spiel von heute** wird auf einer unberührten Tafel mit diesem Tipp
+übernommen wie mit **Aus dem Eisplan übernehmen** im Tab Eisplan: beide Mannschaften, der Modus und der geplante Spielbeginn (so läuft das automatische Aufwärmen), dann öffnet
+sich die Spielseite. Steht etwas auf dem Spiel (ein gespeichertes Spiel wird noch angeboten, ein Testspiel oder eine Übung läuft, das Aufwärmen eines anderen Termins läuft), kommt
+zuerst die Rückfrage des Tabs Eisplan, mit **Abbrechen** und **Celtics-Spiel starten** (oder dem Young-Celtics-Namen). Spiele anderer Tage und Termine, die kein Spiel sind, starten nur den Modus, wie bisher.
+Termine ohne Modusvorschlag (Training, Vermietung) erscheinen ohne Button.
 Ohne Eisplan sagt die Spalte, wo er eingerichtet wird (**Admin** > **System** > **Eisplan**). Die Startseite sehen nur gekoppelte Bediengeräte. Oben: der Button für das Shelly-Hallenlicht (hier "Shelly nicht eingerichtet"),
 **HUPE**, der Musikstatus mit **ABSPIELEN** und die Lautstärke. Über den Kacheln steht nur die rote Leiste: Solange ein Spiel auf der Tafel ist oder ein Musik-Modus läuft, nennt sie es, und ihre Taste öffnet nur diese Seite;
 ein gespeichertes Spiel, das nicht auf der Tafel ist, wird als **Spiel fortsetzen** oder **Verwerfen** angeboten. **Verwerfen** (#233) verwirft es, und die Tafel zeigt nur noch die Uhrzeit (Spielstand, Drittel und Strafen dunkel), die Rückfrage sagt das; ein Spiel auf der Tafel wird mit **Spiel abbrechen** entfernt. Läuft inzwischen ein Spiel oder hat sich der Save geändert (ein anderes Gerät), ändert sich nichts: das Panel meldet es in seiner Sprache (etwa "Inzwischen läuft ein Spiel. Bitte neu laden.") und lädt die Karte neu. Ein vorbereitetes Pregame (Aufwärm-Countdown, ein Testspiel) bleibt, wie es ist. Der Tab **Spiel** führt ebenfalls zurück zum laufenden Spiel.
+
+Kein Spiel wird ohne Frage ersetzt, egal von welchem Gerät aus (#442). Hat ein anderes Gerät ein Spiel begonnen, das dieses Panel noch nicht zeigt, fragt ein Modus oder die
+Eisdisco: "Auf der Tafel steht schon ein Spiel: EV Nordstadt 2:1 EC Südhafen, Drittel 2, 12:00. Dieses Spiel beenden und neu beginnen?". Solange ein unterbrochenes Spiel
+angeboten wird, fragen **Countdown starten** und **Spiel beginnen** einmal je neuem Spiel: "Ein unterbrochenes Spiel ist noch gespeichert: ... Trotzdem ein neues Spiel beginnen?"; in der
+Rückfrage des Eisplans und in der zu einem HockeyOnline-Spiel, das nicht Live ist, steht dieser Satz gleich mit. **Abbrechen** ändert nichts. War das neue Spiel ein Versehen:
+nach **Spiel abbrechen** bietet die Startseite das ersetzte Spiel als **Vorheriges Spiel fortsetzen** an, bis zu 4 Stunden lang.
+Es bleibt dort auch nach weiteren Versehen, einem zu früh gestarteten Countdown und einem Neustart, bis es fortgesetzt oder verworfen wird. Mit dem Fortsetzen kommen auch seine
+Teams zurück: Namen, Farben und Wappen, auch wenn die Teams auf der Tafel inzwischen geändert wurden. Ein Spiel, das zu Ende ist, wird nicht angeboten, und es fragt auch nichts danach.
 
 **Training mit Wechselhupe** hat Buttons für 20, 27, 30 und 45 Minuten. Der Button mit der Stoppuhr daneben ist für jede andere
 Zeit: Dauer (1 bis 90 Minuten) und Abstand der Wechselhupe wählen, dann **Training starten**.
@@ -73,8 +85,12 @@ Der Ein/Aus-Button öffnet **Neu starten** und **Herunterfahren**; Letzteres sch
 ![Spielvorbereitung](screenshots/pregame.png)
 
 Alles vor dem ersten Bully, auf dem Tab **Spiel**. In der Mitte zeigt die Tafel **AUFWÄRMEN** mit einer großen Uhr; **Uhrzeit** zeigt
-die Tageszeit auf der Anzeigetafel, **Countdown** zählt bis zum Start herunter (die Minuten mit - und + einstellen, **COUNTDOWN
-STARTEN** startet ihn, **Zurücksetzen** setzt zurück; bei 0:00 ertönt die Hupe und die Tafel zeigt den Spielbeginn). **HUPE** lässt
+die Tageszeit auf der Anzeigetafel, **Countdown** zählt bis zum Start herunter (**Zeit stellen** stellt die Zeit als MM:SS
+mit dem Zahlenfeld ein, auch während er läuft; **COUNTDOWN STARTEN** startet ihn, **Zurücksetzen** setzt zurück; bei 0:00 ertönt die Hupe
+und die Tafel zeigt den Spielbeginn). Ein Spiel, das aus dem Eisplan mit einem Spielbeginn gestartet wurde, braucht das nicht: das Aufwärmen
+läuft von selbst von 30 bis 15 Minuten vorher, die Hupe ertönt 2 Sekunden, danach zählt das Panel bis
+zum Spielbeginn herunter (**BIS SPIELBEGINN**, ohne Hupe). Die Tafel zeigt so lange die Uhrzeit und ab einer Minute vor dem Spielbeginn,
+oder sobald du **SPIEL BEGINNEN** tippst, die Startzeit des Spiels. **Pause**, **Zurücksetzen** oder **Uhrzeit** schalten das ab. **HUPE** lässt
 die Hupe ertönen, **EINLAUF STARTEN** spielt die Einlaufmusik und das Einlauflicht. Unter **SPIEL EINRICHTEN**: **Mannschaften und
 Spielmodus** (die Seite [Modus](#modus)) und **HockeyOnline: Nicht verbunden**
 ([CONNECTING.de.md](CONNECTING.de.md#7-hockey-online)). **SPIEL BEGINNEN** verlässt die Spielvorbereitung; die Spieluhr wird dann von
@@ -168,7 +184,7 @@ Der Tab **Musik** ist der Player. Oben der Player: Titel, Fortschritt, zurück, 
 Wiederholen sowie der Lautstärkeregler. Darunter: die Quelle (**Playlists** mit der Playlist-Auswahl, **USB-Stick** und **Bluetooth /
 Handy**), die Titelliste der gewählten Playlist, **Aus der Bibliothek** (aus der Bibliothek hinzufügen) und **Bearbeiten**. Die Playlist-Auswahl ist ein Touch-Blatt mit großen Zeilen, der Titelanzahl, der
 aktuellen Liste markiert und Gruppenüberschriften (Spiel, Eisdisco, Weitere, Eigene); **Playlists verwalten** steht unten darin. Ein Tipp auf einen Titel spielt ihn ab. **Bearbeiten** zeigt je Titel einen
-Ziehgriff und eine Löschtaste; **Verwerfen** und **Speichern** beenden es, vor **Speichern** ändert sich nichts. Läuft ein Spiel, spielt Play im Spiel die Unterbrechungsliste und in der Pause die Pausenliste,
+Ziehgriff und eine Löschtaste; **Verwerfen** und **Speichern** beenden es, vor **Speichern** ändert sich nichts. **Duplizieren** (Issue #447, neben **Bearbeiten**, auf dem Panel auch unter Admin > Sounds > Playlists und beim Trainer-Handy in **Meine Playlists**) legt auf dem Gerät in einem Schritt eine Kopie an ("Name (Kopie)", dieselben Titel in derselben Reihenfolge, an keinem Ereignis), wählt sie und öffnet den Namensdialog zum Ändern; auf dem 800x480-Panel steht die Taste wie ihre Nachbarn als Symbol mit Beschriftung (Tooltip). Läuft ein Spiel, spielt Play im Spiel die Unterbrechungsliste und in der Pause die Pausenliste,
 gleich welche Liste gewählt ist. Ereignismusik (Einlauf, Tor, Hupe) kommt aus den Regeln in Admin > Sounds. Regeln
 wie "stumm, solange die Uhr läuft" stehen in [SOUND.de.md](SOUND.de.md). Die Pause-Taste pausiert nur, auch im laufenden Spiel (Issue #372: kein MUSIK STOPP).
 

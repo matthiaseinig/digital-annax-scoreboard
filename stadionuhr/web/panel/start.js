@@ -1,6 +1,6 @@
 // Start (after boot, after "Neues Spiel"): resume an autosaved game or pick a game mode (DESIGN-PANEL 3.1).
 // Also the "Eigener Modus" editor.
-import {api, confirmDialog, h, hasKey, isAdmin, lang, openDialog, setState, state, stepper, switchRow, t, teamName, toast, ui} from './core.js';
+import {api, confirmDialog, h, hasKey, isAdmin, lang, openDialog, setState, state, stepper, storedAtStake, switchRow, t, teamName, toast, ui} from './core.js';
 import {icon} from './icons.js';
 import {modeHash} from './disco.js';
 import {soundCall} from './sound.js';
@@ -10,10 +10,13 @@ import {markTestLocked} from './testmode.js';
 import {shutdownButton} from './shutdown.js';
 import {ownTimeDialog, QUICK_MINUTES} from './trainingmode.js';
 import {eisplanColumn} from './start-eisplan.js';
+import {adopt} from './eisplan.js';
+import {columnTap} from './eisplan-math.js';
 import {markPregamePicked, pregameOpen} from './pregame-open.js';
 import {offerCheck} from './ho-offer.js';
-import {abortButton} from './abort-game.js';
+import {abortButton, removalWarning} from './abort-game.js';
 import {endMode} from './disco.js';
+import {cupTile, fetchCup} from './cup.js';
 
 const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'U11_TURNIER_GRUPPE', 'U11_TURNIER_PLATZ', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
 const FRIENDLY = ['FRIENDLY', 'FRIENDLY_SHORT'];
@@ -30,6 +33,13 @@ export function presetSummary(p) {
   if (p.running_time) parts.push(t('mode.running'));
   if (p.shift_horn) parts.push(t('mode.shiftHorn'));
   return parts.join(' · ');
+}
+
+/** {name, summary} of the mode on the board. A mode that no list offers (the cup modes, #394) is not in ``presets``: its name is a text of
+ * the panel, never the bare key. */
+export function modeText(presets, s) {
+  const p = presets.find(x => x.key === s.preset);
+  return {name: presetLabel(p || {key: s.preset, label: s.preset}), summary: p ? presetSummary(p) : ''};
 }
 
 const num = v => String(Math.round(v * 10) / 10).replace('.', lang === 'de' ? ',' : '.');
@@ -101,12 +111,21 @@ export async function loadPresets() {
   return {builtIn, custom};
 }
 
+/** The question before something new takes the board: null for "no", else what the request sends: ``confirm`` names the game the question was
+ * about (#442), so a game that another device began meanwhile is asked about by itself (core.js). */
+async function askReset(text) {
+  const confirm = state?.game_token;
+  if (testKind(state)) return await confirmEndTest() ? {confirm} : null;
+  if (!state || isPristine(state) || gameEnded(state)) return {};
+  return await confirmDialog(text, {danger: true, ok: t('start.resetOk')}) ? {confirm} : null;
+}
+
 /** Apply a preset (built-in or saved custom). Asks first if a game is running. */
 export async function applyPreset(p, referenceMs) {
-  if (testKind(state)) { if (!await confirmEndTest()) return false; }
-  else if (state && !isPristine(state) && !gameEnded(state) && !(await confirmDialog(t('start.resetConfirm', {mode: presetLabel(p)}), {danger: true, ok: t('start.resetOk')}))) return false;
+  const yes = await askReset(t('start.resetConfirm', {mode: presetLabel(p)}));
+  if (!yes) return false;
   try {
-    let s = await api('/api/preset', {key: p.key});
+    let s = await api('/api/preset', {key: p.key, ...yes});
     if (p.horns) s = await api('/api/horns', p.horns);
     markPregamePicked();
     setState(s);
@@ -116,6 +135,19 @@ export async function applyPreset(p, referenceMs) {
   } catch { return false; }
 }
 
+/** A game of today tapped in the Eisplan column (#437): on a board that can take it over, the entry is taken over the way "Übernehmen" of the Eisplan
+ * tab does it (teams, mode, planned start; the question of the tab first where a test game, a stored game or another entry's warm-up is at stake).
+ * False: the tap is today's, the mode only (``applyPreset``, with its own question while a game is on the board). */
+async function takeOver(entry, todayIso) {
+  if (!columnTap(entry, state, isPristine(state), todayIso)) return false;
+  const stored = await storedAtStake();
+  const how = columnTap(entry, state, isPristine(state), todayIso, !!stored);
+  if (!how) return false;
+  // refused (the panel's state was old, a game is on the board by now): the message shows and the tap ends here, the operator looks again
+  if (await adopt(entry, () => ui.navigate('#game'), todayIso, {ask: how.ask, stored})) markPregamePicked();
+  return true;
+}
+
 /** Start Eisdisco, Freier Lauf, Eiskunstlauf or Training (kind "disco" | "free" | "figure" | "training"; the board shows the time of day until the operator leaves):
  * resets a running game after asking. A running mode of the same kind is just opened again; the other kind is switched
  * to (the fresh game stays, the music of the old page stops). */
@@ -123,12 +155,12 @@ export async function enterMode(kind) {
   const page = modeHash(kind);
   const now = state?.disco;
   if (now?.active && (now.kind || 'disco') === kind) { ui.navigate(page); return; }
-  if (!now?.active && testKind(state)) { if (!await confirmEndTest()) return; }
-  else if (!now?.active && state && !isPristine(state) && !gameEnded(state) && !(await confirmDialog(t(kind + '.resetConfirm'), {danger: true, ok: t('start.resetOk')}))) return;
+  const yes = now?.active ? {} : await askReset(t(kind + '.resetConfirm'));
+  if (!yes) return;
   try {
     if (kind === 'disco' && await checkBeforeStart('disco') === null) return;     // the light check (#243): dismissed = do not start, the old music keeps playing
     if (now?.active) await soundCall('/api/sound/stop', {layer: 'music'}).catch(() => {});
-    setState(await api('/api/disco', {active: true, kind}));
+    setState(await api('/api/disco', {active: true, kind, ...yes}));
     ui.navigate(page);
   } catch { /* toast shown */ }
 }
@@ -225,7 +257,7 @@ export default {
 
     // the red bar (#202): while a game is on the board or a music mode runs, a card names it and its one key only opens that page (the board is
     // not touched, nothing is reloaded from the autosave). The saved-game card (Fortsetzen / Verwerfen) is for a saved game that is NOT on the board.
-    let barTarget = '#game', saved = null, savedCard = null, latest = state;
+    let barTarget = '#game', saved = null, savedCard = null, latest = state, covers = false;    // covers: a game that is on (or a mode) is on the board
     const barTitle = h('strong'), barLine = h('span.resume-score'), barSub = h('span.muted'), barKey = h('span');
     const barAbort = abortButton('.g-abort-bar');   // "Spiel abbrechen" (#207): only while a game runs, never for a music mode or the pregame
     const barEnd = h('button.btn.btn-large.btn-danger.btn-end.resume-end', {type: 'button', hidden: true, onclick: () => endMode()}, icon('stop', 22), h('span', t('common.end')));   // #299: ends the running mode the way its page does
@@ -237,8 +269,13 @@ export default {
       const s = latest;
       const kind = s?.disco?.active ? s.disco.kind || 'disco' : null;
       const prep = !!s?.pregame?.active;      // the pregame of a picked mode (or a started warm-up countdown): the same bar, named for what it is
-      const game = s && !kind && !gameEnded(s) && (!isPristine(s) || pregameOpen(s));   // #331: an ended game is no game
+      const picked = !!s && pregameOpen(s);   // asked on every state, so the flag of a tab ends with its pregame (#394: never behind a short circuit)
+      const real = !!s && !kind && !gameEnded(s) && !isPristine(s);       // #331: an ended game is no game
+      const game = real || (!!s && !kind && !gameEnded(s) && picked);
+      const left = covers && !kind && !real;
+      covers = !!kind || real;
       bar.hidden = !kind && !game;
+      if (left) loadSaved().catch(() => {});       // what was on the board is gone: the game it interrupted or replaced is offered (#442)
       if (kind) {
         barTarget = modeHash(kind);
         barTitle.textContent = t(kind + '.title');
@@ -255,7 +292,9 @@ export default {
       }
       barAbort.update(kind ? null : s);
       barEnd.hidden = !kind;
-      if (savedCard) savedCard.hidden = !bar.hidden || !!saved?.on_board;
+      // a stored game that is not on the board is offered whenever only the pregame shows (#394: after a restart of the clock the board
+      // shows a fresh pregame, whatever flag this tab holds); only a game that is on (or a mode) covers it, its bar leads there
+      if (savedCard) savedCard.hidden = covers || !!saved?.on_board;
     };
     sync();
 
@@ -263,7 +302,7 @@ export default {
     // always says "not live". "Verwerfen" sends what it showed (#233): the save's id and live: false. 409 "changed" (a game went
     // live or the save changed since, another device): the message, then the card is loaded again.
     const DISCARD_REASONS = ['live', 'gone', 'saved', 'unsaved'];   // 409 "changed" of DELETE /api/game/saved
-    const discard = async card => {
+    const discard = async () => {
       if (!(await confirmDialog(t('start.discardConfirm'), {danger: true, ok: t('start.discardOk')}))) return;
       let done = null;
       try {
@@ -272,35 +311,48 @@ export default {
         if (e.status === 409) {
           const why = e.detail?.reason;         // the panel's own text in its language; the German message is for API clients
           toast(t(DISCARD_REASONS.includes(why) ? 'start.discardChanged.' + why : 'start.discardChanged'), 'bad');
-          card.remove(); savedCard = null; saved = null; sync();
           await loadSaved();
           return;
         }
         if (e.status !== 404) return;      // a failure (network, role) keeps the card; 404 = already discarded
       }
       // a step of the clear that failed is named, as after "Spiel abbrechen"
-      const warn = (done?.warnings || []).map(w => w.message).filter(Boolean).join(' ');
+      const warn = removalWarning(done);
       if (warn) toast(warn, 'bad');
-      card.remove(); savedCard = null;
+      await loadSaved();                   // the game that this one had replaced, if any (#442)
     };
+    // "Fortsetzen" names the game of the card: another one by now (another device), or a game on the board: the message, then the card again
+    const resumeSaved = async () => {
+      try {
+        const s = await api('/api/game/restore', {id: saved?.id ?? null}, {ask: false, allow: [404, 409]});
+        if (s && s.clock) setState(s);
+        ui.navigate('#game');
+      } catch (e) {
+        if (![404, 409].includes(e.status)) return;      // toast shown
+        toast(t(e.detail?.code === 'game_begun' ? 'start.discardChanged.live' : 'start.resumeChanged'), 'bad');
+        await loadSaved();
+      }
+    };
+    let loads = 0;
     const loadSaved = async () => {
+      const mine = ++loads;
       const g = await api('/api/game/saved', undefined, {quiet: true, allow: [404]}).catch(() => null);
-      if (!g || gone) return;
-      saved = g;
+      if (gone || mine !== loads) return;
+      savedCard?.remove(); savedCard = null; saved = g;
+      if (!g) return;
       const l = savedLines(g);
       const card = savedCard = h('div.resume-card',
-        h('div.resume-info', h('strong', t('start.resume')), h('span.resume-score', l.score),
+        h('div.resume-info', h('strong', t(g.replaced ? 'start.resumeReplaced' : 'start.resume')), h('span.resume-score', l.score),
           h('span.muted', l.game), l.when ? h('span.muted', l.when) : null),
         h('div.resume-actions',
-          h('button.btn.btn-large.resume-discard', {onclick: () => discard(card)}, h('span', t('start.discardBtn'))),
-          h('button.btn.btn-large.btn-primary', {
-            onclick: () => api('/api/game/restore', {}).then(s => { if (s && s.clock) setState(s); ui.navigate('#game'); }).catch(() => {}),
-          }, icon('play'), h('span', t('start.resumeBtn')))));
+          h('button.btn.btn-large.resume-discard', {onclick: discard}, h('span', t('start.discardBtn'))),
+          h('button.btn.btn-large.btn-primary', {onclick: resumeSaved}, icon('play'), h('span', t('start.resumeBtn')))));
       resume.append(card);
       sync();
     };
 
     (async () => {
+      const cupAsked = fetchCup();      // Celtics Cup 2026 (#394): the one quiet GET of this page; a failing call means no tile
       try { await loadSaved(); } catch { /* no autosave support */ }
       const {builtIn, custom} = await loadPresets();
       const by = Object.fromEntries(builtIn.map(p => [p.key, p]));
@@ -379,14 +431,17 @@ export default {
       }
       // issue #193, two columns read row by row: BEV Standard | Nachwuchs, Freier Lauf | Eisdisco, Eiskunstlauf | Hobby, Training | Training
       // mit Wechselhupe, then the saved own modes and "Eigener Modus" last
-      const tiles = [bevTile, youthTile, freeTile(), discoTile(), figureTile(), hobbyTile, trainingTile(), trainingCell,
+      const cupView = await cupAsked;
+      if (gone) return;
+      const tiles = [bevTile, youthTile, cupView?.show === true ? cupTile(cupView) : null, freeTile(), discoTile(), figureTile(), hobbyTile, trainingTile(), trainingCell,
         ...custom.map(p => tile('.tile-custom', p.label, lineList(presetLines(p)), () => applyPreset(p))),
         tile('.tile-add', t('start.tileCustom'), t('start.tileCustomSub'), () => ui.navigate('#custom'), 'plus')].filter(Boolean);
       grid.replaceChildren(...tiles);
       watch.observe(scroller()); watch.observe(resume); fit();
-      // the Eisplan column: one tap starts the slot's mode the way its tile does (the same confirmation)
+      // the Eisplan column: one tap starts the slot's mode the way its tile does (the same confirmation); a game of today is taken over (#437)
       if (gone) return;
-      eis = eisplanColumn({byKey: by, presetLabel, startPreset: applyPreset, startKind: enterMode, open: () => ui.navigate('#eisplan')});
+      eis = eisplanColumn({byKey: by, presetLabel, startPreset: applyPreset, startKind: enterMode, open: () => ui.navigate('#eisplan'),
+        takeOver});
       view.querySelector('.start-body').append(eis.el);
     })();
 
@@ -477,11 +532,11 @@ export const customPage = {
       } catch { return null; }
     };
     const start = async () => {
-      if (testKind(state)) { if (!await confirmEndTest()) return; }
-      else if (state && !isPristine(state) && !gameEnded(state) && !(await confirmDialog(t('start.resetConfirm', {mode: body().label}), {danger: true, ok: t('start.resetOk')}))) return;
+      const yes = await askReset(t('start.resetConfirm', {mode: body().label}));
+      if (!yes) return;
       // works with or without saving: a base mode, then this game's settings
       try {
-        await api('/api/preset', {key: p.key || 'FRIENDLY'});
+        await api('/api/preset', {key: p.key || 'FRIENDLY', ...yes});
         await api('/api/settings', {periods: p.periods, period_minutes: p.period_minutes, intermission_minutes: p.intermission_minutes,
           timeouts_per_team: p.timeouts_per_team, timeout_seconds: p.timeout_seconds});
         await api('/api/clock', {count_down: p.count_down});

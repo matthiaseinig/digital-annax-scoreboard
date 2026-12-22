@@ -195,6 +195,7 @@ async function main() {
   if (!base) {
     const port = await freePort();
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'su-shots-data-'));
+    fs.writeFileSync(path.join(data, 'cup.json'), '{"hidden": true}');      // no Celtics Cup tile (#394): its logo is a real one, not for the docs
     // a stub "mpv" on the server's PATH only, so the music pages see an installed player (nothing is ever played)
     const bin = path.join(data, 'bin'); fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, 'mpv'), '#!/bin/sh\nexit 0\n', {mode: 0o755});

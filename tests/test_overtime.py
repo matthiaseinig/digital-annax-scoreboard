@@ -2,7 +2,7 @@
 import json
 import time
 
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 
 from stadionuhr.engine import Engine
 from stadionuhr.presets import PRESETS
@@ -212,7 +212,7 @@ def test_tied_flag():
 def test_manual_period_end_sounds_horn():
     b = Scoreboard()
     b.end_period(now=0.0)
-    assert [(h["pattern"], h["reason"]) for h in horns(b)] == [("end", "period_end_manual")]
+    assert [(h["pattern"], h["reason"]) for h in horns(b)] == [("short", "period_end_manual")]   # a middle period: one blast (#424)
 
 
 def test_manual_period_end_respects_setting():
@@ -407,7 +407,7 @@ def test_api_manual_period_end_horn_event():
     with c:
         c.post("/api/period/end")
         evs = engine.board.drain_events()
-        assert [(e["pattern"], e["reason"]) for e in evs if e["type"] == "horn"] == [("end", "period_end_manual")]
+        assert [(e["pattern"], e["reason"]) for e in evs if e["type"] == "horn"] == [("short", "period_end_manual")]   # a middle period: one blast (#424)
 
 
 def test_api_penalty_name():

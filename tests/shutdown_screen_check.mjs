@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -104,7 +105,7 @@ async function firstStateScenario(browser, base) {
 /** The dialog and both actions at one size, with a second panel (a paired viewer's phone) that must say the same. */
 async function dialogScenario(browser, base, w, h, systemctl) {
   const tag = `${w}x${h} dialog: `;
-  const post = (u, b = {}) => fetch(base + u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)});
+  const post = (u, b = {}) => postTo(base, u, b);
   await post('/api/reset');
   const ctx = await browser.newContext({viewport: {width: w, height: h}, locale: 'de-DE', colorScheme: 'dark'});
   const page = await ctx.newPage(), other = await ctx.newPage();

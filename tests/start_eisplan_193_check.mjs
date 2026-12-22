@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo as post} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -93,7 +94,6 @@ async function open(browser, base, size, mode, hash = 'start', pre = null) {
   await page.waitForSelector('#tabbar .tab[data-tab=eisplan]');
   return {ctx, page};
 }
-const post = (base, p, body) => fetch(base + p, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
 const stateOf = async base => (await fetch(base + '/api/state')).json();
 const rect = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height}; }, sel);
 
@@ -281,7 +281,14 @@ async function variants(browser, base) {
 
 /** One tap starts the mode of the slot; a game on the board is never replaced without the confirmation. */
 async function starting(browser, base) {
-  const {ctx, page} = await open(browser, base, {w: 1280, h: 800}, 'plan');
+  // no stored game is offered here: a game of today on an untouched board is taken over by the tap alone (#437); with one stored the question comes first
+  const {ctx, page} = await open(browser, base, {w: 1280, h: 800}, 'plan', 'start', pg => pg.route('**/api/game/saved', r => r.fulfill({status: 404, json: {detail: {code: 'none', message: 'none'}}})));
+  // a game of today on an untouched board is taken over (#437, tests/start_adopt_437_check.mjs); the server knows no stubbed entry, so its answer is stubbed too
+  await page.route('**/api/eisplan/adopt', async route => {
+    const e = TODAY.find(x => x.title === route.request().postDataJSON().title);
+    await post(base, '/api/preset', {key: e.mode});
+    await route.fulfill({json: await stateOf(base)});
+  });
   await page.waitForSelector('.start-eisplan .eis-slot');
   await post(base, '/api/preset', {key: 'DEB_SENIOR'});
   await page.waitForTimeout(300);
@@ -383,6 +390,7 @@ async function main() {
   if (!base) {
     const port = await freePort();
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'su-start193-'));
+    fs.writeFileSync(path.join(data, 'cup.json'), '{"hidden": true}');      // no Celtics Cup tile (#394): the plain grid is checked here
     srv = spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
       {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: 'ignore'});
     base = `http://127.0.0.1:${port}`;

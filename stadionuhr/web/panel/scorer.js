@@ -1,19 +1,9 @@
-// Torschütze: scorer and up to two assists by jersey number, always optional and
-// never blocking the game. After a goal ("+") a compact number pad is docked inside the scoring team's column over its
-// penalty rows (in the Verlauf: a strip above the list), never over the clock, Start, the score buttons, Auszeit, Strafe
-// or the tab bar. At small heights (800x480, max-height 560px) the docked element is only one "Torschütze" button whose
-// tap opens the same entry as a dialog (keys at the touch minimum). It ends after 8 s without a touch (every touch renews
-// the 8 s), on save, on "Schließen", on a change of page or view and when the goal is revoked; it targets the goal by the id the goal answer carries. The goal's row
-// sheet in the Verlauf opens the same entry for a later edit. Names come from the lineup (GET /api/roster/{side}). Saved with POST /api/goal/scorer: a journal entry,
-// the board score is never changed.
-import {api, h, onState, openDialog, state, t, teamName, toast} from './core.js';
+// Torschütze: scorer and up to two assists by jersey number, always optional. A tap on "+" only counts the goal (and starts the
+// goal music on the server); the entry is opened later from the goal's row in the Verlauf (scorerSheet). Names come from the lineup
+// (GET /api/roster/{side}). Saved with POST /api/goal/scorer: a journal entry, the board score is never changed.
+import {api, h, openDialog, t, teamName, toast} from './core.js';
 
-const AUTO_MS = 8000;
 const FIELDS = ['scorer', 'a1', 'a2'];
-const SMALL = '(max-height: 560px)';   // the media query of the panel's 800x480 layout
-let floating = null;                 // the open quick entry (a newer goal replaces it)
-window.addEventListener('hashchange', () => closeGoalPrompt());
-
 /** The pad's state machine: fields {scorer, a1, a2} hold digit strings; a digit appends (at most 3), "back" removes one. */
 export function padKey(fields, active, key) {
   const cur = fields[active] || '';
@@ -29,8 +19,8 @@ export function scorerBody(fields) {
   return {scorer, assists};
 }
 
-/** The entry panel: three fields, number pad, Speichern. ``selector`` goes into the request ({goal_id} or {team, index}). */
-function entry({side, selector, initial, onSaved, onClose, onGone}) {
+/** The entry panel: three fields, number pad, Speichern. ``selector`` goes into the request ({goal_id}). */
+function entry({side, selector, initial, onSaved, onClose}) {
   let fields = {scorer: initial?.scorer != null ? String(initial.scorer) : '', a1: String(initial?.assists?.[0] ?? ''), a2: String(initial?.assists?.[1] ?? '')};
   let active = 'scorer', players = [];
   const label = k => (k === 'scorer' ? t('sc.scorer') : t('sc.assistShort', {n: k === 'a1' ? 1 : 2}));
@@ -45,7 +35,6 @@ function entry({side, selector, initial, onSaved, onClose, onGone}) {
       toast(t('sc.saved'));
       onSaved?.();
     } catch (e) {
-      if (e?.status === 404 && onGone) { onGone(); return; }          // the goal was revoked meanwhile: say so, nothing saved
       toast(e?.detail?.message || t('sc.failed'), 'bad'); save.disabled = false;
     }
   }}, t('sc.save'));
@@ -67,44 +56,13 @@ function entry({side, selector, initial, onSaved, onClose, onGone}) {
   return el;
 }
 
-/** Closes the open quick entry (page or view change). */
-export function closeGoalPrompt() { floating?.close(); }
-
-/** After a goal of ``side``, ``goalId`` the id the goal answer carries: the optional quick entry, docked in ``host`` (an
- * element or a function giving it), never modal. The clock and every other control stay usable and uncovered. */
-export function goalPrompt(side, goalId, host) {
-  floating?.close();
-  const dock = typeof host === 'function' ? host() : host;
-  if (!goalId || !dock) return;
-  const goals = state?.[side]?.score ?? 0;
-  let timer = null;
-  const close = () => { clearTimeout(timer); off(); el.remove(); if (floating?.el === el) floating = null; };
-  const renew = () => { clearTimeout(timer); timer = setTimeout(close, AUTO_MS); };       // each touch: 8 s more, never forever
-  const gone = () => { toast(t('sc.gone'), 'bad'); close(); };
-  const small = window.matchMedia(SMALL).matches;
-  const open = () => { close(); goalSheet({side, selector: {goal_id: goalId}, goals, onGone: () => toast(t('sc.gone'), 'bad')}); };
-  const content = small ? h('button.btn.btn-blue.sc-open', {onclick: open}, t('sc.open'))
-    : entry({side, selector: {goal_id: goalId}, onSaved: close, onClose: close, onGone: gone});
-  const el = h('section.sc-dock' + (small ? '.sc-dock-btn' : ''), {role: 'group', 'aria-label': `${t('sc.title')} · ${teamName(side)}`}, content);
-  el.addEventListener('pointerdown', renew);
-  const off = onState(s => { if (!dock.isConnected || dock.closest('[hidden]') || (s[side]?.score ?? 0) < goals) close(); });   // revoked, or left
-  dock.append(el);
-  renew();
-  floating = {el, close};
-}
-
-/** The entry as a dialog: for a goal row of the Verlauf (a later edit) and for the docked button at small heights (``goals``:
- * the score after the goal; the dialog closes with the message when the score falls below it, a revoke from another device). */
-function goalSheet({side, selector, initial, refresh, onGone, goals}) {
-  let off = null;
+/** The entry as a dialog, for a goal row of the Verlauf (a later edit). */
+function goalSheet({side, selector, initial, refresh}) {
   openDialog({
     title: `${t('sc.title')} · ${teamName(side)}`,
     className: 'dialog-small sc-sheet',
-    onClose: () => off?.(),
     body: (el, close) => {
-      el.append(entry({side, selector, initial, onSaved: () => { refresh?.(); close(); }, onClose: close,
-        onGone: onGone && (() => { onGone(); close(); })}));
-      if (goals != null && onGone) off = onState(s => { if ((s[side]?.score ?? 0) < goals) { onGone(); close(); } });   // revoked elsewhere
+      el.append(entry({side, selector, initial, onSaved: () => { refresh?.(); close(); }, onClose: close}));
     }});
 }
 

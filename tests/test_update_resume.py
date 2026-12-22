@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 
 from stadionuhr import __version__, api_system, cli, resume
 from stadionuhr import updater as up
@@ -291,7 +291,7 @@ def test_install_request_writes_the_marker_with_every_field_before_the_unit_star
     assert before - 1 <= m["saved_at"] <= time.time() + 1
     assert m["update"]["ref"] == "v0.4.0" and m["update"]["sha"] == NEW and m["update"]["from_version"] == __version__
     assert m["game"] == engine.board.export_state() and m["phase"] == engine.board.phase
-    assert m["mode"] == {"disco": True, "kind": "free"}
+    assert m["mode"] == {"disco": True, "kind": "free"} and m["practice"] is False
     assert m["tx"] == {"enabled": True, "auto_send": True}
     assert m["lights"] == {"auto": True}
     assert m["music"] == {"source": "playlist", "playlist_id": "warmup"}
@@ -439,6 +439,172 @@ def test_restore_within_15_minutes_brings_everything_back_and_deletes_the_marker
     assert s["resume"]["music"] == {"source": "playlist", "playlist_id": "warmup"}
     assert not (data / resume.MARKER).exists()                    # a normal shutdown later writes nothing
     assert json.loads((data / "game.json").read_text())["home"]["score"] == 3   # Fortsetzen shows the same game
+
+
+@pytest.mark.parametrize("real_waits", [False, True])
+def test_397_ac2_the_restart_of_an_update_brings_a_practice_back_as_a_practice(rig, real_waits):
+    """A finished practice does not block an update. It is never in game.json (#229), only the marker holds it: it comes back
+    on its practice journal and is still not saved; a real game that waits stays. The next plain restart ends it."""
+    make, run, updater, data = rig
+    if real_waits:
+        engine, _app, c = make()
+        with c:
+            set_up_game(c, engine)
+    stored = (data / "game.json").read_bytes() if real_waits else None
+    seed_check(updater)
+    engine, _app, c = make()
+    with c:
+        c.post("/api/reset").raise_for_status()
+        epoch = c.post("/api/practice/start").json()["journal"]["epoch"]
+        c.post("/api/pregame/begin").raise_for_status()
+        c.post("/api/score", json={"team": "home", "value": 7}).raise_for_status()
+        c.post("/api/game/end").raise_for_status()
+        unlock(c)
+        expect_install(run, updater)
+        assert c.post("/api/system/update/install").status_code == 202
+        write_status(updater, "running", started=time.time())      # (not before the request)
+    assert json.loads((data / resume.MARKER).read_text())["practice"] is True
+    engine, _app, c = make()
+    with c:
+        s = c.get("/api/state").json()
+        assert s["resume"] and s["home"]["score"] == 7 and s["phase"] == "final"
+        assert s["journal"]["test"] == "practice" and s["journal"]["epoch"] == epoch
+        assert engine.autosave(force=True) is False
+        write_status(updater, "ok")
+    run.done()
+    _engine, _app, c = make()
+    with c:
+        assert c.get("/api/state").json()["journal"]["test"] is None
+    assert ((data / "game.json").read_bytes() if (data / "game.json").exists() else None) == stored
+
+
+@pytest.mark.parametrize("in_marker", [True, False])
+def test_397_a_marker_from_before_a_practice_began_or_ended_is_ignored(rig, in_marker):
+    """The server was killed after the marker: it never loads a practice on a real journal, nor a real game on the practice
+    journal, where neither the save nor the journal would be right. A plain start, the practice is over."""
+    make, _run, updater, data = rig
+    _engine, _app, c = make()
+    with c:
+        c.post("/api/reset").raise_for_status()
+        if not in_marker:
+            c.post("/api/practice/start").raise_for_status()
+    doc = {**marker_doc(game_engine()), "practice": in_marker}
+    engine, _app, c, run, updater, data = start_with_marker(rig, doc, status="ok", head=None)
+    with c:
+        s = c.get("/api/state").json()
+        write_status(updater, "ok")
+        assert s["resume"] is None and s["home"]["score"] == 0 and s["journal"]["test"] is None
+        assert not (data / "game.json").exists() and not (data / resume.MARKER).exists()
+    run.done()
+
+
+# ---- the first update from 1.9.7 (#229): its marker never says whether the board held a practice ------------------------
+def played(home, guest, *, ended=True):
+    """A game as the board exports it, finished (``ended``) or stopped in the last period."""
+    e = game_engine(home=home, guest=guest, period=3)
+    b = e.board
+    b.begin_game()
+    b.set_clock_display(600.0)
+    if ended:
+        b.end_period()
+        assert b.phase == "final"
+    return e
+
+
+def from_197(rig, marker, stored=None, *, pointer="practice"):
+    """The data folder 1.9.7 leaves for the update's restart: the marker without ``practice``, the stored game, and a journal
+    that says practice, which 1.9.7 kept also after "Spiel fortsetzen". Returns (engine, client, data, stored bytes)."""
+    data = rig[3]
+    (data / "journal").mkdir(parents=True, exist_ok=True)
+    (data / "journal" / "current.json").write_text(json.dumps({"epoch": 4, "test": pointer, "board_mute": False}))
+    if stored is not None:
+        (data / "game.json").write_text(json.dumps({**stored.board.export_state(), "home_name": "EV Nordstadt",
+                                                    "saved_at": int(time.time()) - 60, "saved_synced": True}))
+    raw = (data / "game.json").read_bytes() if stored is not None else None
+    doc = marker_doc(marker)
+    assert "practice" not in doc
+    engine, _app, c, _run, _updater, _data = start_with_marker(rig, doc, status="ok", head=None)
+    return engine, c, data, raw
+
+
+def saved_score(data):
+    d = json.loads((data / "game.json").read_text())
+    return d["home"]["score"], d["guest"]["score"]
+
+
+def test_229_after_197_a_real_game_begun_on_an_empty_board_under_the_label_is_saved(rig):
+    """1.9.7 was updated with the label over an empty board and a real game waiting. The label is gone, the waiting game is
+    still offered, and the game begun now is a real one."""
+    empty = Engine(MockTransport(), Scoreboard())
+    engine, c, data, raw = from_197(rig, empty, stored=played(2, 0, ended=False))
+    with c:
+        s = c.get("/api/state").json()
+        assert s["resume"] and s["pregame"]["active"] and s["journal"]["test"] is None
+        assert engine.autosave(force=True) is False and (data / "game.json").read_bytes() == raw
+        assert c.get("/api/game/saved").json()["home"] == 2
+        c.post("/api/pregame/begin").raise_for_status()
+        c.post("/api/score", json={"team": "guest", "value": 9}).raise_for_status()
+        engine.autosave(force=True)
+        assert saved_score(data) == (0, 9)
+
+
+def test_229_after_197_a_finished_real_game_under_the_label_goes_on_and_is_saved(rig):
+    """1.9.7 resumed the real game on the practice's journal; it was over when the update came. "Undo period end" and play."""
+    real = played(2, 3)
+    engine, c, data, _raw = from_197(rig, real, stored=real)
+    with c:
+        s = c.get("/api/state").json()
+        assert s["resume"] and s["phase"] == "final" and (s["home"]["score"], s["guest"]["score"]) == (2, 3)
+        assert s["journal"]["test"] is None
+        c.post("/api/period/undo-end").raise_for_status()
+        c.post("/api/score", json={"team": "guest", "value": 4}).raise_for_status()
+        engine.autosave(force=True)
+        assert saved_score(data) == (2, 4)
+        assert c.post("/api/ho/test/end").status_code == 409           # no test any more that could take it off the board
+
+
+def test_229_after_197_a_game_that_is_not_the_stored_one_never_replaces_it(rig):
+    """The marker's game may be a practice, the stored one a real game: nothing says which. The stored one stays byte for
+    byte and is offered, the board is fresh and no practice."""
+    engine, c, data, raw = from_197(rig, played(7, 0), stored=played(2, 1, ended=False))
+    with c:
+        s = c.get("/api/state").json()
+        assert s["resume"] is None and s["pristine"] and s["journal"]["test"] is None
+        engine.autosave(force=True)
+        assert (data / "game.json").read_bytes() == raw and c.get("/api/game/saved").json()["home"] == 2
+    assert (data / "game.json").read_bytes() == raw                     # also not at the shutdown
+
+
+def test_229_after_197_a_finished_game_without_a_stored_one_comes_back_and_is_saved(rig):
+    engine, c, data, _raw = from_197(rig, played(7, 0))
+    with c:
+        s = c.get("/api/state").json()
+        assert s["resume"] and s["home"]["score"] == 7 and s["journal"]["test"] is None
+        engine.autosave(force=True)
+        assert saved_score(data) == (7, 0)
+
+
+def test_229_after_197_a_card_that_takes_no_pointer_does_not_stop_the_saves(rig, monkeypatch):
+    from test_practice_save_229 import pointer_fails
+    real = played(2, 3)
+    with monkeypatch.context() as m:
+        pointer_fails(m)
+        engine, c, data, _raw = from_197(rig, real, stored=real)
+        c.__enter__()
+    try:
+        c.post("/api/period/undo-end").raise_for_status()
+        c.post("/api/score", json={"team": "guest", "value": 4}).raise_for_status()
+        engine.autosave(force=True)
+        assert saved_score(data) == (2, 4)
+    finally:
+        c.__exit__(None, None, None)
+
+
+def test_229_a_marker_without_the_field_on_a_real_journal_still_replaces_an_older_save(rig):
+    """No practice anywhere: the update brings the marker's game back, whatever the last autosave held (as in 1.9.7)."""
+    _engine, c, data, _raw = from_197(rig, played(5, 4), stored=played(5, 3, ended=False), pointer=None)
+    with c:
+        assert c.get("/api/state").json()["guest"]["score"] == 4 and saved_score(data) == (5, 4)
 
 
 def test_tx_is_on_after_a_restore_even_when_the_marker_says_off(rig):

@@ -112,7 +112,7 @@ def test_final_to_pregame_drops_the_buffered_old_game_in_one_write(tmp_path):
 
 def test_only_the_pi_game_current_now_is_carried_from_the_journal():
     """X is 1, the Pi is in game 2 (C): its period entries go into the next game as copies, read from the journal, in
-    its order (also the one host game 1 stored, and never a v2 entry); every entry in the outbox stays where it is."""
+    its order (also the one host game 1 stored), and what host game 1 refused of the others with its own id (#451)."""
     ob, pi = game_outbox()
     ob.on_welcome(0, 0, 2)
     first = pi.put()
@@ -128,11 +128,13 @@ def test_only_the_pi_game_current_now_is_carried_from_the_journal():
         ob.on_nack(x["id"], "final")
     assert pi.mode("pregame") is True
     q = ob.queued()
-    assert copies(ob) == [("period.start", 2, 1, start["id"]), ("period.end", 2, 2, end["id"])]
-    assert q[0]["id"] not in (start["id"], end["id"]) and all(p.ENTRY_ID_RE.fullmatch(e["id"]) for e in q)
-    assert [e["jepoch"] for e in q] == [2, 2] and ob.get("game_jepoch") == 2 and ob.get("old_jepoch") == 1
+    assert [(e["type"], e["epoch"], e["seq"], e.get("copy_of")) for e in q] == [
+        ("period.start", 2, 1, start["id"]), ("goal.mark", 2, 2, None), ("period.end", 2, 3, end["id"])]
+    assert q[1]["id"] == goal["id"] and all(p.ENTRY_ID_RE.fullmatch(e["id"]) for e in q)
+    assert q[0]["id"] not in (start["id"], end["id"])
+    assert [e["jepoch"] for e in q] == [2, 2, 2] and ob.get("game_jepoch") == 2 and ob.get("old_jepoch") == 1
     assert ob.entry(start["id"])["state"] == "stored"
-    assert [ob.entry(x["id"])["code"] for x in (goal, end)] == ["epoch-old", "epoch-old"]
+    assert ob.entry(end["id"])["code"] == "epoch-old"
     ob.on_ack(q[0]["id"], 2, 1, 7)
     assert ob.get("game_jepoch") == 2
 
@@ -265,8 +267,8 @@ def test_the_host_game_follows_the_acknowledged_entries():
     ob, pi = game_outbox()
     pi.mode("live")
     pi.mode("final")
-    pi.mode("pregame")                                                 # game 2, the Pi still in its game 1
-    assert (ob.get("game_jepoch"), ob.get("old_jepoch")) == (1, 1)
+    pi.mode("pregame")                                                 # game 2, the Pi's game 1 not begun: not the old one (#452)
+    assert (ob.get("game_jepoch"), ob.get("old_jepoch")) == (1, None)
     pi.new()
     a = pi.put()
     ob.on_ack(a["id"], 2, 1, 5)
@@ -847,7 +849,7 @@ def test_fields_routes(api):
     st = op.get("/api/ho/fields").json()
     assert st == {"count": 1, "max": 3, "multi": False, "fields": [
         {"field": "A", "paired": False, "state": "unpaired", "since": None, "peer_mode": None, "open_entries": 0,
-         "free": False}]}
+         "free": False, "lost": 0}]}
     assert op.post("/api/ho/fields/count", json={"count": 2}, headers={"Origin": "http://evil.example"}).status_code == 403
     clock.running = True
     r = op.post("/api/ho/fields/count", json={"count": 2})

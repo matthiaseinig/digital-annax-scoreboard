@@ -663,3 +663,24 @@ def test_the_trainer_code_is_masked_in_the_access_log_and_never_cached_or_referr
     for r in (ok, gone):
         assert r.headers["cache-control"] == "no-store" and r.headers["referrer-policy"] == "no-referrer", r.status_code
     assert (ok.status_code, gone.status_code) == (303, 410)
+
+
+def test_AC6_447_a_trainer_copy_belongs_to_that_trainer_and_counts_against_its_limit(rig, monkeypatch):
+    app, op, engine, svc, fake = rig
+    from stadionuhr import api_sound, config
+    monkeypatch.setattr(config, "TRAINER_MAX_PLAYLISTS", 2)
+    monkeypatch.setattr(api_sound, "TRAINER_MAX_PLAYLISTS", 2)
+    phone = pair_trainer(app, op)
+    theirs = op.post("/api/sound/playlists", json={"name": "Spieltag"}).json()["id"]
+    op.put(f"/api/sound/playlists/{theirs}", json={"add_sound_ids": [svc.ids["a"]]}).raise_for_status()
+    op.put("/api/sound/events/goal_home", json={"playlist_id": theirs}).raise_for_status()
+    r = phone.post(f"/api/sound/playlists/{theirs}/clone")
+    assert r.status_code == 200, r.text
+    mine = r.json()["id"]
+    assert phone.get("/api/session").json()["own_playlists"] == [mine] and r.json()["bound"] == []
+    assert phone.put(f"/api/sound/playlists/{mine}", json={"name": "Warm-up"}).status_code == 200       # editable
+    assert phone.put(f"/api/sound/playlists/{theirs}", json={"name": "x"}).status_code in (403, 409)    # the source is not
+    assert phone.post(f"/api/sound/playlists/{mine}/clone").status_code == 200
+    n = len(op.get("/api/sound/playlists").json())
+    assert phone.post(f"/api/sound/playlists/{mine}/clone").status_code == 409                           # 2 own lists at most
+    assert len(op.get("/api/sound/playlists").json()) == n

@@ -135,6 +135,28 @@ export async function addFromLibrary(have, done) {
   });
 }
 
+/** "Duplizieren" (issue #447): the server copies the list in one step ("<name> (Kopie)"), then the name is offered for change.
+ * Resolves with the copy's view (with the new name when it was changed); null when the copy could not be made (the error toast was shown).
+ * Cancelling the name dialog keeps the name the server gave. The caller reloads its lists and opens the copy. */
+export async function duplicatePlaylist(id) {
+  let view;
+  try { view = await soundCall('/api/sound/playlists/' + encodeURIComponent(id) + '/clone', {}); } catch { return null; }
+  const name = await new Promise(resolve => openDialog({
+    title: t('player.cloneName'), className: 'dialog-small', onClose: r => resolve(typeof r === 'string' ? r : null),
+    body: (el, close) => {
+      const input = h('input.text-input.pl-clone-name', {type: 'text', maxlength: '60', 'aria-label': t('player.cloneName')});
+      input.value = view.name;
+      el.append(input, h('div.dialog-actions', h('button.btn.btn-large', {onclick: () => close()}, t('common.cancel')),
+        h('button.btn.btn-large.btn-blue.pl-clone-save', {onclick: () => close(input.value.trim())}, t('common.save'))));
+      input.focus(); input.select();
+    },
+  }));
+  if (name && name !== view.name) {
+    try { view = await soundCall('/api/sound/playlists/' + encodeURIComponent(view.id), {name}, {method: 'PUT'}); } catch { /* the copy keeps its name */ }
+  }
+  return view;
+}
+
 /** The playlist management: create, rename, delete. ``changed()`` reloads the lists. */
 export function managePlaylists(lists, changed) {
   openDialog({
@@ -266,6 +288,7 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
     icon('plus', 22), h('span', t('player.add')));
   // the edit mode (issue #179): "Bearbeiten" opens it, nothing reaches the device until "Speichern"; "Verwerfen" restores the list
   const editBtn = h('button.btn.pl-edit', {'aria-label': t('player.edit'), title: t('player.edit'), onclick: () => beginEdit()}, icon('edit', 22), h('span', t('player.edit')));
+  const cloneBtn = h('button.btn.pl-clone', {'aria-label': t('player.clone'), title: t('player.clone'), onclick: () => cloneCurrent()}, icon('copy', 22), h('span', t('player.clone')));
   const discardBtn = h('button.btn.pl-discard', {hidden: true, 'aria-label': t('player.discard'), title: t('player.discard'), onclick: () => { endEdit(); drawList(); }}, icon('back', 22), h('span', t('player.discard')));
   const saveBtn = h('button.btn.btn-blue.pl-save', {hidden: true, 'aria-label': t('common.save'), title: t('common.save'), onclick: () => saveEdit()}, icon('check', 22), h('span', t('common.save')));
   let draft = null;       // the tile ids in the order and with the deletions of the edit mode (null: normal mode)
@@ -274,7 +297,7 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
   const rows = h('ol.pl-list');
   const empty = h('p.muted.pl-empty', t('player.empty'));
   // ``headExtra``: the page's own keys in the list's header, after the list's keys, hidden in the edit mode (the Musik tab: Playlisten für Ereignisse, issue #350)
-  const plBox = h('div.pl-box', h('div.pl-head', count, addBtn, editBtn, discardBtn, saveBtn, ...headExtra), syncHint, h('div.pl-scroll', rows, empty));
+  const plBox = h('div.pl-box', h('div.pl-head', count, addBtn, editBtn, cloneBtn, discardBtn, saveBtn, ...headExtra), syncHint, h('div.pl-scroll', rows, empty));
   let revealed = null;    // the tile the list was last scrolled to: the song that plays is kept in view once per song, so a manual scroll stays
   const usbQuery = h('input.pl-search', {type: 'search', placeholder: t('player.search'), 'aria-label': t('player.search'), 'data-autosave': true, oninput: () => drawUsb()});
   const usbRows = h('ol.pl-list');
@@ -347,6 +370,19 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
     });
   }
 
+  /** Duplizieren: the copy becomes the picked list (shown, not played; remembered like any pick). */
+  async function cloneCurrent() {
+    const p = current();
+    if (!p || cloneBtn.disabled) return;
+    cloneBtn.disabled = true;
+    try {
+      const d = await duplicatePlaylist(p.id);
+      if (!d) return;
+      await reload();
+      sel.id = d.id; if (!firstId()) remember(d.id); keep(d.id);
+      drawList();
+    } finally { cloneBtn.disabled = !current(); }
+  }
   function beginEdit() {
     const p = current();
     if (!p || !p.tracks.length) return;
@@ -399,7 +435,8 @@ export function musicPlayer({first = null, tag = modeKeyOf, route = null, extra 
     empty.hidden = tracks.length > 0;
     addBtn.disabled = !p;
     addBtn.hidden = editing;
-    editBtn.hidden = editing;
+    editBtn.hidden = cloneBtn.hidden = editing;
+    cloneBtn.disabled = !p;
     for (const el of headExtra) el.hidden = editing;
     editBtn.disabled = !p || !p.tracks.length;
     discardBtn.hidden = saveBtn.hidden = !editing;

@@ -106,6 +106,10 @@ Bytes: `68 3d 3d 3f 3f 35 36 3f 3f 3f 35 03`.
 * Manual horn (XP key T7): `f` ETX, sent back to back (about every 2.1 ms) for as long as the horn sounds: `66 03 66 03 ...`.
 * Period end at 20:00: the clock shows `a1959?=????001`, then the board horn telegram `e` ETX (`65 03`), then the stopped
   time `a2000=???0?002` (status `2`: the red lamp next to the clock lights).
+* Since #424 StadionUhr sends this `e` only where one blast is wanted (a regular period but the last). Where the game ends
+  (last period, overtime, sudden death goal, shootout) and in a mode with the shift horn it sends the stopped time and the
+  dark repeat without `e` and then three `f` streams of 0.9 s, 0.35 s apart. How long the board sounds `e` and how it
+  sounds right behind the stop telegram is still to be tried on the real board.
 
 ## Captured examples
 
@@ -142,7 +146,7 @@ In the tables, `[n]` is the byte position as in the walkthrough above.
 | `f` | Manual horn (T7), `f` ETX back to back (~2.1 ms) for as long as the horn sounds. The Pi sends it in 50 ms chunks while the HUPE button is held (SPEC.md 4.5); captured presses were 60 to 180 ms, a longer hold and a hold during running time are not captured yet | `66 03 66 03 …` | no payload |
 | `a` (stopped) | Time, stopped. Status digit = red lamp left of the clock: 1 off (running), 2 on (stopped), stays on until the next telegram | `a?045=???7?002` = 0:45.7 stopped | [1..4] mm:ss, [5] `=`, [6..8] `???`, [9] tenths of the stop moment, [10] `?`, [11..13] `002` |
 | `a` (timeout) | Team timeout: main clock shows the 30 s countdown, twice per second, lamp stays on. "Timeout taken" markers stay set | `a?026=?8???102` home, `a?004=?88??112` guest after home | [1..4] remaining, [7] `8` home taken, [8] `8` guest taken, [11] `1` home taken, [12] `1` guest taken, [13] `2` stopped |
-| `e` | Automatic horn, fixed length, timed by the board: period end, timeout end, intermission end; StadionUhr also sends it once when the pregame warm-up countdown reaches 0:00 (docs/SPEC.md 4.11) | `65 03` | no payload. After a timeout: `e`, then the stopped game time with the markers (`a?048=?888?112`). After the warm-up countdown: `e`, then the stopped starting time of the game (`a?000=???0?002`, or `a2000=???0?002` counting down) |
+| `e` | Automatic horn, fixed length, timed by the board: period end of a regular period but the last, timeout end, intermission end (the end of the game is three `f` blasts since #424); StadionUhr also sends it once when a warm-up countdown started by hand reaches 0:00 (docs/SPEC.md 4.11; the automatic warm-up of #420 ends with 2 s of `f`) | `65 03` | no payload. After a timeout: `e`, then the stopped game time with the markers (`a?048=?888?112`). After the warm-up countdown: `e`, then the stopped starting time of the game (`a?000=???0?002`, or `a2000=???0?002` counting down) |
 | clear (T1) / switch off | Whole board blank, lamp off. The XP 280 sends the same when it is switched off | `a??????????   `, `b????????? ` | status three spaces |
 | `a` (time of day) | Idle clock: HH:MM in the mm:ss digits, status 1 (lamp off), twice 40 ms apart at each minute change. Not captured from an original, built from the running layout | `a1945?=????001` = 19:45 | [1..4] HHMM zero padded, rest as running |
 | `b` (blank score, Eisdisco) | Eisdisco: the score telegram with every digit blank, the same bytes as the `b` half of the clear telegram, sent while the time of day shows | `b????????? ` | [1..9] `?` (home, guest, period blank) |
@@ -207,7 +211,7 @@ shows 0:00 (`a?000=???0?002`), not 20:00; with the switch off it stays as captur
 layout with the same four digits and the tenth in [9]: `a?947=???4?002`. StadionUhr sends one such telegram at most
 every `last_minute_interval_ms` (admin setting, 50 to 100 ms, default 55; also never sooner than that after any other
 time telegram left the line). The value is the remaining time at the instant of sending, rounded down to the
-hundredth, so 0.00 appears only when less than a hundredth is left. 55 ms is not a multiple of 10 ms, so the hundredths
+hundredth, so 0.00 appears only when less than a hundredth is left; a time set by hand shows exactly as set (#342). 55 ms is not a multiple of 10 ms, so the hundredths
 digit keeps changing. To confirm on the board: the layout, and that the board keeps up with this rate.
 
 Stopped in the last minute (#329, not captured): the stop telegram blinks so that the standing time is not read as a

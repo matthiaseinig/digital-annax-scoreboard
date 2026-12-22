@@ -106,10 +106,9 @@ def test_a_good_file_is_read_with_its_meaning(tmp_path):
     assert s["lists"]["Tor Heim"]["shuffle"] and s["lists"]["Unterbrechung"]["shuffle"] is False
     assert s["lists"]["Eisdisco"]["id"] == "eisdisco" and s["lists"]["Freier Lauf"]["id"] == "freierlauf"
     assert s["lists"]["Warm-up"]["id"] == "ms-warm-up" and "id" not in s["lists"]["Effekte"]
-    assert s["events"]["goal_home"] == {"list": "Tor Heim", "auto": True}
-    assert s["events"]["intermission"] == {"list": "Pause", "auto": False}
-    assert len(s["not_applied"]) == 2 and any("Spielende Sieg" in x for x in s["not_applied"])
-    assert any("nachwuchs_liste" in x for x in s["not_applied"])
+    assert s["events"]["goal_home"] == {"list": "Tor Heim", "auto": True, "youth": "Warm-up"}
+    assert s["events"]["intermission"] == {"list": "Pause", "auto": False, "youth": None}
+    assert len(s["not_applied"]) == 1 and any("Spielende Sieg" in x for x in s["not_applied"])   # #425 AC3: nachwuchs_liste is applied
 
 
 def test_tiles_get_start_points_only_in_game_lists_and_one_tile_per_playlist(tmp_path):
@@ -152,6 +151,9 @@ def test_tiles_get_start_points_only_in_game_lists_and_one_tile_per_playlist(tmp
     (lambda d: d["ereignisse"]["Pause"].update(liste="Effekte"), "cannot play at a game event"),
     (lambda d: d["ereignisse"]["Pause"].update(liste="Nirgends"), "unknown playlist 'Nirgends'"),
     (lambda d: d["ereignisse"]["Pause"].update(laut=1), "unknown field 'laut'"),
+    (lambda d: d["ereignisse"]["Pause"].update(nachwuchs_liste="Nirgends"), "unknown playlist 'Nirgends' in nachwuchs_liste"),    # #425 AC3
+    (lambda d: d["ereignisse"]["Pause"].update(nachwuchs_liste="Eisdisco"), "cannot play at a game event (nachwuchs_liste)"),
+    (lambda d: d["ereignisse"]["Pause"].update(nachwuchs_liste=7), "unknown playlist 7 in nachwuchs_liste"),
     (lambda d: d.update(ziel_lautheit="x"), "ziel_lautheit"),
     (lambda d: d.update(songs=[]), "songs: a non-empty list"),
 ])
@@ -291,6 +293,36 @@ def test_the_first_sync_puts_everything_on_the_device(world, capsys):
     assert len(sounds) == 6 and sounds == {s["id"] for s in w.svc.library.list()}
     assert "not applied: Spielende Sieg" in out and "done in" in out and "6/6" in out
     assert w.token not in out + err
+
+
+def test_425_AC3_the_sync_applies_the_youth_list_and_follows_the_file(world, capsys):
+    w = world
+    p = write_world(w.root)
+    rc, out, err = sync(capsys, p)
+    assert rc == 0, err
+    assert "nachwuchs_liste" not in out                                   # no longer reported as not applied
+    ev = board(w)["events"]
+    assert ev["goal_home"]["playlist_id"] == "ms-tor-heim" and ev["goal_home"]["youth_playlist_id"] == "ms-warm-up"
+    assert "youth_playlist_id" not in ev["intermission"]
+    before = json.dumps(board(w), sort_keys=True)
+    assert sync(capsys, p)[0] == 0 and json.dumps(board(w), sort_keys=True) == before      # unchanged file: nothing to do
+    edit(p, lambda d: d["ereignisse"]["Tor Heim"].pop("nachwuchs_liste"))                  # taken out of the file: cleared
+    assert sync(capsys, p)[0] == 0
+    assert "youth_playlist_id" not in board(w)["events"]["goal_home"]
+    edit(p, lambda d: d["ereignisse"]["Pause"].update(nachwuchs_liste="Warm-up"))
+    assert sync(capsys, p)[0] == 0 and board(w)["events"]["intermission"]["youth_playlist_id"] == "ms-warm-up"
+
+
+def test_425_AC3_a_removed_youth_list_is_cleared_from_its_event(world, capsys):
+    w = world
+    p = write_world(w.root)
+    assert sync(capsys, p)[0] == 0
+    edit(p, lambda d: (d["ereignisse"]["Tor Heim"].pop("nachwuchs_liste"), d["listen"].__setitem__(
+        slice(None), [x for x in d["listen"] if x["name"] != "Warm-up"]),
+        [s.update(listen=[n for n in s["listen"] if n != "Warm-up"]) for s in d["songs"]]))
+    assert sync(capsys, p)[0] == 0
+    b = board(w)
+    assert "ms-warm-up" not in {x["id"] for x in b["playlists"]} and "youth_playlist_id" not in b["events"]["goal_home"]
 
 
 def test_a_second_run_without_changes_sends_nothing(world, capsys):

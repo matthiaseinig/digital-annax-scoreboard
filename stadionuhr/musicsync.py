@@ -288,9 +288,14 @@ def _check_events(raw: Any, lists: dict[str, dict], problems: list[str]) -> tupl
         if not isinstance(auto, bool):
             problems.append(f"ereignisse {name!r}: automatisch must be true or false")
             continue
-        events[EVENTS[name]] = {"list": liste, "auto": auto}
-        if e.get("nachwuchs_liste") is not None:
-            not_applied.append(f"{name}: nachwuchs_liste {e['nachwuchs_liste']!r} (a list per game type) is not applied yet")
+        youth = e.get("nachwuchs_liste")
+        if youth is not None and (not isinstance(youth, str) or youth not in lists):
+            problems.append(f"ereignisse {name!r}: unknown playlist {youth!r} in nachwuchs_liste")
+            continue
+        if youth in (DISCO_NAME, FREE_NAME, FIGURE_NAME, TRAINING_NAME, EFFECTS_LIST):
+            problems.append(f"ereignisse {name!r}: the list {youth!r} cannot play at a game event (nachwuchs_liste)")
+            continue
+        events[EVENTS[name]] = {"list": liste, "auto": auto, "youth": youth}
     return events, delay, not_applied
 
 
@@ -446,9 +451,12 @@ def build_board(device: dict, settings: dict, sound_of: Callable[[dict], str], r
             b = {**b, "lead_id": None}
         if b.get("playlist_id") in stale_lists:
             b = {**b, "playlist_id": None}
+        if b.get("youth_playlist_id") in stale_lists:
+            b = {**b, "youth_playlist_id": None}
         if ev in settings["events"]:
             want_ev = settings["events"][ev]
-            b = {**b, "playlist_id": d["lists"][want_ev["list"]]["id"] if want_ev["list"] else None, "auto": want_ev["auto"]}
+            b = {**b, "playlist_id": d["lists"][want_ev["list"]]["id"] if want_ev["list"] else None, "auto": want_ev["auto"],
+                 "youth_playlist_id": d["lists"][want_ev["youth"]]["id"] if want_ev["youth"] else None}
         events[ev] = b
     board = {**device, "tiles": new_tiles, "playlists": out_lists, "events": events}
     problems = limit_problems(board, set(want))

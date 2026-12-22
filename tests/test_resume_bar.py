@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timezone
 
 import pytest
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 from test_trainer_role import pair_trainer, rig  # noqa: F401  (the trainer rig and pairing helper)
 
 from stadionuhr.engine import SAVED_MAX_AGE_S, Engine
@@ -257,7 +257,7 @@ def test_the_stale_check_and_the_move_happen_under_the_save_lock(tmp_path, monke
     engine, c = fresh(tmp_path, synced=True)
     seen = {}
     real_read, real_move = engine._read_saved, engine._discard_locked
-    monkeypatch.setattr(engine, "_read_saved", lambda: seen.setdefault("read", engine._save_lock.locked()) and real_read())
+    monkeypatch.setattr(engine, "_read_saved", lambda *a: seen.setdefault("read", engine._save_lock.locked()) and real_read(*a))
     monkeypatch.setattr(engine, "_discard_locked", lambda: seen.setdefault("move", engine._save_lock.locked()) and real_move())
     assert engine.discard_saved_if_stale() is True
     assert seen == {"read": True, "move": True}

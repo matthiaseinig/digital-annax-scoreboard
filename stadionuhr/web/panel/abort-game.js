@@ -9,6 +9,10 @@ import {icon} from './icons.js';
 /** A game is on the board and can be aborted: past the faceoff (period, break, shootout), not final. */
 export const gameRunning = s => !!s && !s.disco?.active && (['intermission', 'shootout'].includes(s.phase) || (s.phase === 'game' && !s.pregame?.active));
 
+/** The steps of the clear that failed (#233), of the answer to an abort or "Verwerfen", as one text ('' without any): the panel's
+ * own text for a test game whose journal could not end, else the server's German one. */
+export const removalWarning = r => (r?.warnings || []).map(w => (w.code === 'journal_error' ? t('abort.journalError') : w.message)).filter(Boolean).join(' ');
+
 /** The question with the hold key; after the server took the abort the panel goes to Start, then ``onDone`` runs. */
 export function openAbortGame(onDone) {
   openDialog({
@@ -21,7 +25,7 @@ export function openAbortGame(onDone) {
         close();
         if (done) {
           // the game is gone either way; a step of the clear that failed (#233: a test game whose journal could not end) is named
-          const warn = (done.warnings || []).map(w => w.message).filter(Boolean).join(' ');
+          const warn = removalWarning(done);
           toast(warn || t('vl.gameAborted'), warn ? 'bad' : '');
           ui.navigate('#start');
         }

@@ -128,7 +128,8 @@ const ROUTES = [
   ['POST', /^\/api\/preset$/, async (m, b) => {
     const c = db.custom.find(x => x.key === b.key);
     if (!c) return undefined; // built-in: the real server
-    await realJson('/api/preset', {key: 'FRIENDLY'});
+    const r = await realJson('/api/preset', {key: 'FRIENDLY', confirm: b.confirm});
+    if (r.detail) return S(409, r);       // a game is on the board: the panel asks (#442)
     await realJson('/api/settings', {periods: c.periods, period_minutes: c.period_minutes, intermission_minutes: c.intermission_minutes,
       timeouts_per_team: c.timeouts_per_team, timeout_seconds: c.timeout_seconds});
     return realJson('/api/horns', {shift_enabled: c.shift_horn, shift_interval_s: c.shift_interval_s});

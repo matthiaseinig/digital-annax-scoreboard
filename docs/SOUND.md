@@ -90,7 +90,15 @@ exchanges the board as one frame of at most 4 MB (requests) and 32 MB (answers);
 * Start time of a song: `start_ms` of the tile (and `end_ms`, `fade_out_ms`) applies everywhere the tile runs: event, combination, playlist player, tapping. When saving the board (`PUT /api/sound/board`) the server checks tiles that are new or whose sound, start or end has changed: start `0 <= start_ms < length`, `start_ms < end_ms <= length`; otherwise 422 `bad_offset`. Old boards with a tile outside the length load unchanged and stay editable.
 * A **running combination counts as a running event song** while its lead-in plays and during the pause after it: background music (stoppage, intermission) waits until after the song, and every further event queues up behind it (except a goal of the other team, which cancels it). A queued second goal combination is protected in the same way when it moves up. If the operator plays music themselves (tapping a tile, player Play), a waiting combination lapses. The end of the lead-in is recognized by its voice, not by the event: an older lead-in of the same event does not start the song too early. The song starts in the tick after the mixer loop, never in the middle of it.
 * If a tile stops being an effect (tile kind changed, `PUT /api/sound/board`), or disappears with a playlist change, the server clears the `lead_id` of the events (instead of rejecting with 422) and remembers a one-time notice (`lead_binding_cleared`, admin page Sound). A tile ID that does not exist remains an error (422).
-* `PUT /api/sound/events/{event}` additionally accepts `lead_id` (`null` clears), `combo` and `gap_ms`; whatever is missing stays.
+* `PUT /api/sound/events/{event}` additionally accepts `lead_id` (`null` clears), `combo`, `gap_ms` and `youth_playlist_id` (`null` clears); whatever is missing stays.
+
+### Youth games: a list of their own per event (issue #425)
+
+* `youth_playlist_id` (optional, absent when not set, so a board without youth lists is the same file as before): the list this event plays in a **youth game** instead of `playlist_id`. Every other game plays `playlist_id`. The automatic event and the key (`play_event`, the Musik tab) take the same list, and each list keeps its own place (`soundboard-rotation.json`).
+* A youth game is decided by the game mode of the running game alone (the `preset` of the engine snapshot, `sound/events.py` `youth_game`): the built-in modes U17, U15, U13, U11 Freundschaftsspiel, U11 Kleinfeld, U9 (32 min), U9 (27 min), U7, U11 Turnier Gruppe and U11 Turnier Platzierung, and the two modes of the U13 and U15 in the Celtics Cup 2026. U20 (also in the cup), senior modes (DEB Standard, Bayernliga), Freundschaftsspiel (also kurz), Hobby, Training and every **custom mode** (`CUSTOM_*`: it states no age class) are no youth game, and before the first snapshot there is none either. A mode change in the pregame switches the lists at once; a restart keeps them (the board file holds them).
+* No youth list, an empty one, or one without a playable song: the event plays `playlist_id` as before. An event with a youth list but no normal list plays the youth list in a youth game and nothing otherwise.
+* `PUT /api/sound/events/{event}` refuses a list that does not exist (404) and the Eisdisco, Freier Lauf, Eiskunstlauf and Training lists (409 `bad_binding`). Deleting a list clears it from the events that used it as their youth list. A board with a `youth_playlist_id` that names no playlist is refused (422); on one of the app's own lists it is dropped. The previous release reads such a board and plays the normal list.
+* The panel (Admin, Sounds, Ereignisse and "Playlisten für Ereignisse") shows a second picker "Nachwuchsspiele" under each event with "(wie oben)" for none; a list used as a youth list counts as bound to the event.
 
 ## Rules
 
@@ -291,8 +299,8 @@ Numbers that are out of range are rejected by the input with 422 (volume 0 to 1)
 | `GET /api/sound/library/{id}/file` | the file (preview in the browser) |
 | `GET /api/sound/library/{id}/cover` | the stored cover (JPEG or PNG, cached for a day); 404 `not_found` without one, see [Song covers](#song-covers) |
 | `GET/PUT /api/sound/disco`, `POST /api/sound/disco/play`, `/pause`, `/next` | Eisdisco playlist and playback (older route), see "Eisdisco" |
-| `GET /api/sound/playlists`, `POST /api/sound/playlists` `{"name"}`, `PUT/DELETE /api/sound/playlists/{id}` | playlists, see "Music and playlists" |
-| `PUT /api/sound/events/{event}` `{"playlist_id", "auto"?}` | bind an event to a playlist (operator, no PIN: Musik, "Playlisten für Ereignisse"; issue #350); 409 `bad_binding` for `eisdisco` |
+| `GET /api/sound/playlists`, `POST /api/sound/playlists` `{"name"}`, `POST /api/sound/playlists/{id}/clone`, `PUT/DELETE /api/sound/playlists/{id}` | playlists, see "Music and playlists" |
+| `PUT /api/sound/events/{event}` `{"playlist_id", "auto"?, "youth_playlist_id"?}` | bind an event to a playlist (operator, no PIN: Musik, "Playlisten für Ereignisse"; issue #350); 409 `bad_binding` for `eisdisco` |
 | `POST /api/sound/player/play` `{"playlist_id"?, "usb"?, "tile_id"?}` or `{"sound_id"}` (alone), `/pause`, `/next`, `/prev` | the music player, see "Music and playlists" |
 | `GET /api/sound/external`, `POST /api/sound/external/{prev\|playpause\|next}` | external source, see "External devices" |
 | `GET /api/sound/bluetooth`, `POST /api/sound/bluetooth/pairing` `{"on"}`, `POST /api/sound/bluetooth/confirm` `{"id", "accept"}` | Bluetooth: status with known devices, pairing on/off, answer to the pairing request, see "Bluetooth" |
@@ -389,6 +397,14 @@ same rows plus the stoppage delay (admin only). Who may change it: operator and 
   `POST` `{"name"}` creates one (ID `pl` + 8 hex), `PUT /{id}` `{"name"?, "tile_ids"?, "add_sound_ids"?, "shuffle"?, "repeat"?}` renames,
   reorders or removes (`tile_ids`: a selection of the own entries in new order, otherwise 409 `bad_tiles`), appends library tracks (one new
   tile each, unless the playlist already plays that sound) and sets shuffle and repeat. `DELETE /{id}` deletes; an event that pointed to it is without music afterwards.
+* **Duplicate (issue #447):** `POST /api/sound/playlists/{id}/clone` (no body) makes a new ordinary list from any list, mode lists included (the
+  Eisdisco, Freier Lauf, Eiskunstlauf and Training lists too, also while still empty), and answers with its view. The sound process writes it in **one**
+  board write under its data lock, so two devices never produce a half copy. The copy is named `<name> (Kopie)`, then `<name> (Kopie 2)`, `(Kopie 3)` ... while
+  that name is taken (case ignored, cut so the name stays within 60 characters). It has the same entries in the same order, shuffle and repeat, and **a tile of its own for every
+  entry** (same sound, label, start, end, fade, gain: a copy with a new ID and `"origin": "playlist:<new id>"`), so removing, adding, sorting or changing a start point in one list never
+  touches the other, and deleting the source leaves the copy whole. No audio file is copied (the tiles name the same library sounds). The copy has no event and no
+  youth binding (nothing plays differently until it is chosen), no `rank` and no `group` (it sorts under "Eigene"), and it is no part of the music sync record, so a sync leaves it as any list made on the clock.
+  Errors: 404 `not_found`; 422 `too_many` with the message "Es gibt schon 100 Playlists: zum Duplizieren zuerst eine löschen." at the list limit, or when the tiles would pass 1000. Rights as for `POST /playlists`: operator and admin; a trainer phone may copy any list and the copy is its own (it counts against its 5 lists, the 20 in total and the 20 slots kept free, 409 `too_many`). The panel offers "Duplizieren" (Duplicate) where a list is edited (Musik tab, Admin Sounds Playlists, trainer phone "Meine Playlists" editor); after the copy the name dialog is open ("Name der Kopie"), and cancelling it keeps `<name> (Kopie)`.
 * **Own tiles:** A playlist creates tiles for library tracks and notes that on the tile: `"origin": "playlist:<id>"`. It only deletes such
   tiles, and only if no playlist contains them any more; ownership is never decided by the ID (an admin tile `tore-tusch` in the
   playlist `tore` or `disco-x` in Eisdisco is foreign and stays). New IDs: `disco-<12 characters of the sound ID>` or `<at most 40 characters of the

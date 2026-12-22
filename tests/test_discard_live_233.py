@@ -11,7 +11,7 @@ import threading
 import time
 
 import pytest
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 from ho_fakes import PUBLIC_ID, FakeHo, snapshot
 from ho_relay_fakes import wait_for
 from test_abort_game_233 import journal_lines, last, make, play

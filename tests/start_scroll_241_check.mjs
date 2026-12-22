@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo as post} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -70,7 +71,6 @@ async function wheel(page, sel, dy) {
 }
 
 const BOTH = [[1280, 800], [800, 480]], PHONES = [[390, 844], [360, 740], [844, 390]];
-const post = (base, p, body) => fetch(base + p, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
 
 async function size(browser, base, w, h, split) {
   const tag = `${w}x${h}: `;

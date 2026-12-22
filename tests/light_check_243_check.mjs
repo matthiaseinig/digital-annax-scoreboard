@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,7 +52,8 @@ async function startServer(noLights) {
   const sim = async q => (await fetch(`http://127.0.0.1:${ctl}/${q || 'state'}`)).json();
   return {base, sim};
 }
-const json = (base, p, body, method) => fetch(base + p, body === undefined ? {} : {method: method || 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.json());
+const json = (base, p, body, method) => body !== undefined && !method ? postTo(base, p, body).then(r => r.body)
+  : fetch(base + p, body === undefined ? {} : {method, headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.json());
 const online = base => until(async () => (await json(base, '/api/light/status')).connection === 'online');
 const step = (page, key) => page.locator(`.lcheck-step[data-step="${key}"]`);
 const stateOf = async (page, key) => (await step(page, key).getAttribute('data-state'));

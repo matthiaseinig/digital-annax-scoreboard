@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -146,7 +147,7 @@ async function main() {
       const calls = () => page.evaluate(() => window.__panelMock.calls.slice());      // what the panel sent (mock.js logs the faked routes)
       const clear = () => page.evaluate(() => { window.__panelMock.calls.length = 0; });
       const open = async query => {
-        await fetch(`${base}/api/reset`, {method: 'POST'});                 // a fresh game: the pregame hub shows
+        await postTo(base, '/api/reset');                 // a fresh game: the pregame hub shows
         await page.goto('about:blank');
         await page.goto(`${base}/panel?mock=1&role=operator&${query}#game`);
         await page.waitForSelector('.page-pregame:not([hidden]) .ho-btn', {timeout: 15000});

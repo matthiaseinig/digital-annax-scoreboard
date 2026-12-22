@@ -1,7 +1,7 @@
 """Game mode change in the pregame without a reset: POST /api/preset {"key", "keep": true} (pregame setup sheet,
 "Spielmodus wählen"). Allowed only in the pregame of a pristine game; 409 after "Spiel beginnen" or any game event."""
 import pytest
-from fastapi.testclient import TestClient
+from guard_answer import OperatorClient as TestClient
 
 from stadionuhr.engine import Engine
 from stadionuhr.server import create_app

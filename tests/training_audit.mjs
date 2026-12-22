@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 const require = createRequire(import.meta.url);
 const {chromium} = require('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -113,7 +114,7 @@ async function ownTime(page, w, h) {
   await page.evaluate(() => { location.hash = '#start'; });
   await page.waitForTimeout(300);
 }
-const post = (u, b) => fetch(base + u, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
+const post = (u, b) => postTo(base, u, b);
 try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(base + '/api/state')).ok) break; } catch {} await new Promise(r => setTimeout(r, 500)); }
   browser = await chromium.launch();
@@ -185,7 +186,7 @@ try {
     st = await (await fetch(base + '/api/state')).json();
     ok(await page.locator('.dialog-small').count() === 0 && st.phase === 'game' && st.overtime.active, `${w}x${h} overtime: shrink to the played time asks nothing, ends nothing: ${st.phase}`);
     await page.close();
-    await fetch(base + '/api/reset', {method: 'POST', headers: {'content-type': 'application/json'}, body: '{}'});
+    await postTo(base, '/api/reset');
   }
   {   // a count-up clock never ends the period either: a chip at or below the played time asks nothing
     const page = await browser.newPage({viewport: {width: 1280, height: 800}});

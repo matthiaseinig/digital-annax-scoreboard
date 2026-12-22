@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {post} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,7 +64,6 @@ const CRITICAL = {
 const clickIf = async (page, sel) => { const el = page.locator(sel).first(); if (await el.count()) await el.click(); };
 const closeDialogs = async page => { for (let i = 0; i < 4 && (await page.locator('#dialog-root .scrim').count()); i++) { await page.keyboard.press('Escape'); await page.mouse.click(2, 2); await page.waitForTimeout(80); } };
 
-const post = (p, path, body = {}) => p.evaluate(([u, b]) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}), [path, body]);
 const STEPS = [
   {id: 'start', hash: '#start', crit: 'start'},
   // the pregame setup hub (a fresh game is in pregame): exactly one green button, the Einlauf and the setup sheet
@@ -74,10 +74,6 @@ const STEPS = [
   {id: 'pregame-setup-modes', hash: '#game', crit: null, open: async p => { await clickIf(p, '.pg-ho'); await p.waitForTimeout(150); await clickIf(p, '.pg-sheet-mode .btn'); await p.waitForTimeout(250); }, dialog: true},
   // from here on the game has begun (goals, penalties and timeouts do not exist in pregame)
   {id: 'game', hash: '#game', crit: 'game', noV: true, prep: p => post(p, '/api/pregame/begin')},
-  // the docked scorer pad after a goal (1280x800 keeps the pad; the 800x480 button and dialog are in layout_audit.mjs)
-  {id: 'game-scorer-pad', hash: '#game', crit: null, prep: p => post(p, '/api/pregame/begin'), open: async p => { await clickIf(p, '.g-home .g-score-plus'); await p.waitForSelector('.sc-dock', {timeout: 3000});
-    // the penalty rows lie under the pad and cannot be touched while it is open: not part of this scene
-    await p.evaluate(() => document.querySelectorAll('.g-pens > :not(.sc-dock)').forEach(e => { e.style.visibility = 'hidden'; })); }},
   // #204: the goalie sheet, and a running timeout with an empty net (the Auszeit and goalie keys need 55 px, see CRITICAL)
   {id: 'game-timeout-empty', hash: '#game', crit: 'game', noV: true, prep: async p => { await post(p, '/api/pregame/begin'); await post(p, '/api/goalie', {team: 'home', action: 'empty', elapsed: 5}); await post(p, '/api/timeout', {team: 'guest'}); }},
   {id: 'game-goalie-sheet', hash: '#game', crit: null, prep: async p => { await post(p, '/api/timeout/cancel'); }, open: p => clickIf(p, '.g-gk'), dialog: true},
@@ -108,10 +104,10 @@ const STEPS = [
   {id: 'more', hash: '#more', crit: null},
   {id: 'board', hash: '#board', crit: null},
   {id: 'custom', hash: '#custom', crit: null},
-  {id: 'disco', hash: '#disco', crit: 'disco', prep: p => p.evaluate(() => fetch('/api/disco', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({active: true, kind: 'disco'})}))},
-  {id: 'free', hash: '#free', crit: 'free', prep: p => p.evaluate(() => fetch('/api/disco', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({active: true, kind: 'free'})}))},
-  {id: 'figure', hash: '#figure', crit: 'figure', prep: p => p.evaluate(() => fetch('/api/disco', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({active: true, kind: 'figure'})}))},
-  {id: 'training', hash: '#training', crit: 'training', prep: p => p.evaluate(() => fetch('/api/disco', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({active: true, kind: 'training'})}))},
+  {id: 'disco', hash: '#disco', crit: 'disco', prep: p => post(p, '/api/disco', {active: true, kind: 'disco'})},
+  {id: 'free', hash: '#free', crit: 'free', prep: p => post(p, '/api/disco', {active: true, kind: 'free'})},
+  {id: 'figure', hash: '#figure', crit: 'figure', prep: p => post(p, '/api/disco', {active: true, kind: 'figure'})},
+  {id: 'training', hash: '#training', crit: 'training', prep: p => post(p, '/api/disco', {active: true, kind: 'training'})},
   {id: 'training-pair-dialog', hash: '#training', crit: null, open: p => clickIf(p, '.trainer-pair-btn'), dialog: true},
   // the Eismeister page (issue #66) under the top bar, "Gerät koppeln" with its choice and the Eismeister code
   {id: 'eismeister', hash: '#eismeister', crit: 'eismeister'},
@@ -335,8 +331,8 @@ async function main() {
     };
     await runSteps(page, STEPS);
     // phones (issue #74): the same pages and dialogs at the four phone sizes; a phone page may scroll, so no "fits without scrolling" rule.
-    // The Eismeister page (its own lane), the on-screen keyboard (the phone uses its own) and the docked scorer pad (a 1280x800 element) are not part of it
-    const PHONE_STEPS = STEPS.filter(st => !/^eismeister|^mode-osk-keyboard|^game-scorer-pad/.test(st.id)).map(st => ({...st, noV: false}));
+    // The Eismeister page (its own lane), and the on-screen keyboard (the phone uses its own) are not part of it
+    const PHONE_STEPS = STEPS.filter(st => !/^eismeister|^mode-osk-keyboard/.test(st.id)).map(st => ({...st, noV: false}));
     for (const size of [{w: 360, h: 740}, {w: 390, h: 844}, {w: 412, h: 915}, {w: 844, h: 390}]) {
       const pctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: true});
       await pctx.addInitScript(INIT);

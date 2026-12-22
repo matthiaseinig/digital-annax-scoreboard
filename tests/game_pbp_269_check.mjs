@@ -7,7 +7,7 @@
 //   a tap on a tile opens Edit and Delete (hockey-online's flow); the Zeitnehmer view is the classic layout (no play-by-play column); nothing overflows and the page does not scroll; the
 //   play-by-play follows a goal, a penalty and a timeout live; a tap on one of its tiles opens the Verlauf's edit sheet; every key
 //   keeps its touch size; the clock stays the biggest thing (110 px and up, bigger than the score) and keeps its width in a timeout with long
-//   team names (de, en); under the Uebung band all three penalty rows stay and the scorer pad is usable; the layout starts at 790 px height.
+//   team names (de, en); under the Uebung band all three penalty rows stay and a goal opens nothing; the layout starts at 790 px height.
 //   800x480 keeps the old layout (no play-by-play column).
 //   node tests/game_pbp_269_check.mjs [--url http://127.0.0.1:PORT] [--shots DIR]     Exit code 1 on a failure. Needs playwright (NODE_PATH).
 import {spawn} from 'node:child_process';
@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {post, postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,7 +38,6 @@ async function waitUp(base, ms = 20000) {
 }
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
-const post = (page, p, body = {}) => page.evaluate(([u, b]) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).then(r => r.status), [p, body]);
 const until = async (cond, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await new Promise(r => setTimeout(r, 50)); } return false; };
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, name + '.png')}); } };
 
@@ -165,7 +165,7 @@ async function timeouts(browser, base) {
   }
 }
 
-// the Uebung band takes about 80 px: all three penalty rows stay, the scorer pad is usable, nothing scrolls
+// the Uebung band takes about 80 px: all three penalty rows stay, a goal opens nothing, nothing scrolls
 async function band(browser, base) {
   for (const size of [{w: 1280, h: 800}, {w: 1920, h: 1080}, {w: 1366, h: 1024}]) {
     const tag = `${size.w}x${size.h} band`;
@@ -180,23 +180,22 @@ async function band(browser, base) {
     }, size);
     let v = await vis();
     check(v.wide && v.rows === 3 && v.inside && v.strafe && v.pageFit && v.doc, `${tag}: under the band all three penalty rows and the Strafe key are in view, no scroll (${JSON.stringify(v)})`);
-    await page.click('.g-home .g-score-plus'); await page.waitForSelector('.sc-dock', {timeout: 3000}); await page.waitForTimeout(400);
+    await page.click('.g-home .g-score-plus'); await page.waitForTimeout(600);
     const pad = await page.evaluate(sz => {
-      const d = document.querySelector('.sc-dock').getBoundingClientRect(), ks = [...document.querySelectorAll('.sc-dock button')].filter(e => e.getClientRects().length).map(e => { const r = e.getBoundingClientRect(); return {w: r.width, h: r.height, in: r.top >= d.top - 1 && r.bottom <= d.bottom + 1 && r.bottom <= sz.h}; });
       const pg = document.querySelector('.page-game');
-      return {h: d.height, n: ks.length, small: ks.filter(k => Math.min(k.w, k.h) < 55 || !k.in).length, strafe: document.querySelector('.g-home .g-penalty').getBoundingClientRect().bottom <= sz.h, pageFit: pg.scrollHeight <= pg.clientHeight + 1, doc: document.documentElement.scrollHeight <= sz.h};
+      return {opened: document.querySelectorAll('.sc-dock, .sc-open, .sc-sheet').length, strafe: document.querySelector('.g-home .g-penalty').getBoundingClientRect().bottom <= sz.h, pageFit: pg.scrollHeight <= pg.clientHeight + 1, doc: document.documentElement.scrollHeight <= sz.h};
     }, size);
-    check(pad.h >= 290 && pad.n >= 12 && pad.small === 0 && pad.strafe && pad.pageFit && pad.doc, `${tag}: the scorer pad is whole (${Math.round(pad.h)} px, ${pad.n} keys, ${pad.small} below 55 px or cut) and the Strafe key stays in view`);
-    if (size.w === 1280) await shot(page, 'band-pad-1280x800');
+    check(pad.opened === 0 && pad.strafe && pad.pageFit && pad.doc, `${tag}: a goal opens nothing and the Strafe key stays in view`);
+    if (size.w === 1280) await shot(page, 'band-goal-1280x800');
     await post(page, '/api/practice/stop').catch(() => {});
     await ctx.close();
   }
-  // without the band, the pad: the team name gives its room (the :has() rule of game-pbp.css)
+  // without the band: a goal changes nothing of the columns (issue #421)
   const {ctx, page} = await open(browser, base, {w: 1280, h: 800});
   await game(page); await reload(page);
-  await page.click('.g-home .g-score-plus'); await page.waitForSelector('.sc-dock', {timeout: 3000}); await page.waitForTimeout(400);
-  const p2 = await page.evaluate(() => ({slab: getComputedStyle(document.querySelector('.g-home .g-slab')).display, strafe: document.querySelector('.g-home .g-penalty').getBoundingClientRect().bottom, h: document.querySelector('.sc-dock').getBoundingClientRect().height, out: [...document.querySelectorAll('.sc-dock button')].filter(e => e.getBoundingClientRect().bottom > innerHeight || Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height) < 55).length}));
-  check(p2.slab === 'none' && p2.strafe <= 800 && p2.h >= 290 && p2.out === 0, `1280x800: with the scorer pad open the team name slab is hidden, the pad is ${Math.round(p2.h)} px and the Strafe key ends at ${Math.round(p2.strafe)}`);
+  await page.click('.g-home .g-score-plus'); await page.waitForTimeout(600);
+  const p2 = await page.evaluate(() => ({slab: getComputedStyle(document.querySelector('.g-home .g-slab')).display, strafe: document.querySelector('.g-home .g-penalty').getBoundingClientRect().bottom, opened: document.querySelectorAll('.sc-dock, .sc-open, .sc-sheet').length}));
+  check(p2.slab !== 'none' && p2.strafe <= 800 && p2.opened === 0, `1280x800: after a goal the team name slab stays, nothing opens and the Strafe key ends at ${Math.round(p2.strafe)}`);
   await ctx.close();
 }
 
@@ -208,9 +207,9 @@ async function threshold(browser, base, size) {
   const r = await page.evaluate(() => ({wide: document.querySelector('.g-pbp').getClientRects().length > 0, rows: document.querySelectorAll('.g-pbp .pbp-ev').length,
     out: [...document.querySelectorAll('.page-game .g-penalty, .page-game .startstop, .page-game .g-score-plus')].filter(e => e.getBoundingClientRect().bottom > innerHeight + 0.5).length}));
   check(!r.wide && r.rows === 0 && r.out === 0, `${tag}: below 790 px height the old layout stays and no key lies below the window (wide ${r.wide}, ${r.out} cut)`);
-  await page.click('.g-home .g-score-plus'); await page.waitForSelector('.sc-dock', {timeout: 3000}); await page.waitForTimeout(400);
-  const k = await page.evaluate(() => [...document.querySelectorAll('.sc-dock button')].filter(e => e.getClientRects().length).filter(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height) < 55 || r.bottom > innerHeight + 0.5; }).length);
-  check(k === 0, `${tag}: the scorer pad keys are 55 px and inside the window (${k} not)`);
+  await page.click('.g-home .g-score-plus'); await page.waitForTimeout(600);
+  const k = await page.evaluate(() => document.querySelectorAll('.sc-dock, .sc-open, .sc-sheet').length + [...document.querySelectorAll('.page-game .g-penalty, .page-game .startstop, .page-game .g-score-plus')].filter(e => e.getBoundingClientRect().bottom > innerHeight + 0.5).length);
+  check(k === 0, `${tag}: a goal opens nothing and no key lies below the window (${k})`);
   await ctx.close();
 }
 
@@ -320,7 +319,7 @@ async function main() {
     await scrolling(browser, base);
     await labelsAndClassic(browser, base);
     await remount(browser, base);
-    await fetch(`${base}/api/reset`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
+    await postTo(base, '/api/reset').catch(() => {});
   } finally {
     if (browser) await browser.close();
     if (srv) {

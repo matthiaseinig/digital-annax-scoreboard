@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {post} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,7 +40,6 @@ async function waitUp(base, ms = 20000) {
 }
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
-const post = (page, p, body = {}) => page.evaluate(([u, b]) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).then(r => r.status), [p, body]);
 const getState = page => page.evaluate(() => fetch('/api/state').then(r => r.json()));
 const getSaved = page => page.evaluate(() => fetch('/api/game/saved').then(r => r.json()));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -129,7 +129,7 @@ async function newGameAtOnce(browser, base) {
   check((await getState(page)).final_reason === 'end_game', 'tile: an ended game is on the board');
   let asked = false;
   page.on('dialog', d => { asked = true; d.dismiss(); });
-  const tile = page.locator('.tile-grid-start button.tile:not(.tile-disco):not(.tile-free):not(.tile-figure)').first();
+  const tile = page.locator('.tile-grid-start button.tile:not(.tile-disco):not(.tile-free):not(.tile-figure):not(.tile-cup)').first();
   await tile.click();
   await sleep(1200);
   const dialogs = await page.locator('.dialog-small').count();

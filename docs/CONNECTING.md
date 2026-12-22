@@ -351,7 +351,7 @@ few times a day and keeps the last good copy for offline use.
    private key.
 2. Admin > **System** > card **Eisplan**: paste the address, for example `https://example.invalid/calendar/<secret>.ics`, and save.
    The address is never shown again after saving; **Entfernen** deletes it.
-3. The panel shows **Eisplan heute** (today's schedule) on the pregame page, the full day view on the **Eisplan** tab, and the rest of today and tomorrow in the Eisplan column of the start page. Entries can be taken over into the game with **Aus dem Eisplan übernehmen**; on the start page one tap on a slot starts the mode of its age group, like the mode tile.
+3. The panel shows **Eisplan heute** (today's schedule) on the pregame page, the full day view on the **Eisplan** tab, and the rest of today and tomorrow in the Eisplan column of the start page. Entries can be taken over into the game with **Aus dem Eisplan übernehmen**; on the start page one tap on a slot starts the mode of its age group, like the mode tile; a game of today is taken over with both teams and the planned start when the board is untouched.
 
 Rules: host names only (no IP addresses), public addresses only (names that resolve to private or loopback addresses are
 refused). A broken entry in the feed is skipped without failing the refresh. A configuration backup without secrets keeps the

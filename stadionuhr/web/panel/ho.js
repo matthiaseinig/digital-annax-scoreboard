@@ -3,7 +3,7 @@
 // Liste" (league, today's games), "Als Testspiel verbinden", lineup counts, missing crests, Aktualisieren, Trennen.
 // "Spiel beginnen" asks once while hockey-online is not Live ("Trotzdem beginnen"). The relay (stadionuhr/horelay) has its own
 // section in the sheet (ho-relay-card.js): the scorekeeper's code, the link status, Trennen.
-import {api, confirmDialog, h, onState, openDialog, setState, state, t, teamName, toast} from './core.js';
+import {api, confirmDialog, gameLine, h, onState, openDialog, setState, state, storedAtStake, t, teamName, toast} from './core.js';
 import {errText} from './light.js';
 import {relaySection} from './ho-relay-card.js';
 import {fieldsSection} from './ho-fields-card.js';
@@ -40,8 +40,10 @@ const lineupText = tm => tm.players || tm.goalies ? `${tm.players}+${tm.goalies}
 export async function hoBegin(post) {
   const ho = state?.ho;
   if (!ho?.linked || ho.live) return post('/api/pregame/begin');
-  const ok = await confirmDialog(ho.reachable ? t('ho.beginConfirm') : t('ho.beginOffline'), {ok: t('ho.beginAnyway')});
-  if (ok) return post('/api/pregame/begin', {override: true});
+  const stored = await storedAtStake();       // one dialog for both questions (#442)
+  const text = ho.reachable ? t('ho.beginConfirm') : t('ho.beginOffline');
+  const ok = await confirmDialog(stored ? t('stake.stored', {game: gameLine(stored)}) + ' ' + text : text, {ok: t('ho.beginAnyway')});
+  if (ok) return post('/api/pregame/begin', {override: true, confirm: stored?.confirm});
 }
 
 /** Label and colour of the begin button: green "Spiel beginnen", else "Trotzdem beginnen". */
@@ -192,6 +194,14 @@ export function hoSheet() {
   });
 }
 
+/** The automatic link of a cup game (state.cup.link, #394 AC17): [css class, text]. The code is one tap away in the sheet. */
+export function cupLinkStatus(l) {
+  const on = l.phase === 'connected' || l.phase === 'code';
+  const txt = t(`cup.link.${on ? 'connected' : l.phase === 'off' ? 'off' : 'waiting'}`);
+  const note = !on && l.note ? ` (${t(`cup.link.note.${l.note}`)})` : '';
+  return [on ? 'ok' : l.phase === 'off' ? '' : 'warn', txt + note];
+}
+
 /** The HockeyOnline button in the "Spiel einrichten" row of the pregame hub: status dot, the game or "Nicht
  * verbunden" (TESTSPIEL first in a test game); a tap opens the sheet. No extra row, so the hub keeps its height. */
 export function hoCard() {
@@ -202,8 +212,10 @@ export function hoCard() {
     update(s) {
       const ho = s.ho || {};
       const [cls, txt] = hoStatus(ho);
-      dot.className = 'ho-dot ' + cls;
-      text.textContent = ho.linked ? `${hoLine(ho)} · ${txt}` : `${t('ho.title')}: ${txt}`;
+      const l = !ho.linked ? s.cup?.link : null;          // a cup game of U13, U15, U20 connects by itself (#394 AC17): its state here
+      const cup = l && cupLinkStatus(l);
+      dot.className = 'ho-dot ' + (cup ? cup[0] : cls);
+      text.textContent = ho.linked ? `${hoLine(ho)} · ${txt}` : cup ? cup[1] : `${t('ho.title')}: ${txt}`;      // "Spielbericht ..." names it
       band.hidden = !ho.test;
       el.setAttribute('aria-label', `${t('ho.title')}: ${text.textContent}`);
     },

@@ -94,7 +94,7 @@ export async function createPlaylist(name) {
 
 export async function deletePlaylist(id) {
   await soundCall('/api/sound/playlists/' + encodeURIComponent(id), undefined, {method: 'DELETE'});
-  const events = Object.fromEntries(Object.entries(sound.board.events).map(([e, b]) => [e, b.playlist_id === id ? {...b, playlist_id: null} : b]));
+  const events = Object.fromEntries(Object.entries(sound.board.events).map(([e, b]) => [e, b.playlist_id === id || b.youth_playlist_id === id ? {...b, playlist_id: b.playlist_id === id ? null : b.playlist_id, youth_playlist_id: b.youth_playlist_id === id ? null : b.youth_playlist_id} : b]));
   sound.board = {...sound.board, playlists: sound.board.playlists.filter(p => p.id !== id), events};
   sound.libraryStale = true;
 }

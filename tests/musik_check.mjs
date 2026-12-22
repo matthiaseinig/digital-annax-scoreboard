@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -359,7 +360,7 @@ async function tagsMore(browser, base, size) {
   // pregame: the artist line wraps (no ellipsis, nothing cut)
   {
     const {ctx, page} = await mk();
-    await fetch(base + '/api/reset', {method: 'POST'});      // before the page loads: its first (and only) snapshot already is the pregame
+    await postTo(base, '/api/reset');      // before the page loads: its first (and only) snapshot already is the pregame
     await page.goto(`${base}/panel#game`);
     await page.waitForSelector('.pg-now');
     let a = null;
@@ -377,7 +378,7 @@ async function tagsMore(browser, base, size) {
   // the Spiel strip: a labelled tile (no artist in the snapshot) shows only its label, a tagged song "Artist - Title"
   {
     const {ctx, page} = await mk();
-    await fetch(base + '/api/reset', {method: 'POST'}); await fetch(base + '/api/pregame/begin', {method: 'POST'});      // before the page loads: its first (and only) snapshot already is the game
+    await postTo(base, '/api/reset'); await fetch(base + '/api/pregame/begin', {method: 'POST'});      // before the page loads: its first (and only) snapshot already is the game
     await page.goto(`${base}/panel#game`);
     await page.waitForSelector('.sound-strip .ss-text');
     const strip = () => page.locator('.sound-strip .ss-text').first().textContent();

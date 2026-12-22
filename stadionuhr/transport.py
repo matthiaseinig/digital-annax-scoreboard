@@ -131,6 +131,12 @@ class TxQueue:
         self._finished(job)
         return True
 
+    def cut(self, job: dict) -> None:
+        """End a job now: taken out of the queue or, already on the line, stopped before its next piece (a long horn stream
+        on a port that writes it in ``pieces``; the telegrams on the line stay whole). The next job follows as always."""
+        if not self.cancel(job):
+            job["cut"] = True
+
     def _drop(self, job: dict, why: str) -> None:   # under the lock
         job["cancelled"] = True
         job["error"] = RuntimeError(f"{self._name}: {why}")
@@ -232,7 +238,7 @@ class TxQueue:
     def _write(self, job: dict, i: int, frame: bytes) -> bool:
         """Frame ``i`` of ``job`` onto the line, piece by piece, each behind the gate. False: the gate held it back
         (the job's error is set). The part that went out is reported to on_sent, also when a piece failed. A callable
-        frame is resolved first; when it returns None nothing is written and True is returned."""
+        frame is resolved first; when it returns None nothing is written and True is returned. False too after ``cut``."""
         if callable(frame):
             frame = frame()
             if frame is None:
@@ -242,6 +248,8 @@ class TxQueue:
         done = 0
         try:
             for j, piece in enumerate(pieces):
+                if job.get("cut"):
+                    return False
                 with self._idle:
                     self._inflight = True
                 try:

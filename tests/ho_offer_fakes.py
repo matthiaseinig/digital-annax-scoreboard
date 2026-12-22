@@ -64,6 +64,7 @@ class FakeOffers:
         self.poll_s = 20
         self.calls_fail_next: tuple[int, dict] | None = None
         self.call_requests: list[dict] = []
+        self.cup_call_requests: list[dict] = []  # the console's calls of a cup (9.13, #394 AC21): a host without them, 404
         self.pi_tokens: list[str] = []           # every pi token it issued
         self._lock = threading.Lock()
         fake = self
@@ -87,6 +88,10 @@ class FakeOffers:
             def _handle(self, method):
                 n = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(n) if n else b""
+                if self.path.split("?")[0].startswith("/api/tk/v1/devices/self/cup-calls"):
+                    with fake._lock:
+                        fake.cup_call_requests.append({"method": method, "path": self.path})
+                    return self._answer(404, {"error": "not-found"})
                 if self.path.split("?")[0] == CALLS_PATH:
                     with fake._lock:
                         fake.call_requests.append({"method": method, "path": self.path, "headers": dict(self.headers)})

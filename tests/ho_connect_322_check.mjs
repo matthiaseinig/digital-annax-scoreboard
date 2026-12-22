@@ -25,6 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -160,7 +161,7 @@ async function main() {
   let browser;
   const findings = [];
   const base = `http://127.0.0.1:${port}`;
-  const post = (p, body = {}) => fetch(base + p, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+  const post = (p, body = {}) => postTo(base, p, body);
   try {
     await waitPort(port);
     browser = await chromium.launch();

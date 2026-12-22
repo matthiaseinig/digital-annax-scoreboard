@@ -12,12 +12,13 @@ Rules follow hockey-online:
 * Every penalty time is locked to the game clock (a penalty expires at a game-clock instant): its sub-second phase is
   the clock's, so it shows the next second in the same tick as the clock. Whole seconds as entered, the fraction
   follows the clock (Scoreboard._align).
-* Shift horn: one blast on every full minute of the period, three blasts at period end. It follows the game
+* Shift horn: one blast on every full minute of the period, three blasts at every period end. It follows the game
   clock; a manual clock set never sounds it, and neither does a catch-up after a loop stall of more than 5 s.
 * Auto horns at period end, intermission end and timeout end.
 * Pregame (docs/SPEC.md 4.11): a fresh game (new game, preset, reset) is in pregame until the first start of the game
   clock or "Spiel beginnen". The board then shows the time of day or a warm-up countdown that never touches game time
-  and sounds the automatic horn once at 0:00. Postgame = phase "final" (the engine shows the time of day after a delay).
+  and sounds the automatic horn once at 0:00. A game from the Eisplan with a planned start runs this time by itself
+  (#420, warmup.py): what shows follows from the planned start and the time of day. Postgame = phase "final" (the engine shows the time of day after a delay).
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, NamedTuple
 
+from . import warmup
 from .presets import DEFAULT_PRESET, PRESETS, Preset
 from .protocol import LAST_MINUTE_S, last_minute_hundredths
 
@@ -54,7 +56,9 @@ LAMP_GAP_S = 10.0     # a "10 Min" lamp whose misconduct expired stays dark this
 BLINK_S = 10.0        # a misconduct's lamp blinks in its last seconds: lit in the first half of each shown second (#249)
 DEFAULT_OVERTIME_MINUTES = 5
 MAX_SHOOTOUT_ATTEMPTS = 20
-DEFAULT_PREGAME_MINUTES = 20   # warm-up countdown (pregame), 1 to 60 minutes
+DEFAULT_PREGAME_MINUTES = 20   # warm-up countdown (pregame), 0:01 to 60:00
+MAX_PREGAME_S = 3600
+HORNED_KEPT = 8                # so many horns of the automatic warm-up are remembered (#420)
 PREGAME_MODES = ("clock", "countdown")
 # Why the game is in phase "final". Only "period_end" (clock expiry, or a manual end of the last period or of an
 # overtime) can be undone with undo_period_end(); "sudden_death" reopens only when exactly that goal is taken back.
@@ -85,8 +89,6 @@ class Penalty:
     pid: tuple | None = field(default=None, compare=False)
     stop: int | None = None     # the stoppage it was entered in (GameClock.starts then, #387); with ``period`` the key of a pair
     auto: bool = False          # marked ``hold`` by itself as half of an equal pair (#387): un-holding one clears both
-    counts: bool = False        # (auto only) the pair was marked at full strength: it still counts for the strength (4
-                                # against 4), though a goal never releases it (#387, owner decision); cleared with ``auto``
 
     @property
     def active(self) -> bool:
@@ -94,14 +96,14 @@ class Penalty:
 
     @property
     def counting(self) -> bool:
-        """It reduces the team on ice: running and not held, or half of a pair marked at full strength (#387)."""
-        return self.remaining > 0 and (not self.hold or self.counts)
+        """It reduces the team on ice: running and not held. A coincidental pair never does (#387, #422)."""
+        return self.remaining > 0 and not self.hold
 
     def clear(self) -> None:
         self.number, self.remaining, self.length, self.hold, self.follow = None, 0.0, 0.0, False, 0.0
         self.name, self.chain, self.pid, self.ten, self.started = "", None, None, False, False
         self.t0 = self.t0_period = self.at = self.period = self.stop = None
-        self.auto = self.counts = False
+        self.auto = False
 
     def end(self) -> None:
         """End the running penalty. A follow-up penalty in the same row (2+2) takes over, as on the ANNAX XD."""
@@ -349,8 +351,7 @@ class Team:
         return sum(p.active for p in self.penalties)
 
     def strength_penalties(self) -> int:
-        """Penalties that reduce the team on ice. Held penalties do not count, except an auto pair marked at full strength
-        (``Penalty.counts``, 4 against 4, #387)."""
+        """Penalties that reduce the team on ice. Held penalties (a coincidental pair included) do not count."""
         return sum(p.counting for p in self.penalties)
 
 
@@ -400,9 +401,14 @@ class GameClock:
             self._started_at = time.monotonic() if now is None else now
 
     def set_display(self, seconds: float, now: float | None = None) -> None:
-        """Set the value shown on the board."""
+        """Set the value shown on the board. The time left is never below the one asked for by float noise (1200 - 1165.73
+        is 34.26999999999998): the last minute rounds down to the hundredth and would show 34.26 for 34.27 (#342)."""
         seconds = max(0.0, min(float(seconds), self.period_length))
-        self.set_elapsed(self.period_length - seconds if self.count_down else seconds, now)
+        left = seconds if self.count_down else round(self.period_length - seconds, 9)
+        elapsed = self.period_length - seconds if self.count_down else seconds
+        if self.period_length - elapsed < left:
+            elapsed -= math.ulp(self.period_length)     # the smallest step that outweighs the noise
+        self.set_elapsed(elapsed, now)
 
     def expired(self, now: float | None = None) -> bool:
         return self.elapsed(now) >= self.period_length
@@ -483,15 +489,28 @@ class PregameCountdown:
             self.length = float(length)
         self._left, self._ends_at, self.done, self._started = self.length, None, False, False
 
+    def set_time(self, seconds: float, now: float | None = None) -> None:
+        """A time typed by the operator (#420): a running countdown goes on from it, any other one stands at it, ready."""
+        running = self.running
+        self.reset(seconds)
+        if running:
+            self.start(now)
+
+    def stand(self, left: float) -> None:
+        """Paused at ``left``, taken over from the countdown that ran by itself (#420); it may be longer than the operator's own
+        length, which a reset goes back to."""
+        self.reset()
+        self._left, self.done, self._started = left, left <= 0, True
+
     def expire(self) -> None:
         self._left, self._ends_at, self.done = 0.0, None, True
 
     def restore(self, length: float, left: float, done: bool) -> None:
         """From a save: paused at ``left`` (a running countdown comes back paused, like the game clock)."""
         self.reset(length)
-        self._left = max(0.0, min(float(left), self.length))
+        self._left = max(0.0, min(float(left), MAX_PREGAME_S))
         self.done = bool(done) or self._left <= 0
-        self._started = self._left < self.length
+        self._started = self._left != self.length
 
 
 @dataclass
@@ -584,13 +603,22 @@ class Scoreboard:
         # Pregame: set by every fresh game (reset, preset), cleared by the first game clock start, "Spiel beginnen",
         # or anything that leaves period 1 of phase "game". Mode "clock" (time of day) or "countdown" (warm-up).
         self._pregame = True
-        self.pregame_mode = "clock"
+        self._pregame_mode = "clock"
         # Prestart: "Spiel beginnen" was pressed, the game clock never started. The board shows the time of day by
         # default (``prestart_time``) until the first start; the operator may switch to the game time. ``faceoff_at``:
         # the Eisplan faceoff of the adopted entry (epoch seconds), when the panel offers that switch on its own.
         self.prestart_time = True
         self.faceoff_at: float | None = None
         self.pregame_cd = PregameCountdown()
+        # The time before a game from the Eisplan (#420, warmup.py): the plan of the adopted planned start, or None. Countdown,
+        # board and panel follow from it and the time of day (``wall``: epoch seconds, None while it cannot be trusted; the
+        # engine sets it). ``_seq_seen``: the phase of the last tick, ``_horned``: the instants whose horn has sounded
+        # (saved: the last HORNED_KEPT), so none sounds twice.
+        self.sequence: warmup.Plan | None = None
+        self.wall: Callable[[], float | None] = lambda: None
+        self._seq_seen: str | None = None
+        self._horned: tuple[float, ...] = ()
+        self.pregame_choices = 0        # counts the pregame keys, modes and entries the operator chose, also without a change (#420)
         # Postgame: the instant the game became final (monotonic; -inf after a restore: the final time was long
         # visible) and whether the operator asked for the time of day at once ("Uhrzeit auf der Tafel").
         self.final_at = -math.inf
@@ -674,10 +702,73 @@ class Scoreboard:
             self.touch()
 
     def set_faceoff(self, at: float | None) -> None:
-        """The faceoff of the game on the board (epoch seconds, the Eisplan entry's), or None."""
+        """The planned start of the game on the board (epoch seconds, the Eisplan entry's), or None. The time before the game
+        then runs by itself (#420, warmup.py) unless the start has passed or the time of day cannot be trusted."""
         with self.lock:
+            self.pregame_choices += 1
             self.faceoff_at = float(at) if at is not None else None
+            self.sequence, self._seq_seen = None, None
+            if self.sequence_possible(self.faceoff_at):
+                self.sequence, self._pregame_mode = warmup.plan(self.faceoff_at), "clock"
             self.touch()
+
+    # ---- the time before a game from the Eisplan (#420) -------------------
+    def sequence_possible(self, at: float | None) -> bool:
+        """The time before a game planned for ``at`` can run by itself now."""
+        wall = self.wall()
+        return (at is not None and wall is not None and wall < at and self.pregame_active
+                and self.pregame_cd.state() == "ready")
+
+    @property
+    def sequence_on(self) -> bool:
+        return self.sequence is not None and self.pregame_active
+
+    def sequence_now(self) -> tuple[str | None, float]:
+        """(phase, seconds left) by the wall clock (warmup.py); (None, 0) while nothing runs by itself."""
+        if not self.sequence_on:
+            return None, 0.0
+        wall = self.wall()
+        return warmup.phase(self.sequence, wall), warmup.left(self.sequence, wall)
+
+    @property
+    def pregame_mode(self) -> str:
+        """"clock" (the board shows the time of day) or "countdown". By itself (#420): "clock" until the warm-up opens."""
+        if self.sequence_on:
+            return "clock" if self.sequence_now()[0] in (None, "before") else "countdown"
+        return self._pregame_mode
+
+    @pregame_mode.setter
+    def pregame_mode(self, mode: str) -> None:
+        self._pregame_mode = mode
+
+    def _stop_sequence(self) -> tuple[str | None, float]:
+        """The operator takes over: from now on only the countdown by hand. Returns what ran: (phase, left)."""
+        ph, left = self.sequence_now()
+        self.sequence, self._seq_seen = None, None
+        if ph not in (None, "before"):
+            self._pregame_mode = "countdown"      # the board showed the countdown, or the start after it
+        return ph, left
+
+    def _set_countdown(self, seconds: float, now: float | None) -> None:
+        wall = self.wall()
+        if self.sequence_on and warmup.phase(self.sequence, wall) not in (None, "before"):
+            self.sequence = warmup.retimed(self.sequence, wall, seconds)
+            self.faceoff_at, self._seq_seen = self.sequence.start, self.sequence_now()[0]
+        else:
+            self.pregame_cd.set_time(seconds, now)
+
+    def _sequence_tick(self) -> None:
+        wall = self.wall() if self.sequence_on else None
+        if self.sequence_on and warmup.expired(self.sequence, wall):
+            self.sequence, self._pregame_mode = None, "clock"
+        ph = warmup.phase(self.sequence, wall) if self.sequence_on else None
+        seen, self._seq_seen = self._seq_seen, ph
+        if ph == seen:
+            return
+        if self.sequence_on and warmup.horn_due(seen, self.sequence, wall, self._horned):
+            self._horned = (*self._horned, *warmup.sounded(self.sequence))[-HORNED_KEPT:]
+            self.horn("warmup", "warmup_end")
+        self.touch()
 
     @property
     def decision_pending(self) -> bool:
@@ -709,42 +800,68 @@ class Scoreboard:
             raise Refused("multi_field", MULTI_FIELD_TEXT)
 
     def pregame_touched(self) -> bool:
-        """The warm-up countdown was started (worth an autosave even on an otherwise pristine game)."""
+        """The warm-up countdown was started, by hand or by itself: it blocks like a game. One that ran by itself does so until
+        ``warmup.NEVER_BEGAN_S`` after the planned start, then it is gone (_sequence_tick)."""
         with self.lock:
-            return self.pregame_active and self.pregame_cd.state() != "ready"
+            return self.pregame_active and (self.pregame_cd.state() != "ready"
+                                            or self.sequence_now()[0] not in (None, "before"))
 
-    def set_pregame(self, mode: str | None = None, minutes: int | None = None) -> None:
-        """Pregame display ("clock": time of day, "countdown": warm-up countdown) and the countdown's minutes (1 to 60,
-        resets it). Switching to "clock" pauses a running countdown: it must never run, and sound, unseen."""
+    def set_pregame(self, mode: str | None = None, minutes: int | None = None, seconds: int | None = None,
+                    now: float | None = None) -> None:
+        """Pregame display ("clock": time of day, "countdown": warm-up countdown) and the countdown's time: ``seconds`` (1 to
+        3600, #420; a running countdown goes on from it, one that runs by itself moves the planned start) or, from old
+        clients, ``minutes`` (1 to 60, resets it, not while it runs). Switching to "clock" pauses a running countdown: it
+        must never run, and sound, unseen. Choosing another display than the one that shows ends the automatic sequence."""
         with self.lock:
             self._need_pregame("the pregame setting")
+            self.pregame_choices += 1
             if mode is not None and mode not in PREGAME_MODES:
                 raise ValueError(f"unknown pregame mode {mode!r}")
             if minutes is not None:
                 if not 1 <= minutes <= 60:
                     raise ValueError("the countdown takes 1 to 60 minutes")
-                if self.pregame_cd.running:
+                if self.pregame_cd.running or self.sequence_now()[0] in warmup.RUNNING:
                     raise ValueError("Pause the countdown before changing its minutes.")
                 self.pregame_cd.reset(minutes * 60)
+            if seconds is not None:
+                if not 1 <= seconds <= MAX_PREGAME_S:
+                    raise ValueError("the countdown takes 0:01 to 60:00")
+                self._set_countdown(seconds, now)
             if mode is not None:
                 if mode != "countdown":
+                    self._stop_sequence()
                     self.pregame_cd.pause()
-                self.pregame_mode = mode
+                elif self.pregame_mode != "countdown":
+                    self._stop_sequence()         # a countdown by hand, before the automatic one began
+                if not self.sequence_on:
+                    self._pregame_mode = mode
             self.touch()
 
     def pregame_start(self, now: float | None = None) -> None:
         with self.lock:
             self._need_pregame("the warm-up countdown")
-            if self.pregame_cd.done:
+            self.pregame_choices += 1
+            ph = self.sequence_now()[0]
+            if self.pregame_cd.done or ph == "over":
                 raise ValueError("The countdown is over. Reset it first.")
-            self.pregame_mode = "countdown"
+            if ph in warmup.RUNNING:
+                return                        # it runs by itself
+            self._stop_sequence()
+            self._pregame_mode = "countdown"
             self.pregame_cd.start(now)
             self.touch()
 
     def pregame_pause(self, now: float | None = None) -> None:
         with self.lock:
             self._need_pregame("the warm-up countdown")
+            self.pregame_choices += 1
             cd = self.pregame_cd
+            if self.sequence_on:              # the automatic sequence ends; its countdown stands, "start" goes on by hand
+                ph, left = self._stop_sequence()
+                if ph not in (None, "before"):
+                    cd.stand(left)
+                self.touch()
+                return
             if cd.running and cd.remaining(now) <= 0:
                 return                # on 0:00 already: the next tick ends it with its horn (a pause would swallow it)
             cd.pause(now)
@@ -753,14 +870,19 @@ class Scoreboard:
     def pregame_reset(self) -> None:
         with self.lock:
             self._need_pregame("the warm-up countdown")
+            self.pregame_choices += 1
+            self._stop_sequence()
             self.pregame_cd.reset()
             self.touch()
 
     def begin_game(self) -> None:
-        """"Spiel beginnen": leave the pregame; the board shows the game's starting time, ready for the faceoff.
+        """"Spiel beginnen": leave the pregame; the board shows the time of day until the first start (``prestart_time``), in the
+        countdown to the planned start and after it (#420) the game's starting time at once, ready for the faceoff.
         The clock is not started. A repeat (or a game already under way) changes nothing."""
         with self.lock:
             if self.pregame_active:
+                if self.sequence_now()[0] in ("start", "over"):
+                    self.prestart_time = False
                 self._end_pregame()
                 self.touch()
 
@@ -791,7 +913,7 @@ class Scoreboard:
         self.version += 1
 
     def horn(self, pattern: str, reason: str) -> None:
-        """pattern: 'short' (1 blast), 'end' (3 blasts), 'long' (manual)."""
+        """pattern: 'short' (1 blast), 'end' (3 blasts), 'long' (manual), 'warn' (3 s), 'warmup' (2 s, #420)."""
         self.events.append({"type": "horn", "pattern": pattern, "reason": reason})
 
     def drain_events(self) -> list[dict]:
@@ -848,6 +970,7 @@ class Scoreboard:
             self._need_pregame("the game mode change")
             if not self.is_pristine():
                 raise ValueError("The game has been touched: a new game mode needs a new game (Neues Spiel).")
+            self.pregame_choices += 1
             self._load_preset(p)
             self._last_elapsed = 0.0
             self._rebase()
@@ -916,7 +1039,7 @@ class Scoreboard:
                 return
             if not self.is_pristine() or self.overtime_active:
                 raise Refused("not_pristine", "The game has begun: only an untouched game can go back to the pregame.")
-            self._pregame, self.pregame_mode = True, "clock"
+            self._pregame, self._pregame_mode = True, "clock"
             self.prestart_time = True
             self.touch()
 
@@ -935,8 +1058,9 @@ class Scoreboard:
             self.last_release = None
             self._rebase()
             # a fresh game is in pregame: time of day first, the warm-up countdown keeps its minutes
-            self._pregame, self.pregame_mode = True, "clock"
+            self._pregame, self._pregame_mode = True, "clock"
             self.prestart_time, self.faceoff_at = True, None
+            self.sequence, self._seq_seen = None, None
             self.pregame_cd.reset()
             self.touch()
 
@@ -1258,7 +1382,7 @@ class Scoreboard:
             return math.ceil(x - EPS) if x > 0 else 0
 
         def pen(p: Penalty) -> tuple:
-            return (p.number, sec(p.remaining), sec(p.follow), sec(p.length), p.hold, p.name, p.chain, p.ten, p.counts)
+            return (p.number, sec(p.remaining), sec(p.follow), sec(p.length), p.hold, p.name, p.chain, p.ten)
 
         return tuple((tuple(pen(p) if p.active else None for p in t.penalties), tuple(pen(p) for p in t.queue),
                       tuple((m["number"], m["name"], sec(t.misconducts[i]), t.mis_waiting(i), m["started"], m["chain"])
@@ -1461,7 +1585,7 @@ class Scoreboard:
                     self.intermission.start(self.intermission_s, now)
             # A running clock makes the engine send its own period-end sequence (with the board horn "e"), a
             # stopped one does not: that manual end needs its own automatic horn, so the board sounds once.
-            self._end_horn("period_end" if was_running else "period_end_manual")
+            self._end_horn("period_end" if was_running else "period_end_manual", three=self.phase == "final")
             self.touch()
 
     def _run_out_period(self) -> None:
@@ -1527,13 +1651,15 @@ class Scoreboard:
             self._show_clock(seconds, correction=True)
         self.touch()
 
-    def _end_horn(self, reason: str) -> None:
-        """Three blasts at the end of a period, overtime, shootout. Once per period end."""
+    def _end_horn(self, reason: str, three: bool = False) -> None:
+        """The horn at the end of a period, overtime, shootout. Once per period end (#424): one blast after a regular period
+        but the last, three where the game ends (``three``: the last period, overtime, the sudden death goal, the shootout)
+        and at every period end in a mode with the shift horn."""
         if self._end_horned:
             return
         self._end_horned = True
         if self.horns.period_end or self.horns.shift_enabled:
-            self.horn("end", reason)
+            self.horn("end" if three or self.horns.shift_enabled else "short", reason)
 
     # ---- overtime and shootout -----------------------------------------
     def start_overtime(self, minutes: float | None = None, sudden_death: bool = True) -> None:
@@ -1621,7 +1747,7 @@ class Scoreboard:
             self.shootout_active = False
             self._finish("shootout")
             self._end_horned = False
-            self._end_horn("shootout_end")
+            self._end_horn("shootout_end", three=True)
             self.touch()
 
     def end_game(self) -> None:
@@ -1683,7 +1809,7 @@ class Scoreboard:
             self.clock.stop()
             self.overtime_active = False
             self._end_horned = False
-            self._end_horn("overtime_goal")
+            self._end_horn("overtime_goal", three=True)
             self._finish("sudden_death", overtime=True,
                          goal={"team": self._key(t), "score": t.score, "elapsed": self.clock.elapsed()})
         elif (delta < 0 and self.phase == "final" and self.final_reason == "sudden_death" and g is not None
@@ -2134,8 +2260,8 @@ class Scoreboard:
         taken or for a 10, which has no clock row); None: the first free row, else the queue. ``stoppage`` (#387): set only by
         a replay, the stoppage the action was first entered in (None: the clock's now). ``coincidental`` (#387): set only by a
         replay, whether the action marked an equal pair when it was entered (``_mark_coincidental``); None: an action recorded
-        before it was kept, worked out again. ``counted`` (#387): kept in the action for reading only; whether the pair counts
-        (4 against 4) is always worked out from the board, also in a replay."""
+        before it was kept, worked out again. ``counted`` (#387): ignored; an action recorded by v1.9.7 still carries it (#422:
+        a coincidental pair never changes the strength)."""
         with self.lock:
             t = self.team(team)
             if misconduct and minutes >= 10:
@@ -2182,16 +2308,16 @@ class Scoreboard:
                 else:
                     self._join_call(t, p, now_s)
                     if not double:
-                        marked = self._mark_coincidental(t, p, coincidental, counted)
+                        marked = self._mark_coincidental(t, p, coincidental)
                 self._seat_tens(t)           # (a 10 of a call waits whole until the time penalties of its call end)
             # a targeted fill is guarded like a hand fill: replayed after a clock set onto a taken slot, it goes elsewhere
             self._record("add_penalty", {"team": team, "minutes": minutes, "number": number, "double": double,
                                          "name": name, "misconduct": misconduct, "slot": slot, "stoppage": stop,
-                                         "coincidental": marked, "counted": marked and p.counts},
+                                         "coincidental": marked},
                          ("free", slot) if slot is not None else None)
             self.touch()
 
-    def _mark_coincidental(self, t: Team, p: Penalty, decided: bool | None = None, counted: bool | None = None) -> bool:
+    def _mark_coincidental(self, t: Team, p: Penalty, decided: bool | None = None) -> bool:
         """#387: an equal pair is coincidental and marked ``hold`` by itself (``auto``; the panel says "Aufgehoben
         (gleichzeitig)", one edit with hold false takes both back, see ``_set_hold``). The conservative case only: ``p``
         and the other team's penalty are both plain 2-min minors (no 2+2, 2+10, major or 10), each the only penalty of its
@@ -2200,10 +2326,8 @@ class Scoreboard:
         A replay follows the decision recorded when the action was entered (``decided``): False never marks, True marks
         when the pair is still there (the clock is not asked again: it may run while it is set). An older action without
         it (None) is worked out again, without the clock.
-        Owner decision (#387 follow-up): when both teams were at full strength (no other penalty of either team counts for
-        the strength, so before the pair it was 5 against 5) the pair still counts (``counts``): 4 against 4, and a goal
-        releases neither (held). When either team was already short it is a substitution and counts for nothing (the
-        strength does not change). Always worked out from the board, also in a clock-set replay (``counted`` is ignored)."""
+        Owner decision #422 (replaces the #387 follow-up): the pair never changes the strength, at full strength (5 against
+        5) and when a team is short alike; a goal releases neither half."""
         if self._replaying and decided is False:
             return False
         if (p.chain is not None or p.hold or p.follow > 0 or p.length != MINOR_S or p.stop is None
@@ -2221,11 +2345,7 @@ class Scoreboard:
         if (q.hold or q.follow > 0 or q.chain is not None or q.length != MINOR_S
                 or not any(p is s for s in t.penalties) or not any(q is s for s in o.penalties)):
             return False
-        # worked out from the board, live and in a clock-set replay alike: a replay rebuilds the strength at that game
-        # time exactly, so a penalty entered later at an earlier game time turns the pair into a substitution (#387)
-        counted = all(not s.counting or s is p or s is q for s in (*t.penalties, *o.penalties))
         p.hold = q.hold = p.auto = q.auto = True
-        p.counts = q.counts = bool(counted)
         return True
 
     def _unmark_coincidental(self, stop: int) -> None:
@@ -2234,7 +2354,7 @@ class Scoreboard:
         for t in (self.home, self.guest):
             for q in (*t.penalties, *t.queue):
                 if q.auto and q.stop == stop and q.period == self.period:
-                    q.hold = q.auto = q.counts = False
+                    q.hold = q.auto = False
 
     def _unpair(self, t: Team, p: Penalty) -> None:
         """The operator removes ``p`` by hand (clear, or a time of zero): when it was half of an auto-marked pair, the
@@ -2243,8 +2363,8 @@ class Scoreboard:
             o = self.guest if t is self.home else self.home
             for q in (*o.penalties, *o.queue):
                 if q.auto and q.stop == p.stop and q.period == p.period:
-                    q.hold = q.auto = q.counts = False
-            p.hold = p.auto = p.counts = False
+                    q.hold = q.auto = False
+            p.hold = p.auto = False
 
     def _set_hold(self, t: Team, p: Penalty, hold: bool) -> None:
         """The hold of ``p`` by the operator. Taking back an auto-marked penalty takes back its partner of the pair in the
@@ -2253,10 +2373,10 @@ class Scoreboard:
             o = self.guest if t is self.home else self.home
             for q in (*o.penalties, *o.queue):
                 if q.auto and q.stop == p.stop and q.period == p.period:
-                    q.hold = q.auto = q.counts = False
+                    q.hold = q.auto = False
         p.hold = hold
         if not hold:
-            p.auto = p.counts = False
+            p.auto = False
 
     def clear_penalty(self, team: str, slot: int | None = None, pid: tuple | None = None) -> None:
         """End a penalty by hand: the one in ``slot``, the waiting or running one with ``pid`` (#121; a waiting one is
@@ -2358,7 +2478,6 @@ class Scoreboard:
                     "follow": p.follow, "name": p.name, "chain": p.chain, "at": p.at, "period": p.period,
                     "stop": p.stop,                     # the stoppage of every penalty: a resume pairs like before (#387)
                     **({"auto": True} if p.auto else {}),    # auto-marked half of an equal pair (#387)
-                    **({"counts": True} if p.counts else {}),    # ... marked at full strength: 4 against 4 (#387)
                     **({"ten": True, "started": p.started, "seq": order.get(p.pid), "t0": p.t0, "t0_period": p.t0_period}
                        if p.ten else {})}
 
@@ -2397,7 +2516,8 @@ class Scoreboard:
                              "guest": list(self.shootout_attempts["guest"]), "winner": self.shootout_winner},
                 "final": {"reason": self.final_reason, "overtime": self._final_overtime,
                           "goal": dict(self._sd_goal) if self._sd_goal else None},
-                "pregame": {"active": self.pregame_active, "mode": self.pregame_mode,
+                "pregame": {"active": self.pregame_active, "mode": self._pregame_mode,
+                            "auto": warmup.to_dict(self.sequence) if self.sequence_on else None, "horned": list(self._horned),
                             "length": self.pregame_cd.length, "remaining": self.pregame_cd.remaining(now),
                             "done": self.pregame_cd.done},
                 "prestart": {"time": self.prestart_time, "faceoff_at": self.faceoff_at},
@@ -2424,8 +2544,7 @@ class Scoreboard:
                            float(x.get("follow", 0.0)), str(x.get("name", "")), whole(x.get("chain")),
                            ten=bool(x.get("ten", False)), started=bool(x.get("started", False)), at=whole(x.get("at")),
                            period=per, t0=began(x)[0], t0_period=began(x)[1], stop=whole(x.get("stop")),
-                           auto=bool(x.get("auto", False)) and bool(x.get("hold", False)),
-                           counts=bool(x.get("counts", False)) and bool(x.get("auto", False)) and bool(x.get("hold", False)))
+                           auto=bool(x.get("auto", False)) and bool(x.get("hold", False)))   # (a "counts" of v1.9.7 is ignored, #422)
 
         def team(x: dict, side: str) -> Team:
             try:
@@ -2446,8 +2565,11 @@ class Scoreboard:
             t.lamp_gap = [gap(v) for v in [*gaps[:2], 0.0, 0.0][:2]]
             for i, m in enumerate(raw):
                 meta = {k: m[k] for k in ("number", "name", "length") if k in m}
+                per = whole(m.get("period"))
+                if per is None and mis[i] > 0:      # an older save: as for a 10 of the reserve list (``pen``, #211), so a
+                    per = int(d["period"])          # waiting 10 keeps its rank when it leaves the lamp and is saved again
                 t.mis_meta[i] = {**Team.blank_meta(), **meta, "chain": whole(m.get("chain")), "at": whole(m.get("at")),
-                                 "period": whole(m.get("period")), "t0": began(m)[0], "t0_period": began(m)[1]}
+                                 "period": per, "t0": began(m)[0], "t0_period": began(m)[1]}
                 if "started" in m:
                     t.mis_meta[i]["started"] = bool(m["started"])
                 elif "wait" in m:                               # save from before 2+10 chaining had "started"
@@ -2539,21 +2661,26 @@ class Scoreboard:
     def _import_pregame(self, pg: object) -> None:
         """A save from before the pregame (no key) of an untouched game comes back as the pregame in clock mode (the
         board showed the time of day before the update); one of a game under way, or anything unexpected, has no
-        pregame. The countdown comes back paused at its saved time, like the game clock comes back stopped."""
-        self._pregame, self.pregame_mode = False, "clock"
+        pregame. The countdown comes back paused at its saved time, like the game clock comes back stopped; one that runs by
+        itself (#420) comes back as its plan and so goes on with the time of day."""
+        self._pregame, self._pregame_mode = False, "clock"
+        self.sequence, self._seq_seen = None, None
         self.pregame_cd.reset(DEFAULT_PREGAME_MINUTES * 60)
         if pg is None and self.is_pristine():
             self._pregame = True
             return
+        if isinstance(pg, dict) and isinstance(pg.get("horned"), list):      # (what sounded in this process stays known)
+            self._horned = tuple(sorted({*self._horned, *map(float, filter(warmup.instant, pg["horned"]))}))[-HORNED_KEPT:]
         if not isinstance(pg, dict) or not pg.get("active"):
             return
         try:
-            length = min(3600.0, max(60.0, float(pg.get("length", DEFAULT_PREGAME_MINUTES * 60))))
+            length = min(float(MAX_PREGAME_S), max(1.0, float(pg.get("length", DEFAULT_PREGAME_MINUTES * 60))))
             left = float(pg.get("remaining", length))
         except (TypeError, ValueError):
             return
         self._pregame = True
-        self.pregame_mode = pg.get("mode") if pg.get("mode") in PREGAME_MODES else "clock"
+        self._pregame_mode = pg.get("mode") if pg.get("mode") in PREGAME_MODES else "clock"
+        self.sequence = warmup.from_dict(pg.get("auto"))
         self.pregame_cd.restore(length, left, bool(pg.get("done", False)))
 
     def _import_final(self, f: dict) -> None:
@@ -2590,7 +2717,7 @@ class Scoreboard:
             if self.intermission.active and self.intermission.remaining(now) <= 0:
                 self.intermission.cancel()
                 if self.horns.intermission_end:
-                    self.horn("end", "intermission_end")
+                    self.horn("short", "intermission_end")      # one blast at the end of a break (#424)
                 self.touch()
             elif self.intermission.active:
                 self._intermission_warning(now)
@@ -2607,6 +2734,7 @@ class Scoreboard:
                 cd.expire()
                 self.horn("end", "pregame_end")
                 self.touch()
+            self._sequence_tick()
 
     def _intermission_warning(self, now: float) -> None:
         """The warning horn of an intermission (#253): once, WARNING seconds before it ends. Never in multi-field mode, in a
@@ -2766,6 +2894,8 @@ class Scoreboard:
                 "clock": {
                     "seconds": round(secs, 1),
                     "elapsed": round(self.clock.elapsed(now), 1),
+                    "elapsed_exact": self.clock.elapsed(now),   # not rounded: whole seconds are cut from this one (#211)
+                    "remaining": math.floor(max(rem, 0.0) * 1000 + 1e-6) / 1000,    # the time left, rounded down to the millisecond (#423)
                     "display": (fmt_last_minute(rem) if tenths else fmt_clock(0) if board_rem
                                 else fmt_clock(self.clock.shown(secs))),
                     "tenths_last_minute": self.tenths_last_minute,
@@ -2805,16 +2935,24 @@ class Scoreboard:
             }
 
     def _pregame_dict(self, now: float) -> dict:
-        cd = self.pregame_cd
-        rem = cd.remaining(now)
-        return {"active": self.pregame_active, "mode": self.pregame_mode, "minutes": round(cd.length / 60),
-                "countdown": {"state": cd.state(now), "remaining": round(rem, 1), "length": cd.length,
-                              "display": fmt_clock(math.ceil(rem - EPS))}}
+        """``countdown`` is the one that runs: the countdown by hand or the one of ``auto`` (#420: the phase and the instants of
+        the plan in epoch ms, None while nothing runs by itself)."""
+        cd, p, (ph, rem) = self.pregame_cd, self.sequence if self.sequence_on else None, self.sequence_now()
+        st, length = "running" if ph in warmup.RUNNING else "done", 0.0
+        if ph in (None, "before"):
+            st, rem, length = cd.state(now), cd.remaining(now), cd.length
+        else:
+            length = warmup.length(p, ph)
+        auto = p and {"phase": ph, "opens_at": int(p.opens * 1000), "horn_at": int(p.horn * 1000), "start_at": int(p.start * 1000),
+                      "shows_start_at": int((p.start - warmup.START_SHOWN_S) * 1000)}
+        return {"active": self.pregame_active, "mode": "clock" if p and ph in (None, "before") else "countdown" if p else self._pregame_mode,
+                "minutes": max(1, math.ceil(cd.length / 60)), "auto": auto,
+                "countdown": {"state": st, "kind": "start" if ph in ("start", "over") else "warmup",
+                              "remaining": round(rem, 1), "length": length, "display": fmt_clock(math.ceil(rem - EPS))}}
 
     def _powerplay(self) -> dict:
         """Read-only strength on ice (as hockey-online's chip). Skaters = 5 minus the counting penalties (a held
-        penalty and the 10-minute misconducts do not reduce the team, except an auto pair marked at full strength, which
-        gives 4 against 4, #387), never below 3. ``next_change_s`` is when the
+        penalty, a coincidental pair included (#422), and the 10-minute misconducts do not reduce the team), never below 3. ``next_change_s`` is when the
         strength of either team next changes (None at even strength or when no running penalty will change it): the
         running penalties are played forward with their 2+2 follow-ups and the queue, so an expiry that changes nothing
         (a second minor takes over, a held penalty ends) is skipped. A goal that releases a minor is not predicted."""
@@ -2829,8 +2967,8 @@ class Scoreboard:
     @staticmethod
     def _strength_change_in(team: Team) -> float | None:
         """Seconds until the skater count of ``team`` first differs from now, played forward on game time."""
-        slots = [[p.remaining, p.follow, p.hold and not p.counts] for p in team.penalties]   # [left, follow, not counting]
-        queue = [[p.remaining, p.follow, p.hold and not p.counts] for p in team.queue if not p.ten]   # (left 0 = free)
+        slots = [[p.remaining, p.follow, p.hold] for p in team.penalties]   # [left, follow, not counting]
+        queue = [[p.remaining, p.follow, p.hold] for p in team.queue if not p.ten]   # (left 0 = free)
         counting = lambda: sum(1 for r, _, h in slots if r > 0 and not h)
         now_count, t = counting(), 0.0
         while any(r > 0 for r, _, _ in slots):

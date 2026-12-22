@@ -39,7 +39,20 @@ FRESH_TOL_S = 1.0                  # a slot penalty that has run less than this 
 ELAPSED_JUMP_S = 1.0               # elapsed time moved this much while the clock stood: set by hand or a restore
 KEEP_ON_JUMP = ("clock_start", "intermission_end")
 
+# Issue #425: the built-in modes of the youth classes (Nachwuchs). The snapshot carries only the mode's key, so this is
+# the one place that decides "youth game". A custom mode (``CUSTOM_*``), a Freundschaftsspiel, Hobby, Training and
+# every senior mode are not youth: none of them states an age class. U20 plays the normal lists (owner, 2026-12-20).
+# The Celtics Cup (stadionuhr/cup.py, #394) follows its classes: CUP_1X20_* are U13 and U15, CUP_U20_1X20_* the U20; its U11 plays U11_TURNIER_*.
+# tests/test_sound_youth_lists_425.py classifies every preset, so a new mode cannot be added without a decision.
+YOUTH_PRESETS = frozenset({"DEB_U17", "DEB_U15", "DEB_U13", "DEB_U11_D", "DEB_U11_A", "DEB_U9_A", "DEB_U9_B",
+                           "DEB_U7", "U11_TURNIER_GRUPPE", "U11_TURNIER_PLATZ", "CUP_1X20_STOP", "CUP_1X20_RUN"})
+
 log = logging.getLogger(__name__)
+
+
+def youth_game(state: dict | None) -> bool:
+    """Is the game in this snapshot a youth game (its mode is one of ``YOUTH_PRESETS``)? No snapshot yet: no."""
+    return isinstance(state, dict) and state.get("preset") in YOUTH_PRESETS
 
 
 def _slots(team: dict) -> list[dict]:

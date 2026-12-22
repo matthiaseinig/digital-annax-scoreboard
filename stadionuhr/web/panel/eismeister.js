@@ -32,12 +32,13 @@ export function modeOf(s) {
 async function startMode(kind) {
   const now = state?.disco;
   if (now?.active && (now.kind || 'disco') === kind) return;
+  const confirm = now?.active ? undefined : state?.game_token;       // the game the question is about (#442)
   if (!now?.active && testKind(state)) { if (!await confirmEndTest()) return; }
   else if (!now?.active && state && !isPristine(state) && !(await confirmDialog(t(kind + '.resetConfirm'), {danger: true, ok: t('start.resetOk')}))) return;
   try {
     if (kind === 'disco' && await checkBeforeStart('disco') === null) return;     // the light check (#243, #285), as the panel's start page: dismissed = do not start, the old music keeps playing
     if (now?.active) await soundCall('/api/sound/stop', {layer: 'music'}).catch(() => {});
-    setState(await api('/api/disco', {active: true, kind}));
+    setState(await api('/api/disco', {active: true, kind, confirm}));
   } catch { /* toast shown */ }
 }
 

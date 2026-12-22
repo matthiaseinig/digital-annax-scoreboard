@@ -171,6 +171,7 @@ def test_294_a_new_game_file_fsyncs_its_folder_and_a_restart_does_not(tmp_path, 
     b.goal("guest")
     assert events[-1] == ("dir", tmp_path / "journal")
     b2, j2 = _rig(tmp_path)                                     # a restart appends to the file it finds
+    j2.leave()                                                  # as the server at its start: the number of the new game (#433)
     events.clear()
     b2.goal("home")
     assert [e[0] for e in events] == ["file"]

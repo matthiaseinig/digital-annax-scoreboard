@@ -33,6 +33,7 @@ linked in the "Deutsch" column and by the language switch on line 1 of every fil
 | [guides/punktrichter.html](guides/punktrichter.html) | [guides/punktrichter.de.html](guides/punktrichter.de.html) | Handout for the scorekeeper (open in a browser, prints on one A4 page) |
 | [SOUND.md](SOUND.md) | [SOUND.de.md](SOUND.de.md) | Offline soundboard: library, tiles, playlists, event music, Bluetooth, checks on the Pi |
 | [LIGHTS.md](LIGHTS.md) | [LIGHTS.de.md](LIGHTS.de.md) | Daslight show lights and the Shelly hall light: setup, rules, protocol, API |
+| [SIGNAGE.md](SIGNAGE.md) | [SIGNAGE.de.md](SIGNAGE.de.md) | Pairing with the hockey-signage screens on the rink network and switching them by mode: the mode names sent, when, which addresses are allowed, status |
 | [EISPLAN-ANALYSE.md](EISPLAN-ANALYSE.md) | | The Eisplan feed (ice schedule from an ICS calendar): format analysis and rules |
 
 ## Integrate and extend it

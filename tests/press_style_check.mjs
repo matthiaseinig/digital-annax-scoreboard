@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -170,7 +171,7 @@ async function run(browser, base, size, mode) {
   for (const [name, sel, to, synth, running] of KINDS) {
     const tag = `${size.w}x${size.h} ${mode} ${name}: `;
     await page.goto(`${base}/panel#${to}`); await page.reload(); await page.waitForSelector('#tabbar .tab'); await page.waitForTimeout(500);
-    const post = async (u, b) => { const r = await page.request.post(base + u, {data: b || {}}); if (!r.ok()) console.log('POST', u, r.status(), (await r.text()).slice(0, 120)); };
+    const post = async (u, b) => { const r = await postTo(base, u, b); if (!r.ok) console.log('POST', u, r.status, JSON.stringify(r.body).slice(0, 120)); };
     if (!running && gameLive) { await post('/api/reset'); gameLive = false; if (DATA) fs.rmSync(path.join(DATA, 'game.json'), {force: true}); await page.reload(); await page.waitForSelector('#tabbar .tab'); await page.waitForTimeout(400); }
     if (running) {   // a running game on the Spiel page (the mock server's own state, reset by the next kind)
       gameLive = true; await post('/api/reset'); await post('/api/pregame/begin'); await post('/api/score', {team: 'home', delta: 1});
@@ -197,7 +198,7 @@ async function run(browser, base, size, mode) {
     await pressWith(page, cdp, mode, pt, async () => { st = await pressedStyle(page, '[data-press-probe]'); if (SHOTS && /^(tab|normal \(seg\)|primary|synth normal|synth primary|synth danger)/.test(name)) await page.screenshot({path: path.join(SHOTS, `pressed-${name.replace(/[^a-z]+/g, '-')}-${size.w}x${size.h}-${mode}.png`), clip: {x: Math.max(0, pt.x - 140), y: Math.max(0, pt.y - 60), width: 280, height: 120}}); });
     verdict(tag, st);
   }
-  if (gameLive) { await page.request.post(base + '/api/reset', {data: {}}); gameLive = false; if (DATA) fs.rmSync(path.join(DATA, 'game.json'), {force: true}); }
+  if (gameLive) { await postTo(base, '/api/reset'); gameLive = false; if (DATA) fs.rmSync(path.join(DATA, 'game.json'), {force: true}); }
   // dialog keys: the shutdown confirmation (opened by a click, nothing is powered off)
   if (size.w > 900 || true) {
     await page.goto(`${base}/panel#start`); await page.reload(); await page.waitForSelector('#tabbar .tab'); await page.waitForTimeout(300);

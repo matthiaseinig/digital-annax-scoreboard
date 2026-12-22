@@ -238,18 +238,26 @@ async function api(path, body) {
     const pin = prompt('PIN für die Bedienung:');
     if (pin) { setPin(pin); return api(path, body); }
   }
+  const stake = res.status === 409 && data.detail && data.detail.confirm && data.detail;     // a game would be replaced (#442): one question, then again
+  if (stake) {
+    const g = stake.game, line = (g.home_name || 'Heim') + ' ' + g.home + ':' + g.guest + ' ' + (g.guest_name || 'Gast') + ', Drittel ' + g.period + ', ' + g.clock;
+    if (confirm(stake.code === 'game_begun' ? 'Auf der Tafel steht schon ein Spiel: ' + line + '. Dieses Spiel beenden und neu beginnen?'
+      : 'Ein unterbrochenes Spiel ist noch gespeichert: ' + line + '. Trotzdem ein neues Spiel beginnen?')) return api(path, {...body, confirm: stake.confirm});
+    throw new Error('cancelled');
+  }
   if (!res.ok) { alert((data.detail && typeof data.detail === 'object' ? data.detail.message : data.detail) || res.statusText); throw new Error(res.statusText); }
   return data;
 }
 
-// Horn sound via Web Audio. 'short' = 1 blast, 'end' = 3 blasts, 'long' = 1.5 s, 'warn' = 3 s (intermission warning).
+// Horn sound via Web Audio. 'short' = 1 blast (a break end, a period end but the last, #424), 'end' = 3 blasts (the game ends, #424), 'long' = 1.5 s, 'warn' = 3 s (intermission warning), 'warmup' = 2 s (#420).
+const HORN_S = {long: 1.5, warn: 3, warmup: 2};
 let audioCtx = null;
 function playHorn(pattern) {
   if (!$('#horn-audio').checked) return;
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     const blasts = pattern === 'end' ? [0, 1.25, 2.5] : [0];
-    const len = pattern === 'warn' ? 3 : pattern === 'long' ? 1.5 : 0.9;
+    const len = HORN_S[pattern] || 0.9;
     blasts.forEach(t0 => {
       const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator(), g = audioCtx.createGain();
       o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 220; o2.frequency.value = 277;
@@ -262,7 +270,7 @@ function playHorn(pattern) {
   } catch (e) { console.warn('horn audio failed', e); }
 }
 document.addEventListener('pointerdown', () => { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); });
-const hornNames = {shift: 'Wechsel', period_end: 'Drittelende', intermission_end: 'Pausenende', timeout_end: 'Auszeitende', intermission_warning: 'Pausenwarnung', manual: 'manuell'};
+const hornNames = {shift: 'Wechsel', period_end: 'Drittelende', intermission_end: 'Pausenende', timeout_end: 'Auszeitende', intermission_warning: 'Pausenwarnung', warmup_end: 'Ende Aufwärmen', manual: 'manuell'};
 
 // Test mode (#223): the keys that would send stay in place, greyed (aria-disabled); a tap says why
 const TM_KEYS = ['#startstop', '#horn-btn', '#send-score'];
@@ -456,7 +464,7 @@ $('#next-period').onclick = () => (state.phase === 'intermission' && !(state.int
   || confirm(endPeriodQuestion(state))) && api('/api/period/next', {}).then(render);
 $('#horn-btn').onclick = () => tmBlocked() || api('/api/horn', {pattern: 'long'});
 $('#preset').onchange = e => confirm('Spielmodus wechseln? Das setzt das Spiel zurück.')
-  ? api('/api/preset', {key: e.target.value}).then(s => { settingsDirty = false; render(s); })
+  ? api('/api/preset', {key: e.target.value, confirm: state.game_token}).then(s => { settingsDirty = false; render(s); }).catch(() => { e.target.value = state.preset; })
   : (e.target.value = state.preset);
 $('#apply-settings').onclick = () => api('/api/settings', {
   periods: Number($('#set-periods').value), period_minutes: Number($('#set-minutes').value),
@@ -481,7 +489,7 @@ $$('[data-team]').forEach(card => {
   });
   $('[data-pen-clear]', card).onclick = () => api('/api/penalty/clear', {team}).then(render);
 });
-$('#reset').onclick = () => confirm('Spiel zurücksetzen?') && api('/api/reset', {}).then(render);
+$('#reset').onclick = () => confirm('Spiel zurücksetzen?') && api('/api/reset', {confirm: state.game_token}).then(render);
 $('#send-score').onclick = () => tmBlocked() || api('/api/send/score', {});
 
 api('/api/effects').then(e => {

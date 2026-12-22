@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -75,7 +76,7 @@ async function main() {
         posts.push(route.request().postData());
         await route.fulfill({json: {paired: true, state: 'online', pending: 0}});
       });
-      await fetch(`${base}/api/reset`, {method: 'POST'});
+      await postTo(base, '/api/reset');
       await page.goto(`${base}/panel?mock=1&role=operator&fields=1#game`);
       await page.waitForSelector('.page-pregame:not([hidden]) .ho-btn', {timeout: 15000});
       await page.click('.page-pregame .ho-btn');
@@ -206,7 +207,7 @@ async function main() {
       page.on('pageerror', e => errors.push(String(e)));
       const posts = [];
       await page.route('**/api/ho/relay/pair', async route => { posts.push(route.request().postData()); await route.fulfill({json: {paired: true, state: 'online', pending: 0}}); });
-      await fetch(`${base}/api/reset`, {method: 'POST'});
+      await postTo(base, '/api/reset');
       await page.goto(`${base}/panel?mock=1&role=operator&fields=1&osk=1#game`);
       await page.waitForSelector('.page-pregame:not([hidden]) .ho-btn', {timeout: 15000});
       await page.click('.page-pregame .ho-btn');
@@ -240,7 +241,7 @@ async function main() {
       // the per-field form: the title names the field, not "Zeichen n von 8"; the editor keeps the focus
       const ctx2 = await browser.newContext({viewport: {width: 800, height: 480}, colorScheme: 'dark', hasTouch: true});
       const p2 = await ctx2.newPage();
-      await fetch(`${base}/api/reset`, {method: 'POST'});
+      await postTo(base, '/api/reset');
       await p2.goto(`${base}/panel?mock=1&role=operator&fields=3&osk=1#game`);
       await p2.waitForSelector('.page-pregame:not([hidden]) .ho-btn', {timeout: 15000});
       await p2.click('.page-pregame .ho-btn');

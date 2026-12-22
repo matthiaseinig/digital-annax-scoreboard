@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,7 +40,7 @@ const until = async (cond, ms = 4000) => { const end = Date.now() + ms; while (D
 
 async function run(browser, base, size) {
   const tag = `${size.w}x${size.h}: `;
-  const post = (url, body) => fetch(base + url, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
+  const post = (url, body) => postTo(base, url, body || {});
   const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, `${name}-${size.w}x${size.h}.png`)}); } };
   const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, hasTouch: true});
   await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });

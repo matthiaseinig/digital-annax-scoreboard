@@ -29,11 +29,11 @@ def test_texts_in_both_languages_without_dashes():
         assert not [k for k, v in lang.items() if any(d in v for d in DASHES)]
 
 
-def test_start_eisplan_uses_the_mode_start_path_and_never_adopt():
+def test_start_eisplan_uses_the_mode_start_path_and_only_start_js_takes_a_game_over():
     src = (PANEL / "start-eisplan.js").read_text("utf-8")
     start = (PANEL / "start.js").read_text("utf-8")
     assert "startPreset: applyPreset, startKind: enterMode" in start      # the tiles' own start, with its confirmation
-    assert "/api/eisplan/adopt" not in src and "/api/preset" not in src    # no second path to the board
+    assert "/api/eisplan/adopt" not in src and "/api/preset" not in src    # no second path to the board (a take-over is handed in by start.js, #437)
     assert "/api/eisplan?date=" in src
     assert not any(d in src for d in DASHES)
     keys = set(re.findall(r"\bt\('([a-zA-Z0-9_.]+)'", src))

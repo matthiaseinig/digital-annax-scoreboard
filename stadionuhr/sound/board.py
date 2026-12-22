@@ -119,8 +119,14 @@ def origin_of(pid: str) -> str:
 
 
 def event_binding(playlist_id: str | None, auto: bool, lead_id: str | None = None, combo: str = "after",
-                  gap_ms: int = 0) -> dict:
-    return {"playlist_id": playlist_id, "auto": auto, "lead_id": lead_id, "combo": combo, "gap_ms": gap_ms}
+                  gap_ms: int = 0, youth_playlist_id: str | None = None) -> dict:
+    """``youth_playlist_id`` (issue #425): the list this event plays in a youth game instead of ``playlist_id``. Without one,
+    or with a list that has no playable song, the event plays ``playlist_id``. The key is only there when a list is set,
+    so a board without youth lists is the same file as before."""
+    b = {"playlist_id": playlist_id, "auto": auto, "lead_id": lead_id, "combo": combo, "gap_ms": gap_ms}
+    if youth_playlist_id is not None:
+        b["youth_playlist_id"] = youth_playlist_id
+    return b
 
 
 def default_board() -> dict:
@@ -287,6 +293,11 @@ def normalize_board(raw: Any, now: int | None = None, cleared: list[str] | None 
             if cleared is not None and pid == DISCO_ID:
                 cleared.append(name)
             pid = None
+        yid = b.get("youth_playlist_id")     # absent in a board from before issue #425
+        if yid is not None and (not isinstance(yid, str) or yid not in list_ids):
+            raise _bad(f"Ereignis {name}: youth_playlist_id")
+        if yid in OWN_LISTS:
+            yid = None
         lead = b.get("lead_id")
         if lead is not None:
             t = tile_by_id.get(lead) if isinstance(lead, str) else None
@@ -299,7 +310,7 @@ def normalize_board(raw: Any, now: int | None = None, cleared: list[str] | None 
         if combo not in COMBOS:
             raise _bad(f"Ereignis {name}: combo")
         events[name] = event_binding(pid, b.get("auto", name in AUTO_DEFAULT) is True, lead, combo,
-                                     _int(b.get("gap_ms"), 0, MAX_GAP_MS, 0, "gap_ms"))
+                                     _int(b.get("gap_ms"), 0, MAX_GAP_MS, 0, "gap_ms"), yid)
     adopt_legacy(tiles_raw, tiles, lists)
     return {"format": FORMAT, "v": 1, "updated_at": int(time.time()) if now is None else now,
             "tiles": tiles, "playlists": lists, "events": events}
@@ -309,7 +320,7 @@ def order_defaults(board: dict, events: tuple[str, ...] = SHUFFLE_DEFAULT) -> tu
     """Issue #349 (AC6): the playlists bound to ``events`` (by default the background music: intermission, stoppage,
     pregame, postgame) shuffle and repeat unless the operator chose their order (``order_set``). Returns the board (a
     new dict when something changed) and the ids of the lists it changed."""
-    bound = {b["playlist_id"] for e, b in board["events"].items() if e in events and b.get("playlist_id")}
+    bound = {i for e, b in board["events"].items() if e in events for i in (b.get("playlist_id"), b.get("youth_playlist_id")) if i}
     changed = [p["id"] for p in board["playlists"] if p["id"] in bound and not p.get("order_set")
                and (p["mode"] != "shuffle" or p.get("repeat", True) is not True)]
     if not changed:

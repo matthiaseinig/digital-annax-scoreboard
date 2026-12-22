@@ -42,7 +42,7 @@ TEXT = {
     "bad_line": "Unbekannte Leitung (xp, xd oder both).",
     "no_line": "Diese Leitung ist nicht eingerichtet (XD: Dienst mit --xd-port starten).",
     "running": "Der Leitungstest läuft schon.",
-    "game_on_board": "Ein Spiel steht auf der Tafel. Den Leitungstest erst ohne Spiel starten.",
+    "game_on_board": "Ein Spiel steht auf der Tafel. Den Leitungstest erst ohne Spiel starten, vor dem Spiel erst „Zurücksetzen“.",
     "clock_running": "Die Spieluhr läuft. Den Leitungstest erst ohne Spiel starten.",
     "board_muted": "Tafel nicht ansteuern ist an: die Tafel bekommt nichts.",
     "tx_off": "An die Tafel senden ist aus. Erst einschalten.",

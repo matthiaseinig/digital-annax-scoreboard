@@ -76,7 +76,7 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
 
 * "Spiel fortsetzen" if an autosaved game exists.
 * Issue #193: two columns of mode tiles, read row by row: BEV Standard (Bayernliga, highlighted; its Varianten hold DEB seniors and the two
-  friendlies, Freundschaftsspiel 3×20 and kurz 3×15) | Nachwuchs; Freier Lauf | Eisdisco; Eiskunstlauf | Hobby 2×30; Training | Training mit
+  friendlies, Freundschaftsspiel 3×20 and kurz 3×15) | Nachwuchs; the Celtics Cup 2026 while it is shown (3.1b; the tiles after it move on by one); Freier Lauf | Eisdisco; Eiskunstlauf | Hobby 2×30; Training | Training mit
   Wechselhupe; saved own modes; Eigener Modus last. A third column on the right is the **Eisplan** (`start-eisplan.js`): the slots of today that
   have not ended and tomorrow's (time, title, age group, the running one marked). A slot with a suggested mode (the one "Übernehmen" would set,
   `slotStart` in eisplan-math.js: a game mode this clock has, or Freier Lauf, Eisdisco, Eiskunstlauf) has a 70 px **Start** button that
@@ -102,6 +102,56 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
   "Spiel fortsetzen" with Fortsetzen and Verwerfen is for a saved game that is not on the board; on a narrow window the header row holds the shutdown button.
 * All tiles are equally tall (every row as tall as the tallest tile); the Eisplan column is not a tile: its own flat surface with a calendar
   header, rows on a time rail, 55 px start keys.
+
+### 3.1b Celtics Cup 2026 (issue #394, `cup.js`, `cup-game.js`, `cup.css`)
+
+* **The tile.** While `GET /api/cup` answers `show: true` (quiet: a failing call means no tile and nothing else changes) the Start grid has the
+  tile right after Young Celtics; without it the grid is as before. It opens `#cup`. The cup logo names it (a dark ground in the colours of the logo,
+  the picture `cup/celticscup-tile.png`, larger than the tile and cut by it), the dates stand at the bottom right. Its accessible name
+  is "Celtics Cup 2026, 28. und 29.12."; the picture has none, so a screen reader reads it once. The focus ring lies above the picture.
+* **The cup page** (`#cup`): four large keys U13, U20 (Mon 28.12.), U11, U15 (Tue 29.12.) with the day and the number of games; the
+  classes that play today carry the word "Heute". Back leads to the Start page. Under the title the line "Stand hh:mm" or "Ohne
+  Internet: gespeicherter Plan" tells whether the public plan was read.
+  Below the classes **"Gespielte Spiele"** (`cup-archive.js`, AC22): per class one row per game kept on the clock, "U13, Spiel 1",
+  "ESVT 2:1 EVP" (a U11 slot "Nur Zeit") and its status as a pill (läuft, beendet, abgebrochen, unterbrochen, verworfen), and the keys CSV
+  and JSON for the whole tournament. A tap opens the game in a dialog: score, per period, then one line per goal, penalty, time-out, goalie
+  change and period mark in order (time of the period, what, team, number as entered with assists, score), and CSV and JSON of the game; on
+  a phone the team and the score go under the line. No key on the cup page deletes. The Admin card of the cup lists the same games (each
+  opens the dialog, also after 31.12. when the tile is gone), the downloads and "Löschen" per game behind a danger question. A failed
+  write is one red line in the strips of the Spiel page ("Cup-Spiele: Speichern fehlgeschlagen. Das Spiel läuft weiter ..."); it goes
+  when writing works again.
+* **A class page** (`#cup/u13` and so on): the slots in order, each a row with the start time, both teams with crests (on a light chip,
+  so a dark crest stays readable on the dark theme), the label (Finale and so on) and the score when there is one. A side whose team
+  is not certain shows its source text in the panel language ("1. der Tabelle"). The U11 shows one to three games per slot with "Feld 1"
+  to "Feld 3". The next slot has a blue ring and "Als Nächstes" and is scrolled into view when the page opens; the slot on the board is
+  marked "Auf der Uhr". **One tap on a row loads it** and opens the Spiel page. A game on
+  the board and a stored one are asked about by the shared dialogs of every route (#442); a game waiting with its warm-up asks first (a danger
+  dialog that names its teams and its start), a test game or practice is ended first. A slot with one game that is not a group game also has the key "Teams wählen": a dialog with the teams of the
+  class for home and away (preselected with the automatic entries, two different teams), and a game whose teams are not certain opens
+  it by itself. Above the rows the setting "Uhr": the keys Stoppzeit and Durchlaufend (the U11 has none: it only reads Durchlaufend),
+  valid from the next game loaded.
+* **The requests.** A cup page asks the server to read the public plan (`POST /api/cup/refresh`, when it opens and every 60 s
+  while it is open, stopped when it is left); so does a view of the Eisplan while it shows a day of the cup. The Start page makes the one GET,
+  "Nächstes Spiel" one GET before it loads. Nothing else on the panel talks to the cup routes (the Admin switch uses the last answer, or asks once).
+* **The Eisplan on 28. and 29.12.** (Start column, Eisplan page, dialog): one row per slot, "U13, Spiel 1" with the teams below it (a U11 slot one line
+  per field, "Feld 1: ESVT - EVP"), and a start button that loads the game like a tap on the cup page. An entry without a mode has no button.
+* **During a game** (`cup-game.js`, only for a game loaded from the cup, on the Spiel tab): strips at the top of the page, in the
+  flow like the Testspiel band (the page below gives them their room, `.view.has-cup` in `cup.css`; never over a control, also at
+  800x480 and 390x844). Before the game a **line** names it ("U13, Spiel 1: ESV Türkheim gegen
+  EV Bergdorf"; a U11 slot its numbers), and the team keys show whole short names; a **U11 slot** has a strip with the games on
+  the fields ("Feld 1 ESVT gegen EVP", with crests) and "Nur Zeit, kein Spielbericht", also during the game, and its goal and penalty keys are locked; during the game the line over the clock does ("U13, Spiel 1"), on a
+  phone with the full teams under the clock. The **penalty dialog** of U13, U20 and U15 has "Uhr bei Strafen anhalten" in its head while the clock
+  runs (a phone: a line under the title). The **reminder** "Letzte 2 Minuten: effektive Spielzeit, Uhr bei jedem Pfiff anhalten" shows in the final of
+  U13, U20, U15 with running time at 2:00 or less left and has a key to hide it for this game; it never stops the clock. At 800x480 the team slab (48 px)
+  and the penalty rows (58 px) are lower under it, so both rows stay whole. At the **end**
+  of the game the key "Nächstes Spiel" loads the next game of the class (none left: the cup page); it names that game and is locked while
+  it loads, so a double tap never skips one; after a period end with a tie in a
+  knockout game of U13, U20, U15 the primary key is "Unentschieden: Penaltyschießen" (the existing shootout page then shows by itself);
+  in a U11 knockout game one line says that the shootout is recorded on the scoresheet.
+* **Admin:** the system page has a card "Celtics Cup 2026" with the switch "Celtics Cup auf der Startseite zeigen".
+* Touch sizes: the keys of the strips are 55 px (70 px from 700 px of height; "Ausblenden" 44 px at 800x480), the rows and the class keys are larger. Tests:
+  `tests/cup_394_check.mjs` (browser; no request reaches the network: `POST /api/cup/refresh` is answered by the test) and
+  `tests/test_cup_394.py`.
 
 ### 3.1a Page headings and dialogs (issue #106)
 
@@ -169,8 +219,9 @@ and the light. The operator does the whole setup here, lets the music run and pl
  │ now playing  │ ┌────────────────────────────────────┐ │ Lichtsteuer. │
  │ [Playlist ▾] │ │            19:56  Aufwärmen        │ │ Hallenlicht  │
  │ ⏮  ⏯  ⏭     │ │ [Uhrzeit] [Countdown]              │ │ Intro        │
- │ volume wedge │ │ COUNTDOWN [-] 20 Min [+] [starten] │ │ Valhalla ... │
- │              │ └────────────────────────────────────┘ │ Warriors ... │
+ │ volume wedge │ │ AUFWÄRMEN  Spielbeginn 18:00 Uhr.. │ │ Valhalla ... │
+ │              │ │ [Zeit stellen] [PAUSE] [Zurücksetz]│ │ Warriors ... │
+ │              │ └────────────────────────────────────┘ │              │
  │ Bluetooth …  │ [HUPE]            [EINLAUF STARTEN]    │              │
  │ [Handy]      │ Spiel einrichten [Mit HockeyOnline ..] │ [Licht aus]  │
  │              │ [        SPIEL BEGINNEN (green)      ] │              │
@@ -180,6 +231,10 @@ and the light. The operator does the whole setup here, lets the music run and pl
 * Colour roles: green only for "Spiel beginnen" (no play icon, hint "Die Spieluhr startest du danach von Hand."); "Countdown
   starten" is blue (neutral); the Einlauf has its own purple accent (`--entrance`); red stays stop, yellow stays penalty and
   "on" (lamps, scenes). The old top-left light icon is gone: the right column is the light control.
+* Clock card (#420, `warmup-math.js`): the line under the mode keys names the countdown ("Aufwärmen" or "Bis Spielbeginn") and the planned start;
+  before the warm-up it says when it begins by itself, after a tap that ends the sequence "Automatik aus". "Zeit stellen" opens the dialog of "Uhr
+  stellen" (one time entry for both, `timeEntry` in dialogs.js) for 0:01 to 60:00; there is no minutes stepper. Up to 900 px wide the three
+  keys stay in one row, without icons. Check: `tests/warmup_420_browser_check.mjs`.
 * Left column: playlist dropdown right under the now-playing line (changing it while music runs plays the new list), Play/Pause
   is a plain pause (never MUSIK STOPP in pregame), Bluetooth status and a key to the Musik tab for pairing.
 * Teams row: a tap on a team opens the team selection (crest, short name). "Mit HockeyOnline verbinden" opens the setup sheet
@@ -378,7 +433,10 @@ WebSocket `/ws` adds events `{type:"lab", ...}` for live capture counts.
 `data/` next to the app (configurable with `--data`):
 
 * `config.json`: language, admin PIN hash, custom presets, paired devices, commands, function mapping.
-* `game.json`: autosave every 2 s while a game is active.
+* `game.json`: autosave every 2 s while a game is active (never a practice, #229).
+* `warmup.json`: the untouched game from the Eisplan whose time before the game runs by itself (#420); it never replaces `game.json`.
+* `game.replaced.json`: the game that another one replaced last (#442), offered again while no unfinished game is stored after it; `game.discarded.json`: the copy of a discarded one.
+* `game-teams/`: the crest pictures of the teams in those saves, and what the linked HockeyOnline sheet had set; not part of a backup.
 * `sessions/<id>/`: signal assistant sessions (session.json, frames.jsonl, photos).
 * `captures/`: free captures as today.
 

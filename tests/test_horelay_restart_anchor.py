@@ -4,9 +4,9 @@ made every scoresheet clock jump back to the start of the game until "Spiel fort
 entries from before the restart still go out from lastSeq+1 at once. End to end: create_app on a data folder against
 the strict local fake relay (tests/ho_relay_fakes.py), single and multi-field.
 
-The hold is set only when the panel offers the stored game for "Spiel fortsetzen" (the rule of GET /api/game/saved).
-Eisdisco, Freier Lauf, Training and the practice reset the board but the stored game stays offered: they keep the
-hold. A discarded or expired save ends it."""
+The hold is set only when a game is offered for "Spiel fortsetzen" (Engine.offered). "Neues Spiel", Eisdisco, Freier Lauf,
+Training and the practice reset the board but the game stays offered: they keep the hold, "Spiel beginnen" ends it. A
+discarded or expired save ends it too."""
 import json
 import time
 
@@ -14,6 +14,7 @@ import pytest
 from ho_relay_fakes import FakeRelay, wait_for
 from sound_fakes import make_service
 from test_multi_field_wiring import FAST, LOCAL, Site, three_fields
+from test_practice_save_229 import pointer_fails
 
 from stadionuhr import server
 from stadionuhr.engine import SAVED_MAX_AGE_S, Engine
@@ -156,7 +157,10 @@ def test_new_game_after_a_restart_anchors_again(site, fake):
     synced(site, "A")
     time.sleep(QUIET_S)
     assert anchors(fake, link)[before:] == []
-    site.ok("/api/reset")                                   # "Neues Spiel": the fresh game is the truth now
+    site.ok("/api/reset")                                   # "Neues Spiel": the old game is still offered (#442)
+    time.sleep(QUIET_S)
+    assert anchors(fake, link)[before:] == []
+    site.ok("/api/pregame/begin")                           # the fresh game is the truth now
     a = wait_for(lambda: anchors(fake, link)[before:] and anchors(fake, link)[before], what="anchor of the new game")
     assert a["gsMs"] == 0 and a["running"] is False
 
@@ -242,6 +246,30 @@ def test_the_practice_keeps_the_hold(site, fake):
     site.ok("/api/game/restore")
     a = wait_for(lambda: anchors(fake, link)[before:] and anchors(fake, link)[before], what="anchor after the resume")
     assert a["gsMs"] == gs and a["running"] is False
+
+
+def test_a_real_game_under_the_label_of_a_practice_that_could_not_end_ends_the_hold(site, fake, monkeypatch):
+    """The card takes no journal pointer at the start after a practice, so the practice's label stays (#397). The game begun
+    then is a real one, it is saved: its clock goes to hockey-online too."""
+    link = site.pair("A")
+    site.online("A")
+    mid_period(site)
+    site.restart()
+    site.ok("/api/practice/start")                          # the stored game waits
+    with monkeypatch.context() as m:
+        pointer_fails(m)
+        site.restart()
+    assert site.c.get("/api/state").json()["journal"]["test"] == "practice"
+    before = len(anchors(fake, link))
+    site.online("A")
+    synced(site, "A")
+    time.sleep(QUIET_S)
+    assert anchors(fake, link)[before:] == [], "the stored game is still offered"
+    site.ok("/api/pregame/begin")
+    a = wait_for(lambda: anchors(fake, link)[before:] and anchors(fake, link)[before], what="anchor of the real game")
+    assert a["gsMs"] == 0 and a["running"] is False
+    site.ok("/api/clock/start")
+    wait_for(lambda: anchors(fake, link)[-1]["running"] is True, what="anchor of its running clock")
 
 
 def test_a_practice_clock_start_keeps_the_hold(site, fake):

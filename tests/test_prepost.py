@@ -139,7 +139,7 @@ def test_fresh_game_preset_and_reset_are_pregame_in_clock_mode():
     assert b.pregame_active
     snap = b.snapshot()["pregame"]
     assert snap["active"] and snap["mode"] == "clock" and snap["minutes"] == 20
-    assert snap["countdown"] == {"state": "ready", "remaining": 1200.0, "length": 1200.0, "display": "20:00"}
+    assert snap["countdown"] == {"state": "ready", "kind": "warmup", "remaining": 1200.0, "length": 1200.0, "display": "20:00"}
 
 
 def test_first_game_clock_start_ends_pregame():
@@ -390,11 +390,11 @@ def test_postgame_final_time_first_then_time_of_day_with_the_final_score(mono):
     b.add_penalty("home", 2, 7)
     b.set_period(3)
     b.start_clock()
-    run(e, mono, 2)                                                 # the clock runs out: end horn, final
+    run(e, mono, 2)                                                 # the clock runs out: the end of the game, three blasts (#424), final
     assert b.phase == "final"
     run(e, mono, 30)
     settle(xp, xd)
-    final_seq = protocol.encode_period_end(1200, horn=True)
+    final_seq = protocol.encode_period_end(1200, horn=False)        # the three blasts are an "f" stream behind it, no "e"
     assert xp.sent[-len(final_seq):] == final_seq or all(f in xp.sent for f in final_seq)
     assert TOD not in xp.sent                                       # the final time stays for the delay
     pens_before = xd.sent[-2:]
@@ -405,7 +405,7 @@ def test_postgame_final_time_first_then_time_of_day_with_the_final_score(mono):
     settle(xp, xd)
     assert times(xp)[-2:] == [TOD, TOD]
     assert scores(xp)[-1] == protocol.encode_score(3, 2, 3)         # the score telegram is unchanged
-    assert xp.sent.count(AUTO_HORN) == 1
+    assert xp.sent.count(AUTO_HORN) == 0
     assert xd.sent[-2:] == [protocol.encode_penalties("home", "", ""), protocol.encode_penalties("guest", "", "")]
     st = e.state()["postgame"]
     assert st["board"] and st["time"] == "19:45" and st["clock_in"] == 0

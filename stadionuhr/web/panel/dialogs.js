@@ -53,6 +53,45 @@ export function pinPad({title, onSubmit, okLabel}) {
   return el;
 }
 
+// ---- a time as MM:SS --------------------------------------------------------------------------------
+/** Minutes and seconds with arrows and the number keypad; the laptop keyboard works too: digits, Backspace, Delete, Enter, arrows
+ * (Shift = minutes). ``start`` and ``max`` in seconds; ``onChange(seconds)`` at every change and once at the start. */
+function timeEntry(el, {start, max, onChange, onEnter}) {
+  let sec = Math.min(max, start);
+  const mmEl = h('output.clock-digits'), ssEl = h('output.clock-digits');
+  const typed = typedTime();
+  const render = () => {
+    const [m, s] = mm_ss(sec).split(':');
+    mmEl.textContent = m; ssEl.textContent = s;
+    board.classList.toggle('typing', typed.active);
+    onChange(sec);
+  };
+  const change = d => { typed.reset(); sec = Math.max(0, Math.min(max, sec + d)); render(); };
+  const onKey = k => {
+    if (k === 'back') typed.back();
+    else if (k === 'clear') typed.clear();
+    else typed.press(k);
+    const v = typed.seconds();
+    sec = v === null ? 0 : Math.min(max, v);
+    render();
+  };
+  dialogKeys(el, e => {
+    if (/^\d$/.test(e.key)) onKey(e.key);
+    else if (e.key === 'Backspace') onKey('back');
+    else if (e.key === 'Delete') onKey('clear');
+    else if (e.key === 'Enter') return void onEnter();
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') return void change((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 60 : 1));
+    else return false;
+  });
+  const arrow = (label, cls, glyph, d) => repeatOnHold(h('button.btn.btn-large.' + cls, {'aria-label': label}, glyph), () => change(d));
+  const col = (label, d, digits) => h('div.clock-col',
+    arrow(label + ' +', 'step-up', '▲', d), digits, arrow(label + ' −', 'step-down', '▼', -d));
+  const board = h('div.clock-board', {role: 'timer'}, col(t('clock.minutes'), 60, mmEl), h('span.clock-colon', ':'), col(t('clock.seconds'), 1, ssEl));
+  const set = h('div.clock-set', board, keypad(onKey));
+  render();
+  return {el: set, seconds: () => sec};
+}
+
 // ---- set clock --------------------------------------------------------------------------------------
 // ``reopen`` (#378, "Uhr korrigieren"): after a period end (the final after it, or the break after a middle period) the
 // time applied opens that period again in the same step (POST /api/period/undo-end with the time). The title says the time
@@ -62,45 +101,16 @@ export function clockDialog({reopen = false} = {}) {
   if (!state) return;
   const maxSec = Math.round(state.clock.period_length);
   const countDown = !!state.clock.count_down;
-  let sec = Math.floor(state.clock.seconds);
+  const start = Math.floor(state.clock.seconds);
   openDialog({
     title: t(reopen ? 'clock.correctTitle' : 'clock.title'),
     className: 'dialog-clock' + (reopen ? ' dialog-reopen' : ''),
     body: (el, close) => {
-      const mmEl = h('output.clock-digits'), ssEl = h('output.clock-digits');
       const title = el.parentElement && el.parentElement.querySelector('.dialog-header h2');
-
-      const typed = typedTime();
-      const render = () => {
-        const [m, s] = mm_ss(sec).split(':');
-        mmEl.textContent = m; ssEl.textContent = s;
-        board.classList.toggle('typing', typed.active);
+      const apply = () => api(reopen ? '/api/period/undo-end' : '/api/clock', {display: mm_ss(entry.seconds())}).then(s => { setState(s); close(); }).catch(() => {});
+      const entry = timeEntry(el, {start, max: maxSec, onEnter: apply, onChange: sec => {
         if (reopen && title) title.textContent = t('clock.correctLeft', {left: mm_ss(countDown ? sec : maxSec - sec)});
-      };
-      const change = d => { typed.reset(); sec = Math.max(0, Math.min(maxSec, sec + d)); render(); };
-      const apply = () => api(reopen ? '/api/period/undo-end' : '/api/clock', {display: mm_ss(sec)}).then(s => { setState(s); close(); }).catch(() => {});
-      const onKey = k => {
-        if (k === 'back') typed.back();
-        else if (k === 'clear') typed.clear();
-        else typed.press(k);
-        const v = typed.seconds();
-        sec = v === null ? 0 : Math.min(maxSec, v);
-        render();
-      };
-      // laptop keyboard keeps working silently: digits, Backspace, Delete, Enter, arrows (Shift = minutes)
-      dialogKeys(el, e => {
-        if (/^\d$/.test(e.key)) onKey(e.key);
-        else if (e.key === 'Backspace') onKey('back');
-        else if (e.key === 'Delete') onKey('clear');
-        else if (e.key === 'Enter') return void apply();
-        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') return void change((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 60 : 1));
-        else return false;
-      });
-      const arrow = (label, cls, glyph, d) => repeatOnHold(h('button.btn.btn-large.' + cls, {'aria-label': label}, glyph), () => change(d));
-      const col = (label, d, digits) => h('div.clock-col',
-        arrow(label + ' +', 'step-up', '▲', d), digits, arrow(label + ' −', 'step-down', '▼', -d));
-      const board = h('div.clock-board', {role: 'timer'}, col(t('clock.minutes'), 60, mmEl), h('span.clock-colon', ':'), col(t('clock.seconds'), 1, ssEl));
-      render();
+      }});
       // after "Spiel beginnen", before the first start: what the board shows until then (time of day by default)
       const pre = !reopen && state.prestart?.active ? (() => {
         const seg = on => h('button.btn.btn-large.clock-prestart-opt', {type: 'button', 'aria-pressed': String(!!state.prestart.time === on),
@@ -113,12 +123,25 @@ export function clockDialog({reopen = false} = {}) {
       })() : null;
       el.append(
         ...(pre ? [pre] : []),
-        h('div.clock-set',
-          board,
-          keypad(onKey)),
+        entry.el,
         h('div.dialog-actions',
           h('button.btn.btn-large', {onclick: () => close()}, t('common.cancel')),
           h('button.btn.btn-large.btn-blue', {onclick: apply}, t('clock.apply'))));
+    },
+  });
+}
+
+/** "Countdown stellen" (#420): the time of the countdown before the game, entered as with "Uhr stellen", 0:01 to 60:00. A countdown that
+ * runs goes on from the new time; one that runs by itself moves the planned start with it (the server does both). */
+export function countdownDialog(seconds, max) {
+  openDialog({
+    title: t('pre.setTimeTitle'),
+    className: 'dialog-clock dialog-countdown',
+    body: (el, close) => {
+      const apply = () => { if (entry.seconds() > 0) api('/api/pregame', {seconds: entry.seconds()}).then(s => { setState(s); close(); }).catch(() => {}); };
+      const ok = h('button.btn.btn-large.btn-blue', {onclick: apply}, t('clock.apply'));
+      const entry = timeEntry(el, {start: seconds, max, onEnter: apply, onChange: sec => { ok.disabled = sec < 1; }});
+      el.append(entry.el, h('div.dialog-actions', h('button.btn.btn-large', {onclick: () => close()}, t('common.cancel')), ok));
     },
   });
 }
@@ -148,17 +171,24 @@ export const PENALTY_KINDS = [
   {id: '5+SD', minutes: 5, sd: true},
 ];
 
+const penaltyExtras = [];
+/** ``fn(box)`` runs for every penalty dialog that opens and may return a function that runs when it closes (cup-game.js). */
+export const onPenaltyDialog = fn => { penaltyExtras.push(fn); };
+
 /** Enter a penalty. ``slot`` (#262, 0 or 1): the operator tapped that free penalty clock, so the team is fixed and the
  * penalty is sent for exactly that row; a 10 has no clock row and is off. When the row is taken by then (the server
  * answers 409), the operator is asked and may take the default seating instead. */
 export function penaltyDialog(initialTeam, slot = null) {
   let team = initialTeam;
   let num = '';
+  let ends = [];
   const aimed = slot === 0 || slot === 1;
   openDialog({
     title: aimed ? t('pen.addTitleSlot', {team: teamName(team), n: slot + 1}) : t('pen.addTitle'),
     className: 'dialog-penalty',
+    onClose: () => ends.forEach(end => end?.()),
     body: (el, close) => {
+      ends = penaltyExtras.map(fn => fn(el.parentNode));
       const display = h('output.pen-num');
       const teamBtns = {};
       const renderNum = () => {

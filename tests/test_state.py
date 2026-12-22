@@ -275,7 +275,7 @@ def test_powerplay_4v4_coincidental_has_no_advantage():
     b.add_penalty("home", 2)
     b.add_penalty("guest", 2)
     p = pp(b)
-    assert (p["home_skaters"], p["guest_skaters"], p["advantage"], p["next_change_s"]) == (4, 4, None, None)   # #387: held, 4 on 4
+    assert (p["home_skaters"], p["guest_skaters"], p["advantage"], p["next_change_s"]) == (5, 5, None, None)   # #387, #422: held, stays 5 on 5
     b.edit_penalty("home", 0, hold=False)
     b.edit_penalty("guest", 0, hold=False)          # undone: they count again
     p = pp(b)

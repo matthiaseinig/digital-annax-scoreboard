@@ -1,6 +1,7 @@
 """hockey-online's strict entry parser, ported key for key (app/src/tk/protocol.ts parseEntryBody and parseEntryInput at
 hockey-online PR #1845, tk.v2 slice 1; docs/architecture/tk-relay-protocol.md 4.2a). The tests feed the Pi's encoded
-frames through it: a body the relay would refuse (a key too many or too few, a value out of range) fails here."""
+frames through it: a body the relay would refuse (a key too many or too few, a value out of range) fails here.
+``game``: the relay takes the StadionUhr's game number (4.2b, hockey-online PR #2020); one without it refuses the key."""
 import re
 
 TK_ENTRY_ID = re.compile(r"^suj_[0-9A-HJKMNP-TV-Z]{26}$")
@@ -38,10 +39,18 @@ def period_part(body):
     return {k: body[k] for k in ("period", "gs", "wallClock") if k in body}
 
 
-def parse_entry_body(type_, body):
-    """The body with exactly the keys of its type, or None."""
+def without_game(value):
+    """A body or an anchor without the game number (withoutGame): how the relay compares entries and what a Pi gets."""
+    return {k: v for k, v in value.items() if k != "game"}
+
+
+def parse_entry_body(type_, body, game=False):
+    """The body with exactly the keys of its type (``game``: and the game number, an integer 1 to 2^31), or None."""
     if not isinstance(body, dict):
         return None
+    if game and "game" in body:
+        own = parse_entry_body(type_, without_game(body)) if int_in(body["game"], 1, MAX_INT) else None
+        return {**own, "game": body["game"]} if own else None
     if type_ in V1_TYPES:
         return period_part(body) if only_keys(body, TIMED, ("wallClock",)) else None
     if type_ == "goal.mark":
@@ -94,7 +103,7 @@ def parse_entry_body(type_, body):
     return None
 
 
-def parse_entry_input(o, version=1):
+def parse_entry_input(o, version=1, game=False):
     """(True, entry) or (False, "invalid" | "type"), as the relay answers an entry frame on a socket of ``version``."""
     if not only_keys(o, ("t", "id", "epoch", "seq", "type", "body")):
         return False, "invalid"
@@ -103,5 +112,5 @@ def parse_entry_input(o, version=1):
         return False, "invalid"
     if o["type"] not in (*V1_TYPES, *V2_TYPES) or (o["type"] in V2_TYPES and version < 2):
         return False, "type"
-    body = parse_entry_body(o["type"], o["body"])
+    body = parse_entry_body(o["type"], o["body"], game)
     return (True, {**{k: o[k] for k in ("id", "epoch", "seq", "type")}, "body": body}) if body else (False, "invalid")

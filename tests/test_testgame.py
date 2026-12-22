@@ -115,14 +115,15 @@ def test_board_mute_holds_back_telegrams_and_board_horn_and_survives_tx_on(rig):
 
 def test_board_mute_survives_a_restart_and_ends_with_the_game(tmp_path):
     fake = FakeHo()
+    fake.live[PUBLIC_ID] = snapshot()           # a hockey-online test game: a practice ends with a restart (#397)
     engine = Engine(MockTransport(), Scoreboard(), auto_send=False)
     with TestClient(create_app(engine, "captures", data_dir=tmp_path, trusted_hosts={"testclient"}, ho_http=fake)) as c:
-        c.post("/api/practice/start").raise_for_status()
+        c.post("/api/ho/game", json={"ref": PUBLIC_ID, "test": True}).raise_for_status()
         c.post("/api/ho/board-mute", json={"on": True}).raise_for_status()
     engine2 = Engine(MockTransport(), Scoreboard(), auto_send=False)
     with TestClient(create_app(engine2, "captures", data_dir=tmp_path, trusted_hosts={"testclient"}, ho_http=fake)) as c:
         s = c.get("/api/state").json()
-        assert s["board_mute"] is True and engine2.board_mute is True and s["journal"]["test"] == "practice"
+        assert s["board_mute"] is True and engine2.board_mute is True and s["journal"]["test"] == "manual-test"
         s = c.post("/api/ho/test/end").json()
         assert s["board_mute"] is False and engine2.board_mute is False
 
@@ -254,9 +255,11 @@ def test_panel_asks_before_a_new_game_or_mode_ends_a_test():
     panel = Path(__file__).parent.parent / "stadionuhr/web/panel"
     src = (panel / "testgame.js").read_text("utf-8")
     assert "export async function confirmEndTest" in src and "s?.journal?.test || null" in src
-    for name, calls in (("start.js", 3), ("mode.js", 1), ("eismeister.js", 1), ("ho.js", 1),
+    for name, calls in (("start.js", 1), ("mode.js", 1), ("eismeister.js", 1), ("ho.js", 1),
                         ("testgame.js", 1)):
         assert (panel / name).read_text("utf-8").count("confirmEndTest(") >= calls, name
+    # start.js: one question for its three ways to a new game (a mode, Eisdisco and the like, an own mode), and its definition
+    assert (panel / "start.js").read_text("utf-8").count("askReset(") == 4
 
 
 

@@ -16,7 +16,10 @@ import json
 import time
 from typing import Any, Callable
 
+from fastapi import HTTPException
+
 from ..engine import Engine
+from ..gameguard import AtStake
 from ..state import Refused
 
 PROTO = 1
@@ -28,6 +31,7 @@ class CommandError(Exception):
     """A refused command; the text goes back in the ack (``code`` too, when the refusal has one)."""
 
     code: str | None = None
+    confirm: str | None = None      # the guard's question (gameguard.py): args {"confirm": ...} of the repeated command
 
 
 def parse_mmss(value: Any) -> float:
@@ -88,13 +92,27 @@ class Dispatcher:
         if not isinstance(args, dict):
             raise CommandError("args must be an object")
         try:
-            if cmd in GAME_EVENT_COMMANDS:   # the multi_field check and the mutation in one hold of the board lock (#217)
+            if self.engine.guard is not None and (cmd in ("start", "set_clock") or (cmd == "stop" and args.get("at_game_time") is not None)):
+                confirm, e = args.get("confirm"), self.engine       # the game on the board becomes the one to store (#442)
+                with e.guard.begins(confirm if isinstance(confirm, str) else None,
+                                    when=lambda: cmd != "start" or not (e.disco or e.god.active)):
+                    fn(args)
+            elif cmd in GAME_EVENT_COMMANDS:   # the multi_field check and the mutation in one hold of the board lock (#217)
                 with self.board.lock:
                     fn(args)
             else:
                 fn(args)
         except CommandError:
             raise
+        except AtStake as e:    # a stored game is still offered (#442): the 409 of the endpoints
+            err = CommandError(e.detail["message"])
+            err.code, err.confirm = e.code, e.confirm
+            raise err from e
+        except HTTPException as e:  # any other refusal of the guard's path: an ack with its text (and code), never no ack
+            detail = e.detail if isinstance(e.detail, dict) else {"message": str(e.detail)}
+            err = CommandError(str(detail.get("message") or "refused"))
+            err.code = detail.get("code") if isinstance(detail.get("code"), str) else None
+            raise err from e
         except Refused as e:    # multi-field mode (#217): the same code the 409 answers carry
             err = CommandError(str(e))
             err.code = e.code
@@ -186,6 +204,7 @@ class Dispatcher:
     def _penalty_edit(self, args: dict) -> None:
         team = self.team(args)
         self.board.refuse_game_events("penalty")
+        self.board.refuse_in_pregame("penalty")      # as POST /api/penalty/edit: it would touch a board no game has begun on (#442)
         slot, pid = self._target(args, required=True)
         remaining = args.get("remaining")
         if remaining is not None:
@@ -277,6 +296,8 @@ class Session:
                 ack.update(ok=False, error=str(e))
                 if e.code:
                     ack["code"] = e.code
+                if e.confirm:
+                    ack["confirm"] = e.confirm
             self._reply(ack)
             self.push_state()
         else:

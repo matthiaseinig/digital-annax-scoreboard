@@ -57,10 +57,22 @@ and **Nachwuchs** (youth); **Freier Lauf** (public skating) and **Eisdisco**; **
 
 The **Eisplan** column lists what is still to come today and tomorrow's slots, each with time, title and age group, the running slot marked.
 A slot that suggests a mode has a **Start** button: one tap starts that mode (for example U13 for a U13 game), exactly like its tile, so while a game is on
-the board the same question appears first and nothing is replaced silently. Slots that suggest no mode (training, rentals) show without a button.
+the board the same question appears first and nothing is replaced silently. A **game of today** on an untouched board is taken over by that tap like **Aus dem Eisplan
+übernehmen** on the Eisplan tab: both teams, the mode and the planned start (so the automatic warm-up runs), then the game page opens. If something is at stake
+(a stored game is still offered, a test or practice game runs, the warm-up of another entry runs) the question of the Eisplan tab comes first, with
+**Abbrechen** and **Celtics-Spiel starten** (or the Young-Celtics name). Games of other days and slots that are no game start the mode only, as before.
+Slots that suggest no mode (training, rentals) show without a button.
 Without an Eisplan the column says where to set it up (**Admin** > **System** > **Eisplan**). Only paired operator devices see the start page. At the top: the Shelly hall light
 button (here "Shelly nicht eingerichtet", not set up), **HUPE**, the music status with **ABSPIELEN** (play), and the volume.
 Above the tiles the start page shows only a red bar: while a game is on the board or a music mode runs it names it and its key opens that page; a saved game that is not on the board is offered as **Spiel fortsetzen** (resume) or **Verwerfen** (discard). **Verwerfen** (#233) discards it and the board shows only the time of day (score, period and penalties dark), the question says so; a game on the board is removed with **Spiel abbrechen**. If a game went live or the save changed in the meantime (another device), nothing changes: the panel says so in its own language (for example "Inzwischen läuft ein Spiel. Bitte neu laden.") and loads the card again. A prepared pregame (warm-up countdown, a test game) stays as it is. The **Spiel** tab also leads back to the running game.
+
+No game is replaced without a question, whatever device does it (#442). If another device began a game that this panel does not show yet, a mode or Eisdisco asks
+"Auf der Tafel steht schon ein Spiel: EV Nordstadt 2:1 EC Südhafen, Drittel 2, 12:00. Dieses Spiel beenden und neu beginnen?". While an
+interrupted game is offered, **Countdown starten** and **Spiel beginnen** ask "Ein unterbrochenes Spiel ist noch gespeichert: ... Trotzdem ein neues Spiel beginnen?", once per new game;
+the question of the Eisplan and the one for a HockeyOnline game that is not live carry this line themselves. **Abbrechen** changes nothing. If the new game was a
+mistake: after **Spiel abbrechen** the Start page offers the replaced game as **Vorheriges Spiel fortsetzen**, up to 4 hours.
+It stays there through further mistakes, a countdown started too early and a restart, until it is resumed or discarded. Resuming brings back its teams too: names, colours
+and crests, also when the teams on the board were changed since. A game that is over is not offered and never asked about.
 
 **Training mit Wechselhupe** has buttons for 20, 27, 30 and 45 minutes. The button with the stopwatch next to them is for any other
 time: choose the duration (1 to 90 minutes) and how often the shift horn sounds, then **Training starten** (start practice).
@@ -73,8 +85,12 @@ The power button opens **Neu starten** (restart) and **Herunterfahren** (shut do
 ![Pregame](screenshots/pregame.png)
 
 Everything before the first face-off, on the **Spiel** tab. In the middle the board shows **AUFWÄRMEN** (warm-up) with a big
-clock; **Uhrzeit** shows the time of day on the scoreboard, **Countdown** counts down to the start (set the minutes with - and +,
-**COUNTDOWN STARTEN** starts it, **Zurücksetzen** resets; at 0:00 the horn sounds and the board shows the start of the game).
+clock; **Uhrzeit** shows the time of day on the scoreboard, **Countdown** counts down to the start (**Zeit stellen** sets
+the time as MM:SS with the number pad, also while it runs; **COUNTDOWN STARTEN** starts it, **Zurücksetzen** resets; at 0:00 the horn
+sounds and the board shows the start of the game). A game started from the ice plan with a planned start needs none of this: the warm-up
+runs by itself from 30 to 15 minutes before it, the horn sounds for 2 seconds, then the panel counts down to the
+start (**BIS SPIELBEGINN**, no horn). The board shows the time of day meanwhile, and the starting time of the game from one minute before
+the start or as soon as you tap **SPIEL BEGINNEN**. **Pause**, **Zurücksetzen** or **Uhrzeit** switch that off.
 **HUPE** sounds the horn, **EINLAUF STARTEN** (start entrance) plays the entrance music and light. Under **SPIEL EINRICHTEN**:
 **Mannschaften und Spielmodus** (teams and mode, the [Mode](#mode) page) and **HockeyOnline: Nicht verbunden**
 ([CONNECTING.md](CONNECTING.md#7-hockey-online)). **SPIEL BEGINNEN** (begin game) leaves the pregame; the game clock is then started
@@ -167,7 +183,7 @@ this view by itself, which is what a viewer screen needs.
 The **Musik** tab is the player. At the top the player: title, progress, previous, play or pause, next, shuffle and repeat, and
 the volume slider. Below: the source (**Playlists** with the playlist chooser, **USB-Stick**, and **Bluetooth / Handy**), the track
 list of the chosen playlist, **Aus der Bibliothek** (add from the library) and **Bearbeiten** (edit). The playlist chooser is a touch sheet with
-large rows, the song count, the current list marked and group headings (Spiel, Eisdisco, Weitere, Eigene); **Playlists verwalten** (manage playlists) is at its bottom. A tap on a song plays it. **Bearbeiten**
+large rows, the song count, the current list marked and group headings (Spiel, Eisdisco, Weitere, Eigene); **Playlists verwalten** (manage playlists) is at its bottom. A tap on a song plays it. **Duplizieren** (duplicate, issue #447, next to **Bearbeiten**; on the panel also in Admin > Sounds > Playlists and on the trainer phone in **Meine Playlists**) makes a copy on the device in one step ("name (Kopie)", the same songs in the same order, bound to no event), selects it and opens the name dialog to change it; on the 800x480 panel the key is an icon with a label (tooltip) like its neighbours. **Bearbeiten**
 shows a drag handle and a delete key per song; **Verwerfen** (discard) and **Speichern** (save) end it, and nothing changes before **Speichern**. While a game is on, Play
 plays the stoppage list in play and the break list in an intermission, whatever list is selected. Event music (entrance, goal, horn) comes from the rules in Admin > Sounds. Rules
 such as "muted while the clock runs" are in [SOUND.md](SOUND.md). The Pause key only pauses, also in a running game (issue #372: no MUSIK STOPP).

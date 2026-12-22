@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {post, postTo} from './guard_answer.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,7 +54,6 @@ async function waitUp(base, ms = 20000) {
   throw new Error('server did not start');
 }
 
-const post = (page, p, body = {}) => page.evaluate(([u, b]) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).then(r => r.status), [p, body]);
 const go = async (page, hash) => {
   await page.evaluate(h => { if (location.hash === h) location.hash = '#more'; }, hash);
   await page.waitForTimeout(80);
@@ -214,36 +214,7 @@ const REACH = ({root, only}) => {
   return bad;
 };
 
-// the scorer pad (panel/scorer.js) after a home goal: it lies inside the scoring team's column over its penalty rows and
-// meets no control outside those rows (Start, the clock digits, the +/- buttons, Auszeit, Strafe, the tab bar, ...)
-const PAD = () => {
-  const dock = document.querySelector('.sc-dock');
-  if (!dock) return {open: false};
-  const R = e => e.getBoundingClientRect();
-  const d = R(dock), own = dock.closest('.g-pens'), team = dock.closest('.g-team');
-  const shown = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[hidden]');
-  const inter = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
-  const desc = e => `${e.tagName.toLowerCase()}${[...e.classList].slice(0, 2).map(c => '.' + c).join('')} "${(e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 24)}"`;
-  const hit = [], names = {start: '.startstop', plus: '.g-score-plus', minus: '.g-score-btn:not(.g-score-plus)', timeout: '.g-timeout', penalty: '.btn-penalty', tab: '#tabbar .tab'};
-  for (const e of document.querySelectorAll('button, a[href], input, select, textarea, [role=button], [role=tab], #tabbar')) {
-    if (dock.contains(e) || (own && own.contains(e)) || !shown(e)) continue;
-    if (inter(d, R(e))) hit.push(desc(e));
-  }
-  for (const f of document.querySelectorAll('.cf')) {                     // the clock digits: the box of minutes, separator, seconds
-    const parts = [...f.children].map(R).filter(r => r.width > 0);
-    if (shown(f) && parts.length && inter(d, {left: Math.min(...parts.map(r => r.left)), top: Math.min(...parts.map(r => r.top)), right: Math.max(...parts.map(r => r.right)), bottom: Math.max(...parts.map(r => r.bottom))})) hit.push('clock digits');
-  }
-  const present = Object.entries(names).filter(([, sel]) => document.querySelector(sel)).map(([k]) => k);
-  const keys = [...dock.querySelectorAll('button')].map(R);
-  const tr = R(team);
-  const inside = d.left >= tr.left - 0.5 && d.right <= tr.right + 0.5 && d.top >= tr.top - 0.5 && d.bottom <= tr.bottom + 0.5 && d.left >= -0.5 && d.top >= -0.5 && d.right <= innerWidth + 0.5 && d.bottom <= innerHeight + 0.5;
-  return {open: true, hit, present, inside, pad: `${Math.round(d.left)},${Math.round(d.top)} to ${Math.round(d.right)},${Math.round(d.bottom)} (${Math.round(d.width)}x${Math.round(d.height)})`,
-    smallest: `${Math.round(Math.min(...keys.map(r => r.width)))}x${Math.round(Math.min(...keys.map(r => r.height)))}`, count: keys.length,
-    minW: Math.min(...keys.map(r => r.width)), minH: Math.min(...keys.map(r => r.height)), colW: own ? R(own).width : 0,
-    textCut: [...dock.querySelectorAll('button')].filter(b => b.scrollWidth > b.clientWidth + 1).map(desc)};
-};
-
-// the scorer dialog the docked button opens at small heights: every button meets the touch minimum, 8 px between neighbours
+// the scorer dialog (opened from a goal row of the Verlauf, issue #421): every button meets the touch minimum, 8 px between neighbours
 const SHEET = ({min, gap}) => {
   const box = document.querySelector('.sc-sheet');
   if (!box) return {open: false};
@@ -793,65 +764,54 @@ async function main() {
     ];
     rows.push({id: `${sc.id} ${tag}`, controls: m.controls, metrics: m.metrics, bad});
   };
-  // the scorer pad: where it lies, what it never covers, and when it goes (save, Schliessen, page change, revoked goal, 8 s
-  // after the last touch, a goal deleted meanwhile answers 404 and says so)
+  // issue #421 AC1/AC3: a tap on "+" counts the goal and opens nothing (no pad, button or dialog, no new element), on the Spiel page
+  // and in the Verlauf; the scorer entry stays reachable from the goal's row of the Verlauf (the dialog: keys at the touch minimum)
   const padScene = async (page, tag) => {
     const bad = [], metrics = {};
-    const small = page.viewportSize().height <= 560;                               // 800x480: one Torschuetze button, the entry is a dialog
-    const dock = () => page.$('.sc-dock');
-    const plus = async () => { await page.click('.g-home .g-score-plus'); await page.waitForSelector('.sc-dock', {timeout: 3000}); };
-    const gone = async (what, ms = 400) => { await page.waitForTimeout(ms); if (await dock()) bad.push(`pad still open: ${what}`); if (small && await page.$('.sc-sheet')) bad.push(`dialog still open: ${what}`); };
-    const entry = async () => { if (small && !await page.$('.sc-sheet')) { await page.click('.sc-open'); await page.waitForSelector('.sc-sheet', {timeout: 3000}); } };
+    const small = page.viewportSize().height <= 560;
+    const SEL = '.sc-dock, .sc-open, .sc-sheet, dialog[open], [role=dialog]:not([hidden])';
+    const probe = () => page.evaluate(sel => ({n: [...document.querySelectorAll('body *')].filter(e => !e.closest('.g-pbp, .vl-list')).length, open: document.querySelectorAll(sel).length}), SEL);
+    const home = () => page.evaluate(() => fetch('/api/state').then(r => r.json()).then(s => s.home.score));
     await reset(page); await post(page, '/api/pregame/begin');
+    await page.evaluate(() => { try { localStorage.setItem('stadionuhr.game.view', 'spiel'); } catch {} });
     await page.goto(`${base}/panel#game`); await page.waitForSelector('#app[data-role]'); await page.waitForTimeout(900);
-    await plus();
-    const m = await page.evaluate(PAD);
-    Object.assign(metrics, {pad: m.pad, smallestControl: m.smallest, controls: m.count, protectedPresent: m.present.join(',')});
-    for (const k of ['start', 'plus', 'minus', 'timeout', 'penalty', 'tab']) if (!m.present.includes(k)) bad.push(`scene lacks the control ${k}`);
-    for (const h of m.hit) bad.push(`pad covers ${h}`);
-    if (!m.inside) bad.push('pad is not inside the scoring team column and the window');
-    for (const c of m.textCut) bad.push(`text cut in the pad: ${c}`);
-    if (small) {
-      if (m.count !== 1) bad.push(`docked element has ${m.count} controls, wanted one button`);
-      if (m.minH < MIN_OTHER - 0.5 || m.minW < MIN_OTHER - 0.5) bad.push(`docked button ${m.smallest} (need ${MIN_OTHER})`);
-      if (m.minW < m.colW - 2) bad.push(`docked button ${Math.round(m.minW)} px is not the full column width (${Math.round(m.colW)})`);
+    const tapAndCheck = async (what, sel) => {
+      const before = await probe(), score0 = await home();
+      await page.click(sel); await page.waitForTimeout(1200);
+      const after = await probe();
+      if (await home() !== score0 + 1) bad.push(`${what}: the goal was not counted`);
+      if (after.open !== before.open) bad.push(`${what}: something opened (${before.open} to ${after.open} of ${SEL})`);
+      if (after.n !== before.n) bad.push(`${what}: ${after.n - before.n} new elements after the tap`);
+      return after;
+    };
+    await tapAndCheck('Spiel page', '.g-home .g-score-plus');
+    await page.waitForTimeout(500);
+    await tapAndCheck('Spiel page, second goal', '.g-home .g-score-plus');
+    if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, `layout-goal-direct-${tag}.png`)}); }
+    // the Verlauf: its "+" counts at once as well, and the goal's row opens the scorer entry
+    await page.evaluate(() => { try { localStorage.setItem('stadionuhr.game.view', 'verlauf'); } catch {} });
+    await page.reload(); await page.waitForSelector('#app[data-role]'); await page.waitForTimeout(900);
+    const VPLUS = '.vl-plus:visible, .g-home .g-score-plus:visible';        // the Verlauf sub view has its own "+", the wide play-by-play layout the column's
+    if (await page.$(VPLUS)) await tapAndCheck('Verlauf', VPLUS); else bad.push('the Verlauf "+" was not found');
+    const row = await page.$('.pbp-ev');
+    if (!row) bad.push('no goal row in the Verlauf');
+    else {
+      await row.click({position: {x: 4, y: 4}});
+      const sheet = await page.waitForSelector('.pbp-actions .pbp-edit, .vl-sheet', {timeout: 3000}).catch(() => null);   // the wide list shows Edit keys, the sub view opens the sheet
+      if (!sheet) bad.push('the goal row opens neither Edit nor the row sheet');
+      else {
+        if (!await page.$('.vl-sheet')) { await page.click('.pbp-actions .pbp-edit'); await page.waitForSelector('.vl-sheet', {timeout: 3000}); }
+        await page.click('.vl-sheet >> text=/Torsch.tze und Vorlagen eintragen|Enter scorer and assists/'); await page.waitForSelector('.sc-sheet .sc-pad', {timeout: 3000});
+        const d = await page.evaluate(SHEET, {min: MIN_OTHER, gap: small ? MIN_GAP : 0});
+        Object.assign(metrics, {dialog: d.box, dialogSmallest: d.smallest, dialogControls: d.count});
+        for (const b of d.bad) bad.push(`scorer dialog ${b}`);
+        await page.click('.sc-key >> text=7'); await page.click('.sc-save'); await page.waitForTimeout(600);
+        const sc = await page.evaluate(() => fetch('/api/history').then(r => r.json()).then(h => h.rows.filter(r => r.kind === 'goal' && r.side === 'home').map(r => r.n)));
+        if (!sc.includes(7)) bad.push(`scorer not saved from the Verlauf row (${JSON.stringify(sc)})`);
+      }
     }
-    if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, `layout-scorer-pad-${tag}.png`)}); }
-    await page.waitForTimeout(5000);                                                  // untouched 5 s: open; a touch renews the 8 s
-    if (!await dock()) bad.push('pad closed before 8 s');
-    if (small) await page.dispatchEvent('.sc-open', 'pointerdown'); else await page.click('.sc-key >> text=1');
-    await page.waitForTimeout(5000);                                                  // 10 s after opening, 5 s after the touch
-    if (!await dock()) bad.push('a touch did not extend the pad');
-    await gone('9 s after the last touch', 4000);
-    await plus(); await entry();
-    if (small) {                                                                      // the dialog: keys at the touch minimum, 8 px gaps
-      const d = await page.evaluate(SHEET, {min: MIN_OTHER, gap: MIN_GAP});
-      Object.assign(metrics, {dialog: d.box, dialogSmallest: d.smallest, dialogControls: d.count});
-      for (const b of d.bad) bad.push(`scorer dialog ${b}`);
-      if (await dock()) bad.push('docked button stays behind the open dialog');
-      if (SHOTS) await page.screenshot({path: path.join(SHOTS, `layout-scorer-dialog-${tag}.png`)});
-    }
-    await page.click('.sc-close'); await gone('Schliessen');
-    await plus(); await page.click('.g-home .g-score-btn:not(.g-score-plus)'); await gone('goal revoked');
-    if (small) {                                                                      // the open dialog closes when another device revokes the goal
-      await plus(); await entry(); await post(page, '/api/score', {team: 'home', delta: -1}); await gone('goal revoked elsewhere (dialog open)');
-      const t2 = await page.evaluate(() => (document.querySelector('#toast') || {}).textContent || '');
-      if (!/zur.ckgenommen|revoked/.test(t2)) bad.push(`revoke with the dialog open not said: "${t2}"`);
-    }
-    await plus(); await page.evaluate(() => { location.hash = '#light'; }); await gone('page change');
-    await page.evaluate(() => { location.hash = '#game'; }); await page.waitForTimeout(600);
-    await plus(); await entry(); await page.click('.sc-key >> text=7'); await page.click('.sc-save'); await gone('saved');
-    const sc = await page.evaluate(() => fetch('/api/history').then(r => r.json()).then(h => h.rows.filter(r => r.kind === 'goal' && r.side === 'home').map(r => r.n)));
-    if (sc[sc.length - 1] !== 7) bad.push(`scorer not saved on the new goal (${JSON.stringify(sc)})`);
-    await plus();                                                                    // the goal's row is deleted meanwhile: 404 with the text
-    await entry();
-    const gid = await page.evaluate(() => fetch('/api/history').then(r => r.json()).then(h => h.rows.filter(r => r.kind === 'goal' && r.side === 'home').pop().id));
-    await post(page, `/api/history/${gid}/delete`);
-    await page.click('.sc-key >> text=5'); await page.click('.sc-save'); await gone('goal deleted (404)');
-    const toast = await page.evaluate(() => (document.querySelector('#toast') || {}).textContent || '');
-    if (!/zur.ckgenommen|revoked/.test(toast)) bad.push(`404 not said: "${toast}"`);
     await reset(page);
-    return {id: `scorer pad ${tag}`, controls: m.count, metrics, bad};
+    return {id: `goal tap ${tag}`, controls: 0, metrics, bad};
   };
   try {
     await waitUp(base);
@@ -900,6 +860,14 @@ async function main() {
       await page.goto(`${base}/panel#game`);
       await page.waitForSelector('#tabbar .tab');
       for (const sc of DESK) if (sc.worst) await run(page, '1024x600', sc);
+      await ctx.close();
+    }
+    for (const size of [{w: 1366, h: 768}, {w: 390, h: 844}]) {   // issue #421: a laptop window and a phone: a tap on "+" opens nothing there either
+      const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true});
+      await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
+      const page = await ctx.newPage();
+      await page.goto(`${base}/panel#game`); await page.waitForSelector('#app[data-role]');
+      rows.push(await padScene(page, `${size.w}x${size.h}`));
       await ctx.close();
     }
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) {
@@ -1043,7 +1011,7 @@ async function main() {
         await ctx.close();
       }
     }
-    await fetch(`${base}/api/reset`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
+    await postTo(base, '/api/reset').catch(() => {});
   } finally {
     if (browser) await browser.close();
     if (srv) {

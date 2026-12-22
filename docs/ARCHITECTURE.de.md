@@ -59,10 +59,12 @@ die StadionUhr hält also den ganzen Spielzustand selbst und sendet fertige Zeit
 | **Chromium-Kiosk** | Chromium im Vollbild auf der Desktop-Sitzung (labwc) öffnet beim Start `http://localhost:8080/panel?kiosk=1`. Das Panel ist reines JavaScript, ohne Build-Schritt | `deploy/kiosk.sh` |
 | **FastAPI-Server** | Der eine Python-Prozess `stadionuhr serve`: serielle Leitungen, Spiel-Engine, HTTP-API, WebSocket, Rollen und PIN, alle unten genannten Dienste. Dokumentierte API: [API.de.md](API.de.md) | `stadionuhr/server.py` |
 | **Engine und Zustand** | Das Spiel: Uhr, Drittel, Pause, Verlängerung, Penaltyschießen, Strafen (an die Spieluhr gekoppelt), Auszeiten, Hupen, Presets. Sie entscheidet, was die Tafel zeigt, und sendet die Telegramme | `engine.py`, `state.py`, `presets.py`, `protocol.py`, `transport.py` |
+| **Zeit vor dem Spiel** | Aufwärmen, Hupe und der Countdown bis zum Spielbeginn eines Spiels aus dem Eisplan, nur aus diesem Beginn und der Uhrzeit berechnet (#420) | `stadionuhr/warmup.py`, [SPEC.md](SPEC.md) 4.11 |
 | **Journal** | Eine nur anhängende Datei mit einer Zeile pro Spielaktion in Spielsekunden (der Spielverlauf). Sie funktioniert ohne hockey-online und speist das Relay | `journal.py` |
 | **Sound-Worker (mpv)** | Ein eigener Prozess, der Musik und Effekte über den USB-Audioadapter abspielt, damit ein langsamer oder defekter Sound nie die Tafel aufhalten kann. Ein mpv pro Stimme. MUSIK STOPP wird vom Server entschieden und vom Worker bestätigt | `stadionuhr/sound/`, [SOUND.de.md](SOUND.de.md) |
 | **Licht** | Daslight: Der Pi ist eine weitere Fernbedienung des Daslight-5-Laptops im LAN (Torlicht, Einlauf-Cues). Shelly: ein Relais für das Hallenlicht, lokales HTTP, mit einem Webhook zurück zum Pi | `stadionuhr/lights/`, [LIGHTS.de.md](LIGHTS.de.md) |
 | **Eisplan** | Der Eiszeitenplan der Halle aus einem privaten Google-Kalender-ICS-Feed: was gerade und als Nächstes auf dem Eis ist, mit einem Modus- und Teamvorschlag. Wird in einem isolierten Kindprozess geparst | `stadionuhr/eisplan/`, [EISPLAN-ANALYSE.md](EISPLAN-ANALYSE.md) |
+| **Signage-Anbindung** | Koppelt sich mit den Hockey-Signage-Bildschirmen im Hallennetz und schaltet sie nach Modus über deren LAN-API um (http, Port 8080, nur private Adressen). Ein Hintergrund-Thread mit 2 s Zeitlimit; das Spiel wartet nie auf einen Bildschirm | `stadionuhr/signage.py`, `stadionuhr/signage_link.py`, [SIGNAGE.de.md](SIGNAGE.de.md) |
 | **hockey-online-Anbindung und Relay** | Nur lesende Spieldaten von hockey-online und die Relay-Verbindung als Zeitnehmer-Gerät. Siehe unten | `stadionuhr/ho/`, `stadionuhr/horelay/` |
 | **Updater** | Ein systemd-Timer prüft alle 6 Stunden auf GitHub, ob ein neuer Release-Tag vorliegt; ein Admin installiert ihn im Panel; ein fehlgeschlagenes Update wird von selbst zurückgerollt | `stadionuhr/updater.py`, `deploy/update.sh` |
 | **Trainer-Handyseite** | Ein Handy, das mit einem Trainer-QR-Code gekoppelt ist, darf nur die Musik und das Hallenlicht steuern | `stadionuhr/trainer.py` |
@@ -190,11 +192,11 @@ Ohne Kopplung tut der Relay-Code nichts: kein Thread, kein Netzwerk, keine Datei
 |---|---|---|
 | **Beim Verbinden** (Spiel verknüpfen) | hockey-online zur StadionUhr, Lesekanal | Die **Teams** (Name, Kurzname), ihre **Farben** (nur wenn der Spielführer sie gewählt hat), die **Wappen** (PNG-Logos, einmal pro Spiel und Team mit einem ETag geholt), das Spiel-**Setup** (Anzahl und Länge der Drittel, Länge der Pause), die **Aufstellungen** (Spielernummern, Namen, Torhüter, Startspieler) sowie Spielort und Startzeit. Die Seiten auf der Tafel übernehmen die Teams nur beim Verknüpfen und bei "Aktualisieren", nie aus einem Hintergrund-Lesen, sodass eine Änderung des Bedieners während des Spiels nie rückgängig gemacht wird |
 | **Vor dem Spiel** | StadionUhr zu hockey-online, Relay | Nach dem Welcome wird der Uhr-Anker (siehe unten) einmal gesendet, damit die App den Zustand der Uhr vor dem ersten Bully kennt |
-| **Im Spiel: Uhr starten und stoppen** | StadionUhr zu hockey-online, Relay | Der **Uhr-Anker**: ob die Uhr läuft, die Spielsekunden in diesem Moment (in Millisekunden) und der Zeitpunkt des letzten Stopps. Ein neuer Anker geht bei jedem Start, Stopp, jeder Uhr-Einstellung, jedem Drittelwechsel und nach jedem Wiederverbinden raus |
+| **Im Spiel: Uhr starten und stoppen** | StadionUhr zu hockey-online, Relay | Der **Uhr-Anker**: ob die Uhr läuft, die Spielsekunden in diesem Moment (in Millisekunden) und der Zeitpunkt des letzten Stopps. Ein neuer Anker geht bei jedem Start, Stopp, jeder Uhr-Einstellung, jedem Drittelwechsel und nach jedem Wiederverbinden raus, bei einem neuen Spiel auch dann, wenn die Uhr schon auf 0:00 stand (nur an ein Relay, das die Spielnummer nimmt) |
 | **Im Spiel: Drittelstart und -ende** | StadionUhr zu hockey-online, Relay | Ein **Journal-Eintrag** `period.start` (der erste Uhrstart jedes Drittels) oder `period.end` (jedes Ende eines laufenden Drittels, egal welche Aktion es beendet hat; ein vorzeitiges Ende durch "Drittel beenden" oder "Nächstes Drittel" trägt das reguläre Drittelende, #206), mit der Drittelnummer, den **Spielsekunden** und, wenn die Uhr des Pi synchronisiert ist, der Wanduhrzeit als `HH:mm` |
 | **Im Spiel: Tore, Strafen, Auszeiten, Torhüterwechsel** | StadionUhr zu hockey-online, Relay (tk.v2) | Werden in dem Moment, in dem der Zeitnehmer handelt, mit ihren Spielsekunden ins **Journal** geschrieben und, wenn das Relay tk.v2 spricht, als Journal-Einträge gesendet: `goal.mark` (ein Tor ohne Torschützen; `ends` nennt die `penalty.start`, die das Tor auf dem Pi beendet hat), `goal.revoke` (nennt das zurückgenommene Tor), `penalty.start` (Arten 2, 2+2, 2+10, 5, 10; 5+SD geht als 5; die Nummer oder null; ob die Strafe in der Warteschlange war), `penalty.correct` (eine Live-Änderung der Nummer oder des Endes), `penalty.end` (eine von Hand beendete Strafe; ein natürliches Ablaufen wird nicht gesendet), `timeout` und `goalie.change`. Eine Korrektur, ein Ende oder ein Widerruf von etwas, das nie rausging, wird nicht gesendet. Der Pi bietet tk.v2, dann tk.v1 an und liest das `v` des Welcome; bei einem tk.v1-Relay gehen nur die Drittel-Einträge raus, und die v2-Einträge warten in der Outbox (Zustand "lokal") bis zu einem späteren v2-Welcome, der Reihe nach, mit denselben IDs und Inhalten. Lokale Änderungen im Verlauf (Korrekturen, Löschungen, Torschütze) werden noch nicht gesendet. Die Tore, Strafen und Torhüterwechsel des Spielführers kommen in die andere Richtung: Sie sind Teil des Live-Lesens von hockey-online und erscheinen im **Verlauf** des Panels neben den lokalen Zeilen (markiert mit "HockeyOnline" oder "nur lokal") |
 | **Im Spiel: Ergebnisse** | hockey-online zur StadionUhr, Relay | Für jeden Journal-Eintrag sendet das Relay eine Bestätigung (`stored`) und später das Ergebnis des Hosts: `waiting`, `applied`, `merged`, `rejected` (mit einem Code) oder `superseded`. Das Panel zeigt den Zustand pro Eintrag. Außerdem: ob die App des Spielführers online ist, und der Modus des Spiels |
-| **Am Ende** | beide | Die Phase bei hockey-online wird `final`; der Lesekanal hört auf zu pollen, sobald er diese Antwort gelesen hat. Das Journal zeichnet `game.end` auf. Einträge, die der Host abgelehnt hat, weil das Spiel final war, werden erneut gesendet, wenn das Spiel wieder geöffnet wird |
+| **Am Ende** | beide | Die Phase bei hockey-online wird `final`; der Lesekanal hört auf zu pollen, sobald er diese Antwort gelesen hat. Das Journal zeichnet `game.end` auf. Einträge des nächsten Spiels, die der unterschriebene Spielbericht abgelehnt hat, gehen an den nächsten Spielbericht (siehe unten) |
 
 Wie oft der Lesekanal fragt: der Live-Snapshot alle 10 Sekunden, solange die StadionUhr-Uhr läuft, sonst alle 30 Sekunden, alle
 60 Sekunden, solange das Spiel noch nicht veröffentlicht ist; das Ligaspiel (Aufstellungen) beim Verknüpfen und alle 5
@@ -213,7 +215,29 @@ geschrieben (flush), bevor die Aktion zurückkehrt:
 ```
 
 * `id`: `suj_` plus eine ULID. Sie wird bei hockey-online zur Ereignis-ID, sodass ein erneutes Senden nie ein zweites Ereignis erzeugt.
-* `epoch`: eine pro Spiel (ein neues Spiel beginnt die nächste Epoche bei `seq` 1). `seq` hat innerhalb einer Epoche keine Lücken.
+* `epoch`: Jedes Zurücksetzen der Tafel ("Neues Spiel", ein Modus, eine Übung) beginnt die nächste Epoche bei `seq` 1. Sie
+  steigt nur; `seq` hat innerhalb einer Epoche keine Lücken.
+* `game`: die Nummer des Spiels, zu dem der Eintrag gehört, nur geschrieben, wenn sie nicht die Epoche ist (#433). Hockey-online
+  bekommt sie mit jedem Eintrag und jedem Uhr-Anker, sobald das `welcome` des Relays sagt, dass es sie nimmt
+  (`"game": true`, #419), und unterscheidet die Spiele einer Verbindung allein daran. Ein neues Spiel nimmt seine Epoche als Nummer.
+  "Spiel fortsetzen" bringt die Nummer zurück, die das Spiel hatte, auch nach einem versehentlichen "Neues Spiel"; was
+  dazwischen eingetragen wurde, behält seine eigene. Die Epoche bleibt dabei: Sie benennt die Datei und ordnet die Einträge, kann
+  also nicht zurück. Nach einem Neustart, bei dem es nichts fortzusetzen gibt (oder nach "Verwerfen"), ist die frische
+  Tafel ein neues Spiel mit einer neuen Nummer. Keine Nummer wird zweimal vergeben, auch nicht nach einem Stromausfall.
+* Nach jeder Wiederherstellung eines Backups, das eine Verbindung oder eine Nummer enthält, beginnt das nächste neue Spiel weit
+  über allen bekannten Nummern: 1000 plus ein zufälliger Abstand von bis zu 4 Millionen (2^22). So treffen sich ein Gerät mit einem
+  alten Backup oder zwei Ersatzgeräte mit demselben Backup nicht: Bei je 500 Nummern in einer Saison ist die Wahrscheinlichkeit
+  1 zu 4000. Ein laufendes Spiel behält seine Nummer, wenn seine Verbindung bleibt; mit der Verbindung eines anderen Geräts wird
+  es für hockey-online ein neues Spiel. Schlägt eine Wiederherstellung fehl, bleibt die Nummer, wie sie war.
+* Nummern bis 2^30 gelten, egal aus welcher Datei sie kommen; darüber sind sie ein Schaden und werden ignoriert. Im normalen
+  Betrieb kommt man nie dorthin: Das sind 255 Wiederherstellungen mit dem größten Abstand, im Mittel etwa 510, also 12 bis 25
+  Saisons mit je 20 Wiederherstellungen.
+* Ein Schaden im Journal verhindert nie den Start. Eine beschädigte Zeile wird ergänzt, wo der Rest der Datei sagt, was dort stand
+  (der Dateiname ist die Epoche), sonst ausgelassen; mit einem unlesbaren Zeiger oder einer unlesbaren Datei beginnt eine
+  neue Epoche über allen bekannten Nummern.
+* Der Anker des Spiels auf der Tafel geht auf jeder Verbindung vor dem ersten Eintrag dieses Spiels raus: Der neueste Anker sagt,
+  welches Spiel die Uhr spielt. Einträge eines früheren Spiels dürfen jederzeit gehen. Nur ein Anker, der 10 Sekunden
+  lang nicht durchkommt, lässt einen Eintrag vor, damit kein Tor für immer hängen bleibt.
 * `gs`: Spielsekunden, wie hockey-online sie zählt, aufwärts über alle Drittel (die Verlängerung zählt nach den regulären
   Dritteln weiter). `elapsed` ist die im Drittel gespielte Zeit.
 * `wall_ok`: false, solange die Uhr des Pi nicht synchronisiert ist; dann geht keine Wanduhrzeit raus.
@@ -227,6 +251,60 @@ geschrieben (flush), bevor die Aktion zurückkehrt:
 * **Idempotentes Wiedersenden.** Die ID eines Eintrags ändert sich nie, also wird er bei doppeltem Senden nur einmal gespeichert.
   Das Relay kann ein erneutes Senden anfordern (`resend` ab einer Sequenznummer); der Pi sendet außerdem einen Eintrag erneut,
   der binnen 10 Sekunden keine Antwort bekam.
+* **Der nächste Spielbericht (#451, #452).** Ein unterschriebener Spielbericht (`final`) nimmt nichts mehr an. Übernimmt der nächste
+  die Verbindung (der Modus verlässt `final` oder geht von `live` zurück), geht das Spiel auf der Tafel mit ihm weiter: Seine
+  Drittel und alles, was ab dann eingegeben wird, gehen dorthin, außer es ist das Spiel des unterschriebenen Spielberichts: das
+  früheste, das er bekommen und in irgendeiner Form gehalten hat (übernommen, wartend oder ersetzt; eine Ablehnung wegen Final
+  beweist nichts). Kein anderes Spiel geht von selbst: Ein Hupentest, ein Fehlstart oder ein Spiel auf Papier hat keinen
+  Spielbericht, also bleibt, was dort eingegeben wurde, und zählt bis zur nächsten Übernahme. Es geht nur, wenn dieses Spiel
+  fortgesetzt wird und weiterläuft.
+
+  Was das Spiel auf der Tafel vor der Übernahme eingegeben hat (Tore, Strafen), geht nur, wenn es nachweislich nicht das des
+  unterschriebenen Spielberichts ist, und erst, wenn es im Spiel ist: Seine Uhr läuft bei der Übernahme, oder sie startet wieder
+  (oder es wird etwas anderes als ein Drittelende eingegeben). Bei stehender Uhr kann es ein Test oder ein beendetes Spiel sein; bis
+  dahin wartet es und wird gezählt. Falsche Tore im Spielbericht sind schlimmer als fehlende, die angezeigt werden. Der Nachweis ist
+  eines von zweien:
+  * seine Spielnummer unterscheidet sich von einem Spiel, von dem der unterschriebene Spielbericht Einträge übernommen hat (ein
+    zusammengeführtes Drittel beweist kein Spiel);
+  * das Spiel hat erst begonnen, nachdem diese Uhr selbst den Spielbericht im Final gesehen hat: auf einer leeren Tafel oder nach
+    "Neues Spiel" (eine Ersatzuhr mit eingespieltem Backup, ein spät eingetippter Code). Ein Spiel, das die Tafel ohne Nummer
+    hielt (ein eingespieltes Backup), beweist so nichts.
+
+  Was geht, in der Reihenfolge des Journals: ein Eintrag, den das Relay nie gespeichert hat (mit `final` abgelehnt oder noch nicht
+  gesendet), mit seiner eigenen ID; einer, den es gespeichert und der unterschriebene Spielbericht dann abgelehnt hat
+  (`superseded`, `rejected` mit `final`), mit einer neuen ID, denn eine gespeicherte ID beantwortet das Relay für immer als Duplikat
+  (Korrekturen, Enden und Rücknahmen nennen ab dann die neue ID; die neuen IDs folgen aus der alten, also sendet ein Neustart oder
+  Stromausfall mittendrin nichts doppelt); die Dritteleinträge als Kopien wie bisher. Eine Korrektur, deren Eintrag beim
+  unterschriebenen Spielbericht geblieben ist, bleibt ebenfalls dort. Solange der Spielbericht im Final ist, wartet eine Korrektur
+  oder Rücknahme eines Eintrags, den er abgelehnt hat, hier mit diesem Eintrag, damit sie nie vor ihm beim nächsten Spielbericht
+  ankommt.
+
+  Für "Spiel fortsetzen" gilt dasselbe: Ein Spiel, das bei der Übernahme auf der Tafel war, gehört zum übernehmenden Spielbericht.
+  Ebenso eines, das nach einem Neustart noch nicht fortgesetzt war, wenn der Spielbericht davor bei seinem Beginn im Final war oder
+  schon ein früheres Spiel hatte; war er offen und leer, als das Spiel begann, war es sein eigener. Ein Spiel, das der
+  unterschriebene Spielbericht hatte, bleibt vom nächsten getrennt; was es dann einträgt, wird nicht gesendet, aber gezählt.
+
+  Alles andere bleibt, wo es ist, und wird gezählt (`lost`, `refused`): Der Relay-Chip im Panel zeigt zuerst eine Marke mit der
+  Anzahl ("!3"), bei jeder Breite, und den Hinweis als Anfang seiner Zeile. Nicht gezählt wird, was nur das unterschriebene Spiel
+  abschließt (sein Drittelende, ein wieder geöffnetes Drittel, eine gelöschte Strafe), und kein Drittel eines Spiels, das nicht auf
+  der Tafel ist (ein Fehlstart). Die Spielinfo (tk.v3) nennt den Spielbericht: Ein anderer im selben Spiel hat die
+  Verbindung übernommen, während diese Uhr weg war, also beweist das vorher Bestätigte nichts; ohne sie ist eine solche Übernahme
+  nicht zu sehen. Die Spielinfo kommt nach dem Modus, also wird eine Übernahme nach einem Ausfall mit dem entschieden, was diese
+  Uhr vorher wusste.
+
+  `final` und danach `live` kann derselbe Spielbericht sein, wieder geöffnet (eine zurückgezogene Unterschrift), oder der nächste,
+  schon live. Dann gehen nur die Drittelkopien wie bisher; der Rest wartet, als Final abgelehnt, und wird gezählt. Ebenso ein
+  Ergebnis, das erst jetzt kommt (die Verbindung fiel über die Unterschrift: ein Eintrag von Spiel 2, den der unterschriebene
+  Spielbericht spät als Final ablehnt), und jede Korrektur, jedes Ende und jede Rücknahme, die etwas Wartendes nennt, gleich in
+  welchem Zustand es ist. Nennt die Spielinfo einen anderen Spielbericht, geht er, jeder Eintrag vor dem, was ihn nennt; sonst
+  entscheidet die nächste Übernahme über ihn wie über alles, was der unterschriebene Spielbericht abgelehnt hat.
+
+  Die Outbox-Datei bleibt über ein zweitägiges Turnier klein: Bei jeder Übernahme verlässt sie, was Spielberichte vor zwei
+  Übernahmen übernommen oder zusammengeführt haben (nur zusammen mit allem, was darauf verweist oder worauf es verweist); ein Eintrag je
+  Spielnummer bleibt. Nichts, was abgelehnt ist, wartet oder noch keine Antwort hat, verlässt sie. Bei mehreren Feldern gehen nur die Dritteleinträge, entschieden wie bisher, und ein Feld im `final` setzt die
+  Runde aus (Spezifikation 2.9.6). Ein Relay ohne die Nummer bekommt, was e3a05e07 gesendet hat, wo der Nachweis die Nummer
+  bräuchte (zwei Spiele in einer Journal-Epoche), die Drittel des Spiels auf der Tafel auch in einer Pause, und der Rest wird
+  angezeigt.
 * **Flusskontrolle.** Höchstens 4 Einträge unterwegs, getaktet mit 4 Frames pro Sekunde (das Relay erlaubt einen Burst von 5 und 5
   pro Sekunde). Ein Frame hat höchstens 4096 Bytes.
 * **Wiederverbinden.** Nach einem Abbruch verbindet sich der Pi mit einem Backoff von 1, 2, 5, 10, dann 30 Sekunden neu. Eine
@@ -296,4 +374,27 @@ sequenceDiagram
 
 Das HockeyOnline-Blatt kann auch ein **Testspiel** von hockey-online verknüpfen, und das Panel hat einen Übungsmodus ("Übung").
 Testspiele nutzen das Relay genauso, aber ihr Journal und ihre Spielkopie werden gelöscht, wenn der Test endet, sodass ein
-Test nie eine Spur in einem echten Spiel hinterlässt.
+Test nie eine Spur in einem echten Spiel hinterlässt. Eine Übung hat mit einem Spielbericht nichts zu tun: Solange eine auf der
+Tafel ist, geht auf keiner Verbindung ein Eintrag, ein Uhr-Anker oder ein `clock-info` raus, mit einem Feld oder
+mehreren (#441); die Verbindung geht mit dem Spiel danach weiter.
+
+Eine Übung wird nie automatisch gespeichert: solange eine auf der Tafel ist, bleibt `game.json` Byte für Byte, wie es ist. Ein
+echtes Spiel, das auf "Spiel fortsetzen" wartet, übersteht also die Übung, ihr Ende, einen Neustart oder einen Stromausfall
+währenddessen. "Spiel fortsetzen" beendet eine noch laufende Übung und holt das echte Spiel zurück. Ein Neustart oder ein
+Stromausfall beendet die Übung, mit ihrem Journal und ihrem "Tafel nicht ansteuern": Das Panel ist nicht mehr im Übungsmodus, und
+ein danach begonnenes Spiel ist ein echtes. Nur der Neustart eines Updates bringt eine Übung als Übung zurück
+([UPDATING.de.md](UPDATING.de.md#was-ein-update-macht)). Version 1.9.7 und älter hielten nicht fest, ob das Spiel eine
+Übung war: Nach dem ersten Update von dort ist der Übungsmodus aus, und das Spiel auf der Tafel ist ein echtes, das wie üblich
+gespeichert wird. Ein Spiel aus dieser Markierung, das nicht das gespeicherte ist, wird nicht zurückgeholt; das gespeicherte
+bleibt und wird angeboten.
+
+Auch kein anderes Spiel ersetzt ein Spiel ungefragt (#442). Jede Route, die etwas anderes auf die Tafel bringt oder das Spiel auf
+der Tafel zum gespeicherten macht, ändert innerhalb des Guards (`stadionuhr/gameguard.py`): Prüfung und Änderung in einem Halten,
+in der Sperrenfolge Save, Team-Bibliothek, Board, Angebote. Darunter liegt ein Netz ohne Frage: Das erste Speichern des nächsten
+Spiels verschiebt ein gespieltes Spiel von `game.json` nach `game.replaced.json` (`Engine._make_room_locked`).
+Welches Spiel angeboten wird, sagt eine Funktion, `Engine.offered` ([SPEC.md](SPEC.md) 4.6); Guard, Karte, Anker-Sperre und
+Altersgrenze richten sich danach. `GameGuard.question()` liest es ohne 409, für einen Dialog, der noch mehr fragt. Die Teams eines
+Saves liegen in `stadionuhr/gameteams.py`, ihre Wappen in `game-teams/`. Ein Zufallstest mit festen Startwerten
+(`tests/test_stored_game_model_442.py`) spielt Abende mit Neustarts und Stromausfällen gegen ein eigenes Modell.
+`tests/test_guarded_routes_442.py` nennt jede Route, die die Tafel erreicht; eine neue fällt dort durch, bis sie den Guard nutzt
+oder sagt, warum sie keine Frage braucht.

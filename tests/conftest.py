@@ -2,7 +2,19 @@
 import os
 import subprocess
 
+import lock_order
 import pytest
+
+lock_order.install()
+
+
+@pytest.fixture(autouse=True)
+def team_lock_order():
+    """Every test fails when a thread of the server asked for the team library, the board and the offers in another order than
+    this one (#416, #431, lock_order.py): together with a team that is saved, the other order hangs the server."""
+    lock_order.found.clear()
+    yield lock_order.found
+    assert not lock_order.found, "locks taken in the wrong order:\n" + "\n".join(lock_order.found[:5])
 
 
 @pytest.fixture(autouse=True)

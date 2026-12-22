@@ -400,16 +400,16 @@ def test_final_buzzer_with_a_timeout_used_records_what_was_sent(last_minute):
     e.step()
     time.sleep(0.15)
     e.step()
-    seq = protocol.encode_period_end(0 if last_minute else 1200, horn=True)
+    seq = protocol.encode_period_end(0 if last_minute else 1200, horn=False)   # the game ends: three blasts, "f", no "e" (#424)
     assert wait_for(lambda: seq[-1] in t.sent)
     assert b.phase == "final"
     assert e._last["time"] == seq[-1]           # not the marked frame that never went out
     assert e._last["time"] != e._time_frame()[0]
-    n = len(t.sent)
+    i = t.sent.index(seq[0])
     for _ in range(3):
         e.step()
         time.sleep(0.06)
-    assert t.sent[n - 3:n] == seq and len(t.sent) == n   # period end wire bytes unchanged, nothing added
+    assert t.sent[i:i + 2] == seq and not any(f[:1] == b"a" for f in t.sent[i + 2:])   # stop, dark; no time telegram behind them
     e.close()
 
 

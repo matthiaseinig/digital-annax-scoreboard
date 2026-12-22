@@ -70,6 +70,7 @@ class EisplanService:
         ``parser``: the child-process parser (isolate.py); tests inject one with other limits."""
         self.config, self.fetcher, self.clock = config, fetcher or fetch, clock or _now
         self.parser = parser or ParseRunner()
+        self.overlay: Callable[[dt.date, list[dict]], list[dict]] | None = None     # the games of the Celtics Cup on its days (api_cup.py, #394)
         self.aliases = AliasTable(alias_extra)
         self.cache = Cache(data_dir)
         self._lock = threading.Lock()
@@ -152,14 +153,18 @@ class EisplanService:
         start, end = _midnight(day), _midnight(day + dt.timedelta(days=1))
         covered = bool(s.window_from and s.window_to and s.window_from <= day.isoformat() < s.window_to)
         entries = [self._entry(e) for e in s.events if _overlaps(e, start, end)]
-        return {"date": day.isoformat(), "configured": self._bound is not None, "covered": covered, "stale": self._stale(s), "entries": entries}
+        return {"date": day.isoformat(), "configured": self._bound is not None, "covered": covered, "stale": self._stale(s),
+                "entries": self.overlay(day, entries) if self.overlay else entries}
 
     def _entry(self, e: Event) -> dict:
         c = classify(e.title, self.aliases)
         faceoff = None
         if c.faceoff:
             h, m = map(int, c.faceoff.split(":"))
-            faceoff = e.start.replace(hour=h, minute=m, second=0, microsecond=0).isoformat()
+            at = e.start.replace(hour=h, minute=m, second=0, microsecond=0)
+            if e.start - at > dt.timedelta(hours=12):      # a slot that begins before midnight, the game after it (#420)
+                at += dt.timedelta(days=1)
+            faceoff = at.isoformat()
         return {"title": e.title, "start": e.start.isoformat(), "end": e.end.isoformat(), "all_day": e.all_day,
                 "type": c.type, "mode_kind": c.mode_kind, "mode": c.mode, "highlight": c.highlight,
                 "age_class": c.age_class, "home": c.home, "away": c.away,
