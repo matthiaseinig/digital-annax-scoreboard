@@ -92,9 +92,10 @@ class DeviceError(Exception):
         self.code, self.message, self.status, self.retry_after = code, message, status, retry_after
 
 
-def default_send(method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float) -> HttpAnswer:
-    """One HTTP request without an Origin header (the Pi is not a browser). At most ANSWER_MAX bytes of the answer are
-    read. Proxies are skipped for a loopback host (tests, a local relay)."""
+def default_send(method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float,
+                 limit: int = ANSWER_MAX) -> HttpAnswer:
+    """One HTTP request without an Origin header (the Pi is not a browser). At most ``limit`` bytes of the answer (and one, which
+    says that it was longer) are read: only the list of the result codes (offer_client.py) is longer than ANSWER_MAX. Proxies are skipped for a loopback host (tests, a local relay)."""
     hdrs = {"Accept": "application/json", "User-Agent": "StadionUhr", **headers}
     if body is not None:
         hdrs["Content-Type"] = "application/json"
@@ -103,10 +104,10 @@ def default_send(method: str, url: str, body: bytes | None, headers: dict[str, s
     opener = urllib.request.build_opener(*handlers)
     try:
         with opener.open(req, timeout=timeout) as r:
-            return HttpAnswer(r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(ANSWER_MAX + 1))
+            return HttpAnswer(r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(limit + 1))
     except urllib.error.HTTPError as e:
         with contextlib.closing(e):
-            return HttpAnswer(e.code, {k.lower(): v for k, v in (e.headers or {}).items()}, e.read(ANSWER_MAX + 1))
+            return HttpAnswer(e.code, {k.lower(): v for k, v in (e.headers or {}).items()}, e.read(limit + 1))
 
 
 def normalize_code(text: object) -> str | None:

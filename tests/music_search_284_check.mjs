@@ -92,7 +92,7 @@ async function open(browser, base, size, seeded, {phone, tag}) {
   const LIST = `Suche284 ${size.w}x${size.h}`;
   await makeList(base, seeded, LIST);
   const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: phone});
-  await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.lang', '"de"'); localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
   const page = await ctx.newPage();
   const plays = [];
   await page.route('**/api/sound/player/play', async route => { plays.push(route.request().postDataJSON()); await route.fulfill({json: {ok: true}}); });

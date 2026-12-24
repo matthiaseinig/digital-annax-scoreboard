@@ -19,7 +19,8 @@ worker/src/tk/offers.ts and tk-relay-protocol sections 9.4 to 9.9 (PR #1883). No
   (status, body)`` answers the next one so. These requests are kept in ``call_requests``, never in ``requests`` and they
   never use ``fail_next``, so the offer tests count the offer routes only.
 * ``offers = False``: 404 ``offers-off`` before anything else. ``fail_next = (status, body, headers)``: the next request
-  gets that answer. ``drop_next = True``: the next request is processed and its answer is lost.
+  gets that answer. ``hold_link = True``: an accepted offer answers ``{state: "accepted"}`` without the link (not collected)
+  until it is set back. ``drop_next = True``: the next request is processed and its answer is lost.
 Host side for the tests: ``accept``, ``decline``, ``expire``, ``age_collect``. Everything received is kept in ``requests``.
 """
 from __future__ import annotations
@@ -55,6 +56,7 @@ class FakeOffers:
         self.fields = False                      # D156: field in the offer (today's host: False)
         self.fail_next: tuple[int, bytes, dict] | None = None
         self.drop_next = False
+        self.hold_link = False                   # accepted, the link follows
         self.devices: dict[str, dict] = {}       # sha256(token) -> {id, venues, revoked}
         self.games: dict[str, dict] = {}         # uuid -> {venue, start_ms, state}
         self.offers: dict[str, dict] = {}        # offer id -> row
@@ -301,7 +303,7 @@ class FakeOffers:
         if offer["state"] == "open" and offer["expires"] <= now:
             offer["state"] = "expired"
         extra = {"field": offer.get("field")} if self.fields else {}
-        if offer["state"] != "accepted":
+        if offer["state"] != "accepted" or (self.hold_link and offer["collected_at"] is None):
             return 200, {"state": offer["state"], **extra}
         if offer["collected_at"] is not None:
             if now - offer["collected_at"] < STUCK_S:

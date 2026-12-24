@@ -34,7 +34,7 @@ contains a private token and is not stored in the repo; it goes into Admin as a 
 |---|---|---|
 | `Spieltermin: <Klasse> ESVT - <Gegner> Spielbeginn: HH:MM` (also `(Spielbeginn: HH:MM)`), classes U9, U11, U11B, U11C, U13, U15, U17, U20, Senioren | League home game, faceoff time in the title | Game mode of the class, home ESVT, guest from the alias table, pregame countdown to the faceoff time |
 | `FS-Spieltermin: ...` | Same, other league / friendly series | as above |
-| `Spieltermin: <Klasse> ESVT (Turnier - A\, B\, C) Spielbeginn: ...`, `Spieltermin: U11 Turnier (ESVT\,EVBW\,Buchloe\,Ulm)`, `U13 Endturnier`, `LTP-Turnier` | Youth tournament day | Youth mode, later tournament mode (#18) with the listed teams |
+| `Spieltermin: <Klasse> ESVT (Turnier - A\, B\, C) Spielbeginn: ...`, `Spieltermin: U11 Turnier (ESVT\,EVBW\,Musterdorf\,Ulm)`, `U13 Endturnier`, `LTP-Turnier` | Youth tournament day | Youth mode, later tournament mode (#18) with the listed teams |
 | `Penalty Cup: <Team A> - <Team B>`, `Celtics Cup`, `Blocker Celtics Cup`, `Hobby Cup` | Club cups (hobby) | Cup/hobby mode, teams from the title |
 | `Vorbereitungsspiel Senioren ...` | Friendly | Senior mode |
 | `... PlayOff VF`, `PlayOff Halbfinale`, `(Achtelfinale / Abstieg)` | Playoff games | Senior mode with OT/SO rules of the playoffs |
@@ -47,7 +47,7 @@ contains a private token and is not stored in the repo; it goes into Admin as a 
 
 ## Club aliases seen
 
-ESVT = ESV Türkheim (home), EVBW / Bad Wörishofen, Buchloe (also "Buchloe 1b"), Kaufbeuren, Burgau, Senden/MM,
+ESVT = ESV Türkheim (home), EVBW / Bad Wörishofen, Musterdorf (also "Musterdorf 1b"), Kaufbeuren, Burgau, Senden/MM,
 Königsbrunn, Pfronten (also "EV Pfronten"), Ulm (also "Ulm/Burgau"), Lindau, Lechbruck, Schongau, Sonthofen, Würzburg,
 Oberstdorf, Fürstenfeldbruck (also "EV Fürstenfeldbruck"), Ravensburg (also "EV Ravensburg"), Reichersbeuern
 ("SC Reichersbeuern"), Augsburg, Kempten, Peißenberg, Dachau, Waldkraiburg, Inzell ("DEC Inzell Frillensee"),

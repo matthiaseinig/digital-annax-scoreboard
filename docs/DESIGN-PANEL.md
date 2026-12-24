@@ -117,7 +117,9 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
   and JSON for the whole tournament. A tap opens the game in a dialog: score, per period, then one line per goal, penalty, time-out, goalie
   change and period mark in order (time of the period, what, team, number as entered with assists, score), and CSV and JSON of the game; on
   a phone the team and the score go under the line. No key on the cup page deletes. The Admin card of the cup lists the same games (each
-  opens the dialog, also after 31.12. when the tile is gone), the downloads and "Löschen" per game behind a danger question. A failed
+  opens the dialog), the downloads and "Löschen" per game behind a danger question. From 31.12. (`cup.HIDE_FROM`) the Start page keeps the
+  tile while the clock holds games of the cup and the Admin switch does not hide it (#477): its kicker reads "Gespielte Spiele" and it opens
+  `#cup/saved`, this list alone (read, download; no class, no load, no delete), with the panel's own role. A failed
   write is one red line in the strips of the Spiel page ("Cup-Spiele: Speichern fehlgeschlagen. Das Spiel läuft weiter ..."); it goes
   when writing works again.
 * **A class page** (`#cup/u13` and so on): the slots in order, each a row with the start time, both teams with crests (on a light chip,
@@ -129,9 +131,22 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
   dialog that names its teams and its start), a test game or practice is ended first. A slot with one game that is not a group game also has the key "Teams wählen": a dialog with the teams of the
   class for home and away (preselected with the automatic entries, two different teams), and a game whose teams are not certain opens
   it by itself. Above the rows the setting "Uhr": the keys Stoppzeit and Durchlaufend (the U11 has none: it only reads Durchlaufend),
-  valid from the next game loaded.
+  valid from the next game loaded. The U11 page has the key "Ergebnisse" in its head.
+* **The U11 results** (`#cup/results`, `cup-results.js`, #476): reached by "Ergebnisse" in the U11 strip of the Spiel page and on the U11
+  page ("Ergebnisse (2 offen)" in blue while results of games over on this clock are not at HockeyOnline). The slot on the board first,
+  then those with something left to send, the rest behind "Alle U11-Spiele". A game is one line on a panel (field and number, both teams
+  with a counter of 55 px keys, "QR-Code"), on a phone the two teams one above the other; a status line under it. During the game the
+  counters work and nothing is sent ("Das Spiel läuft: es wird nichts gesendet"). Only a game that was played has "Ergebnis senden" (its slot
+  ran on this clock and ended, or its planned end has passed; else "Senden erst nach dem Spiel"); it asks with both teams and the result
+  and the clock sends it once; "gespeichert" stands only once HockeyOnline said so. Tries end at the game's closing time (120 minutes after
+  its planned end): "Nicht gesendet, bitte an der Konsole eintragen". A result of this clock has "Korrigieren", then
+  "Korrektur senden" with a question naming the old result; one by QR code or from the tournament office is shown, without counters, and
+  stays. Not sent (no network, an older HockeyOnline, a refusal) is said in words; one still on its way that surely never left has "Nicht
+  senden". A level game the plan decides by a shootout shows the shootout counters. "QR-Code" opens the game's code, drawn on the panel (`qr.js`), as large as
+  the dialog allows, with teams, field and time; it closes with its key, after 2 minutes and with the page, and its address is never shown
+  as text or kept. No code opens by itself. Nothing of it is on the board.
 * **The requests.** A cup page asks the server to read the public plan (`POST /api/cup/refresh`, when it opens and every 60 s
-  while it is open, stopped when it is left); so does a view of the Eisplan while it shows a day of the cup. The Start page makes the one GET,
+  while it is open, stopped when it is left); so do the U11 results page and a view of the Eisplan while it shows a day of the cup. The Start page makes the one GET,
   "Nächstes Spiel" one GET before it loads. Nothing else on the panel talks to the cup routes (the Admin switch uses the last answer, or asks once).
 * **The Eisplan on 28. and 29.12.** (Start column, Eisplan page, dialog): one row per slot, "U13, Spiel 1" with the teams below it (a U11 slot one line
   per field, "Feld 1: ESVT - EVP"), and a start button that loads the game like a tap on the cup page. An entry without a mode has no button.
@@ -139,7 +154,8 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
   flow like the Testspiel band (the page below gives them their room, `.view.has-cup` in `cup.css`; never over a control, also at
   800x480 and 390x844). Before the game a **line** names it ("U13, Spiel 1: ESV Türkheim gegen
   EV Bergdorf"; a U11 slot its numbers), and the team keys show whole short names; a **U11 slot** has a strip with the games on
-  the fields ("Feld 1 ESVT gegen EVP", with crests) and "Nur Zeit, kein Spielbericht", also during the game, and its goal and penalty keys are locked; during the game the line over the clock does ("U13, Spiel 1"), on a
+  the fields ("Feld 1 ESVT gegen EVP", with crests), "Nur Zeit, kein Spielbericht" and the key "Ergebnisse" (on a panel to the right of the
+  two lines, so the strip keeps its height), also during the game, and its goal and penalty keys are locked; during the game the line over the clock does ("U13, Spiel 1"), on a
   phone with the full teams under the clock. The **penalty dialog** of U13, U20 and U15 has "Uhr bei Strafen anhalten" in its head while the clock
   runs (a phone: a line under the title). The **reminder** "Letzte 2 Minuten: effektive Spielzeit, Uhr bei jedem Pfiff anhalten" shows in the final of
   U13, U20, U15 with running time at 2:00 or less left and has a key to hide it for this game; it never stops the clock. At 800x480 the team slab (48 px)

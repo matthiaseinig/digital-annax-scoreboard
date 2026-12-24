@@ -16,7 +16,7 @@ import {markPregamePicked, pregameOpen} from './pregame-open.js';
 import {offerCheck} from './ho-offer.js';
 import {abortButton, removalWarning} from './abort-game.js';
 import {endMode} from './disco.js';
-import {cupTile, fetchCup} from './cup.js';
+import {cupSavedTile, cupTile, fetchCup} from './cup.js';
 
 const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'U11_TURNIER_GRUPPE', 'U11_TURNIER_PLATZ', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
 const FRIENDLY = ['FRIENDLY', 'FRIENDLY_SHORT'];
@@ -433,7 +433,7 @@ export default {
       // mit Wechselhupe, then the saved own modes and "Eigener Modus" last
       const cupView = await cupAsked;
       if (gone) return;
-      const tiles = [bevTile, youthTile, cupView?.show === true ? cupTile(cupView) : null, freeTile(), discoTile(), figureTile(), hobbyTile, trainingTile(), trainingCell,
+      const tiles = [bevTile, youthTile, cupView?.show === true ? cupTile(cupView) : cupView?.saved === true ? cupSavedTile(cupView) : null, freeTile(), discoTile(), figureTile(), hobbyTile, trainingTile(), trainingCell,
         ...custom.map(p => tile('.tile-custom', p.label, lineList(presetLines(p)), () => applyPreset(p))),
         tile('.tile-add', t('start.tileCustom'), t('start.tileCustomSub'), () => ui.navigate('#custom'), 'plus')].filter(Boolean);
       grid.replaceChildren(...tiles);

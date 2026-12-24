@@ -1,5 +1,5 @@
 // #206: an early period end runs the penalties on to the period's end, so the "Drittel beenden" question warns, on the Spiel
-// view and the Verlauf view, when a penalty would expire in the skipped time, and asks the plain question otherwise. In a real
+// view and the Verlauf view (below the wide layout of #269: from 1200x790 up there is no .vl-period, .g-period stays), when a penalty would expire in the skipped time, and asks the plain question otherwise. In a real
 // browser against `serve --mock` on a private port.
 //
 //   node tests/period_end_206_check.mjs     Exit code 1 on a failure. Needs playwright (NODE_PATH). The python: $PYTHON, else "python".
@@ -24,7 +24,11 @@ const freePort = () => new Promise((res, rej) => { const s = net.createServer();
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
 
+// the Verlauf sub view and its .vl-period exist on the narrower screens only (#269, #279): 800x480, the kiosk
+const sizeFor = (page, view) => page.setViewportSize(view === 'verlauf' ? {width: 800, height: 480} : {width: 1280, height: 800});
+
 async function question(page, view) {
+  await sizeFor(page, view);
   await page.evaluate(x => { try { localStorage.setItem('stadionuhr.game.view', x); } catch { /* none */ } }, view);
   await page.reload(); await page.waitForSelector('#app[data-role]'); await page.waitForTimeout(900);
   const sel = view === 'verlauf' ? '.vl-period' : '.g-period';
@@ -38,6 +42,7 @@ async function question(page, view) {
 
 // Click "Nächstes Drittel" (the Verlauf period button in a break): the dialog text, or null when it posts at once.
 async function nextQuestion(page) {
+  await sizeFor(page, 'verlauf');
   await page.evaluate(() => { try { localStorage.setItem('stadionuhr.game.view', 'verlauf'); } catch { /* none */ } });
   await page.reload(); await page.waitForSelector('#app[data-role]'); await page.waitForTimeout(900);
   await page.click('.vl-period');

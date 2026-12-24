@@ -61,6 +61,12 @@ def test_442_g1_a_mode_for_a_0_0_game_whose_clock_ran_holds_the_anchor(tmp_path,
         assert held(engine), "a game is offered and the board shows another one: no anchor of it"
 
 
+def taken(fake, link, gs) -> bool:
+    """The last anchor the Pi sent is the one the relay holds, at ``gs``: nothing of it is left to send again."""
+    sent, held_by_relay = anchors(fake, link), fake.room(link).anchor
+    return bool(sent) and held_by_relay is not None and held_by_relay["rev"] == sent[-1]["rev"] and held_by_relay["gsMs"] == gs
+
+
 @pytest.mark.parametrize("how", ["preset", "reset", "preset_after_goal"])
 def test_442_g1_no_anchor_of_the_fresh_board_after_a_mode_reaches_the_sheet(site, fake, how):  # noqa: F811
     link = site.pair("A")
@@ -68,7 +74,9 @@ def test_442_g1_no_anchor_of_the_fresh_board_after_a_mode_reaches_the_sheet(site
     gs = mid_period(site)
     if how == "preset_after_goal":
         site.ok("/api/score", {"team": "home", "delta": 1})
-    wait_for(lambda: anchors(fake, link) and anchors(fake, link)[-1]["gsMs"] == gs, what="mid-period anchor")
+    # the relay took the last anchor sent, and it is the real time: one it refused (anchor-time after a stall) or dropped
+    # (rate) goes again with the next rev, and that re-send of the real time must not land after the count below (#522)
+    wait_for(lambda: taken(fake, link, gs), what="mid-period anchor taken by the relay")
     synced(site, "A")
     time.sleep(QUIET_S)
     before = len(anchors(fake, link))

@@ -1,8 +1,9 @@
 // Celtics Cup 2026 (#394): the start tile, the cup page (#cup), the class pages (#cup/u13 ...), loading a game and the team picker.
 // The server side is stadionuhr/api_cup.py; styles are in cup.css. The cup pages are the only ones that ask the server to read the
 // public plan (POST /api/cup/refresh, on open and every 60 s while the page is open); nothing else here makes a request by itself.
-import {api, confirmDialog, h, hasKey, isAdmin, lang, openDialog, setState, switchRow, t, teamName, toast, txt, ui} from './core.js';
+import {api, confirmDialog, h, hasKey, isAdmin, lang, onState, openDialog, setState, state, switchRow, t, teamName, toast, txt, ui} from './core.js';
 import {archiveAdmin, archiveSection} from './cup-archive.js';
+import {resultsKey} from './cup-results.js';
 import {icon} from './icons.js';
 import {markPregamePicked} from './pregame-open.js';
 import {confirmEndTest} from './testgame.js';
@@ -22,7 +23,7 @@ export async function fetchCup() {
   } catch { return null; }
 }
 
-const clockText = ms => new Date(ms).toLocaleTimeString(locale(), {hour: '2-digit', minute: '2-digit', timeZone: TZ});
+export const clockText = ms => new Date(ms).toLocaleTimeString(locale(), {hour: '2-digit', minute: '2-digit', timeZone: TZ});
 
 /** "U13, Spiel 1", "U15, Spiel 11, Finale", a U11 slot "U11, Spiele 1, 2, 3": the cup game on the board (state.cup). */
 export function cupName(c) {
@@ -33,11 +34,11 @@ export function cupName(c) {
 /** "ESV Türkheim gegen EV Pfronten"; a U11 slot is time only, no team is on the clock: empty (its fields: fieldRows). */
 export const cupTeams = s => (!s.time_only ? `${teamName('home')} ${t('cup.vs')} ${teamName('guest')}` : '');
 
-const dayText = iso => new Date(iso + 'T12:00:00Z').toLocaleDateString(locale(), {weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC'});
+export const dayText = iso => new Date(iso + 'T12:00:00Z').toLocaleDateString(locale(), {weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC'});
 
 // ---- crests and sides ------------------------------------------------------------------------------------
 /** The crest on a light chip (a dark crest stays readable on the dark theme); a team without one shows its short name. */
-function crest(team) {
+export function crest(team) {
   return team?.logo
     ? h('span.cup-crest', h('img', {src: asset(team.logo), alt: ''}))
     : h('span.cup-crest.cup-crest-none', team ? team.short : '');
@@ -88,6 +89,14 @@ export function cupTile(view) {
   return h('button.tile.tile-cup', {onclick: () => ui.navigate('#cup'), 'aria-label': `${view.name || t('cup.title')}, ${t('cup.tileKicker')}`},
     h('img.cup-tile-bg', {src: asset('celticscup-tile.png'), alt: ''}),
     h('span.tile-kicker.cup-tile-date', t('cup.tileKicker')));
+}
+
+/** From ``cup.HIDE_FROM`` on (#477): the same tile, while the clock holds games of the cup (``view.saved``), leads to the games played only
+ * (#cup/saved). Read-only: no class, no load, no delete; the panel is enough, as for the list on the cup page. */
+export function cupSavedTile(view) {
+  return h('button.tile.tile-cup.tile-cup-saved', {onclick: () => ui.navigate('#cup/saved'), 'aria-label': `${view.name || t('cup.title')}, ${t('cup.archive.title')}`},
+    h('img.cup-tile-bg', {src: asset('celticscup-tile.png'), alt: ''}),
+    h('span.tile-kicker.cup-tile-date', t('cup.archive.title')));
 }
 
 // ---- loading a game ----------------------------------------------------------------------------------------
@@ -244,8 +253,9 @@ function classPage(view, id) {
   const title = h('h1', id.toUpperCase());
   const setting = h('div.cup-setting');
   const list = h('div.cup-rows');
+  const scores = id === 'u11' ? resultsKey('button.btn.cup-res-key', {always: true}) : null;      // #476: the scores and results of the U11
   view.append(h('div.page.page-scroll.page-cup.page-cup-class', {dataset: {division: id}},
-    h('header.page-head', back('#cup'), title, feed), setting, list));
+    h('header.page-head', back('#cup'), title, feed, scores?.el), setting, list));
   let first = true;
   const live = livePage(view, v => {
     const div = v.divisions.find(d => d.id === id);
@@ -261,7 +271,10 @@ function classPage(view, id) {
       if (next && (r.top < box.top || r.bottom > box.bottom)) { next.scrollIntoView({block: 'center'}); return 'scrolled'; }      // already in view: the header stays
     }
   });
-  return live;
+  if (!scores) return live;
+  scores.sync(state);
+  const off = onState(s => scores.sync(s));      // the number of results still to send follows the clock
+  return {...live, destroy() { off(); live.destroy(); }};
 }
 
 /** Stoppzeit or Durchlaufend for the next games of the class (POST /api/cup/clock); the U11 has no choice. */
@@ -295,8 +308,17 @@ function slotRow(v, div, slot) {
     one ? h('button.btn.cup-pick', {onclick: () => pickAndLoad(div, slot)}, t('cup.pick')) : null);
 }
 
+/** #cup/saved (#477): the games played on this clock, to read and download, after the cup too. Nothing here loads a game or deletes one. */
+function savedPage(view) {
+  const played = archiveSection();
+  view.append(h('div.page.page-scroll.page-cup.page-cup-saved', h('header.page-head', back('#start'), h('h1', t('cup.title'))), played.el));
+  played.refresh();
+  return {};
+}
+
 export default {
   mount(view, param) {
+    if (param === 'saved') return savedPage(view);
     if (param && !['u13', 'u20', 'u11', 'u15'].includes(param)) { ui.navigate('#cup'); return {}; }
     return param ? classPage(view, param) : cupPage(view);
   },

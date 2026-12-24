@@ -13,7 +13,7 @@ from ho_relay_wire import parse_entry_body, parse_entry_input
 from stadionuhr.config import Config
 from stadionuhr.engine import Engine
 from stadionuhr.horelay import HoRelay
-from stadionuhr.journal import Journal, attach, relay_entry
+from stadionuhr.journal import ROWS_KEY, Journal, attach, relay_entry
 from stadionuhr.server import create_app
 from stadionuhr.state import Scoreboard
 from stadionuhr.transport import MockTransport
@@ -370,6 +370,8 @@ def test_a_v1_link_sends_only_periods_and_holds_the_rest_for_a_v2_link(fake, tmp
         b.stop_clock()
         b.end_period()
         wait_for(lambda: [e["type"] for e in fake.stored()] == ["period.end"], what="the period end stored")
+        wait_for(lambda: [e["state"] for e in r.outbox.entries() if e["type"] == "period.end"] == ["stored"],
+                 what="its ack")
         st = {e["type"]: e["state"] for e in r.outbox.entries()}
         assert st["goal.mark"] == "held" and st["penalty.end"] == "held" and st["period.end"] == "stored"
         assert [e["seq"] for e in fake.stored()] == [1]               # the v1 sequence stays gapless
@@ -552,10 +554,24 @@ def test_a_slot_refilled_by_hand_after_an_expiry_is_a_new_row(tmp_path):
     assert fill["id"] != old["id"] and corr["body"] == {"target": fill["id"], "gs": 130, "number": 23}
 
 
-def test_a_restored_board_loses_the_rows_and_says_so(tmp_path, caplog):
+def test_a_restored_board_keeps_the_rows(tmp_path, caplog):
+    """#465: the rows come back with the stored game, so a correction names its start (formerly lost and only logged)."""
     b, j = rig(tmp_path)
     b.add_penalty("guest", 2, number=17)
     snap = b.export_state()
+    with caplog.at_level("WARNING"):
+        b.import_state(snap)
+    assert "penalty rows" not in caplog.text
+    b.edit_penalty("guest", 0, number=23, set_number=True)
+    got = frames(j)
+    assert [f["type"] for f in got] == ["penalty.start", "penalty.correct"]
+    assert got[1]["body"]["target"] == got[0]["id"]
+
+
+def test_a_board_restored_from_an_older_save_loses_the_rows_and_says_so(tmp_path, caplog):
+    b, j = rig(tmp_path)
+    b.add_penalty("guest", 2, number=17)
+    snap = {k: v for k, v in b.export_state().items() if k != ROWS_KEY}
     with caplog.at_level("WARNING"):
         b.import_state(snap)
     assert "penalty rows" in caplog.text
@@ -613,7 +629,8 @@ def test_a_held_goal_of_the_running_game_follows_a_recovery_epoch(fake, tmp_path
         wait_for(lambda: [e["type"] for e in fake.stored()][-1:] == ["goal.mark"], what="goal sent")
         goal = fake.stored()[-1]
         assert goal["epoch"] == 2 and goal["seq"] == 2
-        assert [e["state"] for e in r.outbox.entries() if e["type"] == "goal.mark"] == ["stored"]
+        wait_for(lambda: [e["state"] for e in r.outbox.entries() if e["type"] == "goal.mark"] == ["stored"],
+                 what="the goal's ack")
     finally:
         r.close(3.0)
 

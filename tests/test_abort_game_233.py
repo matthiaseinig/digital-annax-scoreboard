@@ -7,6 +7,7 @@ game runs. The abort and the board reset are one step under the board lock; once
 finishes (a failed step is named in ``warnings``); "Tafel nicht ansteuern" stays as it was."""
 import errno
 import json
+import shutil
 import threading
 
 from guard_answer import OperatorClient as TestClient
@@ -240,6 +241,238 @@ def test_an_unmuted_board_stays_unmuted(tmp_path):
     with c:
         play(c)
         assert c.post("/api/game/abort").json()["board_mute"] is False and engine.board_mute is False
+
+
+# ---- #450: the muted board stays dark through the removal, also for a step or the sender in the middle of it ---------
+class RemovalGap:
+    """A constructed interleaving, no sleep: inside the removal (its thread holds the board lock), at the first instant
+    the mute is written once the board reset has begun, an engine step on another thread reads its send decision (then
+    waits for the board lock) and the XP sender, held until then, takes the job that waited for the line (frames queued
+    before the mute). Both happen there, every run."""
+
+    def __init__(self, engine, monkeypatch):
+        self.engine, self.armed, self.fired = engine, False, 0
+        self.seen: list[bool] = []                   # the step's send decision in the gap
+        self.stepper: threading.Thread | None = None
+        self.read = threading.Event()
+        self.go = threading.Event()
+        cls = type(engine)
+
+        def set_mute(e, v):
+            e.__dict__["board_mute"] = v
+            if e is engine:
+                self.at_gap()
+        # the engine's mute, watched: every write of it runs the probe once the removal is armed
+        engine.__class__ = type("WatchedEngine", (cls,), {
+            "board_mute": property(lambda e: e.__dict__["board_mute"], set_mute)})
+        real_sending = cls._sending
+
+        def sending(e):
+            v = real_sending(e)
+            if threading.current_thread() is self.stepper and not self.read.is_set():
+                self.seen.append(v)                  # the step's first read: its decision for this step
+                self.read.set()
+            return v
+        monkeypatch.setattr(engine.__class__, "_sending", sending)
+        real_set = journal_module.Journal.set_board_mute
+
+        def journal_set(j, on):
+            self.at_gap()                            # the journal's mute: still inside the removal's hold
+            return real_set(j, on)
+        monkeypatch.setattr(journal_module.Journal, "set_board_mute", journal_set)
+
+    def hold_the_line(self):
+        """The XP sender stops on a job that waits for ``go``: what is queued behind it waits for the line."""
+        tx, entered = self.engine._tx["xp"], threading.Event()
+        self.held = tx.submit([lambda: (entered.set(), self.go.wait(10))[0] and None])
+        assert entered.wait(5)
+        self.waiting = tx.submit([self.engine._time_frame()[0]] * 2, 0.04)
+
+    def at_gap(self):
+        if not self.armed or self.fired:
+            return
+        self.fired += 1
+        self.stepper = threading.Thread(target=self.engine.step, name="step-in-the-gap")
+        self.stepper.start()
+        assert self.read.wait(5)                     # the step has decided; it waits for the board lock now
+        self.go.set()                                # the sender runs in the gap
+        assert self.waiting["done"].wait(5)
+
+    def settle(self):
+        self.go.set()                                # (never fired: the held job must not block the line)
+        if self.stepper is not None:
+            self.stepper.join(5)
+        tx = self.engine._tx["xp"]
+        wait_for(lambda: not tx._jobs and tx.wait_idle(0.5), what="the XP line idle")
+
+
+def removal_with_gap(engine, t, c, gap, route) -> list[bytes]:
+    """A game on the muted board, removed by ``route`` with the step and the sender in the gap (inside ``with c``).
+    Returns what reached the board from the mute on."""
+    play(c)
+    if route == "discard":
+        c.post("/api/clock/stop").raise_for_status()
+        assert engine.autosave(force=True) and engine.saved_is_on_board()
+    gap.hold_the_line()
+    c.post("/api/ho/board-mute", json={"on": True}).raise_for_status()
+    if route == "discard":
+        engine.autosave(force=True)                  # the engine's next autosave: the same game
+        saved = c.get("/api/game/saved").json()
+    n = len(t.sent)
+    gap.armed = True
+    if route == "abort":
+        r = c.post("/api/game/abort")                # "Spiel abbrechen"
+    else:
+        r = c.request("DELETE", "/api/game/saved", json={"id": saved["id"], "live": True})   # "Verwerfen"
+    gap.armed = False
+    assert r.status_code == 200, r.text
+    gap.settle()
+    engine.step()
+    return t.sent[n:]
+
+
+@pytest.mark.parametrize("route", ["abort", "discard"])
+def test_450_ac1_a_muted_board_gets_nothing_from_a_step_or_the_sender_in_the_removal(tmp_path, monkeypatch, route):
+    engine, t, c = make(tmp_path)
+    gap = RemovalGap(engine, monkeypatch)
+    with c:
+        sent = removal_with_gap(engine, t, c, gap, route)
+        assert gap.fired == 1                         # the step and the sender did run inside the removal
+        assert sent == []                             # nothing lit the board, not even for a moment
+        assert gap.seen == [False]                    # the step in the gap did not decide to send
+        assert engine.board_mute is True and c.get("/api/state").json()["board_mute"] is True
+
+
+def test_450_ac2_neues_spiel_still_ends_the_mute(tmp_path, monkeypatch):
+    engine, t, c = make(tmp_path)
+    gap = RemovalGap(engine, monkeypatch)
+    with c:
+        removal_with_gap(engine, t, c, gap, "abort")
+        assert engine.board_mute is True
+        s = c.post("/api/reset").json()              # "Neues Spiel"
+        assert s["board_mute"] is False and engine.board_mute is False
+        n = len(t.sent)
+        engine.step()
+        assert wait_for(lambda: protocol.encode_time_of_day(19, 45) in t.sent[n:], what="the board lit again")
+
+
+# ---- #503: the mute is on the card through the removal, a power cut at any point keeps the board dark -------------
+def muted_removal(engine, c, route):
+    """A game on the board, muted, then removed by ``route`` ("Spiel abbrechen" or "Verwerfen" of the live stored game).
+    Returns the answer (inside ``with c``)."""
+    play(c)
+    c.post("/api/ho/board-mute", json={"on": True}).raise_for_status()
+    if route == "abort":
+        return c.post("/api/game/abort")
+    c.post("/api/clock/stop").raise_for_status()
+    assert engine.autosave(force=True) and engine.saved_is_on_board()
+    saved = c.get("/api/game/saved").json()
+    return c.request("DELETE", "/api/game/saved", json={"id": saved["id"], "live": True})
+
+
+class PowerCuts:
+    """The card as a power cut would leave it, at every point of the removal: the mute lives only in the journal pointer
+    (Journal._load), and every pointer save is atomic, so the card holds one of the pointers saved so far. A copy of the
+    data folder right after each pointer save is the card of a cut there, before the next step. No sleep, no thread."""
+
+    def __init__(self, card, monkeypatch):
+        self.card, self.armed, self.cuts = card, False, []
+        real = journal_module.atomic_write_json
+
+        def write(path, data, *a, **k):
+            r = real(path, data, *a, **k)
+            if self.armed and str(path).endswith("current.json"):
+                self.cut()
+            return r
+        monkeypatch.setattr(journal_module, "atomic_write_json", write)
+
+    def cut(self):
+        dst = self.card.parent / f"cut{len(self.cuts)}"
+        shutil.copytree(self.card, dst)
+        self.cuts.append(dst)
+
+
+def boot(card):
+    """The clock started again on ``card``: the engine's mute, the panel's, and what a step sends to the board."""
+    engine, t, c = make(card)
+    with c:
+        state_mute = c.get("/api/state").json()["board_mute"]
+        engine.step()
+        return engine.board_mute, state_mute, list(t.sent)
+
+
+@pytest.mark.parametrize("route", ["abort", "discard"])
+def test_503_ac1_a_power_cut_anywhere_in_a_muted_removal_keeps_the_board_dark(tmp_path, monkeypatch, route):
+    card = tmp_path / "card"
+    card.mkdir()
+    engine, _t, c = make(card)
+    cuts = PowerCuts(card, monkeypatch)
+    with c:
+        cuts.armed = True
+        r = muted_removal(engine, c, route)
+        cuts.armed = False
+        assert r.status_code == 200, r.text
+        assert engine.board_mute is True and c.get("/api/state").json()["board_mute"] is True
+        assert cuts.cuts                               # the removal saved the new epoch's pointer
+        cuts.cut()                                     # and a cut after the removal
+    epoch = json.loads((card / "journal" / "current.json").read_text("utf-8"))["epoch"]
+    epochs = [json.loads((cut / "journal" / "current.json").read_text("utf-8"))["epoch"] for cut in cuts.cuts]
+    assert epochs[0] < epoch and epoch in epochs[1:-1]  # cuts before the new epoch, right after its save, and at the end
+    for cut in cuts.cuts:
+        assert boot(cut) == (True, True, []), cut.name  # muted after the restart, nothing reaches the board
+
+
+def test_503_ac2_neues_spiel_still_ends_the_mute_on_the_card(tmp_path):
+    card = tmp_path / "card"
+    card.mkdir()
+    engine, _t, c = make(card)
+    with c:
+        assert muted_removal(engine, c, "abort").json()["board_mute"] is True
+        s = c.post("/api/reset").json()                # "Neues Spiel"
+        assert s["board_mute"] is False and engine.board_mute is False
+    mute, state_mute, sent = boot(card)
+    assert (mute, state_mute) == (False, False) and protocol.encode_time_of_day(19, 45) in sent   # lit after a restart too
+
+
+@pytest.mark.parametrize("route", ["abort", "discard"])
+@pytest.mark.parametrize("then", ["disco", "practice"])
+def test_503_c1_after_a_muted_removal_the_next_mode_or_practice_ends_the_mute(tmp_path, route, then):
+    engine, _t, c = make(tmp_path)
+    with c:
+        assert muted_removal(engine, c, route).status_code == 200
+        assert engine.board_mute is True
+        if then == "disco":
+            s = c.post("/api/disco", json={"active": True, "kind": "disco"}).json()     # Eisdisco: a new mode
+        else:
+            s = c.post("/api/practice/start").json()
+            assert s["journal"]["test"] == "practice"
+        assert s["board_mute"] is False and engine.board_mute is False
+        assert c.get("/api/state").json()["board_mute"] is False
+    assert boot(tmp_path)[:2] == (False, False)
+
+
+@pytest.mark.parametrize("route", ["abort", "discard"])
+def test_503_c2_a_hook_that_raises_in_the_removal_leaves_engine_and_state_agreeing(tmp_path, monkeypatch, route):
+    card = tmp_path / "card"
+    card.mkdir()
+    engine, _t, c = make(card)
+    with c:
+        offers, armed = c.app.state.cup_offers, []
+        real_load = offers.load
+
+        def load(*a, **k):
+            if armed:
+                raise RuntimeError("cup offer file unreadable")
+            return real_load(*a, **k)
+        monkeypatch.setattr(offers, "load", load)
+        loose = TestClient(c.app, raise_server_exceptions=False)
+        armed.append(True)
+        r = muted_removal(engine, loose, route)
+        armed.clear()
+        assert r.status_code == 500                    # the hook's failure, as before
+        assert engine.board_mute is True                # the board stays dark ...
+        assert c.get("/api/state").json()["board_mute"] is True     # ... and the panel says so
+    assert boot(card)[:2] == (True, True)
 
 
 # ---- hockey-online: the relay gets the period end of the aborted game -------------------------------------------

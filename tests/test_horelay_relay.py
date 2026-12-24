@@ -343,7 +343,7 @@ def test_new_game_starts_a_new_epoch(fake, rig):
     b.start_clock()
     s2 = wait_for(lambda: len(fake.stored()) == 2 and fake.stored()[1])
     assert (s2["epoch"], s2["seq"], s2["type"]) == (2, 1, "period.start")
-    assert r.status()["pending"] == 0
+    wait_for(lambda: r.status()["pending"] == 0, what="the ack of the new epoch's entry")
 
 
 def test_lost_acks_are_taken_from_the_welcome(fake, rig):

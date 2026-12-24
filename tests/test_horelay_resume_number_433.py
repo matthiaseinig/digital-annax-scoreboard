@@ -260,13 +260,15 @@ def test_433_f1_a_restart_after_the_end_of_the_game(site, fake):
     site.ok("/api/game/end")
     site.engine.autosave(force=True)
     wait_for(lambda: [t for t, _ in rows(fake, lid)][-1:] == ["period.end"], what="the end")
+    last, before = fake.room(lid).connects, len(rows(fake, lid))
+
+    def after_restart():          # by connection: the fresh board's anchor may be out before restart() returns (#484)
+        return [n for conn, k, n, _ in wire(fake, lid) if conn > last and k == "anchor"]
     site.restart()
-    seen = len(wire(fake, lid))
-    before = len(rows(fake, lid))
     site.online("A")
     synced(site, "A")
-    wait_for(lambda: len(wire(fake, lid)) > seen, what="the anchor of the fresh board")
-    assert {n for _, k, n, _ in wire(fake, lid)[seen:] if k == "anchor"} == {board(site).game}
+    wait_for(after_restart, what="the anchor of the fresh board")
+    assert set(after_restart()) == {board(site).game}
     assert board(site).game > old
     next_game_is_complete(site, fake, lid, old, before)
 
@@ -677,13 +679,30 @@ def test_433_order_an_anchor_that_never_gets_through_does_not_lose_the_goal(site
 EVENINGS = [{"version": v, "fields": f, "story": "evening"} for v, f in ((1, "A"), (2, "A"), (3, "A"), (3, "ABC"))]
 
 
+def released_since_197(old: list[str], new: list[str]) -> list[str]:
+    """The frames of 1.9.7 with the one change since (#465): a goal that releases a penalty restored with the game names that
+    penalty's start in ``ends`` (1.9.7 sent null), a start sent before on the same link. Any other difference stays one."""
+    starts, out = set(), []
+    for a, b in zip(old, new):
+        fa, fb = json.loads(a), json.loads(b)
+        if (a != b and fa.get("type") == fb.get("type") == "goal.mark" and fa.get("id") == fb.get("id")
+                and fa["body"].get("ends") is None and fb["body"].get("ends") in starts
+                and {**fb["body"], "ends": None} == fa["body"] and {**fb, "body": None} == {**fa, "body": None}):
+            out.append(b)
+        else:
+            out.append(a)
+        if fb.get("type") == "penalty.start":
+            starts.add(fb.get("id"))
+    return out + old[len(new):]
+
+
 def test_433_the_frames_to_a_relay_without_the_number_are_those_of_197(v197, tmp_path):     # noqa: F811
     """An accidental new game, resumes, entries in between, an outage, the next scoresheets, a game begun after a restart in
-    the epoch of the one before: byte for byte."""
+    the epoch of the one before: byte for byte, but for the release of a restored penalty (#465)."""
     old, new = ho_frames.both(v197, tmp_path, EVENINGS)
     for case, a, b in zip(EVENINGS, old, new):
         for f in case["fields"]:
-            assert len(a["frames"][f]) > 50 and a["frames"][f] == b["frames"][f], (case, f)
+            assert len(a["frames"][f]) > 50 and released_since_197(a["frames"][f], b["frames"][f]) == b["frames"][f], (case, f)
 
 
 # ---- the journal alone ---------------------------------------------------------------------------------------------------------------

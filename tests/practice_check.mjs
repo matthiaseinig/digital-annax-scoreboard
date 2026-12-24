@@ -3,9 +3,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
-const [src] = process.argv.slice(2);
+const [src = fileURLToPath(new URL('../stadionuhr/web/panel/testgame.js', import.meta.url))] = process.argv.slice(2);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'practice-check-'));
 fs.writeFileSync(path.join(dir, 'core.js'), `export const api = async () => ({}); export const confirmDialog = async () => true;
 export const h = () => ({}); export const setState = () => {}; export let state = null; export const switchRow = () => ({el: {}, input: {}});

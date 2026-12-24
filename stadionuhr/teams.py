@@ -215,6 +215,7 @@ class TeamLibrary:
         self._lock = threading.RLock()      # every read and write of the entries; ``lock`` for a check-then-write
         self._e: OrderedDict[str, dict] = OrderedDict()      # oldest use first
         self._copy_pending = False      # the file on disk is unreadable and not copied yet: it must not be overwritten
+        self.revision = 0               # counts the writes: a reader may keep what it derived from the entries until it changes
         self._load()
 
     # ---- file ------------------------------------------------------------------------------------
@@ -331,6 +332,7 @@ class TeamLibrary:
         with self._lock:
             self._e.clear()
             self._load()
+            self.revision += 1          # the entries changed without a save
 
     def _find(self, name: str) -> str | None:
         """The id of the entry of the club called ``name``: the folded full name, else an exact folded abbreviation or
@@ -361,6 +363,7 @@ class TeamLibrary:
 
     def _save(self) -> None:
         """Writes the file. LibraryUnavailable (an OSError) when it cannot be written; the caller restores its entries."""
+        self.revision += 1              # every change of the entries is saved (also a rollback follows a save)
         if self.path is None:
             return
         try:

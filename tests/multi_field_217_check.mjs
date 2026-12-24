@@ -175,13 +175,14 @@ async function main() {
       }, [sel, text]);
       const count = n => page.locator('.hof-count', {hasText: new RegExp(`^${n}$`)});
 
-      // one field: the count only, the single relay section stays
+      // one field: the count only, the single relay section stays; code and test game sit behind the fold (#382)
       await open('fields=1');
       let r = await check('one-field');
       if (await page.locator('.hof-row').count()) bad('field rows shown with one field');
       if (!(await page.locator('.ho-relay').isVisible())) bad('the single relay section is hidden with one field');
       if (!(await count(1).getAttribute('class')).includes('selected')) bad('count 1 not selected');
       if (!/Anzahl Felder/.test(r.text)) bad('no "Anzahl Felder"');
+      await page.click('.ho-sheet .ho-more > summary');
       for (const [what, loc] of [['code field', page.getByPlaceholder('Code, Link oder Spiel-ID')], ['Testspiel', page.getByText('Als Testspiel verbinden')], ['Spiel aus Liste', page.getByText('Spiel aus Liste')]]) {
         if (!(await loc.first().isVisible())) bad(`"${what}" is hidden with one field (count 1 stays as today)`);
       }

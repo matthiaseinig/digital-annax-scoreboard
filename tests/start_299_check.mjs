@@ -1,4 +1,4 @@
-// Issue #299 (Start page): AC-S1 Beenden in the "läuft gerade" banner, AC-S2 HUPE twice as wide in the top bar, AC-S3 the Eisplan card's title row opens the Eisplan view.
+// Issue #299 (Start page): AC-S1 Beenden in the "läuft gerade" banner, AC-S2 HUPE twice as wide in the top bar (8 px less from 701 to 900 px, #410), AC-S3 the Eisplan card's title row opens the Eisplan view.
 //   node tests/start_299_check.mjs [--url http://127.0.0.1:PORT] [--shots DIR]     Real headless browser against `serve --mock` on a private port. Exit code 1 on a failure. Needs playwright (NODE_PATH).
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -71,7 +71,8 @@ async function run(browser, base) {
     });
     const tag = `${w}x${h}`;
     const want = w <= 700 ? 1 : 2;   // #309: a phone keeps the normal key
-    check(Math.abs(m.horn.w / m.vol.w - want) < 0.1 && Math.abs(m.horn.h - m.vol.h) < 1, `AC-S2 ${tag}: HUPE is ${want === 2 ? 'twice as wide' : 'as wide as the other keys'} (${m.horn.w.toFixed(0)} vs ${m.vol.w.toFixed(0)}) and as tall as the other keys`);
+    const trim = w > 700 && w <= 900 ? 8 : 0;   // #410: the 800x480 bar gives up 8 px of HUPE so the hall light key stays
+    check(Math.abs(m.horn.w - (m.vol.w * want - trim)) < 1.5 && Math.abs(m.horn.h - m.vol.h) < 1, `AC-S2 ${tag}: HUPE is ${want === 1 ? 'as wide as the other keys' : trim ? 'twice as wide less 8 px' : 'twice as wide'} (${m.horn.w.toFixed(0)} vs ${m.vol.w.toFixed(0)}) and as tall as the other keys`);
     const inside = m.all.every(b => b.l >= -0.5 && b.r <= m.vw + 0.5 && b.t >= -0.5 && b.b <= m.vh + 0.5);
     let overlap = false;
     for (let i = 0; i < m.all.length; i++) for (let j = i + 1; j < m.all.length; j++) { const a = m.all[i], b = m.all[j]; if (a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) overlap = true; }

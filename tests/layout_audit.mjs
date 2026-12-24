@@ -262,8 +262,29 @@ const BAND = {
 const VERLAUF = {
   // the Verlauf choice is the sub view below the wide window and the wide play-by-play view (#279: its back key is .g-zeit, the goalie key is the Spiel page's) from 1200x790 up
   view: 'verlauf', fit: ['.vl-actions-team .vl-act', '.vl-filter'], sizes: {'.vl-back': A, '.vl-filter': A, '.vl-order': A, '.vl-plus': A, '.vl-pen': A, '.vl-actions-team .vl-act': A, '.g-zeit': A, '.startstop': A},
+  must: ['.startstop'],   // #486: whole in the window, no box cuts it, nothing has to be scrolled
 };
 const verlaufGame = async p => { await begin(p); await post(p, '/api/score', {team: 'guest', delta: 1}); await post(p, '/api/score', {team: 'home', delta: 1}); await PENS(p); };
+// #486: START/STOPP of the Verlauf view is whole in the window without scrolling, and stays so with the clock column scrolled to its end, in every period state
+const startScrolled = async page => {
+  await page.evaluate(() => { const c = document.querySelector('.vl-col'); if (c) c.scrollTop = c.scrollHeight; });
+  const {bad} = await page.evaluate(CRIT_FULL, {sels: ['.startstop'], min: MIN_CRIT});
+  await page.evaluate(() => { const c = document.querySelector('.vl-col'); if (c) c.scrollTop = 0; });
+  return bad.map(b => `with the clock column scrolled: ${b}`);
+};
+const vlEnd = p => post(p, '/api/period/end');
+const VL_STATES = {
+  'running': p => post(p, '/api/clock/start'),
+  'timeout': p => post(p, '/api/timeout', {team: 'home'}),
+  'break': vlEnd,
+  'final': async p => { await vlEnd(p); await post(p, '/api/period/next'); await vlEnd(p); await post(p, '/api/period/next'); await vlEnd(p); },
+};
+const vlScene = (id, prep, extra = {}) => ({id: `verlauf ${id}`, prep, hash: '#game', ...VERLAUF, only800: true, check: startScrolled, ...extra});
+const VL_SCENES = ['de', 'en'].flatMap(lang => [
+  vlScene(`stopped no penalties ${lang}`, begin, {lang}),
+  ...Object.entries(VL_STATES).map(([name, to]) => vlScene(`${name} with penalties ${lang}`, async p => { await verlaufGame(p); await to(p); }, {lang})),
+  vlScene(`practice band ${lang}`, practiceGame, {lang}),
+]);
 const OPEN_HO = async p => {
   for (let i = 0; i < 5 && await p.$('#dialog-root .scrim'); i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(100); }
   await p.locator('.ho-btn').first().click({timeout: 3000}); await p.waitForTimeout(800);
@@ -409,6 +430,7 @@ const DESK = [
   {id: 'game practice band', prep: practiceGame, hash: '#game', ...BAND},
   {id: 'game testspiel band', prep: practiceGame, hash: '#game', after: TESTSPIEL, ...BAND},
   {id: 'verlauf', prep: verlaufGame, hash: '#game', ...VERLAUF},
+  ...VL_SCENES,
   {id: 'ho sheet', prep: async p => { await reset(p); }, hash: '#game', after: OPEN_HO, root: '#dialog-root .scrim:last-of-type .dialog', must: ['.dialog > .dialog-actions:last-child .btn'], relayCard: 'unpaired'},
   {id: 'ho sheet relay paired', prep: async p => { await reset(p); }, hash: '#game', relay: RELAY_ONLINE, after: OPEN_HO, root: '#dialog-root .scrim:last-of-type .dialog', must: ['.dialog > .dialog-actions:last-child .btn'], relayCard: 'paired'},
   {id: 'relay chip online', prep: begin, hash: '#game', relay: RELAY_ONLINE, pill: true},
@@ -652,6 +674,7 @@ async function main() {
     lastRelay = !!sc.relay;
     wsDown = !!sc.wsDown;
     await page.evaluate(v => { try { localStorage.setItem('stadionuhr.game.view', v); } catch { /* none */ } }, sc.view || 'spiel');
+    if (sc.lang) { await post(page, '/api/config', {language: sc.lang}); await page.goto('about:blank'); }
     await page.goto(`${base}${sc.path || '/panel'}${sc.hash || ''}`);
     await page.waitForSelector('#app[data-role]');
     await page.waitForTimeout(900);
@@ -762,6 +785,7 @@ async function main() {
       ...extra,
       ...(opacity !== null && Number(opacity) < 1 ? [`${sc.opacity} is dimmed (opacity ${opacity})`] : []),
     ];
+    if (sc.lang) await post(page, '/api/config', {language: 'de'});
     rows.push({id: `${sc.id} ${tag}`, controls: m.controls, metrics: m.metrics, bad});
   };
   // issue #421 AC1/AC3: a tap on "+" counts the goal and opens nothing (no pad, button or dialog, no new element), on the Spiel page

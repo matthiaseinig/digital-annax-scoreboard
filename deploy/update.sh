@@ -8,6 +8,7 @@
 #                                         restart the service)
 #   update.sh --recover-boot APPDIR USER  before the service starts (boot after a power cut): roll back an
 #                                         interrupted install, do not restart (the service is starting anyway)
+#   Both recoveries also remove the work folders of an install that a kill or a power cut left (no install runs then).
 #
 # ---- Threat model ---------------------------------------------------------------------------------------------
 # The server runs as USER (pi). A panel or LAN client with the admin PIN can make the server write the target file
@@ -350,10 +351,21 @@ on_signal() {
 }
 
 # ---- recovery ------------------------------------------------------------------------------------------------------
+# A kill or a power cut skips the EXIT trap (cleanup): the temporary folder of the verify step stays in root's folder. With the
+# lock held no install runs, so every one there is a leftover. Root's own folder: never a path of the service user.
+remove_stale_work() {
+  local d
+  for d in "$ROOTSTATE"/work.*; do
+    [ -d "$d" ] && [ ! -L "$d" ] && rm -rf -- "$d"
+  done
+  return 0
+}
+
 recover() {
   exec 9> "$LOCK" || return 0
   flock -n 9 || return 0   # an install runs right now and handles its own failures
   OWN=1
+  remove_stale_work
   if [ ! -e "$JOURNAL" ] || ! journal_read; then
     rm -f "$JOURNAL"
     # Killed before anything changed: only the status may still say "running".

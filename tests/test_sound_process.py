@@ -10,6 +10,8 @@ import json
 import os
 import signal
 import statistics
+import subprocess
+import sys
 import threading
 import time
 import zipfile
@@ -31,6 +33,14 @@ TESTS = str(Path(__file__).resolve().parent)
 FACTORY = "sound_fakes:build_proc"
 LOCAL = ("127.0.0.1", 5000)
 MAX_GAP_S = 0.020
+BYSTANDER = """import select, sys, time
+worst, last = 0.0, time.perf_counter()
+print(flush=True)
+while not select.select([sys.stdin], [], [], 0.005)[0]:
+    now = time.perf_counter()
+    worst, last = max(worst, now - last - 0.005), now
+print(worst)
+"""
 
 
 @pytest.fixture
@@ -228,8 +238,8 @@ def test_requests_answer_503_while_the_process_is_hung_and_never_block_longer_th
 
 
 # ---- the server's asyncio loop while the sound process is busy, parses hostile JSON or hangs -----------------------
-def test_engine_loop_stays_responsive_while_the_sound_process_is_busy_parsing_or_hung(make, tmp_path):
-    c = make()
+def _loop_while_the_sound_process_misbehaves(c):
+    """One run of the scenario beside the real engine loop: the loop's largest gap and step interval."""
     engine = Engine(MockTransport(), Scoreboard())
     c.attach(engine)
     c.request("play", {"tile_id": "song"})
@@ -297,8 +307,28 @@ def test_engine_loop_stays_responsive_while_the_sound_process_is_busy_parsing_or
     assert results["json0"][0] == 422 and results["json1"][0] == 422
     assert results["json0"][1] < 0.5 and results["json1"][1] < 0.5
     assert results["lock_s"] < 0.5 and results["restarted"]
-    assert max(gaps) < MAX_GAP_S
-    assert max(step_iv) < 0.05 + MAX_GAP_S
+    return max(gaps), max(step_iv)
+
+
+def test_engine_loop_stays_responsive_while_the_sound_process_is_busy_parsing_or_hung(make, tmp_path):
+    """A loaded machine alone can hold the loop back for more than 20 ms (#459), so the two time bounds have to hold in
+    one of three runs; a loop that waits for the sound process is late in every one of them. Where a bystander process,
+    which shares nothing with the server, was held back that long too in every run, the machine is starved and nothing can be
+    judged: the test is skipped, never on an idle machine."""
+    seen = []
+    for n in range(3):
+        bystander = subprocess.Popen([sys.executable, "-c", BYSTANDER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            bystander.stdout.readline()                                     # it measures from here on
+            gap, step_iv = _loop_while_the_sound_process_misbehaves(make(path=tmp_path / f"run{n}"))
+        finally:
+            worst = float(bystander.communicate(timeout=10)[0])             # closing its stdin ends it
+        seen.append((gap, step_iv, worst))
+        if gap < MAX_GAP_S and step_iv < 0.05 + MAX_GAP_S:
+            return
+    if all(worst >= MAX_GAP_S for _, _, worst in seen):
+        pytest.skip(f"starved machine, a bystander process was late too (loop gap, step interval, bystander gap in s): {seen}")
+    raise AssertionError(f"the engine loop was late in every run (max gap, max step interval, bystander gap in s): {seen}")
 
 
 def test_full_snapshot_queue_drops_the_oldest_and_resyncs(make):

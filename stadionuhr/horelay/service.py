@@ -89,6 +89,7 @@ CLOCK_TYPES = frozenset({"period.start", "period.end", "period.set", "period.nex
                          "intermission.start", "overtime.start", "period.reopen"})   # the clock anchor may differ after these
 STABLE_S = 60.0                 # a link must stay up this long before the reconnect backoff starts over
 REPLACE_WAIT_S = 5.0            # a parked link that is replaced: how long its end at the relay may take
+UNSEEN_END_S = 60.0             # an end of a link the relay never welcomed: given up (dropped here) after this long (#367)
 
 
 def field_entry_id(field: str, journal_id: str) -> str:
@@ -256,6 +257,8 @@ class HoRelay:
         self.sample_s, self.backoff = sample_s, tuple(backoff)
         self.ping_first_s, self.ping_every_s, self.ack_timeout_s = ping_first_s, ping_every_s, ack_timeout_s
         self.mono, self.stable_s = mono, stable_s
+        self.unseen_end_s = UNSEEN_END_S
+        self._unseen_end: tuple | None = None   # (gen, since, journal epoch) of an end the relay has not seen (#367)
         self.outbox = Outbox(Path(data_dir) / "ho-relay" / outbox if data_dir is not None else None)
         self.estimator = OffsetEstimator()
         self._lock = threading.RLock()        # status fields, thread handle
@@ -272,6 +275,7 @@ class HoRelay:
         self._gen: str | None = None          # link generation the tracker belongs to
         self._journal = None                  # the P1 journal: period start and end and the epoch; the tracker's are dropped
         self._local = False                   # the last clock sample was of a practice (#441)
+        self._was_held = False                # a sample found the anchor hold (or ``apart``) on since the last read (#525)
         self._apart: int | None = None        # the number of a resumed game whose sheet this link's is not (resumed)
         self._apart_host: tuple = ()          # the host's game counter (Outbox "game") and the link when it was resumed
         self._left: int | None = None         # a game held apart that another game took the board from (left_apart)
@@ -457,14 +461,21 @@ class HoRelay:
         if ci != self._clock_info_seen:      # the counting direction or period length changed: clock-info (v3)
             self._clock_info_seen = ci
             self._poke()
-        if self._held(self._session):
-            return
-        s = read_clock(self.board, journal=self._journal)
+        # the look at the hold and the read in one hold of the board lock: a mode sets the hold under it before the reset
+        # (gameguard.py ``_leaves``), so a sample that saw no hold never reads the fresh board (#525)
+        with self._board_lock():
+            if self._held(self._session):
+                self._was_held = True
+                return
+            s = read_clock(self.board, journal=self._journal)
         was, self._local = self._local, s.local
         if s.local:
             return                           # a practice (#441): its clock is not the link's
-        if was:
-            self._poke()                     # an anchor or a clock-info that had to wait for its end goes now
+        if was or self._was_held:
+            # an anchor or a clock-info that had to wait for the end of the practice or the hold goes now, also one the relay
+            # refused or dropped before the hold: the clock may stand where it was, so no change of it kicks the sender (#525)
+            self._was_held = False
+            self._poke()
         if self._tracker is None or self._gen != rec.get("gen"):
             saved = self.outbox.get("tracker")
             self._gen = rec.get("gen")
@@ -679,6 +690,8 @@ class HoRelay:
         attempt = 0
         while not self._stop.is_set():
             rec = self.link()
+            if rec is not None and self._give_up_unseen_end():
+                rec = None
             if rec is None:
                 await self._sleep(1.0)
                 continue
@@ -689,6 +702,9 @@ class HoRelay:
                 return
             if end.final:
                 self._finish(end.reason)
+                attempt = 0
+                continue
+            if end.reason == "not-own":       # the record went or is another link's: that one connects at once
                 attempt = 0
                 continue
             if self.link() is None:
@@ -728,6 +744,8 @@ class HoRelay:
             cur = self.link()
             if cur is None or cur.get("gen") != rec.get("gen") or (cur.get("ending") and not rec.get("ending")):
                 return
+            if self._give_up_unseen_end():
+                return
             await asyncio.sleep(min(0.25, max(0.0, end_at - time.monotonic())))
 
     async def _connect_once(self, rec: dict) -> SessionEnd:
@@ -751,7 +769,8 @@ class HoRelay:
                           ending=lambda: bool((self.link() or {}).get("ending")), ping_first_s=self.ping_first_s,
                           ping_every_s=self.ping_every_s, ack_timeout_s=self.ack_timeout_s, mono=self.mono,
                           link_id=rec["link_id"], multi=self._multi, host_mode=self._on_host_mode,
-                          game_info=self._on_game_info, clock_info=self._clock_info, board_game=self._board_game)
+                          game_info=self._on_game_info, clock_info=self._clock_info, board_game=self._board_game,
+                          own=lambda: self._owns(rec))
         self._session = session
         self.estimator.reset()
         watcher = asyncio.create_task(self._watch_link(session, rec))
@@ -761,6 +780,11 @@ class HoRelay:
             watcher.cancel()
             self._session = None
             self._set(peer=None, peer_since=None)
+
+    def _owns(self, rec: dict) -> bool:
+        """The link record is still ``rec``'s link (same link id and generation; ``ending`` may have been set since)."""
+        cur = self.link()
+        return cur is not None and cur.get("link_id") == rec.get("link_id") and cur.get("gen") == rec.get("gen")
 
     def resumed(self, before: int | None = None) -> None:
         """"Spiel fortsetzen" brought a stored game back (#442): the journal holds its number. The sheet of this link is that
@@ -991,7 +1015,7 @@ class HoRelay:
             if self.parked and still is not None and not still():
                 raise RelayError("game_over", "Das Spiel dieser Verbindung ist vorbei.", 409)
             self._make_room(checked)
-            self._adopt(checked, base or self.base, still)
+            self._adopt(checked, base or self.base, still, offered=True)
         if self._started:
             self._ensure_thread()
         return self.status()
@@ -1060,7 +1084,11 @@ class HoRelay:
                 p.CLOSE_BAD_TOKEN: "refused"}.get(code)
 
     def _require_free(self) -> None:
+        """Called with the pair lock held."""
         cur = self.link()
+        if cur is not None and self._unseen_end_over(cur):
+            self._finish("unpaired-local")            # the end never reached the relay in time: the clock is free
+            cur = None
         if cur is not None and self._st.get("conn") != "wrong_link" and not self.parked:
             if cur.get("ending"):
                 raise RelayError("ending", "Die alte Verbindung wird noch getrennt. Bitte kurz warten.", 409)
@@ -1087,7 +1115,7 @@ class HoRelay:
                 self._require_free()                  # RelayError ``ending``
             time.sleep(0.05)
 
-    def _adopt(self, answer: dict, base: str, still: Callable[[], bool] | None = None) -> None:
+    def _adopt(self, answer: dict, base: str, still: Callable[[], bool] | None = None, *, offered: bool = False) -> None:
         """Called with the pair lock held: marks the journal and writes the link record of a redeemed link."""
         if self._link_taken(answer["linkId"]):
             # the link of another field: never written twice (two sockets of one token would replace each other)
@@ -1096,7 +1124,7 @@ class HoRelay:
         with self._board_lock():            # no journal entry between the mark and the link record
             ending = still is not None and not still()
             self.outbox.reset()
-            self.outbox.set_link(answer["linkId"])
+            self.outbox.set_link(answer["linkId"], offered=offered)
             if self._journal is not None:   # what the journal holds now (also waiting for the card) happened
                 self.outbox.set_journal_mark(*self._journal.mark())   # before the link: never sent
                 # the host's game is this Pi game (or later)
@@ -1155,14 +1183,19 @@ class HoRelay:
             cur = self.link()
             if cur is None:
                 return {**self.status(), "end_confirmed": True, "end_pending": False}
-            if not self.outbox.get("welcomed") or self._st.get("conn") == "wrong_link":
+            unseen = not self.outbox.get("welcomed")
+            if (self._st.get("conn") == "wrong_link" or (unseen and not self._ends_unseen(cur))
+                    or (unseen and cur.get("ending"))):
                 # the relay never answered this link (never reachable) or names another one (parked): there is no end to
-                # send, the token is dropped here and the link dies at the relay by retention
+                # send, the token is dropped here and the link dies at the relay by retention. So does an offer link whose
+                # end the relay has not seen yet, at a second "Stadionuhr trennen" (#367): the clock is free at once
                 self._finish("unpaired-local")
                 return {**self.status(), "end_confirmed": False, "end_pending": False}
             starts_end = not cur.get("ending")
             if starts_end:
                 self.config.set(self.section, {**cur, "ending": True})
+                if unseen:
+                    self._mark_unseen_end(cur)
         if starts_end:
             self._changed()                   # an ending link no longer counts as paired (fields.py)
         if self._started:
@@ -1173,6 +1206,45 @@ class HoRelay:
             time.sleep(0.05)
         gone = self.link() is None
         return {**self.status(), "end_confirmed": gone, "end_pending": not gone}
+
+    def _mark_unseen_end(self, cur: dict) -> None:
+        with self._lock:
+            self._unseen_end = (cur.get("gen"), self.mono(), None if self._journal is None else self._journal.epoch)
+
+    def _unseen_end_over(self, cur: dict) -> bool:
+        """``cur`` is ending and the relay never welcomed it (its end has not gone out), since longer than ``unseen_end_s`` or
+        since before the last reset (a new journal epoch): it is given up (#367). The time counts from the unpair, or for an
+        end this process did not start (written ending at the handover, a restart) from when it is first seen here."""
+        if not cur.get("ending") or self.outbox.get("welcomed"):
+            return False
+        with self._lock:
+            mark = self._unseen_end
+            if mark is None or mark[0] != cur.get("gen"):
+                self._mark_unseen_end(cur)
+                return False
+        epoch = None if self._journal is None else self._journal.epoch
+        return self.mono() - mark[1] >= self.unseen_end_s or (epoch is not None and mark[2] is not None and epoch > mark[2])
+
+    def _give_up_unseen_end(self) -> bool:
+        """The link loop: an end the relay never saw that is over (``_unseen_end_over``) is dropped here as before #367, so a
+        network that never lets the socket through does not hold the clock. Never waits for a pairing in progress."""
+        if not self._pair_lock.acquire(blocking=False):
+            return False
+        try:
+            cur = self.link()
+            if cur is None or not self._unseen_end_over(cur):
+                return False
+            log.warning("ho relay: the end of a link the relay never saw did not go out, dropped here (field %s)", self.field)
+            self._finish("unpaired-local")
+            return True
+        finally:
+            self._pair_lock.release()
+
+    def _ends_unseen(self, cur: dict) -> bool:
+        """A link the relay has not welcomed yet is ended there all the same (written as ending, the end goes out on its next
+        connection) when it came by an offer: the host holds it from the accept on and would wait for a Pi until it expires
+        (#367). A link by a code is dropped here as before, and so is one whose base can never be reached."""
+        return bool(self.outbox.get("offered")) and self.outbox.made_for(cur["link_id"]) and self._ws_url(cur) is not None
 
     def forget(self) -> None:
         """Drop the link without telling the relay (it dies by retention): for a link that can never be ended."""

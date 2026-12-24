@@ -329,10 +329,12 @@ def test_polls_only_while_the_offer_is_open(rig):
 
 
 def test_waiting_until_the_link_follows(rig):
+    rig.offers.hold_link = True     # "waiting" stays until released: one poll long, a loaded machine misses it (#496)
     rig.check()
     rig.offers.accept()
-    rig.offers.fail_next = (200, json.dumps({"state": "accepted"}).encode(), {"Content-Type": "application/json"})
     rig.wait_phase("waiting")
+    assert rig.link() is None
+    rig.offers.hold_link = False
     rig.wait_phase("linked")
 
 
@@ -373,6 +375,49 @@ def test_adopt_honours_the_base_of_the_offer(tmp_path):
     assert cfg.get("ho_relay")["base"] == "http://127.0.0.1:7"
 
 
+def _offer_link(tmp_path, base=None):
+    from stadionuhr.config import Config
+    from stadionuhr.horelay.service import HoRelay
+    answer = {"linkId": "A" * 22, "piToken": "B" * 43, "wsPath": "/api/tk/v1/links/" + "A" * 22 + "/ws", "serverNow": 1}
+    r = HoRelay(Config(tmp_path), tmp_path, base="http://127.0.0.1:9")
+    r.adopt_link(answer, base)
+    return r
+
+
+def test_367_ac4_an_offer_link_never_welcomed_is_written_as_ending(tmp_path):
+    r = _offer_link(tmp_path)
+    out = r.unpair(0.0)
+    assert r.link() is not None and r.link()["ending"] is True
+    assert (out["state"], out["end_confirmed"], out["end_pending"]) == ("ending", False, True)
+
+
+def test_367_ac6_a_code_pairing_after_the_bound_takes_the_place_of_an_unseen_end(tmp_path):
+    from stadionuhr.horelay.service import HttpAnswer, RelayError
+    r = _offer_link(tmp_path)
+    other = {"linkId": "C" * 22, "piToken": "D" * 43, "wsPath": "/api/tk/v1/links/" + "C" * 22 + "/ws", "serverNow": 1}
+    r.http_post = lambda url, body, timeout: HttpAnswer(200, {}, json.dumps(other).encode())
+    r.unpair(0.0)                                            # ending, its end not gone out (no link loop runs here)
+    with pytest.raises(RelayError) as e:
+        r.pair("7KQ2-M9XD")
+    assert e.value.code == "ending"                          # within the bound the end still has its chance
+    r.unseen_end_s = 0.0
+    r.pair("7KQ2-M9XD")
+    assert r.link()["link_id"] == "C" * 22 and not r.link().get("ending")
+
+
+def test_367_ac5_an_offer_link_whose_base_is_never_reached_is_dropped_at_once(tmp_path):
+    r = _offer_link(tmp_path, "http://127.0.0.1:7")          # not an allowed origin: no socket ever goes there
+    r.unpair(0.0)
+    assert r.link() is None and r.last_end()["reason"] == "unpaired-local"
+
+
+def test_367_ac5_an_outbox_of_another_link_does_not_count_as_offered(tmp_path):
+    r = _offer_link(tmp_path)
+    r.outbox.set_link("C" * 22)                              # a restore moved the record, not the outbox
+    r.unpair(0.0)
+    assert r.link() is None and r.last_end()["reason"] == "unpaired-local"
+
+
 # ---- lost answers, 409, quiet ends -------------------------------------------------------------------------------------------
 def test_a_lost_collect_answer_ends_quietly_with_the_code_path_open(rig):
     rig.check()
@@ -401,15 +446,6 @@ def test_an_offer_that_ran_out_ends_quietly_and_may_be_offered_again(rig):
     rig.wait_phase("idle")
     assert rig.status()["refused"] is None
     assert rig.check()["phase"] == "offered" and len(rig.offers.posts()) == 2
-
-
-def test_a_link_that_cannot_be_taken_ends_quietly(rig):
-    rig.check()
-    assert rig.pair_by_code().status_code == 200                                          # paired meanwhile by a code
-    link_id = rig.link()["link_id"]
-    rig.offers.accept()
-    rig.wait_phase("idle")
-    assert rig.link()["link_id"] == link_id and rig.status()["linked"] is None
 
 
 def test_hockey_online_unreachable_while_open_keeps_polling(rig):
@@ -807,6 +843,229 @@ def test_a_reset_right_after_the_handover_ends_the_link(rig):
     wait_for(lambda: rig.link() is None, what="the offer link to end")
     wait_for(lambda: link_id not in rig.relay.rooms, what="the end at the relay")
     assert rig.phase() == "idle"
+
+
+def reset_at_the_handover(rig):
+    """The offer link is collected, and a reset lands right after the relay wrote its record (#367)."""
+    ho, relay = rig.app.state.ho_offers.a, rig.app.state.ho_relay
+    ho.poll_s = 3600
+    rig.check()
+    link_id = rig.offers.accept()
+    real = relay.adopt_link
+
+    def adopt(*a, **kw):
+        out = real(*a, **kw)
+        relay.board.reset()
+        return out
+    relay.adopt_link = adopt
+    ho.poll_once()
+    return link_id
+
+
+def test_367_ac3_a_reset_before_the_relays_welcome_ends_the_link_at_the_relay(rig):
+    rig.relay.welcome_delay_s = 1.0                           # the reset lands between the handover and the welcome
+    link_id = reset_at_the_handover(rig)
+    wait_for(lambda: link_id not in rig.relay.rooms, what="the end at the relay (no host waits for a Pi)")
+    wait_for(lambda: rig.link() is None, what="the offer link to end")
+    assert rig.app.state.ho_relay.last_end()["reason"] != "unpaired-local"
+    assert rig.phase() == "idle"
+
+
+def test_367_ac4_offline_at_the_reset_the_end_goes_out_on_the_next_connection(rig):
+    rig.relay.refuse_ws = True                                # the relay's socket cannot be reached (the offers can)
+    link_id = reset_at_the_handover(rig)
+    relay = rig.app.state.ho_relay
+    wait_for(lambda: (rig.link() or {}).get("ending") is True, what="the offer link written as ending")
+    time.sleep(0.3)                                           # a few connects with the backoff
+    assert rig.link() is not None and relay.status()["state"] == "ending"      # not dropped: the end waits
+    assert link_id in rig.relay.rooms
+    rig.relay.refuse_ws = False
+    wait_for(lambda: link_id not in rig.relay.rooms, what="the end at the relay once it is reached")
+    wait_for(lambda: rig.link() is None, what="the offer link to end")
+    assert relay.last_end()["reason"] != "unpaired-local"
+
+
+def unseen_end(rig):
+    """The socket never reaches the relay (HTTPS passes, the WebSocket upgrade does not) and the offer link ends at the
+    handover: it is ending, its end has not gone out (#367)."""
+    rig.relay.refuse_ws = True
+    link_id = reset_at_the_handover(rig)
+    wait_for(lambda: (rig.link() or {}).get("ending") is True, what="the offer link written as ending")
+    return link_id
+
+
+def free(rig):
+    """The clock is free again: the link went here, and a code pairs (no 409 ``ending``)."""
+    relay = rig.app.state.ho_relay
+    assert rig.link() is None and relay.last_end()["reason"] == "unpaired-local"
+    assert rig.pair_by_code().status_code == 200
+
+
+def test_367_ac6_an_end_that_does_not_reach_the_relay_in_time_is_dropped(rig):
+    relay = rig.app.state.ho_relay
+    relay.unseen_end_s = 0.5                                  # 60 s in production
+    unseen_end(rig)
+    time.sleep(0.2)
+    assert rig.link() is not None                             # still trying
+    wait_for(lambda: rig.link() is None, what="the end given up after its bound")
+    free(rig)
+
+
+def test_367_ac6_the_next_reset_drops_an_end_that_did_not_reach_the_relay(rig):
+    unseen_end(rig)
+    time.sleep(0.3)
+    assert rig.link() is not None
+    with rig.app.state.ho_relay.board.lock:
+        rig.app.state.ho_relay.board.reset()                  # the next "Neues Spiel"
+    wait_for(lambda: rig.link() is None, what="the end given up at the next reset")
+    free(rig)
+
+
+def test_367_ac6_a_second_stadionuhr_trennen_frees_the_clock_at_once(rig):
+    unseen_end(rig)
+    out = rig.c.post("/api/ho/relay/unpair").json()
+    assert (out["state"], out["end_pending"]) == ("ended", False)
+    free(rig)
+
+
+class WelcomeHook:
+    """A relay socket that calls ``before`` right before the Pi reads the relay's welcome (the welcome in flight)."""
+    def __init__(self, conn, before):
+        self._c, self._before, self._done = conn, before, False
+
+    def __getattr__(self, k):
+        return getattr(self._c, k)
+
+    def __aiter__(self):
+        return self._frames()
+
+    async def _frames(self):
+        async for raw in self._c:
+            if not self._done and json.loads(raw).get("t") == "welcome":
+                self._done = True
+                self._before()
+            yield raw
+
+    async def send(self, x):
+        return await self._c.send(x)
+
+    async def close(self, *a, **kw):
+        return await self._c.close(*a, **kw)
+
+
+def next_game(c):
+    for path, body in (("/api/pregame/begin", {"override": True}), ("/api/clock/start", None),
+                       ("/api/score", {"team": "home", "delta": 1}), ("/api/clock/stop", None)):
+        r = c.post(path, json=body)
+        assert r.status_code == 200, (path, r.text)
+
+
+def sent_to(room) -> list[str]:
+    """What the Pi sent to a room besides pings: ``entry:<type>``, ``anchor:None``, ``end:None``."""
+    out = []
+    for f in room.pi_frames:
+        m = json.loads(f)
+        if m.get("t") not in ("ping",):
+            out.append(f'{m.get("t")}:{m.get("type")}')
+    return out
+
+
+@pytest.mark.parametrize("when", ["handshake", "welcome"])
+@pytest.mark.parametrize("takes_game", [False, True], ids=["plain", "numbered"])
+def test_367_ac7_a_link_dropped_while_its_socket_comes_up_sends_nothing_there(rig, takes_game, when):
+    """The second "Stadionuhr trennen" drops an unseen end while the socket upgrade or its welcome is in flight: nothing of
+    the next game (no anchor, no entry) goes to the old link's scoresheet."""
+    relay = rig.app.state.ho_relay
+    rig.relay.takes_game = takes_game
+    link_id = unseen_end(rig)
+    next_game(rig.c)                                          # the next game on the board while the old link ends
+    assert relay.outbox.queued() and (relay.link() or {}).get("ending") is True
+    real, pressed, opened = relay.ws_connect, [], []
+
+    def press():
+        pressed.append(rig.c.post("/api/ho/relay/unpair").json()["state"])
+
+    async def connect(url, token):
+        if opened:
+            return await real(url, token)
+        opened.append(1)
+        rig.relay.refuse_ws = False                           # the network lets this socket through
+        if when == "handshake":
+            press()                                           # while the upgrade is under way
+            return await real(url, token)
+        return WelcomeHook(await real(url, token), press)
+    relay.ws_connect = connect
+    wait_for(lambda: pressed, what="the press while the socket comes up", timeout=10)
+    assert pressed == ["ended"]
+    wait_for(lambda: rig.relay.rooms[link_id].connects >= 1, what="the old link's socket")
+    time.sleep(1.0)
+    assert [s for s in sent_to(rig.relay.rooms[link_id]) if s.split(":")[0] in ("entry", "anchor")] == []
+
+
+def test_367_ac7_the_old_links_welcome_does_not_mark_the_new_links_outbox(rig):
+    """A code pairing takes the place of an unseen end while the old link's welcome is in flight: that welcome is not the
+    new link's, so the new link's outbox does not count as welcomed (and its end keeps the bound)."""
+    relay = rig.app.state.ho_relay
+    unseen_end(rig)
+    relay.unseen_end_s = 3600.0
+    real, paired, opened = relay.ws_connect, [], []
+
+    def pair_now():
+        relay.unseen_end_s = 0.0                              # the bound runs out right now
+        relay.base = rig.relay.base
+        paired.append(relay.pair(rig.relay.create_link()[1])["link"])
+        rig.relay.refuse_ws = True                            # the new link's socket is blocked from here on
+
+    async def connect(url, token):
+        if opened:
+            return await real(url, token)
+        opened.append(1)
+        rig.relay.refuse_ws = False                           # the network lets this socket through
+        return WelcomeHook(await real(url, token), pair_now)
+    relay.ws_connect = connect
+    wait_for(lambda: paired, what="the pairing while the old welcome is in flight", timeout=10)
+    time.sleep(1.0)
+    new = relay.link()
+    assert new is not None and rig.relay.rooms[new["link_id"]].connects == 0
+    assert relay.outbox.get("welcomed") is False and relay.outbox.made_for(new["link_id"])
+
+
+def test_367_ac5_a_welcomed_link_is_never_given_up(rig):
+    """A link the relay has welcomed keeps its end, whatever the bound, a reset or a second "Stadionuhr trennen" (base)."""
+    relay = rig.app.state.ho_relay
+    assert rig.pair_by_code().status_code == 200
+    wait_for(lambda: relay.outbox.get("welcomed") is True, what="the welcome")
+    relay.unseen_end_s = 0.0
+    rig.relay.refuse_ws = True
+    rig.relay.drop_pi()
+    wait_for(lambda: relay.status()["state"] in ("offline", "connecting"), what="offline", timeout=10)
+    assert rig.c.post("/api/ho/relay/unpair").json()["state"] == "ending"
+    time.sleep(1.0)
+    assert rig.c.post("/api/ho/relay/unpair").json()["state"] == "ending"
+    with relay.board.lock:
+        relay.board.reset()
+    time.sleep(0.5)
+    assert (relay.link() or {}).get("ending") is True
+    r = rig.pair_by_code()
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ending", r.text
+
+
+def test_367_ac6_the_bound_also_runs_out_during_a_long_backoff(rig):
+    """The link loop waits out a long backoff between connects: the bound is checked while it waits, not only after."""
+    relay = rig.app.state.ho_relay
+    relay.backoff = (30.0,)
+    relay.unseen_end_s = 0.5
+    unseen_end(rig)
+    wait_for(lambda: rig.link() is None, what="the end given up during the backoff", timeout=5)
+    free(rig)
+
+
+def test_367_ac5_a_code_link_never_welcomed_is_still_dropped_at_once(rig):
+    rig.relay.refuse_ws = True                                # never reachable: the relay never welcomed it
+    assert rig.pair_by_code().status_code == 200
+    out = rig.c.post("/api/ho/relay/unpair").json()
+    assert (out["end_confirmed"], out["end_pending"], out["state"]) == (False, False, "ended")
+    assert rig.link() is None and rig.app.state.ho_relay.last_end()["reason"] == "unpaired-local"
 
 
 def test_a_collect_dropped_by_a_new_game_ends_the_link_at_the_relay(rig):

@@ -434,5 +434,6 @@ def test_a_first_save_that_lands_after_both_answers_is_polled_until_it_lands(mak
         assert not wait_for(lambda: saved_lock(tmp_path) == {"locked": False}, 0.3)
     finally:
         gate.set()
-    assert wait_for(lambda: saved_lock(tmp_path) == {"locked": False}, 2)
-    assert written[-1] is False and len(written) <= 2               # the newest state is the last one saved
+    # ``written`` is appended after the file is in place (#459): wait for both, not for the file alone
+    assert wait_for(lambda: written[-1:] == [False] and saved_lock(tmp_path) == {"locked": False}, 8)
+    assert len(written) <= 2               # the newest state is the last one saved

@@ -9,7 +9,7 @@ game on the board; on every connection the anchor of the game on the board goes 
 "signed-sheets" (#451): between the steps the scoresheet is signed and the next one takes the link over, the signed one refuses some of
 what the relay had stored, penalties are corrected and ended. After every takeover, once it plays on, all of the game on the board is
 at the relay, in order, every correction after the entry it names, unless it is the signed scoresheet's game: nothing that one refused
-goes again.
+goes again. Nor where the signed scoresheet keeps a goal, penalty or correction of it: nothing proves it another game's (#483).
 
 ``STADIONUHR_WALKS=first:count`` runs other seeds (default 0:2 of each kind)."""
 import json
@@ -138,6 +138,10 @@ class Walk:
         self.post("/api/pregame/begin")
         self.post("/api/period/next") if self.site.engine.board.phase == "intermission" else None
         self.post("/api/clock/start")
+        # a save holds the running clock of the last engine tick: a reset before that tick finds a game at 0:00, which is
+        # nothing anybody wants back and is not stored (#457). No hand is that quick, the walk is
+        b = self.site.engine.board
+        wait_for(lambda: not b.clock.running or b.export_state()["clock_elapsed"] > 0, what="the clock's first tick")
 
     def goal(self):
         if self.site.engine.board.pregame_active and self.rnd.random() < 0.8:
@@ -189,7 +193,7 @@ class Walk:
         assert (r.status_code == 200) == running
         if running:
             self.on(Game())
-            self.stored = stored if before.practice else None
+            self.stored = None if stored is before else stored      # an aborted game nothing was saved of leaves it (#457)
 
     def end(self):
         if self.post("/api/game/end"):
@@ -368,6 +372,9 @@ class SignedWalk(Walk):
         self.lid = self.links["A"]
         self.signed, self.since, self.late, self.along = False, 0, [], set()
         self.refused: dict[str, Game] = {}                        # what the signed scoresheet refused of its own game
+        self.held: set[Game] = set()                              # the games the signed scoresheet keeps a goal, penalty or correction of
+        self.took: set[Game] = set()                              # the games it took entries of (outbox.py ``_signed``)
+        self.answered: set[Game] = set()                          # the games it applied or merged anything of
         self.takeovers = self.sent_again = 0
         self.fake.host_mode("live", self.lid)
 
@@ -424,10 +431,20 @@ class SignedWalk(Walk):
         self.fake.host_mode("final", self.lid)
         ob = self.site.fields.relay("A").outbox
         wait_for(lambda: ob.get("host_mode") == "final", what="the signature")
+        self.held = set()
         for r in rows:                                          # another game's, that came too late for the signature
             if r["id"] in of and of[r["id"]][1] is not self.its and self.its is not None and self.rnd.random() < 0.5:
                 self.fake.host_result(r["id"], "rejected", "final", link_id=self.lid)
                 wait_for(lambda: ob.entry(r["id"])["state"] == "rejected", what="the result")
+            elif r["id"] in of and r["type"] not in ("period.start", "period.end"):
+                self.held.add(of[r["id"]][1])
+        self.took, self.answered = set(), set()
+        for r in rows:
+            state = ob.entry(r["id"])["state"] if r["id"] in of else None
+            if state in ("applied", "merged"):
+                self.answered.add(of[r["id"]][1])
+                if state == "applied" or r["type"] not in ("period.start", "period.end"):
+                    self.took.add(of[r["id"]][1])
 
     def take_over(self):
         if not self.signed:
@@ -472,11 +489,22 @@ class SignedWalk(Walk):
             e, g = of[i]
             if g is self.its:
                 self.refused[i] = g
-        if not game.practice and not over and game is not self.its and (self.its is not None or not any(g is game for _, g in self.written[:self.before])):
+        if (not game.practice and not over and game is not self.its
+                and (self.its is not None or not any(g is game for _, g in self.written[:self.before]))):
             got = [r["id"] for r in new if r["id"] not in dead]
             want = [e["id"] for e, g in self.written[self.mark:at] if g is game and self.relayed(e)
                     and (relay_entry(e)["body"].get("target") is None or self.named(e))]
             have = [of[i][0]["id"] for i in got if i in of and of[i][1] is game]
+            if self.kept(game):
+                # held back, so shown: each goal, penalty and time-out missing is counted (Outbox._missing), but a goal taken back
+                if game not in self.took:
+                    frames = {e["id"]: relay_entry(e) for e, _ in self.written if self.relayed(e)}
+                    back = {f["body"]["target"] for f in frames.values() if f["type"] == "goal.revoke"}
+                    begins = [i for i in want if i not in have and frames[i]["type"] in ("goal.mark", "penalty.start", "timeout")
+                              and i not in back]
+                    lost = self.site.fields.relay("A").outbox.lost(number)
+                    assert lost >= len(begins), (f"held back at the takeover of {game} (number {number}) and not counted", begins, lost)
+                want = []
             assert set(want) <= set(have), (f"lost at the takeover of {game} (number {number})", [i for i in want if i not in have])
             after = [of[r["id"]][0]["id"] for r in new[taken:] if r["id"] in of and of[r["id"]][1] is game]
             after = [i for i in after if i in want]
@@ -484,6 +512,15 @@ class SignedWalk(Walk):
             self.sent_again += len(after)
         if self.rnd.random() < 0.7:
             self.fake.host_mode("live", self.lid)
+
+    def kept(self, game):
+        """The signed scoresheet keeps ``game``: nothing proves it another game's, so what that scoresheet refused of it stays (#483, seed
+        73; outbox.py "Proof is one of", Outbox._provably_not). It took entries of it (applied, or merged unless a period: ``took``), or
+        it keeps a goal, penalty or correction of it and applied or merged nothing of another game (``weak``: the walk's host applies
+        nothing, so only this case happens). Where it applied or merged another game's entries, that proves ``game`` another's and the
+        check holds. Not modelled: the product's further case of another game whose only entries there are a late period end; it
+        would fail the walk, it hides nothing."""
+        return game in self.took or (game in self.held and not self.answered - {game})
 
     def named(self, e):
         """Its target was written for the relay, too."""

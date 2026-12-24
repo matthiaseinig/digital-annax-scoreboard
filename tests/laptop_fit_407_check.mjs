@@ -36,12 +36,13 @@ const SIZES = [[1366, 768], [1366, 650]];
 
 async function open(browser, base, w, h, lang, osk) {
   const ctx = await browser.newContext({viewport: {width: w, height: h}});
-  await ctx.addInitScript(([l, o]) => { try { localStorage.setItem('stadionuhr.panel.lang', JSON.stringify(l)); localStorage.setItem('stadionuhr.panel.osk', JSON.stringify(o)); } catch { /* none */ } }, [lang, osk]);
+  await ctx.addInitScript(o => { try { localStorage.setItem('stadionuhr.panel.osk', JSON.stringify(o)); } catch { /* none */ } }, osk);
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', e => errors.push(String(e)));
   await page.goto(`${base}/panel#start`); await page.waitForSelector('#app[data-role]');
   await post(page, '/api/admin/unlock', {pin: '0000'}).catch(() => {});
   await post(page, '/api/reset'); await post(page, '/api/disco', {active: false});
+  await post(page, '/api/config', {language: lang});   // the panel's language is the server's, not the browser's
   return {ctx, page, errors};
 }
 async function toGame(page, st) {
@@ -102,6 +103,7 @@ async function run(browser) {
       const {ctx, page, errors} = await open(browser, base0, w, h, lang, osk);
       const tag = `${tag0} ${name}${osk === 'on' ? ' with the on-screen keyboard' : ''}`;
       await toGame(page, st);
+      check(await page.evaluate(() => document.documentElement.lang) === lang, `${tag}: the panel speaks ${lang}`);
       await page.locator(sel).first().click();
       await page.waitForSelector('#dialog-root .dialog'); await page.waitForTimeout(600);
       if (osk === 'on') { const inp = page.locator('#dialog-root .dialog input').first(); if (await inp.count()) { await inp.focus(); await page.waitForTimeout(400); } }
@@ -114,6 +116,7 @@ async function run(browser) {
     for (const st of ['running', 'stopped', 'tied', 'pregame']) {
       const {ctx, page, errors} = await open(browser, base0, w, h, lang, 'off');
       await toGame(page, st);
+      check(await page.evaluate(() => document.documentElement.lang) === lang, `${tag0} ${st}: the panel speaks ${lang}`);
       const k = await keysOf(page, st === 'pregame' ? '.page-pregame' : '.page-game');
       const tag = `${tag0} ${st}`;
       check(k.n > 0 && k.out.length === 0, `AC2 ${tag}: every key is completely inside the window (${k.n} keys, out: ${k.out.join(', ')})`);

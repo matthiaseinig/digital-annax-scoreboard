@@ -491,6 +491,49 @@ def kill_mid_update(r, where="pip"):
     return sha2
 
 
+# KILL_ANCESTOR with ps instead of /proc (it runs on any system with ps): the outermost update.sh above this process.
+KILL_UPDATE_SH = '''
+p=$PPID; top=""
+while [ "$p" -gt 1 ]; do
+  case "$(ps -o command= -p "$p")" in *deploy/update.sh*) top=$p ;; *) [ -n "$top" ] && break ;; esac
+  p=$(ps -o ppid= -p "$p" | tr -d " ")
+done
+[ -n "$top" ] && kill -KILL "$top"
+'''
+
+
+@pytest.mark.parametrize("boot", [False, True])
+def test_473_ac1_recovery_removes_the_work_folders_a_kill_left(rig, boot):
+    """SIGKILL (or a power cut) skips the EXIT trap, so the root-owned work.XXXXXX of the verify step stays behind. The
+    recovery after the unit stopped and the one at boot remove it; root's journal, backup and config stay theirs."""
+    sha2 = rig.commit("two", {"app.txt": "2\n"})
+    hook = rig.tmp / "curl-hook"   # the 2nd /api/state call is the re-check after the checkout: the work folder exists
+    hook.write_text("#!/bin/sh\n" + f'n=$(cat "{rig.tmp}/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "{rig.tmp}/n"\n'
+                    + '[ "$n" = 2 ] || exit 0\n' + KILL_UPDATE_SH)
+    hook.chmod(0o755)
+    rig.run(sha2)
+    hook.unlink()
+    left = sorted(rig.rootstate.glob("work.*"))
+    assert rig.status["state"] == "running" and left and all(p.is_dir() for p in left)
+    other = rig.rootstate / "work.old"                       # one of an earlier kill
+    (other / "src").mkdir(parents=True)
+    r = rig.recover(boot=boot)
+    assert r.status["state"] == "rolled_back" and r.head == rig.sha1, r.update_log
+    assert not list(r.rootstate.glob("work.*")) and r.conf.exists()
+
+
+def test_473_ac1_recovery_leaves_the_work_folder_of_an_install_that_runs(rig):
+    """The lock is held: the install owns its work folder and removes it itself."""
+    rig.rootstate.mkdir(parents=True)
+    work = rig.rootstate / "work.Ab12Cd"
+    work.mkdir()
+    lock = rig.dest / "run/stadionuhr-update.lock"
+    with open(lock, "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        rig.recover(boot=True)
+    assert work.is_dir()
+
+
 @pytest.mark.parametrize("boot", [False, True])
 def test_power_cut_mid_update_is_rolled_back_by_recovery(rig, boot):
     kill_mid_update(rig)
@@ -809,10 +852,31 @@ def test_bootstrap_handles_a_detached_head_after_a_tag_update(tmp_path):
     assert p.returncode == 0 and sh(app, "git", "rev-parse", "HEAD") == sh(work, "git", "rev-parse", "main")
 
 
-def test_shell_scripts_parse():
+# update.sh: info and style findings that are meant (#528). SC2317 (shellcheck 0.10.0, "unreachable") and SC2329 (0.11.0,
+# "never invoked") are the trap handlers cleanup and on_signal; SC2015 in verify_installed, SC2181 in busy_meanwhile (its
+# 0/1/2 return) and SC2016 in pip_install (sh -c expands the single quotes). Named codes, not a lower severity: a warning
+# still fails.
+UPDATE_SH_SHELLCHECK_EXCLUDE = "SC2015,SC2016,SC2181,SC2317,SC2329"
+
+
+def shellcheck_args(name: str) -> list[str]:
+    return ["-x", *(["-e", UPDATE_SH_SHELLCHECK_EXCLUDE] if name == "update.sh" else [])]
+
+
+def test_528_ac1_shell_scripts_parse_and_pass_shellcheck():
     for name in ("update.sh", "install-units.sh", "install.sh", "bootstrap.sh", "kiosk.sh"):
         assert subprocess.run(["bash", "-n", str(ROOT / "deploy" / name)]).returncode == 0, name
     sc = shutil.which("shellcheck")
     if sc:
         for name in ("update.sh", "install-units.sh", "install.sh", "bootstrap.sh"):
-            assert subprocess.run([sc, "-x", str(ROOT / "deploy" / name)]).returncode == 0, name
+            assert subprocess.run([sc, *shellcheck_args(name), str(ROOT / "deploy" / name)]).returncode == 0, name
+
+
+def test_528_ac2_update_sh_shellcheck_still_fails_on_a_warning(tmp_path):
+    sc = shutil.which("shellcheck")
+    if not sc:
+        pytest.skip("shellcheck not installed")
+    script = tmp_path / "update.sh"
+    script.write_text((ROOT / "deploy" / "update.sh").read_text() + '\nunused_528="never read"\n')   # SC2034, a warning
+    p = subprocess.run([sc, *shellcheck_args("update.sh"), str(script)], capture_output=True, text=True)
+    assert p.returncode != 0 and "SC2034" in p.stdout, p.stdout

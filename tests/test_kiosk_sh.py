@@ -554,8 +554,9 @@ def test_deploy_scripts_pass_shellcheck():
     sc = shutil.which("shellcheck")
     if not sc:
         pytest.skip("shellcheck not installed")
+    # SC2015 (a && b || c, info): 0.10.0 (Debian) reports it on lines where c is meant to run for both, 0.11.0 does not (#474)
     for script in (KIOSK, BOOT_REPORT):
-        assert subprocess.run([sc, "-x", str(script)]).returncode == 0, script.name
+        assert subprocess.run([sc, "-x", "-e", "SC2015", str(script)]).returncode == 0, script.name
 
 
 # ---- the setup version marker (issue #168): the in-app update never runs this script, Admin > System compares the marker ----

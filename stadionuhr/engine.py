@@ -1548,6 +1548,18 @@ class Engine:
         if d is not None and number is not None and d.get("game_no") == number:
             self._remove_locked(self.replaced_path)
 
+    def replaced_free_locked(self) -> bool:
+        """game.replaced.json can take a game: there is none, or the one there is stale (never offered any more). A stale one goes
+        as ``discard_saved_if_stale`` lets it go: to the discarded copy, or off the card when that copy has more played in it.
+        Used only by the release of a cup game set aside for the way back (resume.py, #475). Under the save lock."""
+        d = self._read_saved(self.replaced_path)
+        if d is not None and self._stale(d):
+            if self._copy_has_more(d):
+                self._remove_locked(self.replaced_path)
+            else:
+                self._move_locked(self.replaced_path, self.discarded_path)
+        return not (self.replaced_path.exists() or self.replaced_path.is_symlink())
+
     def saving(self) -> threading.Lock:
         """The save lock, for a step that moves the stored game together with a change of the board. Taken before the team
         library and the board, never inside them; no autosave runs meanwhile."""
@@ -1644,6 +1656,14 @@ class Engine:
                     "pregame": {**pregame, "remaining": None} if isinstance(pregame, dict) else None}
         d = self._read_saved()
         return d is not None and same(d) != same(game)
+
+    def saved_after(self, game: dict, at: float) -> bool:
+        """game.json holds another game than ``game``, or a later state of it, saved after the time ``at`` (#432: the marker
+        of an update, written before it, never takes its place). The time of a save is whole seconds: one in the same second
+        as ``at`` does not count."""
+        d = self._read_saved()
+        saved = d.get("saved_at") if d is not None else None
+        return _finite(saved) and saved > at and self.saved_is_another(game)
 
     def game_on_board(self) -> bool:
         """A game is running or paused on the board, also a warm-up countdown that was started, by hand or by itself (#420)."""

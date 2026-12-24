@@ -160,11 +160,12 @@ def test_433_verwerfen_does_not_end_the_wait_of_the_warm_up(site, fake, clock): 
 def test_433_after_a_warm_up_that_is_over_the_board_is_another_game(site, fake, clock, monkeypatch):  # noqa: F811
     lid = linked(site)
     _, n = warm_up_after_a_game(site, fake, lid)
-    monkeypatch.setattr(warmup, "NEVER_BEGAN_S", -86400)
     sent = len(rows(fake, lid))
     site.engine.autosave(force=True)
     site.engine.autosave_path = None                             # a power cut: the file is still there
-    site.restart()
+    site.stop()
+    monkeypatch.setattr(warmup, "NEVER_BEGAN_S", -86400)         # over only for the next start, or the running one drops it (#484)
+    site._start()
     site.online("A")
     synced(site, "A")
     assert automatic(site) is None and board(site).game > n

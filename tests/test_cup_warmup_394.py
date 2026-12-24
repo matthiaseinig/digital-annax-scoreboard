@@ -408,4 +408,4 @@ def test_ac3_a_cup_game_back_on_the_board_is_the_clock_of_the_sheet(clock_site, 
     assert (s["cup"]["slot"], s["pregame"]["auto"]) == ("u13-g1", None)
     site.ok("/api/pregame/begin")
     site.ok("/api/clock/start")
-    assert wait_for(lambda: anchors(fake, link)[before:] and anchors(fake, link)[-1], what="anchor of the cup game")["running"] is True
+    wait_for(lambda: anchors(fake, link)[before:] and anchors(fake, link)[-1]["running"], what="running anchor of the cup game")

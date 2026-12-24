@@ -181,6 +181,7 @@ class FakeRelay:
         self.refuse_ws = False                 # offline: the WebSocket server answers 503
         self.refuse_status: int | None = None  # the handshake is refused with this HTTP status (401 of a proxy)
         self.refuse_links: set = set()         # these links are offline (their handshake answers 503), the others not
+        self.welcome_delay_s = 0.0             # a slow relay: the welcome comes this long after the socket opened (#367)
 
     # ---- plumbing ---------------------------------------------------------------------------------------------------
     @property
@@ -427,6 +428,8 @@ class FakeRelay:
             await old.close(4001, "replaced")
         room.version = {"tk.v3": 3, "tk.v2": 2}.get(conn.subprotocol, 1)
         room.takes_game = self.takes_game
+        if self.welcome_delay_s:
+            await asyncio.sleep(self.welcome_delay_s)
         await self._send_pi(room, {"t": "welcome", "v": room.version, "role": "pi",
                                    "linkId": room.welcome_link_id or room.link_id, "future": True,
                                    "serverNow": self.now_ms(),
@@ -545,11 +548,11 @@ class FakeRelay:
                                                 "status": None, "code": None}
         room.games[(e["epoch"], e["seq"])] = room.game
         room.epoch, room.last_seq = e["epoch"], e["seq"]
-        if not room.mute_acks:
-            await ack(e["epoch"], e["seq"], at)
-        if room.host_present:
+        if room.host_present:        # before the ack's await: a test that sees the entry stored also sees the host's frame
             room.host_frames.append({"t": "entry", "entry": {**{k: e[k] for k in ("id", "epoch", "seq", "type", "body")},
                                                              "atServerMs": at}})
+        if not room.mute_acks:
+            await ack(e["epoch"], e["seq"], at)
         if room.auto_host:
             if e["type"] not in ("period.start", "period.end"):
                 return await self._result(room, e["id"], "applied", None)

@@ -171,6 +171,21 @@ sudo systemctl restart stadionuhr
 Mache das, solange kein Spiel auf der Tafel steht. Der Checkout bleibt auf diesem Tag; das Banner bietet bei der nächsten
 Prüfung das neuere Release wieder an, das du ignorieren oder wegklicken kannst.
 
+**Ein gespeichertes Celtics-Cup-Spiel und ein Release ohne die Cup-Modi (1.9.7 und älter).** Während des Cups (28. und
+29. Dezember 2026): **kein Zurück auf 1.9.7 oder älter.** Diese Releases haben keine Cup-Modi: Sie würden ein gespeichertes
+Cup-Spiel anbieten und es als "DEB Standard 3×20" fortsetzen, wobei die Cup-Uhr als Restzeit eines Drittels gelesen wird. Ab
+1.9.9 erkennt die Version, die der Neustart oben beendet, den älteren Checkout und legt ein gespeichertes Cup-Spiel beiseite
+(`data/game.rollback.json`), sodass das ältere Release nichts anbietet. Was hält und was nicht:
+
+* Auf dem älteren Release wurde nichts gespielt: Der nächste Start von 1.9.9 oder neuer bietet das Cup-Spiel wieder an, und
+  **Fortsetzen** setzt es in seinem Cup-Modus fort.
+* Inzwischen wurde auf dem älteren Release ein Spiel gespielt: Das Cup-Spiel kann verloren gehen. Das ältere Release schreibt
+  sein Spiel ohne Spielnummer, und das Speichern dieses Spiels auf dem Weg nach vorn kann das Cup-Spiel verdrängen (#493).
+* Ein Stromausfall direkt nach dem Checkout: Nichts wird beiseitegelegt, das ältere Release bietet das Cup-Spiel wie oben
+  beschrieben an.
+
+Das Cup-Archiv (`data/cup-archive/`) bleibt von alledem unberührt.
+
 **Wenn der Dienst nach einem Update nicht startet** und der automatische Rollback nicht geholfen hat:
 
 1. `journalctl -u stadionuhr -n 80 --no-pager` und `journalctl -u stadionuhr-update -b --no-pager` zeigen, warum.

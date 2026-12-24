@@ -55,9 +55,10 @@ class PenaltyRows:
     copies the objects) and an undone release. A row is never forgotten because the board does not show it: a clock
     set back hides a penalty that started later and restores it under the same pid. Rows are dropped only on a new game
     (``reset``), a board import (``reset``) and a new period (``prune``: what is no longer on the board cannot come
-    back, a clock set never reaches behind the period's checkpoint). In memory only: after a restart the board's pids
-    start again and earlier penalties have no id, so their live edits, clears and goal releases are not sent (the
-    journal says so once when the board's state is imported)."""
+    back, a clock set never reaches behind the period's checkpoint). The board gives new pids on an import, so the rows
+    travel with the stored game (journal.py ``ROWS_KEY``, #465) and come back through ``restore`` when the journal still
+    holds their ``penalty.start`` of that game; any other row has no id, and its edits, clears and goal releases are not
+    sent."""
 
     def __init__(self) -> None:
         self._ids: dict[tuple, str] = {}
@@ -72,6 +73,10 @@ class PenaltyRows:
 
     def get(self, pid: object) -> str | None:
         return self._ids.get(pid) if pid is not None else None
+
+    def restore(self, pid: tuple, entry_id: str) -> None:
+        """A penalty that came back with the game (journal.py ``attach``, #465) is the row of ``entry_id`` again."""
+        self._ids[pid] = entry_id
 
     def prune(self, board) -> None:
         live = {p.pid for side in ("home", "guest") for p in _objects(board, side) if p.pid is not None}
@@ -234,10 +239,11 @@ def relay_fields(typ: str, body: dict, before: dict, args: dict, board, rows: Pe
 def _last_timeout(journal, team: object) -> str | None:
     """Issue #370: the ``timeout`` entry a ``timeout.undo`` takes back: the team's latest one that no earlier undo took
     back (a timeout row deleted in the Verlauf still counts: the undo pairs with the timeouts taken, not with the rows on
-    screen). None when this game's journal has none (a restored game)."""
+    screen). None when this game's journal has none (a restored game). The game's entries (``game_entries``): after "Spiel
+    fortsetzen" also its timeouts and undos from before the resume, never a timeout of a game in between (#495)."""
     if journal is None:
         return None
-    entries = journal.entries()
+    entries = journal.game_entries()
     taken_back = {e.get("target") for e in entries if e["type"] == "timeout.undo"}
     for e in reversed(entries):
         if e["type"] == "timeout" and (e.get("body") or {}).get("team") == team and e["id"] not in taken_back:

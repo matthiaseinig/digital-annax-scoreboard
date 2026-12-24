@@ -2,7 +2,8 @@
 // clock key) and in the red running-game bar on Start, both behind the question and the hold key. A short press or "Weiterspielen"
 // changes nothing; holding the key ends the game and removes it (#233): the state is a fresh game with the idle clock, the panel is on
 // Start without the red bar and without a "Spiel fortsetzen" card, the aborted game's journal is kept on the card (the Verlauf of the
-// new game is empty). The keys are 55 px or more and inside the window at 1280x800, 800x480 and a phone. "Verwerfen" on Start
+// new game is empty). The keys are 55 px or more and inside the window at 1280x800
+// and 800x480; on a phone the Spiel page scrolls and the key sits under the team columns (#300), so there it is scrolled to first. "Verwerfen" on Start
 // (#233, the saved game mocked): the card only without a game on the board, the request {id, live: false}, warnings, 409.
 //   node tests/abort_game_207_check.mjs [--url http://127.0.0.1:PORT] [--shots DIR]     Exit code 1 on a failure. Needs playwright (NODE_PATH).
 // The python of the server: $PYTHON, else "python".
@@ -88,9 +89,12 @@ async function run(browser, base, size) {
   check(await key.isHidden(), `${tag}: no "Spiel abbrechen" key before the faceoff`);
   await startGame(page);
   await key.waitFor({state: 'visible', timeout: 5000});
+  if (size.w <= 700) await key.scrollIntoViewIfNeeded();   // #429: a phone scrolls to it; larger screens show it at once
   const box = await key.boundingBox();
   check(box.height >= 55 - 0.5, `${tag}: the key is at least 55 px high (${Math.round(box.height)})`);
   check(box.x >= 0 && box.x + box.width <= size.w && box.y >= 0 && box.y + box.height <= size.h, `${tag}: the key is inside the window`);
+  check(await key.evaluate(e => { const r = e.getBoundingClientRect(); return [0.15, 0.5, 0.85].every(f => e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height * f))); }),
+    `${tag}: nothing lies on the key`);
   check((await key.innerText()).includes('Spiel abbrechen'), `${tag}: the key says "Spiel abbrechen"`);
   if (size.w === 1280) await shot(page, 'game-1280x800');
 

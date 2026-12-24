@@ -936,8 +936,26 @@ a test game are never lost without a confirmation.
   finals, with teams picked by hand, after a restart and when a scoresheet with other colours is linked. When the colours are too
   close the opponent yields and becomes white. ESV Türkheim is known by its spellings (with the team library's aliases), its teams in the
   bundled plan, the short name ESVT and its crest, so a refreshed plan that spells the name otherwise keeps the rule. The short name counts
-  only when a plan or a scoresheet gives it: initials the board builds from a name ("ESVT" of ESV Traunstein) never do. Every other team has the colour of its crest. The rule is in `stadionuhr/clubcolors.py`; other games do
-  not use it yet.
+  only when a plan or a scoresheet gives it: initials the board builds from a name ("ESVT" of ESV Tupfingen) never do. Every other team has the colour of its crest. The rule is in `stadionuhr/clubcolors.py`.
+* **Every other game (#462):** the same rule. ESV Türkheim is blue as the home team and yellow as the away team, however the team comes to
+  the side: a typed name, the team library, hockeydata, the HockeyOnline link, the relay's scoresheet, the Eisplan. Its teams are known by
+  the spellings of the alias table and by name, in any umlaut spelling: "ESV Türkheim" or "Celtics Türkheim" anywhere in the name
+  ("ESV Türkheim U13", "ESV Turkheim"); a name that starts with the town and goes on with team markers only ("Türkheim U13",
+  "Türkheim 1b", "Türkheim Damen"); an "SG ..." joint team with ESV Türkheim as one of its clubs, in any order, joined by "/" or "-"
+  ("SG Musterdorf/Türkheim"). A library club counts too when its name, abbreviation ("TUR") or an alias is one of these; a short
+  name alone never counts. Other clubs of the town do not count ("SV Musterverein Türkheim", "SV Türkheimer Land"). Its jerseys are blue (home) and yellow (away)
+  whatever its library entry says, and the library is not written. When the other club looks too similar, the other club becomes
+  white ("Trikot wechseln" changes the other club too). The other club's colour facing it: the scoresheet's colour, else hockeydata's
+  (a hockeydata pick: the colour of its hockeydata logo; the HockeyOnline link: the colour of the game's hockeydata crest; the relay:
+  the colour of the crest the sheet sends), else the clock's own (the HockeyOnline link: its library colour of the jersey slot; the
+  relay: its library colour, the away jersey on the guest side when it has one, else the home jersey; a library pick, a typed name and
+  the Eisplan: its library colour as before), else the colour the side has. A colour
+  or jersey the operator picks by hand on the board wins for that game only (memory of the running process: after a restart the rule
+  holds again at the next load of a team). Games without ESV Türkheim do not change.
+  On the relay (#504) this holds whatever the order of the frames, roster frames between the sides and later revisions that change
+  one side only: the clock keeps what the sheet gave each side while the side has that team. When ESV Türkheim leaves the sheet, the
+  other club that still wears the colour the rule gave it wears its own again (the sheet's, its crest's, its library colour, else
+  the side's default), unless the operator picked it by hand.
 * **Final of U13, U20, U15 with running time:** effective time in the last 2 minutes. The panel shows a reminder at 2:00 left and
   never stops the clock itself. No reminder in a semifinal or placement game.
 * **Penalties in U13, U20, U15:** the clock runs through and stops only for a penalty, an injury and when the referees say so. Entering a

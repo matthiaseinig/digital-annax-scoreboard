@@ -2301,6 +2301,8 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .tk-ctl > .light-quick:not([hidden]) { display: contents; }
 .tk-ctl .light-quick-status { order: 0; }
 .vl-head .vl-filter, .vl-head .vl-order { min-height: var(--tap-crit); min-width: var(--tap-crit); padding: 4px 12px; }
+/* #314: each filter is as wide as its word and they share what is left (equal shares cut "Auszeiten" at 800x480 on Linux) */
+@media (min-width: 601px) { .vl-head .vl-filters { flex: 1 1 auto; } .vl-head .vl-filter { flex: 1 1 auto; padding-inline: 6px; } }   /* phones keep the equal shares */
 .page-verlauf { display: grid; grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.6fr); gap: var(--gap); min-height: 0; }
 .vl-col { display: flex; flex-direction: column; gap: var(--tap-gap); min-height: 0; overflow-y: auto; }
 .vl-teams { display: grid; gap: var(--tap-gap); }
@@ -2842,6 +2844,14 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .vl-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--tap-gap); }
 .vl-bar h2 { margin: 0; }
 .vl-back { flex: none; min-height: var(--tap-crit); padding: 4px 14px 4px 8px; }
+/* #486, the 800x480 kiosk: stacked, the clock column was squeezed by the list and START/STOPP was cut off. It keeps its two columns
+   there (the list right of it), and START/STOPP stays at its top edge when the column is scrolled to the keys under it */
+@media (min-width: 601px) and (max-width: 900px) and (min-height: 431px) and (max-height: 560px) {
+  .page-verlauf { grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.2fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+  .vl-col { scroll-padding-top: calc(70px + var(--tap-gap)); }
+  .vl-run { position: sticky; top: 0; z-index: 1; }
+  .vl-actions-team { grid-template-columns: minmax(0, 1fr); align-content: start; }   /* half a team column is too narrow for Auszeit and Strafe */
+}
 /* the two teams side by side (name over score, the + key beside them): the clock column keeps the room the bar took */
 .vl-teams { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .vl-team { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name plus" "score plus"; column-gap: 6px; row-gap: 0; }
@@ -2929,7 +2939,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
   .page-pen .p-hold, .page-pen .p-release { padding-inline: 6px; font-size: 0.9rem; }   /* "Aufgehoben" (#387) fits 360 px */
   .page-pen .p-adj { min-width: var(--tap-crit); }
 }
-@media (max-width: 600px) and (orientation: portrait) { .view .page-game:not(.page-shootout) .g-pen { font-size: 0.95rem; padding-inline: 4px; column-gap: 4px; } .view .page-game:not(.page-shootout) .g-pen-time { font-size: 1.25em; } }
+@media (max-width: 600px) and (orientation: portrait) { .view .page-game:not(.page-shootout) .g-pen { font-size: 0.95rem; padding-inline: 2px; column-gap: 2px; } .view .page-game:not(.page-shootout) .g-pen-time { font-size: 1.25em; } .view .page-game:not(.page-shootout) .g-pen.no-num .g-pen-num { font-size: 0.9em; } }   /* "Penalty" whole on a 390 px phone (#438) */
 
 /* Song titles with artist and length (issue #123): one line each, long text is cut with an ellipsis */
 .tr-track-name > span, .tr-track-name > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3264,7 +3274,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 
 /* ---- #299: Start page. HUPE is twice as wide as the other top bar keys (same height); the Eisplan card's title row is a key; Beenden in the banner ---- */
 #tabbar .g-horn-top { width: calc(var(--tb-btn) * 2); min-width: calc(var(--tb-btn) * 2); min-height: var(--tb-btn); }
-button.start-eis-head { width: 100%; border: 0; border-bottom: 1px solid var(--border-soft); font: inherit; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+button.start-eis-head { width: 100%; min-height: var(--tap-crit); border: 0; border-bottom: 1px solid var(--border-soft); font: inherit; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
 button.start-eis-head:focus-visible { outline: 3px solid var(--blue-line); outline-offset: -3px; }
 .resume-actions > .resume-end[hidden] { display: none; }
 

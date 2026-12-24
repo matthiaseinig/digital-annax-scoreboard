@@ -512,6 +512,17 @@ def _cup_call(when):
     return call
 
 
+def u11_game(s):
+    _cup("u11-g1", pregame)(s)
+    s.post("/api/pregame/begin")
+    s.post("/api/clock/start")
+
+
+def _u11(what, status, **body):
+    """The scores and the results of the U11 (#476) with its game running; this site is not enrolled at hockey-online."""
+    return to("POST", f"/api/cup/results/{what}", {"game": "u11-g1", **body}, u11_game, status=status)
+
+
 def _cup_undone(s):
     """What takes a cup game back: "Spiel abbrechen", the end taken back, "Neues Spiel", "Spiel fortsetzen", a practice before it."""
     for path in ("/api/game/abort", "/api/reset"):
@@ -652,6 +663,11 @@ CALLS: dict[str, list] = {
     "POST /api/cup/clock": [to("POST", "/api/cup/clock", {"division": "u13", "clock": c}, cup_game) for c in ("running", "stop")],
     "POST /api/cup/settings": [to("POST", "/api/cup/settings", {"hidden": h}) for h in (True, False)],
     "POST /api/cup/call": [_cup_call(w) for w in (pregame, cup_game)],
+    "GET /api/cup/results": [to("GET", "/api/cup/results", when=w) for w in (pregame, u11_game)],
+    "POST /api/cup/results/score": [_u11("score", 200, side="home", delta=1)],
+    "POST /api/cup/results/send": [_u11("send", 409, home=0, away=0, teams={"home": "u11-t1", "away": "u11-t2"})],
+    "POST /api/cup/results/cancel": [_u11("cancel", 200)],
+    "POST /api/cup/results/code": [_u11("code", 409)],
     "GET /api/cup/archive": [_archive("GET", None)],
     "GET /api/cup/archive/{key}": [_archive("GET"), _archive("GET", when=game)],
     "GET /api/cup/archive/{key}.{ext}": [_archive("GET", f".{ext}") for ext in ("json", "csv")],

@@ -312,3 +312,19 @@ def test_pregame_start_spiel_and_eismeister_geometry_at_every_size():
     r = subprocess.run(["node", str(here / "layout_audit.mjs")], capture_output=True, text=True, timeout=600, check=False,
                        cwd=here.parent, env={**os.environ, "NODE_PATH": np, "PYTHON": sys.executable})
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_429_ac2_abort_key_is_reachable_at_every_size():
+    """tests/abort_game_207_check.mjs: "Spiel abbrechen" at 1280x800 and 800x480 without scrolling, on a 390x844 phone after
+    scrolling to it (#429), and what it does."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    np = _playwright_node_path()
+    if np is None:
+        pytest.skip("node with playwright is not installed")
+    here = Path(__file__).parent
+    r = subprocess.run(["node", str(here / "abort_game_207_check.mjs")], capture_output=True, text=True, timeout=600, check=False,
+                       cwd=here.parent, env={**os.environ, "NODE_PATH": np, "PYTHON": sys.executable})
+    assert r.returncode == 0, r.stdout + r.stderr

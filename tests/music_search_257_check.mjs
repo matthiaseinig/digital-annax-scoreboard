@@ -73,7 +73,7 @@ async function run(browser, base, size, seeded, {osk}) {
   const LIST = `Suche257 ${size.w} ${osk ? 'osk' : 'native'}`;
   await makeList(base, seeded, LIST);
   const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: phone});
-  await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.lang', '"de"'); localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
   const page = await ctx.newPage();
   const plays = [];
   await page.route('**/api/sound/player/play', async route => { plays.push(route.request().postDataJSON()); await new Promise(r => setTimeout(r, 300)); await route.fulfill({json: {ok: true}}); });      // slow, so a double tap lands while it is in flight
@@ -187,7 +187,7 @@ async function run(browser, base, size, seeded, {osk}) {
 async function failure(browser, base, seeded) {
   const tag = 'library failure: ';
   const ctx = await browser.newContext({viewport: {width: 1280, height: 800}, colorScheme: 'dark', hasTouch: true});
-  await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.lang', '"de"'); localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
   const page = await ctx.newPage();
   await page.goto(`${base}/panel?osk=1#sound`);
   await page.waitForSelector('.music-cols .src-search');

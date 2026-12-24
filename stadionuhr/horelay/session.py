@@ -82,8 +82,11 @@ class Session:
                  mono: Callable[[], float] = time.monotonic, pacer: Pacer | None = None, link_id: str | None = None,
                  multi: Callable[[], bool] = lambda: False, host_mode: Callable[[object], bool] | None = None,
                  game_info: Callable[[dict], None] | None = None, clock_info: Callable[[], dict | None] | None = None,
-                 board_game: Callable[[], int | None] = lambda: None):
+                 board_game: Callable[[], int | None] = lambda: None, own: Callable[[], bool] = lambda: True):
         self.conn, self.outbox, self.est = conn, outbox, estimator
+        # the link record is still the one this socket was opened for (HoRelay): once it is not (dropped, another link), the
+        # session sends nothing more and reads nothing into the outbox, which may be another link's by then (#367)
+        self._own = own
         self._multi = multi                 # more than one field paired: only period start and end go out (spec 2.1a)
         # the host's mode to the outbox (HoRelay: with the journal's current Pi game, under the scoreboard lock)
         self._host_mode = host_mode or (lambda mode: outbox.on_host_mode(mode, multi()))
@@ -162,12 +165,16 @@ class Session:
     async def _send(self, text: str) -> None:
         await self.pacer.take()
         async with self._send_lock:
+            if not self._own():
+                return
             await self.conn.send(text)
 
     async def _sender(self) -> None:
         while True:
             await self.kick.wait()
             self.kick.clear()
+            if not self._own():
+                return SessionEnd(False, None, "not-own", self.welcomed)
             if not self.welcomed:
                 continue
             if self._ending():
@@ -248,6 +255,8 @@ class Session:
             if e is None or e["state"] != "queued" or (self._multi() and e["type"] not in p.V1_TYPES):
                 return True
             if self._waits(e):              # the board went on to its game while this coroutine waited
+                return False
+            if not self._own():
                 return False
             if not self.outbox.sending(entry_id):
                 return True                 # the signed scoresheet refused what it names: both go to the next one
@@ -335,6 +344,8 @@ class Session:
         self._ping_now.set()
 
     def _handle(self, m: dict) -> SessionEnd | None:   # noqa: C901 - one branch per message type
+        if not self._own():                 # not this socket's link any more: its welcome, acks and results are nobody's
+            return SessionEnd(False, None, "not-own", self.welcomed)
         t = m["t"]
         if t == "welcome":
             if self.link_id is not None and m["linkId"] != self.link_id:

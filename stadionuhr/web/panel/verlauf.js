@@ -192,8 +192,9 @@ function clockColumn() {
   };
 }
 
-/** What the list's rows depend on: when it changes, the rows have to be fetched again. */
-export const journalKey = s => `${s.journal?.epoch}:${s.journal?.seq}:${s.journal?.pending || 0}:${s.ho?.stand || ''}:${s.ho?.linked ? 1 : 0}`;
+/** What the list's rows depend on: when it changes, the rows have to be fetched again. ``game``: "Spiel fortsetzen" brings back
+ *  another game in the same epoch, with no new entry (#445). */
+export const journalKey = s => `${s.journal?.epoch}:${s.journal?.game}:${s.journal?.seq}:${s.journal?.pending || 0}:${s.ho?.stand || ''}:${s.ho?.linked ? 1 : 0}`;
 
 /** The two notes above a play-by-play list (the Verlauf sub view and the wide Verlauf view share them): the board's score and the
  *  list's running score differ (a deleted or swapped row), and the journal card is full (rows wait). ``rowsKey`` is the journalKey the

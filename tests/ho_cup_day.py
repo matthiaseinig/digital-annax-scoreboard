@@ -174,8 +174,12 @@ class Day:
             self.resume()
 
     def resume(self) -> None:
-        """"Spiel fortsetzen"."""
-        self.site.ok("/api/game/restore", {"id": self.site.c.get("/api/game/saved").json()["id"]})
+        """"Spiel fortsetzen". While a game is on the board GET /api/game/saved names that game's own save and the panel shows
+        no card, so no id goes with the request then; the save is made due first, or the autosave's timing decides what it
+        names (#484)."""
+        self.site.engine.autosave(force=True)
+        s = self.site.c.get("/api/game/saved").json()
+        self.site.ok("/api/game/restore", {} if s["on_board"] else {"id": s["id"]})
 
     # ---- the oracle
     def missing(self, k: int, f: str = "A") -> list[int]:

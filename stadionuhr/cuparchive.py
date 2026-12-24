@@ -4,7 +4,9 @@ that they can be retrieved later if needed").
 What the clock keeps anyway: the journal (journal.py) holds every action of a game, fsynced before the action returns, but only for
 the last ``KEEP_EPOCHS`` epochs (every "Neues Spiel", mode, practice and cup load is one), so two days of the cup and the weeks after
 them would push the games out. The archive copies them: one file per game, ``<data>/cup-archive/<slot>-<number>.json`` (the slot of the
-cup and the journal's game number, #433, which no other game of the clock has), with
+cup and the journal's game number, #433, which no other game of the clock has), made once the journal holds an entry of that game (its
+load, a faceoff, a goal, a penalty): the slot that stands on the board again after a restart makes none until something happens there
+(#479). A record has
 
 * ``v``, ``key``, ``tournament`` (the slug), ``slot``, ``division``, ``division_name``, ``stage``, ``label``, ``nos`` (the numbers
   of the games in the class), ``games`` (the fixtures with field and teams), ``time_only`` (a U11 slot), ``number``, ``epochs``;
@@ -15,7 +17,12 @@ cup and the journal's game number, #433, which no other game of the clock has), 
   ``shootout`` ``{home: [bool], guest: [bool], winner}`` or null, ``started_at``, ``ended_at`` (the clock's time; ``times_ok`` false:
   it was not synchronised), ``saved_at`` (ISO 8601); ``periods`` and ``period_s`` of its mode;
 * ``entries``: the journal entries of the game in order (goals, penalties with the number as entered, corrections, time-outs, the
-  clock), without player names (a name only comes from a scoresheet, it is not the clock's to keep), at most ``MAX_ENTRIES``.
+  clock), without player names (a name only comes from a scoresheet, it is not the clock's to keep), at most ``MAX_ENTRIES``;
+* ``u11`` (#508, only a U11 slot with something counted): per game ``{id, no, rink, home, away, score, shootout, state, sent,
+  reason, other}``: the score the operator counted on the panel (api_cup_results.py), ``state`` ``open`` (not sent), ``sending``,
+  ``sent``, ``changed`` (sent, another score since) or ``refused``, ``sent`` what HockeyOnline has of this clock, ``reason`` the
+  code of the refusal (or ``gave_up``), ``other`` somebody else's result. It follows the counter also after the slot left the board.
+  Never the address of a code.
 
 Writing is never on the way of the board, the clock or the horn: one daemon thread looks once a second whether the game on the board or
 its journal file changed (a ``stat``), and then reads the file and writes the game's archive file atomically. A power cut loses at most
@@ -160,10 +167,13 @@ def summary(entries: list[dict], periods: int = 1) -> dict:
 
 class CupArchive:
     """``context()``: the cup game on the board, or None (api_cup.py): ``{slot, number, epoch, meta}``; called from the archive's
-    thread, it must not take the board lock. ``journal``: for the files of the epochs (``path``)."""
+    thread, it must not take the board lock. ``journal``: for the files of the epochs (``path``). ``scores``: the U11 results
+    (``counted(slot)``, ``stamp()``, api_cup_results.py), or None."""
 
-    def __init__(self, root: Path | None, *, journal, context: Callable[[], dict | None], clock: Callable[[], float] = time.time):
-        self.root, self.journal, self.context, self.clock = root, journal, context, clock
+    def __init__(self, root: Path | None, *, journal, context: Callable[[], dict | None], clock: Callable[[], float] = time.time,
+                 scores=None):
+        self.root, self.journal, self.context, self.clock, self.scores = root, journal, context, clock, scores
+        self._scored: dict[str, tuple] = {}          # U11 key -> the ``stamp`` of the scores it holds
         self.error: str | None = None
         self._mu = threading.Lock()                  # one pass at a time (the thread, a test, a route that deletes)
         self._stop = threading.Event()
@@ -174,6 +184,7 @@ class CupArchive:
         self._live: set[str] = set()                 # keys to read again: on the board, or open before a restart
         self._cut = False
         self._noted: list[dict] = []                 # games put on the board since the last pass (``note``): none is missed
+        self._unbegun: dict[str, tuple] = {}         # slot -> the journal file as last read without an entry of its game (#479)
         self.games: dict[str, dict] = {}
         if root is not None:
             for p in sorted(root.glob("*.json")) if root.is_dir() else []:
@@ -264,8 +275,36 @@ class CupArchive:
                 self._failing.discard(key)
                 if on != key:
                     self._live.discard(key)
+            self._score()
             if self._failing:                        # one game that cannot be saved is shown, also after another one was
                 self.error = "write"
+
+    def _score(self) -> None:
+        """The counted scores of the U11 into the records of their slots (#508), also of slots that left the board. A game the
+        results no longer know (a lost card, a record from a backup) keeps what the record holds."""
+        if self.scores is None:
+            return
+        stamp = self.scores.stamp()                  # before the reading: a change in between is read in the next pass
+        for key, rec in self.games.items():
+            if not rec.get("time_only") or self._scored.get(key) == stamp:
+                continue
+            try:
+                now = self.scores.counted(rec.get("slot"))
+                if now is not None and any(g["known"] for g in now):
+                    kept = {g.get("id"): g for g in rec.get("u11") or []}
+                    games = [kept[g["id"]] if not g["known"] and g["id"] in kept else {k: v for k, v in g.items() if k != "known"}
+                             for g in now]
+                    if not any(map(_counted, games)):
+                        games = None
+                    if games != rec.get("u11"):
+                        rec.pop("u11", None) if games is None else rec.update(u11=games)
+                        if not self._write(rec):
+                            self._seen.pop(key, None)
+                            self._live.add(key)      # written again by the next pass
+                            continue
+            except Exception:   # one record the archive cannot read: the others get their scores all the same
+                log.exception("cup archive: the scores of %s are not saved", key)
+            self._scored[key] = stamp
 
     def note(self, cur: dict | None) -> None:
         """A cup game was put on the board (a load, "Spiel fortsetzen"): kept for the next pass, so a game that leaves the board within
@@ -273,10 +312,26 @@ class CupArchive:
         if cur is not None:
             self._noted.append(cur)
 
+    def _begun(self, cur: dict) -> bool:
+        """The journal holds an entry of the game ``cur``: a load, a faceoff, a goal, a penalty. The slot that stands on the board
+        again after a restart has none until something happens (#479). Reads the epoch's file only when it changed."""
+        f = self.journal.path(cur["epoch"], None)
+        stamp = (cur["epoch"], cur["number"], self._stat(f))
+        if self._unbegun.get(cur["slot"]) == stamp:
+            return False
+        if f is not None and any(number_of(e) == cur["number"] for e in read_lines(f)):
+            self._unbegun.pop(cur["slot"], None)
+            return True
+        self._unbegun[cur["slot"]] = stamp
+        return False
+
     def _track(self, cur: dict) -> str | None:
-        """The record of the game ``cur``, made when new; its key, or None when the archive is full."""
+        """The record of the game ``cur``, made when new and once its journal holds an entry of it; its key, or None when there is none
+        (yet) or the archive is full."""
         key = f"{cur['slot']}-{cur['number']}"
         rec = self.games.get(key)
+        if rec is None and not self._begun(cur):
+            return None
         if rec is None and len(self.games) >= MAX_GAMES:
             self.error = "full"
             return None
@@ -316,15 +371,20 @@ class CupArchive:
             status = s["status"] or ("open" if on_board else "discarded" if rec["status"] == "discarded" else "interrupted")
             rec.update({k: v for k, v in s.items() if k != "status"}, status=status, entries=entries[:MAX_ENTRIES],
                        truncated=truncated, skipped=skipped, saved_at=_now_iso(self.clock()))
+        if not self._write(rec):
+            return
+        self._seen[rec["key"]] = stamp
+        self.error = "truncated" if truncated else None
+
+    def _write(self, rec: dict) -> bool:
         try:
             self.root.mkdir(parents=True, exist_ok=True)
             atomic_write_bytes(self.root / f"{rec['key']}.json", json.dumps(rec, ensure_ascii=False).encode("utf-8"))
         except OSError as e:
             self.error = "full" if e.errno == errno.ENOSPC else "write"
             log.warning("cup archive: game %s not saved (%s)", rec["key"], type(e).__name__)
-            return
-        self._seen[rec["key"]] = stamp
-        self.error = "truncated" if truncated else None
+            return False
+        return True
 
     @staticmethod
     def _stat(f: Path | None) -> tuple:
@@ -362,7 +422,7 @@ class CupArchive:
         keys = ("key", "slot", "division", "division_name", "stage", "label", "nos", "games", "time_only", "teams", "status", "score",
                 "shootout", "started_at", "ended_at", "saved_at")
         with self._mu:
-            rows = [{k: r.get(k) for k in keys} for r in self.games.values()]
+            rows = [{**{k: r.get(k) for k in keys}, **({"u11": r["u11"]} if r.get("u11") else {})} for r in self.games.values()]
         return sorted(rows, key=lambda r: (r["started_at"] or r["saved_at"] or "", r["key"]))
 
     def get(self, key: str) -> dict | None:
@@ -378,11 +438,17 @@ class CupArchive:
             del self.games[key]
             self._live.discard(key)
             self._seen.pop(key, None)
+            self._scored.pop(key, None)
             return True
 
 
 # ---- reading it back -------------------------------------------------------------------------------------------------------
 KINDS = {"goal": "Tor", "penalty": "Strafe", "timeout": "Auszeit", "goalie": "Torhüter", "period": "Drittel", "end": "Spielende"}
+
+
+def _counted(g: dict) -> bool:
+    """Something was counted or sent for this U11 game: a slot without any of it stays "time only" (#508 AC3)."""
+    return bool(any((g.get("score") or {}).values()) or g.get("sent") or g.get("reason") or g.get("state", "open") != "open")
 
 
 def rows_of(rec: dict) -> list[dict]:
@@ -403,6 +469,15 @@ def rows_of(rec: dict) -> list[dict]:
 
 CSV_HEAD = ("game", "class", "numbers", "home", "guest", "status", "period", "clock", "time", "event", "team", "number", "assists",
             "minutes", "score")
+CSV_U11 = ("field", "sent", "sent_score", "reason")      # more columns, only in a file that holds counted U11 scores (#508)
+
+
+def _score_text(r: object) -> str:
+    """"3:2", with a shootout "2:2 (1:0)"; "" for none."""
+    if not isinstance(r, dict) or not isinstance(r.get("score"), dict):
+        return ""
+    pair = lambda p: f"{p.get('home', 0)}:{p.get('away', 0)}"
+    return pair(r["score"]) + (f" ({pair(r['shootout'])})" if isinstance(r.get("shootout"), dict) else "")
 
 
 def _num(v: object) -> str:
@@ -413,14 +488,21 @@ def csv_of(recs: list[dict]) -> bytes:
     """The rows of the games, one line each, for typing into a scoresheet or a spreadsheet; ``;``, UTF-8 with a BOM (Excel)."""
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
-    w.writerow(CSV_HEAD)
+    pad = ("",) * len(CSV_U11) if any(rec.get("u11") for rec in recs) else ()
+    w.writerow((*CSV_HEAD, *CSV_U11) if pad else CSV_HEAD)
     for rec in recs:
         teams = rec.get("teams") or {}
         head = (rec["key"], rec.get("division_name") or "", ",".join(map(str, rec.get("nos") or [])),
                 (teams.get("home") or {}).get("name") or "", (teams.get("guest") or {}).get("name") or "", rec["status"])
         for r in rows_of(rec):
             w.writerow((*head, r["period"], r["clock"], r["tod"] or "", r["type"], r["team"] or "", "" if r["number"] is None else r["number"],
-                        ",".join(map(str, r["assists"])), _num(r["minutes"]), r["score"] or ""))
-        w.writerow((*head, "", "", rec.get("ended_at") or "", "final", "", "", "", "",
-                    f"{(rec.get('score') or {}).get('home', 0)}:{(rec.get('score') or {}).get('guest', 0)}"))
+                        ",".join(map(str, r["assists"])), _num(r["minutes"]), r["score"] or "", *pad))
+        u11 = rec.get("u11") or []
+        for g in u11:
+            w.writerow((head[0], head[1], g.get("no"), (g.get("home") or {}).get("name") or "", (g.get("away") or {}).get("name") or "",
+                        head[5], "", "", "", "u11.result", "", "", "", "", _score_text(g), g.get("rink") or "", g.get("state") or "",
+                        _score_text(g.get("sent")), g.get("reason") or ""))
+        # the board of a U11 slot counts nothing: with counted games no 0:0 beside them
+        board = "" if u11 else f"{(rec.get('score') or {}).get('home', 0)}:{(rec.get('score') or {}).get('guest', 0)}"
+        w.writerow((*head, "", "", rec.get("ended_at") or "", "final", "", "", "", "", board, *pad))
     return ("\ufeff" + buf.getvalue()).encode("utf-8")

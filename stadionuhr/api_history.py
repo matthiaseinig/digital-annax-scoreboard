@@ -12,7 +12,8 @@
   current local goals (revoked ones not counted), 0 the first, negative from the end (-1 the latest), ``team`` limits the
   count to that team's goals. Never changes the board score. 404 ``unknown_goal``, 422 for a bad body;
 * ``POST /api/goalie`` ``{"team", "action": "empty"|"in", "number"?, "elapsed"?}``: Torhueterwechsel (journal ``goalie.change``).
-Only local rows of the current game can be corrected (404 otherwise).
+Only local rows of the current game can be corrected (404 otherwise). The current game is the one on the board: after "Spiel
+fortsetzen" its rows from before the resume too, never those of a game in between (``Journal.game_entries``, #445).
 """
 from __future__ import annotations
 
@@ -73,7 +74,7 @@ def install(app: FastAPI, *, board, journal, ho, auth: Auth, state, more_names=N
 
     def view() -> dict:
         with board.lock:
-            entries, head, plen = journal.entries(), journal.head(), board._regular_length or board.clock.period_length
+            entries, head, plen = journal.game_entries(), journal.head(), board._regular_length or board.clock.period_length
         game = ho.game()
         extra = more_names(game) if more_names is not None else None
         return {"head": head, "rows": history.build(entries, game, plen, extra), "linked": game is not None}
@@ -86,7 +87,7 @@ def install(app: FastAPI, *, board, journal, ho, auth: Auth, state, more_names=N
             raise HTTPException(409, {"code": e.code, "message": str(e)}) from e
 
     def row_entry(entry_id: str) -> dict:
-        e = journal.get(entry_id)
+        e = next((x for x in journal.game_entries() if x["id"] == entry_id), None)
         if e is None or e["type"] not in CORRECTABLE:
             raise HTTPException(404, {"code": "unknown_row", "message": "Diesen Eintrag gibt es in diesem Spiel nicht."})
         return e
@@ -101,7 +102,7 @@ def install(app: FastAPI, *, board, journal, ho, auth: Auth, state, more_names=N
         with board.lock:
             multi_gate("history")
             e = row_entry(entry_id)
-            rows = {r["id"]: r for r in history.local_rows(journal.entries(), board.clock.period_length)}
+            rows = {r["id"]: r for r in history.local_rows(journal.game_entries(), board.clock.period_length)}
             cur = rows.get(entry_id)
             if cur is None:
                 raise HTTPException(404, {"code": "unknown_row", "message": "Dieser Eintrag wurde gelöscht."})
@@ -154,7 +155,7 @@ def install(app: FastAPI, *, board, journal, ho, auth: Auth, state, more_names=N
         with board.lock:
             multi_gate("history")
             plen = board._regular_length or board.clock.period_length
-            goals = [r for r in history.local_rows(journal.entries(), plen) if r["kind"] == "goal"]
+            goals = [r for r in history.local_rows(journal.game_entries(), plen) if r["kind"] == "goal"]
             if body.goal_id is not None:
                 target = next((r for r in goals if r["id"] == body.goal_id), None)
             else:

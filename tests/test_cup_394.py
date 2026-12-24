@@ -9,6 +9,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 from eisplan_fakes import URL as EISPLAN_URL, Feed
+from hd_fakes import png
 from ho_relay_fakes import FakeRelay, wait_for
 from sound_fakes import board, make_service, tile
 
@@ -1279,7 +1280,7 @@ def test_ac19_a_refreshed_plan_with_another_spelling_keeps_the_colours(site):
     s = site.load("u15-g3")
     assert (s["guest"]["name"], s["guest"]["color"]) == ("Celtics Türkheim e.V.", YELLOW)
 
-@pytest.mark.parametrize("name", ["ESV Traunstein", "ESV Tegernsee", "ESV Turkheim"])
+@pytest.mark.parametrize("name", ["ESV Traunstein", "ESV Tegernsee", "ESV Turkestan"])
 def test_ac19_initials_built_for_a_name_never_make_a_club_tuerkheim(site, name):
     """A refreshed plan without a short name: the board shows initials ("ESVT"), the colour rule never takes them for Türkheim's,
     also after a restart (the plan read again from the card). A short name the document gives, or an alias, still counts."""
@@ -1317,9 +1318,9 @@ def test_ac19_the_scoresheet_does_not_change_the_colours_of_tuerkheim(paired):
     paired.load("u20-g3")
     hooks.apply_team("home", "ECDC Memmingen", "ECDCM", "#f0c000"), hooks.apply_team("guest", "ESV Türkheim", "ESVT", "#c9bc30")
     assert colors(paired) == (WHITE, YELLOW)
-    paired.c.post("/api/preset", json={"key": "DEB_U15"})                           # any other game: as before
+    paired.c.post("/api/preset", json={"key": "DEB_U15"})                           # any other game: the same rule since #462
     hooks.apply_team("guest", "ESV Türkheim", "ESVT", "#c9bc30")
-    assert colors(paired)[1] == "#c9bc30"
+    assert colors(paired)[1] == YELLOW
 
 
 
@@ -1348,8 +1349,8 @@ def test_ac15_the_scoresheet_link_keeps_the_names_crests_and_colours_of_the_cup_
     paired.c.post("/api/preset", json={"key": "DEB_U15"})                           # any other game: the sheet's teams, as before
     sheet_info(paired.relay, 1, "ordinary-1", ("EV Pfronten", "EP", "#c00000"), ("ESV Türkheim", "ET", "#c9bc30"))
     wait_for(lambda: paired.state()["guest"]["short"] == "ET", what="the ordinary game takes the sheet's teams")
-    s = paired.state()
-    assert (s["home"]["short"], s["guest"]["color"], crests(paired)) == ("EP", "#c9bc30", [None, None])
+    s = paired.state()                                                              # Türkheim away is yellow there too (#462)
+    assert (s["home"]["short"], s["guest"]["color"], crests(paired)) == ("EP", YELLOW, [None, None])
 
 
 def test_ac15_the_scoresheet_fills_only_what_the_cup_game_lacks(paired):
@@ -1367,6 +1368,28 @@ def test_ac15_the_scoresheet_fills_only_what_the_cup_game_lacks(paired):
     hooks.apply_crest("home", cid), hooks.apply_crest("guest", cid)              # the clock's crest stays, the missing one is filled
     hooks.clear_crest("home")
     assert crests(paired) == [own[0], sheet]
+
+
+def test_ac2_504_a_sheet_crest_in_a_cup_game_never_changes_the_colours(paired):
+    """The scoresheet of an ordinary game gave EV Pfronten no colour (its crest's colour would count there); then the cup game of the
+    same two clubs is on the board: a crest the sheet sends for its side without one fills the crest, the colours stay (#394, #504)."""
+    for t in paired.http.doc["doc"]["teams"]:
+        if t["id"] == "u13-5":
+            t.pop("logo", None)
+    paired.http.doc["rev"] += 1
+    assert paired.c.post("/api/cup/refresh", json={}).status_code == 200
+    [hooks] = [f.__self__.hooks for f in paired.app.state.ho_relay.game_info_listeners]
+    green = "#1f9d3a"
+    assert paired.c.post("/api/team/guest", json={"name": "EV Pfronten", "color": green}).status_code == 200   # its library colour
+    hooks.apply_team("home", "ESV Türkheim", "ET", None), hooks.apply_team("guest", "EV Pfronten", "EP", None)
+    paired.load("u13-g1")
+    before, own = colors(paired), crests(paired)
+    assert paired.state()["guest"]["name"] == "EV Pfronten" and own[0] and own[1] is None and before[1] != green
+    hooks.apply_team("guest", "EV Pfronten", "EP", None)                            # the cup game's sheet, without a colour
+    assert colors(paired) == before
+    logo = png(20, 20, lambda x, y: (31, 157, 58, 255), pad=300)
+    hooks.apply_crest("home", hooks.store_crest(logo)), hooks.apply_crest("guest", hooks.store_crest(logo))
+    assert crests(paired) == [own[0], logo] and colors(paired) == before
 
 # ---- AC20 --------------------------------------------------------------------------------------------------------------
 def ics(*events):

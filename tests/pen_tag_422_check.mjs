@@ -82,16 +82,18 @@ async function run(browser, base) {
   for (const [w, h, size] of SIZES) {
     for (const lang of ['de', 'en']) {
       const ctx = await browser.newContext({viewport: {width: w, height: h}});
-      await ctx.addInitScript(l => { try { localStorage.setItem('stadionuhr.panel.lang', JSON.stringify(l)); } catch { /* none */ } }, lang);
       const page = await ctx.newPage();
       const errors = []; page.on('pageerror', e => errors.push(String(e)));
       await page.goto(`${base}/panel#start`); await page.waitForSelector('#app[data-role]');
+      await post(page, '/api/admin/unlock', {pin: '0000'}).catch(() => {});
+      await post(page, '/api/config', {language: lang});   // the panel's language is the server's, not the browser's
       for (const [name, home, guest] of CASES) {
         const label = `${size} ${w}x${h} ${lang}, ${name}`;
         await post(page, '/api/reset'); await post(page, '/api/pregame/begin');
         await post(page, '/api/penalty/add', {team: 'home', minutes: 2, double: false, misconduct: false, ...home});
         await post(page, '/api/penalty/add', {team: 'guest', minutes: 2, double: false, misconduct: false, ...guest});
         await page.goto(`${base}/panel#game`); await page.reload(); await page.waitForSelector('.page-game:not([hidden])'); await page.waitForTimeout(700);
+        check(await page.evaluate(() => document.documentElement.lang) === lang, `${label}: the panel speaks ${lang}`);
         for (const side of ['home', 'guest']) {
           const m = await measure(page, side);
           judge(`${label}, ${side}`, m, size === 'pi' || size.startsWith('laptop'));

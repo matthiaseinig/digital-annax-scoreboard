@@ -349,7 +349,9 @@ class HoOfferFields:
         a link of an offer (its game is closed as accepted) nor one that is ending, nor once its scoresheet is final (a
         parked link, #399: the board and the read side may be on the next game by then). A kept link that the next
         scoresheet took over is noted anew. A game that is closed already keeps its reason. Once the game is named, the
-        guess and the ``UNNAMED`` note go."""
+        guess and the ``UNNAMED`` note go. A clock that is not enrolled offers nothing and notes nothing (#413 AC2)."""
+        if not self.device.enrolled:
+            return
         o, relay = self.by_field[f], self.fields.relay(f)
         rec = relay.link()
         if rec is None or rec.get("ending") or relay.sheet_final:

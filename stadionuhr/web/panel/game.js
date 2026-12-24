@@ -122,6 +122,7 @@ function teamColumn(side) {
       row.setAttribute('aria-label', on ? t('pen.openEdit') : t('pen.freeSlot'));
       const q = c => row.querySelector(c);
       q('.g-pen-num').textContent = on ? (p.number != null ? '#' + p.number : t('game.noNumber')) : '-';
+      row.classList.toggle('no-num', on && p.number == null);   // the word instead of a number: smaller on a phone (panel.css)
       q('.g-pen-name').textContent = on ? p.name || playerName(side, p.number) : '';
       q('.g-pen-time').textContent = on ? mmss(p.remaining) : '';
       const tags = on ? [...extra] : [];

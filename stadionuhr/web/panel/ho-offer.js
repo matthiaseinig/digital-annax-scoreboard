@@ -267,6 +267,7 @@ export function offerDialog({openSheet, limit} = {}) {
   window.addEventListener('resize', fit);
   return {
     el,
+    destroy: () => window.removeEventListener('resize', fit),
     update(s) {
       const o = s.ho_offer;
       const show = dialogWanted(o);

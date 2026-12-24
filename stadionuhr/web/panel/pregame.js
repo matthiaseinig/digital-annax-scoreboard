@@ -296,7 +296,7 @@ export function pregamePage() {
   let wasOn = false;
   return {
     el,
-    destroy() { light.setActive(false); },
+    destroy() { light.setActive(false); hoDlg.destroy(); },
     update(s) {
       const pg = s.pregame;
       const on = !!pg?.active && !el.hidden;

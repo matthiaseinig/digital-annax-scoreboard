@@ -26,6 +26,18 @@ refused. ``GET .../cup-calls`` gives ``{"calls": [{callId, cup, division, no, ho
 204 (the same answer again too), 409 ``call-gone`` (expired, replaced, answered otherwise), 404 not a call of this clock;
 ``answers`` keeps what came.
 
+The results of the small field (9.14, hockey-online #2187; stadionuhr #476), after worker/src/tk/cupResult.ts and
+tournament/result-report.ts: with ``results_on`` False (a Worker older than #2187, production today) both routes are 404
+``not-found``. The instants are the test's ``rink_ms()`` (epoch ms). ``GET .../cup-result-links``: every U11 game of today (rink time)
+in the order of the plan with a code of its own; ``codes_on`` False is ``on`` false without links, ``rotate()`` changes every code,
+``no_secret`` is 503. ``POST .../cup-results``: exactly the keys of 9.14.2 or 400 ``schema``; the order of the refusals is the
+server's: this very result already 200 ``same``; with ``replaces`` anything but the device's own result at that rev (below 20) 409
+``has-result``, then the window; without it ``has-result``, ``has-sheet``, ``too-early`` (5 minutes before the planned end),
+``too-late`` (120 minutes after it), ``teams-open``; ``teams-changed``; a shootout exactly for a level game decided by one
+(``decidedByShootout``), else 400.
+``rows`` holds what is stored ``{fixture: {rev, score, shootout, teams, by}}``; ``console_result`` and ``qr_result`` write as the
+organizers and a helper do, ``console_plans`` takes a result back; ``delay_min`` moves the plan; ``teams_now`` sets the teams.
+
 ``fail_next = (status, body, headers)`` answers the next offer request so; ``lose_next = True`` processes it and loses the answer.
 """
 from __future__ import annotations
@@ -35,9 +47,11 @@ import hashlib
 import json
 import re
 import secrets
+import urllib.error
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
-from stadionuhr.horelay.service import HttpAnswer, RelayError
+from stadionuhr.horelay.service import ANSWER_MAX, HttpAnswer, RelayError
 
 KEY = re.compile(r"^[a-z0-9-]{1,40}$")
 OFFER_ID = re.compile(r"^[A-Za-z0-9_-]{22}$")
@@ -46,6 +60,9 @@ RATE_N, RATE_S, QUOTA_N, QUOTA_S = 20, 60.0, 100, 86400.0
 CONNECTS = ("u13", "u15", "u20")
 PATH = "/api/tk/v1/offers"
 CUP_CALLS = "/api/tk/v1/devices/self/cup-calls"
+RESULT_LINKS = "/api/tk/v1/devices/self/cup-result-links"
+RESULTS = "/api/tk/v1/devices/self/cup-results"
+RESULT_END_REV = 20
 RINK = "Türkheim - Sieben-Schwaben Stadion"
 CALL_TTL_S = 15 * 60.0
 
@@ -71,7 +88,7 @@ class FakeCupServer:
         self.offers_on = True
         self.reachable = True
         self.fail_next: tuple | None = None
-        self.lose_next = False
+        self.lose_next = self.drop_next = False
         self.tournament = (club, slug)
         self.fixtures = set(fixtures)
         self.finals: set[str] = set()
@@ -92,6 +109,15 @@ class FakeCupServer:
         from stadionuhr import cup as _cup        # the console knows the plan: division, number and teams of a call
         self.schedule = {g["id"]: g for g in _cup.bundled()["schedule"]}
         self.call_ttl_s = CALL_TTL_S
+        self.plan_of = lambda results: _cup.Plan(_cup.bundled(), results)
+        self.results_on = False
+        self.rink_ms = lambda: int((1_800_000_000 + self.now()) * 1000)
+        self.codes_on, self.no_secret, self.generation, self.delay_min = True, False, 0, 0
+        self.rows: dict[str, dict] = {}            # fixture -> {rev, score, shootout, teams, by}; score None: planned again
+        self.sheets: set[str] = set()              # fixtures a scoresheet holds
+        self.teams_now: dict[str, tuple] = {}      # fixture -> (home, away) where the organizers changed them
+        self.links_body: dict | None = None        # the next links answer as it is
+        self.taken: list[dict] = []                # every result that was written: {fixture, score, shootout, rev, by}
 
     # ---- set-up ------------------------------------------------------------------------------------------------------
     def add_device(self, venue: str = RINK) -> tuple[str, str]:
@@ -103,17 +129,20 @@ class FakeCupServer:
         self.devices[hashlib.sha256(token.encode()).hexdigest()]["revoked"] = True
 
     # ---- the transport -------------------------------------------------------------------------------------------------
-    def send(self, method: str, url: str, body: bytes | None, headers: dict, timeout: float) -> HttpAnswer:
+    def send(self, method: str, url: str, body: bytes | None, headers: dict, timeout: float, limit: int = ANSWER_MAX) -> HttpAnswer:
         if not self.reachable:
-            raise ConnectionRefusedError("offline")
+            raise urllib.error.URLError(ConnectionRefusedError("offline"))      # as urllib raises it: never sent
         path = "/" + url.split("/", 3)[3]
+        if self.drop_next:                          # the connection broke before the request was out
+            self.drop_next = False
+            raise urllib.error.URLError("reset")
         out = self._handle(method, path, body or b"", headers)
         lose, self.lose_next = self.lose_next, False
         if lose:
             raise LostAnswer("answer lost")
         status, obj, extra = out
         raw = b"" if obj is None else json.dumps(obj).encode()
-        return HttpAnswer(status, {k.lower(): v for k, v in extra.items()}, raw)
+        return HttpAnswer(status, {k.lower(): v for k, v in extra.items()}, raw[:limit + 1])      # cut as urllib's read does
 
     def _handle(self, method, path, body, headers):
         dev = self._device(headers)
@@ -122,6 +151,8 @@ class FakeCupServer:
         fail, self.fail_next = self.fail_next, None
         if fail is not None:
             return fail if len(fail) == 3 else (*fail, {})
+        if path in (RESULT_LINKS, RESULTS) and self.results_on:
+            return self._results(dev, method, path, body, headers)
         if path.startswith(CUP_CALLS) and self.calls_on:
             return self._calls(dev, method, path, body)
         if not path.startswith(PATH):
@@ -209,6 +240,146 @@ class FakeCupServer:
             self.answers.append({"callId": mine["callId"], "fixture": mine["fixture"], "answer": ans["answer"], "device": dev["id"]})
             return 204, None, {}
         return 405, {"error": "method"}, {}
+
+    # ---- results of the small field (9.14) -----------------------------------------------------------------------------
+    def _instant(self, day: str, hhmm: str) -> int:
+        at = datetime.fromisoformat(f"{day}T{hhmm}").replace(tzinfo=ZoneInfo("Europe/Berlin"))
+        return int((at.timestamp() + self.delay_min * 60) * 1000)
+
+    def window(self, fid: str) -> tuple[int, int]:
+        end = self._instant(self.schedule[fid]["date"], self.schedule[fid]["end"])
+        return end - 5 * 60_000, end + 120 * 60_000
+
+    def code_url(self, fid: str) -> str:
+        code = hashlib.sha256(f"code:{self.generation}:{fid}".encode()).hexdigest()[:10].upper()
+        return f"https://esvt.hockeyonline.club/celticscup2026/ergebnis/{fid}#{code}"
+
+    def rotate(self) -> None:
+        self.generation += 1
+
+    def _teams(self, fid: str) -> tuple:
+        row = self.rows.get(fid)
+        if row and row["score"] is not None:
+            return row["teams"]                    # the teams of a placement game that has a result stay (#2164)
+        if fid in self.teams_now:
+            return self.teams_now[fid]
+        plan = self.plan_of({k: {"status": "final", "score": r["score"], "shootout": r["shootout"], "home": None, "away": None}
+                             for k, r in self.rows.items() if r["score"] is not None})
+        return plan.team_of(fid, "home"), plan.team_of(fid, "away")
+
+    def _write(self, fid: str, score: dict, shootout: dict | None, by: str) -> int:
+        old = self.rows.get(fid)
+        rev = (old["rev"] if old else 0) + 1
+        self.rows[fid] = {"rev": rev, "score": score, "shootout": shootout, "teams": self._teams(fid), "by": by}
+        self.taken.append({"fixture": fid, "score": score, "shootout": shootout, "rev": rev, "by": by})
+        return rev
+
+    def console_result(self, fid: str, home: int, away: int) -> None:
+        self._write(fid, {"home": home, "away": away}, None, "console")
+
+    def qr_result(self, fid: str, home: int, away: int) -> None:
+        self._write(fid, {"home": home, "away": away}, None, "qr")
+
+    def console_plans(self, fid: str) -> None:
+        self.rows[fid].update(rev=self.rows[fid]["rev"] + 1, score=None, shootout=None, by="console")
+
+    def _results(self, dev, method, path, raw, headers):
+        if headers.get("Origin") is not None:
+            return 403, {"error": "origin"}, {}
+        if not self.offers_on:
+            return 404, {"error": "offers-off"}, {}
+        if method != ("GET" if path == RESULT_LINKS else "POST"):
+            return 405, {"error": "method"}, {}
+        if dev is None:
+            return 401, {"error": "unauthorized"}, {}
+        if self._limited():
+            return 429, {"error": "rate-limited"}, {"Retry-After": "60"}
+        now, here = self.rink_ms(), dev["venue"] == RINK
+        if path == RESULT_LINKS:
+            if self.no_secret:
+                return 503, {"error": "unavailable"}, {}
+            given, self.links_body = self.links_body, None
+            if given is not None:
+                return 200, given, {}
+            on, today = here and self.codes_on, datetime.fromtimestamp(now / 1000, ZoneInfo("Europe/Berlin")).date().isoformat()
+            rows = []
+            for g in self.schedule.values() if on else ():
+                if g["division"] == "u11" and g["date"] == today:
+                    shift = [datetime.fromtimestamp(self._instant(g["date"], g[k]) / 1000, ZoneInfo("Europe/Berlin")).strftime("%H:%M")
+                             for k in ("start", "end")]
+                    opens, closes = self.window(g["id"])
+                    rows.append({"cup": {"club": self.tournament[0], "slug": self.tournament[1], "fixtureId": g["id"]},
+                                 "division": "u11", "no": g["no"], "rink": g.get("rink"), "date": g["date"], "start": shift[0],
+                                 "end": shift[1], "url": self.code_url(g["id"]), "opensAt": opens, "closesAt": closes,
+                                 "final": (self.rows.get(g["id"]) or {}).get("score") is not None})
+            return 200, {"v": 1, "on": on, "links": rows, "refreshS": 900, "serverNow": now}, {}
+        body = self._result_body(raw)
+        if body is None:
+            return 400, {"error": "schema"}, {}
+        if not here:
+            return 403, {"error": "not-at-venue"}, {}
+        fid, score, shootout = body["cup"]["fixtureId"], body["score"], body.get("shootout")
+        if (body["cup"]["club"], body["cup"]["slug"]) != self.tournament or fid not in self.schedule:
+            return 409, {"error": "unknown-fixture"}, {}
+        if self.schedule[fid]["division"] != "u11":
+            return 409, {"error": "division-excluded"}, {}
+
+        def no(error: str, **more):
+            return 409, {"error": error, **more, "serverNow": now}, {}
+        row, (opens, closes), by = self.rows.get(fid), self.window(fid), f"clock.{dev['id']}"
+        final = row is not None and row["score"] is not None
+        stored = {"score": row["score"], **({"shootout": row["shootout"]} if row["shootout"] else {})} if final else None
+        teams, same_teams = self._teams(fid), self._teams(fid) == (body["teams"]["home"], body["teams"]["away"])
+        if final and same_teams and (row["score"], row["shootout"]) == (score, shootout):
+            return 200, {"saved": "same", "result": stored, "rev": row["rev"], "serverNow": now}, {}
+        window = no("too-early", opensAt=opens) if now < opens else no("too-late") if now >= closes else None
+        if "replaces" in body:
+            if not final and fid in self.sheets:
+                return no("has-sheet")
+            if not (final and row["rev"] == body["replaces"] and row["rev"] < RESULT_END_REV and row["by"] == by and same_teams):
+                return no("has-result", result=stored)
+            if window:
+                return window
+        elif final:
+            return no("has-result", result=stored)
+        elif fid in self.sheets:
+            return no("has-sheet")
+        elif window:
+            return window
+        elif None in teams:
+            return no("teams-open")
+        if not same_teams:
+            return no("teams-changed", home=teams[0], away=teams[1])
+        level = score["home"] == score["away"]
+        placement = self.schedule[fid].get("decidedByShootout") is True     # result-report.ts: fixture.decidedByShootout
+        if (shootout is not None) != (placement and level) or (shootout and shootout["home"] == shootout["away"]):
+            return 400, {"error": "schema"}, {}
+        rev = self._write(fid, score, shootout, by)
+        return 200, {"saved": "new", "result": {"score": score, **({"shootout": shootout} if shootout else {})}, "rev": rev,
+                     "serverNow": now}, {}
+
+    @staticmethod
+    def _result_body(raw):
+        """The body of 9.14.2 with exactly its keys, None for anything else."""
+        try:
+            b = json.loads(raw)
+        except ValueError:
+            return None
+
+        def pair(v):
+            return (isinstance(v, dict) and set(v) == {"home", "away"}
+                    and all(type(v[k]) is int and 0 <= v[k] <= 99 for k in v))
+        keys = {"v", "cup", "teams", "score"}
+        if not isinstance(b, dict) or not keys <= set(b) <= keys | {"shootout", "replaces"} or b["v"] != 1:
+            return None
+        for key, inner in (("cup", {"club", "slug", "fixtureId"}), ("teams", {"home", "away"})):
+            if not (isinstance(b[key], dict) and set(b[key]) == inner and all(isinstance(v, str) and KEY.match(v) for v in b[key].values())):
+                return None
+        if not pair(b["score"]) or ("shootout" in b and not pair(b["shootout"])):
+            return None
+        if "replaces" in b and not (type(b["replaces"]) is int and b["replaces"] > 0):
+            return None
+        return b
 
     def start(self, fid: str, home: str | None = None, away: str | None = None) -> bool:
         """"Spiel starten" in the console (9.13.1): a call to every enrolled clock of the rink; False when refused."""

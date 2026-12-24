@@ -43,7 +43,7 @@ from . import linetest
 from .linetest import ends_test
 from .presets import PRESETS, Preset
 from .resume import Resume
-from .clubcolors import game_colors
+from .clubcolors import HOME_CLUB_COLORS, game_colors, home_club_colors, is_home_team
 from .state import DEFAULT_TEAM_COLORS, Refused
 from .testmode import TEXT as TEST_MODE_TEXT, TestMode, TestModeActive
 from .wallclock import WallClock
@@ -569,7 +569,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                ho_device_kw: dict | None = None, ho_offer_kw: dict | None = None,
                ho_http: Callable | None = None, network=None, display: DisplayPower | None = None,
                rotation: DisplayRotation | None = None, cup_http: Callable | None = None,
-               ho_cup_kw: dict | None = None) -> FastAPI:
+               ho_cup_kw: dict | None = None, ho_results_kw: dict | None = None) -> FastAPI:
     """``pin``: initial admin PIN, used only if the config has none yet (default 0000).
     ``data_dir``: config.json and game.json live here. None keeps config in memory and disables autosave.
     ``trusted_hosts``: client hosts treated as the panel itself (default 127.0.0.1 and ::1).
@@ -594,6 +594,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     ``display``: panel display power (stadionuhr/display_power.py); the display is switched on at every start.
     ``rotation``: panel picture rotation (stadionuhr/display_rotation.py); applied at every start and on a config change.
     ``cup_http``: transport of the two public Celtics Cup files (stadionuhr/cup.py; tests pass a fake).
+    ``ho_results_kw``: keyword arguments of the U11 results (stadionuhr/horelay/cup_results.py, CupResults: mono, wall, tick_s, client).
     ``ho_cup_kw``: keyword arguments of the cup offers (stadionuhr/horelay/cup_offer.py, CupOffers: mono, wall, tick_s, client;
     tests pass a fake client or time). They go through the enrolled device's transport (``ho_device_kw``)."""
     captures_dir = Path(captures_dir)
@@ -683,6 +684,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     lab = APIRouter(dependencies=[Depends(auth.require_admin)])
     # After an update the device comes back where it was (stadionuhr/resume.py, docs/UPDATING.md#what-an-update-does)
     resume = Resume(data_dir, engine, lights=lights, sound=sound)
+    resume.release_held()          # a cup game set aside for the way back to a version without cup modes (#475)
     memory = modememory.ModeMemory(config, engine, sound)    # per-mode memory of playlist and volume (issue #20)
     signage_link = signage_link_mod.SignageLink(config, lambda: signage_mod.mode_name(engine))   # the signage screens (docs/SIGNAGE.md)
     # While a restore applies (backup.py) the game clock stays stopped. The restore sets the hold under board.lock
@@ -715,6 +717,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     from .journal import LINK_TEST, Journal
     from .journal import attach as attach_journal
     journal = Journal(data_dir, wall_ok=lambda: bool(engine.wallclock.synced()))
+    resume.journal = journal                      # a real game on a practice journal that could not end (#432)
     with board.lock:
         for number in engine.saved_numbers():
             journal.stored(number)                 # a number the card took with the game and not with the journal
@@ -725,7 +728,10 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     own_teams = False                              # the next game brings its own teams (new_game_reset)
 
     def journal_new_game() -> None:
-        engine.board_mute = journal.board_mute     # a new game ends "Tafel nicht ansteuern"
+        # a new game ends "Tafel nicht ansteuern"; the reset of a removal keeps it in the new epoch (Journal.keeping_mute),
+        # so the engine never lets it go, not even for a moment (#450: the engine step reads it outside the board lock,
+        # the TX queues' gate without it), and the card has it from the new epoch's first pointer save on (#503)
+        engine.board_mute = journal.board_mute
         # the last game's hockey-online data is over, unless a v3 link holds it (its host sends the next game's)
         relay_info.on_new_game(paired=ho_relay.paired, v3=ho_relay.speaks_info())
         if ho_relay.left_apart() and not own_teams:
@@ -918,6 +924,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         ho_fields.start()          # one thread per field, only while paired (stadionuhr/horelay)
         if ho_offers is not None:
             ho_offers.start()      # the 10 s discovery of the venue's game (#322): local, the schedule's cache only
+        cup_results.start()        # one daemon thread: a U11 result confirmed before the restart goes on (#476)
         cup_offers.start()         # after the cup game stands on the board again: its stored offer is polled, else withdrawn
         hold_watch = asyncio.create_task(watch_anchor_hold())
         sequence_watch = asyncio.create_task(watch_sequence()) if waits else None
@@ -932,8 +939,10 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if ho_offers is not None:
             await asyncio.to_thread(ho_offers.close, 2.0)
         await asyncio.to_thread(cup_offers.close, 2.0)
+        await asyncio.to_thread(cup_results.close, 2.0)
         resume.on_shutdown()       # the update's restart: the marker with the latest state (otherwise nothing)
         engine.autosave(force=True)
+        resume.hold_for_rollback()   # after the last save: the way back to a version without cup modes (#475)
         await asyncio.to_thread(app.state.cup.close, 2.0)      # the cup archive's last pass (AC22)
         await asyncio.to_thread(eisplan_service.close, 2.0)     # after the state is saved, never on the event loop
         await asyncio.to_thread(ho_service.close, 2.0)
@@ -1358,13 +1367,14 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 logging.getLogger(__name__).exception("remove game: god mode did not stop")
                 warnings.append(ABORT_WARNINGS["step"])
             test, number = journal.test, journal.on_board()
-            board.reset()                    # ends the journal of a test game too
+            # the new epoch is muted in its one pointer save, and so is the engine (journal_new_game), also when a hook of
+            # the reset raises after it (#503); set and cleared in this hold of the board lock: no other new game sees it
+            with journal.keeping_mute(muted):
+                board.reset()                # ends the journal of a test game too
             test_ended = bool(test) and not journal.test
             if journal.test:                 # the card takes no pointer: the test keeps its journal, files and link
                 logging.getLogger(__name__).warning("remove game: the test game's journal could not end")
                 warnings.append(ABORT_WARNINGS["journal_error"])
-            if muted:
-                set_board_mute(True)         # the reset ended it with the journal epoch: the board stays dark
         if test_ended and not end_test_files(test_sides, careful=True):
             warnings.append(ABORT_WARNINGS["step"])
         if new_game_after(careful=True):
@@ -1619,7 +1629,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         team_or_400(body.team)
         with gated("goal"):
             no_pregame("goal")
-            gid = None
+            gid, game = None, None
             if body.value is not None:
                 board.set_score(body.team, body.value)
             elif body.delta is not None:
@@ -1630,9 +1640,12 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                         mine = [r for r in local_rows(journal.entries(), board._regular_length or board.clock.period_length)
                                 if r["kind"] == "goal" and r["side"] == body.team]
                         gid = mine[-1]["id"] if mine else None
+                        game = (journal.epoch, journal.on_board())
             else:
                 raise HTTPException(400, "give delta or value")
         out = state()      # after the hold, like every answer (see gated)
+        if gid and (journal.epoch, journal.on_board()) != game:
+            gid = None     # another game came to the board before the answer was read (#432): its id is not this state's
         return {**out, "goal_id": gid} if gid else out
 
     @op.post("/api/penalty/add")
@@ -2575,16 +2588,101 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         """A refused team change: {"code", "message"}, the panel shows its own text for the code (tedit.err.*)."""
         return HTTPException(status, {"code": code, "message": message})
 
+    # ---- ESV Türkheim: blue at home, yellow away, in every game (#462, the rule of clubcolors.py) ------------------------------
+    # A colour the operator picks by hand (a colour or a jersey of the board edit) wins over the rule for that game only: side ->
+    # (colour, team name, journal epoch). In memory: after a restart the rule holds again at the next load of a team.
+    hand_marks: dict[str, tuple[str, str, int]] = {}
+
+    home_memo: dict = {}                 # (name, library revision) -> bool: the state asks on every publish
+
+    def is_home_side(side: str) -> bool:
+        """ESV Türkheim, any of its teams, is on ``side`` (clubcolors.is_home_team with the team library's club of the name)."""
+        name = team_cfg(side).get("name") or ""
+        if not name:
+            return False
+        with library.lock:
+            key = (name, library.revision)
+            if key not in home_memo:
+                if len(home_memo) > 16:
+                    home_memo.clear()
+                home_memo[key] = is_home_team(name, eisplan_service.aliases, library.get(library.key_for(name) or ""))
+            return home_memo[key]
+
+    def hand_color(side: str) -> str | None:
+        m = hand_marks.get(side)
+        return m[0] if m and m[1] == (team_cfg(side).get("name") or "") and m[2] == journal.epoch else None
+
+    def mark_hand(side: str) -> None:
+        hand_marks[side] = (board.team(side).color, team_cfg(side).get("name") or "", journal.epoch)
+
+    def jersey_color(side: str, e: dict, jersey: str) -> str | None:
+        """The colour of the club's ``jersey`` on ``side``: ESV Türkheim's home jersey is blue, its away jersey yellow, whatever
+        its library entry says (#462 AC5); the library is not written."""
+        if is_home_side(side):
+            return HOME_CLUB_COLORS["home" if jersey == "home" else "guest"]
+        return e["color"] if jersey == "home" else e["color_away"]
+
+    def club_color_of(side: str, name: str) -> str | None:
+        """The clock's own colour of the club ``name`` on ``side``: its library jersey by side (the away jersey on the guest side when
+        it has one), None when the library does not know it. Under the library lock."""
+        e = library.get(library.key_for(name) or "") if name else None
+        if e is None:
+            return None
+        return e["color_away"] if side == "guest" and e["color_away"] else e["color"]
+
+    # side -> (colour, team name) the rule last gave the other club: once ESV Türkheim leaves the scoresheet, the relay gives that
+    # club its own colour again while it still wears this one (#504)
+    rule_marks: dict[str, tuple[str, str]] = {}
+
+    def ruled_color(side: str) -> bool:
+        """``side`` wears the colour the rule gave it as the other club, and still has that team."""
+        m = rule_marks.get(side)
+        return bool(m) and m == (board.team(side).color.lower(), team_cfg(side).get("name") or "")
+
+    def home_club_rule(loaded: tuple[str, ...] = (), wanted: dict | None = None) -> bool:
+        """After a team came to a side: ESV Türkheim blue as the home team, yellow as the away team, and the other side white when
+        its colour looks too similar (#462 AC1 to AC3); a game without it changes nothing. ``loaded``: the sides the operator gave a
+        team, their hand colour ends. ``wanted``: the colour a side would wear by itself where the load gives one (the scoresheet's,
+        else hockeydata's, AC-opp), else the board's. A side with a hand colour keeps it (AC4). True when ESV Türkheim is on a side."""
+        for side in loaded:
+            hand_marks.pop(side, None)
+        sides = ("home", "guest")
+        with library.lock:
+            own = [s for s in sides if is_home_side(s)]
+            if not own:
+                return False
+            keep = {s for s in sides if hand_color(s)}
+            cur = {s: hand_color(s) or (wanted or {}).get(s) or board.team(s).color for s in sides}
+            if len(own) == 2:                         # two of its teams: each wears its own jersey
+                cur = {s: cur[s] if s in keep else HOME_CLUB_COLORS[s] for s in sides}
+            colors = home_club_colors(own[0], cur, keep)
+            for s, color in colors.items():
+                if s in own and s not in keep:
+                    board.set_team_color(s, color)
+                    team_update(s, jersey="home" if s == "home" else "away", color_custom=True, color_auto=False)
+                else:
+                    if color.lower() != cur[s].lower():     # not the colour it would wear by itself (a hand colour always is)
+                        rule_marks[s] = (color.lower(), team_cfg(s).get("name") or "")
+                    if color.lower() != board.team(s).color.lower():
+                        other_club_color(s, color)   # the other club: its colour of this game
+            return True
+
+    def other_club_color(side: str, color: str) -> None:
+        """A one-game colour on the club of ``side`` (jersey "custom" on a library club). Under the library lock."""
+        board.set_team_color(side, color)
+        team_update(side, jersey="custom" if library.key_for(team_cfg(side).get("name") or "") else None,
+                    color_custom=True, color_auto=False)
+
     def apply_jersey(side: str, jersey: str) -> None:
         """Puts the club's home or away colour on ``side`` (409 when the team has no library entry or no such colour)."""
         e = library.get(team_key_of(side)) if team_cfg(side).get("name") else None
         if e is None:
             raise team_problem(409, "team_no_name", "This team is not in the team library: give it a name first.")
-        color = e["color"] if jersey == "home" else e["color_away"]
+        color = jersey_color(side, e, jersey)
         if not color:
             raise team_problem(409, "no_away_color", "This club has no away jersey colour.")
         board.set_team_color(side, color)
-        own = jersey == "home"
+        own = jersey == "home" and not is_home_side(side)
         team_update(side, jersey=jersey, color_custom=e["color_custom"] if own else True,
                     color_auto=e["color_auto"] if own else False)
 
@@ -2598,6 +2696,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 apply_jersey(side, "home")
             else:
                 team_update(side, jersey=None)
+        hand_marks.clear()                           # a hand colour was for that game only (#462 AC4)
+        home_club_rule()
 
     def add_team_info(s: dict) -> dict:
         for side in ("home", "guest"):
@@ -2609,7 +2709,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 s[side]["color_auto"] = bool(c.get("color_auto")) and not c.get("color_custom")   # colour taken from the crest
                 e = library.get(team_key_of(side)) if c.get("name") else None
                 s[side]["jersey"] = jersey_of(side, e)
-                s[side]["jerseys"] = {"home": e["color"], "away": e["color_away"]} if e else None
+                s[side]["jerseys"] = ({"home": HOME_CLUB_COLORS["home"], "away": HOME_CLUB_COLORS["guest"]} if is_home_side(side)
+                                      else {"home": e["color"], "away": e["color_away"]}) if e else None    # #462 AC5
                 s[side]["club_id"] = e["id"] if e else None
                 s[side]["abbr"] = e["abbr"] if e else ""
                 s[side]["aliases"] = e["aliases"] if e else []
@@ -2675,7 +2776,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if body.jersey in ("home", "away") and club is None and not new_club:
             raise team_problem(409, "not_in_library", "This team is not in the team library (deleted meanwhile): pick it "
                                "from the list first.")
-        if body.jersey == "away" and (new_club or not club["color_away"]):
+        if body.jersey == "away" and (new_club or not club["color_away"]) and not is_home_team(name, eisplan_service.aliases, club):
             raise team_problem(409, "no_away_color", "This club has no away jersey colour.")
 
     def alias_taken(err: teams.AliasTaken) -> HTTPException:
@@ -2738,9 +2839,9 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if new_club:
             if body.color is not None and body.jersey != "custom":
                 home, custom, auto = body.color, True, False
-            elif worn_before in ("home", None):
+            elif worn_before in ("home", None) and not is_home_side(side):
                 home, custom, auto = board.team(side).color, bool(c0.get("color_custom")), bool(c0.get("color_auto"))
-            else:                                    # an away or one-game colour is never the new club's home colour
+            else:                                    # an away or one-game colour, or ESV Türkheim's, is never the new club's home colour
                 home, custom, auto = DEFAULT_TEAM_COLORS[side], False, False
             new_short = typed_short if short_changed or not old_name else ""     # the old club's short name stays behind
             try:
@@ -2792,6 +2893,10 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                         jersey="custom" if on_club or body.jersey == "custom" else ("home" if new_club else None))
         elif body.jersey == "custom":
             team_update(side, jersey="custom")
+        if body.color is not None or body.jersey in ("home", "away", "custom"):
+            mark_hand(side)                          # the operator's colour for this game (#462 AC4)
+        if renamed or body.color is not None or body.jersey is not None:
+            home_club_rule(() if body.color is not None or body.jersey is not None else (side,))
         board.touch()
         return state()
 
@@ -2972,11 +3077,11 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             return state()
         for side, other in (("guest", "home"), ("home", "guest")):
             e = library.get(team_key_of(side)) if team_cfg(side).get("name") else None
-            if e is None:
+            if e is None or is_home_side(side):      # ESV Türkheim keeps blue or yellow: the other club changes (#462 AC3)
                 continue
             now = jersey_of(side, e)
             want = "away" if now in (None, "home", "custom") else "home"
-            color = e["color"] if want == "home" else e["color_away"]
+            color = jersey_color(side, e, want)
             if color and not teams.colors_clash(color, board.team(other).color):
                 apply_jersey(side, want)
                 board.touch()
@@ -3010,6 +3115,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             write_team_logo(side, *crest)
         else:
             clear_team_logo(side)
+        home_club_rule((side,))
         board.touch()
         return state()
 
@@ -3126,6 +3232,16 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         def has_crest(e: dict) -> bool:
             return bool(e["crest"] and crest_exists(e["crest"]))
 
+        def hd_color(logo: bytes | None) -> str | None:
+            """The colour hockeydata gives the team: its logo's (cached after the first fetch). Worn only facing ESV Türkheim
+            (home_club_rule, #462 AC-opp); there it comes before the club's colour of the clock."""
+            if logo is None:
+                try:
+                    logo = hd.logo(tid)
+                except hdindex.HdError:
+                    return None
+            return crests.dominant_color(logo) if logo else None
+
         if journal.test:       # owner rule: a test or practice game never writes the library; the pick sets the board only
             with library.lock:
                 held = library.find_hd(t["name"], t["short"], str(tid))
@@ -3143,6 +3259,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 write_team_logo(side, logo, "image/png")
             else:
                 load_club_crest(side, e)
+            home_club_rule((side,), {side: hd_color(logo)} if is_home_side("guest" if side == "home" else "home") else None)
             board.touch()
             return state()
 
@@ -3190,6 +3307,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         team_update(side, name=e["name"], short=e["short"], ho_team_id=e["ho_team_id"], jersey="home",
                     color_custom=e["color_custom"], color_auto=e["color_auto"])
         load_club_crest(side, e)
+        home_club_rule((side,), {side: hd_color(logo)} if is_home_side("guest" if side == "home" else "home") else None)
         board.touch()
         return state()
 
@@ -3315,7 +3433,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     def crest_color(side: str, data: bytes, ctype: str) -> None:
         """A new crest sets the team colour from the crest, unless the user chose a colour. A PNG without a usable
         colour falls back to the side default; an SVG leaves the colour alone (no rasteriser on the clock)."""
-        if team_cfg(side).get("color_custom"):
+        if team_cfg(side).get("color_custom") or is_home_side(side):    # never a crest colour for ESV Türkheim (#462)
             return
         if ctype != "image/png":
             team_update(side, color_auto=False)
@@ -3334,6 +3452,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         crest_keep(data, ctype)
         write_team_logo(side, data, ctype)
         crest_color(side, data, ctype)
+        home_club_rule()                             # a crest colour that looks like ESV Türkheim's makes the other club change
         synced = crest_sync_best_effort(side)
         board.touch()
         return state() if synced else {**state(), "library_synced": False}
@@ -3371,7 +3490,9 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     def ho_apply_sides(copy: dict, clubs: dict) -> None:
         """At link and "Aktualisieren": each side takes the game's team (the club entry where the library has it), the
         game colour hockey-online gives (a one-game colour unless it is the club's colour of the jersey worn) and the
-        game's crest (else the club's; a club crest set by hand comes first)."""
+        game's crest (else the club's; a club crest set by hand comes first). Then the rule of ESV Türkheim (#462): facing it the
+        other club wears the scoresheet's colour, else the colour of its hockeydata crest, else the clock's (AC-opp)."""
+        wanted: dict = {}
         for side in ("home", "guest"):
             t = (copy.get("teams") or {}).get(side) or {}
             if not t.get("name"):
@@ -3380,6 +3501,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
             hand = e if e else (library.find_hd(t["name"], t.get("short") or "", t.get("hd_id") or "") if copy.get("test") else None)
             slot = slot_of(side, team_cfg(side).get("jersey"))
             club_color = (e["color"] if slot == "home" else e["color_away"]) if e else None
+            hd_crest = t.get("crest") if t.get("hd_id") and t.get("crest") and crest_exists(t["crest"]) else None
+            wanted[side] = t.get("color") or (crests.dominant_color(crest_read(hd_crest)[0]) if hd_crest else None)
             color = t.get("color") or club_color or board.team(side).color
             jersey = (slot if club_color and color.lower() == club_color.lower() else "custom") if e else None
             crest = None
@@ -3397,6 +3520,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 write_team_logo(side, *crest)
             else:
                 clear_team_logo(side)
+        home_club_rule((), wanted)
         board.touch()
 
     class ServerHoHooks(HoHooks):
@@ -3448,6 +3572,32 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         def crest_exists(self, cid: str) -> bool:
             return crest_exists(cid)
 
+        def __init__(self) -> None:
+            # side -> what the scoresheet gave the team on it: {"name", "bg" (its colour), "crest" (its crest's colour)}. It counts
+            # while the side has that team, across frames and revisions: the relay applies only the sides a revision changed, home
+            # before guest, with roster frames anywhere in between, and the rule always sees both sides (#504). In memory only.
+            self.sheet: dict[str, dict] = {}
+
+        def sheet_color(self, side: str) -> str | None:
+            """The colour the club on ``side`` wears by itself on the relay: the sheet's, else its crest's, else the clock's colour of
+            the club (#462 AC-opp); None when the sheet did not give the side its team. Under the library lock."""
+            r = self.sheet.get(side)
+            if r is None or r["name"] != (team_cfg(side).get("name") or ""):
+                return None
+            return r["bg"] or r["crest"] or club_color_of(side, r["name"])
+
+        def sheet_rule(self) -> None:
+            """ESV Türkheim blue at home, yellow away (#462) with what the sheet gave both sides. Without it on the board, a club that
+            still wears the colour the rule gave it facing ESV Türkheim wears its own again, unless picked by hand (#504). Under the
+            library and board lock."""
+            wanted = {s: self.sheet_color(s) for s in ("home", "guest")}
+            if home_club_rule((), wanted):
+                return
+            for s, color in wanted.items():
+                if ruled_color(s) and not hand_color(s):
+                    del rule_marks[s]
+                    other_club_color(s, color or club_color_of(s, team_cfg(s).get("name") or "") or DEFAULT_TEAM_COLORS[s])
+
         def apply_team(self, side: str, name: str, short: str, bg: str | None) -> None:
             with library.lock, board.lock:       # this order: key_for reads the team library (#416)
                 if app.state.cup.on_board():     # the scoresheet of a cup game never changes the colours of ESV Türkheim (#394)
@@ -3467,14 +3617,24 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 if bg:      # hockey-online's game colour: a one-game colour on a library club (like a P1 link)
                     kw.update(jersey="custom" if library.key_for(name) else None, color_custom=True, color_auto=False)
                 team_update(side, name=name, short=short, **kw)
+                if not app.state.cup.on_board():
+                    # its crest's colour follows in apply_crest (gameinfo.py applies the crest again after every change of the team)
+                    self.sheet[side] = {"name": name, "bg": bg, "crest": None}
+                    self.sheet_rule()
                 board.touch()
 
         def apply_crest(self, side: str, cid: str) -> None:
             data, ctype = crest_read(cid)
-            with board.lock:
-                if app.state.cup.on_board() and team_logo_path(side) is not None:
-                    return                       # the crest of the cup game stays (#394); a side without one takes the sheet's
+            with library.lock, board.lock:       # this order: the rule reads the team library (#416)
+                if app.state.cup.on_board():
+                    if team_logo_path(side) is None:     # the crest of the cup game stays (#394); a side without one takes the sheet's
+                        write_team_logo(side, data, ctype)
+                        board.touch()
+                    return
                 write_team_logo(side, data, ctype)
+                if side in self.sheet:
+                    self.sheet[side]["crest"] = crests.dominant_color(data)     # after the sheet's colour, before the clock's
+                    self.sheet_rule()
                 board.touch()
 
         def clear_crest(self, side: str) -> None:
@@ -3482,6 +3642,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 if app.state.cup.on_board():
                     return                       # the sheet has no crest for it: the cup game's own stays (#394)
                 clear_team_logo(side)
+                if side in self.sheet:
+                    self.sheet[side]["crest"] = None
                 board.touch()
 
         def changed(self) -> None:
@@ -3934,8 +4096,14 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         return state()
     app.state.ho = ho_service
     _state_before_ho = engine.state
+
+    def goalies() -> dict:
+        """The goalkeeper state of the game on the board, read under the board lock like every reader of
+        ``game_entries`` (after "Spiel fortsetzen" it reads the older epochs once and caches them, #495)."""
+        with board.lock:
+            return journal.goalies()
     engine.state = lambda: {**_state_before_ho(), "ho": ho_service.status(), "journal": journal.head(),
-                            "goalies": journal.goalies(), "board_mute": journal.board_mute,
+                            "goalies": goalies(), "board_mute": journal.board_mute,
                             "game_token": guard.begun(),         # names the game a panel shows, for ``confirm`` (gameguard.py)
                             "journal_error": journal.error or journal.pointer_error,   # entries wait for the card
                                                                                            # (journal.head()["pending"])
@@ -4125,6 +4293,11 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                            calls_active=lambda: app.state.cup.calls_active(), **(ho_cup_kw or {}))
     ho_relay.on_pair.append(cup_offers.on_code_link)
     app.state.cup_offers = cup_offers
+    # the U11 of the cup has no scoresheet: the final results the operator confirms on the panel and the QR codes (#476, protocol 9.14)
+    from .horelay.cup_results import CupResults
+    cup_results = CupResults(ho_device, club=cup_data.CLUB, slug=cup_data.SLUG, on_change=offer_changed,
+                             path=None if data_dir is None else Path(data_dir) / "cup-results.json", **(ho_results_kw or {}))
+    app.state.cup_results = cup_results
     # one HoOffers per field (#322, hockey-online D156): field A is the offer of before; a code on a field withdraws that
     # field's offer (offer_fields.py hooks every relay's on_pair); the discovery ticks every 10 s from the lifespan
     ho_offers = HoOfferFields(ho_device, ho_fields, games=offer_games, synced=lambda: bool(engine.wallclock.synced()),
@@ -4163,7 +4336,8 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     install_cup(app, engine=engine, auth=auth, data_dir=data_dir, journal=journal, library=library, memory=memory,
                 new_game=new_game_reset, removal_lock=removal_lock, team_update=team_update,
                 write_logo=write_team_logo, clear_logo=clear_team_logo, state=state, default_colors=DEFAULT_TEAM_COLORS,
-                before=end_line_test, http=cup_http, offers=cup_offers)
+                before=end_line_test, http=cup_http, offers=cup_offers, results=cup_results,
+                hand_color=hand_color, mark_hand=mark_hand)  # a hand colour put back after a restart stays one (#418, #490)
     eisplan_service.overlay = app.state.cup.eisplan_day      # every reader of the Eisplan sees the games of the cup on its days
     app.state.cup.aliases = eisplan_service.aliases          # the club spellings with the team library's: who is ESV Türkheim (AC19)
     for factory in extra_routers or []:

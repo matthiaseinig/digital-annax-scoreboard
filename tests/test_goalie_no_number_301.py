@@ -64,6 +64,7 @@ def test_AC_T1_the_relay_v2_outbox_stores_number_less_goalie_entries_without_a_n
         for body in KEYS:
             j.append(b, "goalie.change", dict(body))
         wait_for(lambda: len(fake.stored()) == 4, what="four goalie entries stored")
+        wait_for(lambda: [e["state"] for e in r.outbox.entries()] == ["stored"] * 4, what="the acks")   # they come after (#484)
         assert [e["type"] for e in fake.stored()] == ["goalie.change"] * 4
         assert [e["body"]["number"] for e in fake.stored()] == [None] * 4
         assert not [m for m in fake.room(link_id).pi_sent if m["t"] == "nack"]

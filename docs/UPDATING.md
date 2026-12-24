@@ -145,7 +145,8 @@ Reason codes in the status: `ok`, `bad_target`, `no_config`, `not_published`, `f
 `checkout_failed`, `pip_failed`, `units_failed`, `health_failed`, `clock_running`, `game_on_board`, `aborted`, `interrupted`.
 
 **Power cut during an update.** The interrupted install is rolled back at the next start, before the service starts
-(`update.sh --recover-boot`, run from the service's `ExecStartPre`). Recovery never installs a waiting target.
+(`update.sh --recover-boot`, run from the service's `ExecStartPre`). Recovery never installs a waiting target, and it removes the
+temporary folders (`/var/lib/stadionuhr/update/work.*`) that a power cut or a kill left behind.
 
 **Going back to an older release by hand** (for example when a new release behaves badly in your hall). The Update card never
 offers an older release, so use git. Not verified on hardware:
@@ -161,6 +162,20 @@ sudo systemctl restart stadionuhr
 
 Do this while no game is on the board. The checkout stays on that tag; the banner will offer the newer release again at the
 next check, which you can ignore or dismiss.
+
+**A stored Celtics Cup game and a release without the cup modes (1.9.7 and older).** During the cup (28 and 29 December 2026):
+**no way back to 1.9.7 or older.** Those releases have no cup modes: they would offer a stored cup game and continue it as "DEB
+Standard 3×20", with the cup clock read as the time left in a period. From 1.9.9 on, the version that is stopped by the restart
+above sees the older checkout and sets a stored cup game aside (`data/game.rollback.json`), so the older release offers nothing.
+What holds and what does not:
+
+* Nothing played on the older release: the next start of 1.9.9 or later offers the cup game again, and **Fortsetzen** continues
+  it in its cup mode.
+* A game played on the older release meanwhile: the cup game can be lost. The older release writes its game without a game
+  number, and the save of that game on the way forward can push the cup game out (#493).
+* A power cut right after the checkout: nothing is set aside, the older release offers the cup game as described above.
+
+The cup archive (`data/cup-archive/`) is not touched by any of this.
 
 **If the service does not start after an update** and the automatic rollback did not help:
 

@@ -35,6 +35,7 @@ import {createTopbar} from './topbar.js';
 import {mountTestBanner} from './testmode.js';
 import cup from './cup.js';
 import {mountCupGame} from './cup-game.js';
+import {resultsPage} from './cup-results.js';
 import {watchBuild} from './build-watch.js';
 
 // nothing above fetches at import time, so the mock can still patch fetch and WebSocket before boot()
@@ -104,6 +105,7 @@ const ROUTES = {
   'sound/events': {page: soundEvents, tab: 'sound'},   // Playlisten für Ereignisse, from the Musik tab (issue #350), operator without PIN
   light: {page: light, tab: 'light'},
   eisplan: {page: eisplan, tab: 'eisplan'},   // the Eisplan tab after Licht (#193)
+  'cup/results': {page: {mount: view => resultsPage(view)}, tab: null},   // the U11 scores, results and codes (#476): an exact name wins over 'cup' with its param
   cup: {page: cup, tab: null, param: true},   // Celtics Cup 2026 (#394): #cup and #cup/u13 ...
   disco: {page: disco, tab: null},
   free: {page: free, tab: null},

@@ -1,6 +1,6 @@
 // Celtics Cup 2026 (#394), the part during a game: before it begins the line with its class, number and teams, the reminder for the last
 // 2 minutes of a final, "Nächstes Spiel" and the shootout key at the end, the hint in the penalty dialog;
-// for a U11 slot, which is time only, the games on the fields. Mounted once from app.js; it reads state.cup (absent unless the game on the board was loaded from the cup pages) and
+// for a U11 slot, which is time only, the games on the fields and the key to their scores (#476, cup-results.js). Mounted once from app.js; it reads state.cup (absent unless the game on the board was loaded from the cup pages) and
 // makes no request until a key is pressed. The strips sit in the flow of #view above the page, like the Testspiel band of the Spiel
 // page, and the page gives them their room (.view.has-cup in cup.css, the same rules as .view.has-band): never over a control.
 // The clock is never touched by the reminder. A failed save of the cup games (AC22) is one line here; the game goes on.
@@ -15,6 +15,7 @@
 import {$, api, confirmDialog, h, isOperator, lang, onState, setState, state, t, toast, ui} from './core.js';
 import {errorText} from './cup-archive.js';
 import {cupName, cupTeams, fetchCup, fieldRows, loadGame} from './cup.js';
+import {resultsKey} from './cup-results.js';
 import {onPenaltyDialog} from './dialogs.js';
 import {hoSheet} from './ho.js';
 import {icon} from './icons.js';
@@ -69,7 +70,8 @@ export function mountCupGame() {
   const warnCode = h('button.btn.cup-code', {type: 'button', onclick: e => { e.currentTarget.blur(); hoSheet(); }});
   const warn = h('div.cup-link-warn', {role: 'alert', hidden: true}, icon('unlink', 26), warnText, warnCode);
   const onFields = h('span.cup-on-fields'), timeOnly = h('span.cup-time-only');
-  const fields = h('div.cup-u11', {hidden: true}, onFields, timeOnly);
+  const scores = resultsKey('button.btn.cup-res-key');      // #476: the scores of the three games, their results and codes, one tap away
+  const fields = h('div.cup-u11', {hidden: true}, onFields, timeOnly, scores.el);
   let calling = false;
   const callText = h('span.cup-call-text');
   const callTeams = h('span.cup-call-teams');
@@ -132,6 +134,7 @@ export function mountCupGame() {
       onFields.replaceChildren(...(c ? fieldRows(c) : []));
       timeOnly.textContent = t('cup.timeOnly');
     }
+    if (!fields.hidden) scores.sync(s);
     const left = c ? s.clock.period_length - s.clock.elapsed : Infinity;
     reminder.hidden = !(c && c.effective_end && s.phase === 'game' && !s.pregame?.active && s.clock.elapsed > 0 && left <= LAST_S && dismissed !== key(s));
     const end = !!c && s.phase === 'final';

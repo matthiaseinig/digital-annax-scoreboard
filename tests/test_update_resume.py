@@ -954,3 +954,94 @@ def test_a_broken_game_leaves_the_board_untouched(rig, break_game):
     untouched(engine, s)
     assert engine.auto_send is True
     assert not (data / resume.MARKER).exists()
+
+
+# ---- #432: leftovers of #403 -----------------------------------------------------------------------------------------------
+def test_432_ac1_a_marker_older_than_the_stored_game_never_replaces_it(rig):
+    """Game A is final, the install is asked for (the marker holds A), game B is played and saved, then the server is killed
+    instead of stopped (no shutdown: the marker is not written again). The next start keeps B in game.json and offers it; A
+    does not come back over it."""
+    make, run, updater, data = rig
+    seed_check(updater)
+    engine, _app, c = make()
+    unlock(c)
+    c.post("/api/score", json={"team": "home", "delta": 3}).raise_for_status()
+    c.post("/api/game/end").raise_for_status()
+    engine.autosave(force=True)
+    expect_install(run, updater)
+    assert c.post("/api/system/update/install").status_code == 202
+    assert json.loads((data / resume.MARKER).read_text())["game"]["home"]["score"] == 3
+    write_status(updater, "running", started=time.time())
+    c.post("/api/reset").raise_for_status()                      # game B, after the request
+    c.post("/api/pregame/begin").raise_for_status()
+    c.post("/api/score", json={"team": "guest", "delta": 2}).raise_for_status()
+    time.sleep(1.1)                                              # (saves count whole seconds)
+    assert engine.autosave(force=True)
+    b_bytes = (data / "game.json").read_bytes()
+    assert saved_score(data) == (0, 2)
+    # killed: no lifespan end, so no shutdown hook and no last autosave
+    run.expect(git(updater.repo, "rev-parse", "HEAD"), out=NEW + "\n")
+    engine2, _app2, c2 = make()
+    with c2:
+        s = c2.get("/api/state").json()
+        assert (s["home"]["score"], s["guest"]["score"]) != (3, 0)
+        assert (data / "game.json").read_bytes() == b_bytes
+        g = c2.get("/api/game/saved").json()
+        assert (g["home"], g["guest"]) == (0, 2)
+        write_status(updater, "ok")                              # the health check is through
+    assert saved_score(data) == (0, 2) and not (data / resume.MARKER).exists()
+
+
+def test_432_ac3_a_real_game_whose_practice_label_could_not_end_comes_back_after_the_next_update(rig, monkeypatch):
+    """1.9.7 left the label over a real game; the card takes no journal pointer, so the label cannot end (the game runs as a
+    real one on it, #441). The next update's marker says "no practice" while the journal still says practice: the restart puts
+    the game back on the board all the same, and it is saved."""
+    from test_practice_save_229 import pointer_fails
+    real = played(2, 3)
+    pointer_fails(monkeypatch)
+    engine, c, data, _raw = from_197(rig, real, stored=real)
+    make, run, updater, _data = rig
+    with c:
+        s = c.get("/api/state").json()
+        assert s["resume"] and s["journal"]["test"] == "practice"             # the label could not end
+        c.post("/api/period/undo-end").raise_for_status()
+        c.post("/api/score", json={"team": "guest", "value": 4}).raise_for_status()
+        engine.autosave(force=True)
+        assert saved_score(data) == (2, 4)
+        updater.target_file.write_text(f"{NEW} v0.4.0\n")                  # the next update restarts the service
+        write_status(updater, "running", started=time.time())
+    m = json.loads((data / resume.MARKER).read_text())
+    assert m["practice"] is False and m["game"]["guest"]["score"] == 4
+    run.expect(git(updater.repo, "rev-parse", "HEAD"), out=NEW + "\n")
+    engine2, _app2, c2 = make()
+    with c2:
+        s = c2.get("/api/state").json()
+        assert s["resume"] and (s["home"]["score"], s["guest"]["score"]) == (2, 4)
+        c2.post("/api/score", json={"team": "home", "value": 5}).raise_for_status()
+        engine2.autosave(force=True)
+        assert saved_score(data) == (5, 4)
+
+
+def test_432_ac3_a_practice_begun_after_the_marker_of_a_real_game_still_keeps_it_away(rig):
+    """The other side of AC3: the marker of a real game with its number, then a practice begun and the server killed. The
+    practice's epoch is above the game's number: the real game does not come back on the practice journal."""
+    make, run, updater, data = rig
+    seed_check(updater)
+    engine, _app, c = make()
+    unlock(c)
+    c.post("/api/score", json={"team": "home", "delta": 2}).raise_for_status()
+    c.post("/api/game/end").raise_for_status()
+    expect_install(run, updater)
+    assert c.post("/api/system/update/install").status_code == 202
+    m = json.loads((data / resume.MARKER).read_text())
+    assert m["practice"] is False and isinstance(m["game"]["game_no"], int)
+    write_status(updater, "running", started=time.time())
+    c.post("/api/reset").raise_for_status()
+    epoch = c.post("/api/practice/start").json()["journal"]["epoch"]
+    assert epoch > m["game"]["game_no"]
+    engine2, _app2, c2 = make()                                  # killed: no shutdown hook
+    with c2:
+        s = c2.get("/api/state").json()
+        write_status(updater, "ok")
+        assert s["resume"] is None and s["home"]["score"] == 0
+    assert not (data / resume.MARKER).exists()

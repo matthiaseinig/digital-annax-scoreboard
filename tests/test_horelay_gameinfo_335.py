@@ -187,7 +187,7 @@ def test_ac2_team_heads_take_names_colours_and_the_crest(rig):
     wait_for(lambda: side(c, "guest")["name"] == "ESV Türkheim" and side(c, "home")["logo_url"], what="heads applied")
     h, g = side(c, "home"), side(c, "guest")
     assert (h["name"], h["short"], h["color"].lower()) == ("EV Füssen", "EVF", "#c8102e")
-    assert (g["name"], g["short"], g["color"].lower()) == ("ESV Türkheim", "ESVT", "#08255a")
+    assert (g["name"], g["short"], g["color"].lower()) == ("ESV Türkheim", "ESVT", "#f2c100")   # yellow away, not the sheet's (#462)
     assert c.get(h["logo_url"]).content == ho.logos[11]
     assert c.get("/api/state").json()["ho_info"]["teams"]["home"]["name"] == "EV Füssen"
 
@@ -244,12 +244,12 @@ def test_ac4_a_later_frame_updates_without_reconnect_and_an_operator_edit_surviv
     link_id = pair(fake, c)
     fake.host_game_info(info(1, HOME, GUEST, 1), [roster(1, "home", HOME_ROSTER)])
     wait_for(lambda: side(c, "home")["name"] == "EV Füssen", what="rev 1")
-    fake.host_game_info(info(2, HOME, team("ESV Türkheim II", "ESVT2", "#ffd700"), 1), [roster(2, "home", HOME_ROSTER)])
-    wait_for(lambda: side(c, "guest")["name"] == "ESV Türkheim II", what="rev 2 on the panel")
+    fake.host_game_info(info(2, HOME, team("EV Gelbstadt II", "EVG2", "#ffd700"), 1), [roster(2, "home", HOME_ROSTER)])
+    wait_for(lambda: side(c, "guest")["name"] == "EV Gelbstadt II", what="rev 2 on the panel")
     assert side(c, "guest")["color"].lower() == "#ffd700"
     assert fake.room(link_id).connects == 1
     assert c.post("/api/team/home", json={"name": "Mein Name"}).status_code == 200      # the operator's own edit
-    fake.host_game_info(info(3, HOME, team("ESV Türkheim II", "ESVT2", "#ffd700"), 1),
+    fake.host_game_info(info(3, HOME, team("EV Gelbstadt II", "EVG2", "#ffd700"), 1),
                         [roster(3, "home", HOME_ROSTER + [(88, "Neu Zugang", "F")])])
     wait_for(lambda: c.get("/api/state").json()["ho_info"]["players"]["home"] == 4, what="rev 3 roster")
     assert side(c, "home")["name"] == "Mein Name"                    # the team data did not change: the edit stays

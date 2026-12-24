@@ -168,7 +168,7 @@ def _check_types(d: dict) -> None:
             raise ValueError(f"bad {k}")
     if "epoch" in d and d["epoch"] < 1:
         raise ValueError("bad epoch")
-    for k in ("welcomed", "game_acked"):
+    for k in ("welcomed", "game_acked", "offered"):
         if k in d and not isinstance(d[k], bool):
             raise ValueError(f"bad {k}")
     if d.get("relay_v") is not None and not (_int(d["relay_v"]) and d["relay_v"] in VERSIONS):
@@ -1350,20 +1350,25 @@ class Outbox:
         entry of it (queued or held, or acknowledged into this host game and not refused). Pi games begun without the
         host's next game send into the same host game, each entry with its own number (#433), so the sheet is theirs as
         well; a game none of whose entries went to the host's current game is not (#442: a resumed game goes only to a
-        sheet that is its own). An entry the signed scoresheet refused as Final that nothing decided yet (no ``miss``), or one
-        that waits in this host game (``wait``, #451), counts too: the game goes on with this scoresheet when it plays on
-        (``plays_on``) or the next takeover decides (``_next_game``); held apart, its later entries would be out of that
-        decision (never in the outbox, so neither sent nor shown)."""
+        sheet that is its own). An entry the signed scoresheet refused as Final that nothing decided yet (no ``miss``): refused by the
+        relay, or stored into this host game and rejected by the host as ``final`` while this clock sees it Final (#483: the same refusal,
+        which the next takeover decides the same way, ``_given_up``; not ``locked`` or ``no-game``, which a scoresheet that is still live
+        answers too, nor a Final this clock never saw, signed and withdrawn while it was away: that scoresheet is live); or one that waits
+        in this host game (``wait``, #451), counts too: the game goes on with this scoresheet when it plays on (``plays_on``) or the
+        next takeover decides (``_next_game``); held apart, its later entries would be out of that decision (refused as ``apart``:
+        never sent, only shown)."""
         if number is None:
             return False
         with self._lock:
             g = self._d.get("game", 0)
             unseen = self._d.get("unseen") == g     # X and its copies were taken while that game was not on the board
+            final = self._d.get("host_mode") == "final"
             if not unseen and self._numbers()[0] == number or number in self._d.get("went", ()) and not self._d.get("game_acked"):
                 return True
             return any(_int(e.get("jepoch")) and number_of(e) == number and not (unseen and "copy_of" in e)
                        and (e["state"] in ("queued", "held") or e["state"] in ACKED and e["state"] != "rejected" and e.get("g") == g
-                            or e["state"] == "refused" and e["code"] == "final" and "miss" not in e or e.get("wait") == g)
+                            or e["state"] == "refused" and e["code"] == "final" and "miss" not in e or e.get("wait") == g
+                            or final and e["state"] == "rejected" and e["code"] == "final" and e.get("g") == g and "miss" not in e)
                        for e in self._entries())
 
     def mark_unseen(self) -> None:
@@ -1374,10 +1379,14 @@ class Outbox:
                 self._d["unseen"] = self._d.get("game", 0)
                 self._save()
 
-    def set_link(self, link_id: str) -> None:
-        """The link this outbox was made for (HoRelay._adopt). A restore of a backup moves the link record and not the outbox."""
+    def set_link(self, link_id: str, *, offered: bool = False) -> None:
+        """The link this outbox was made for (HoRelay._adopt). A restore of a backup moves the link record and not the outbox.
+        ``offered``: the link came by a device offer (``adopt_link``): its host holds it from the accept on, so an unpair
+        before the relay's welcome ends it there too (#367)."""
         with self._lock:
             self._d["link"] = link_id
+            if offered:
+                self._d["offered"] = True
             self._save()
 
     def made_for(self, link_id: object) -> bool:

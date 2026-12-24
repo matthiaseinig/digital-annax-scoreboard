@@ -28,12 +28,21 @@ The next start (``on_start``) restores it only if all of this holds, else it is 
   a retry after a rollback, does not count). ``postponed`` or ``failed`` means the update never restarted the
   service, so a later crash or manual restart is not an update restart.
 
+Two more rules of the restore (#432): a marker of a real game is valid on a practice journal that could not end (the card took no
+pointer; every start reads the journal as a practice again, nothing began since: ``_real_on_open_practice``), and a marker never
+takes the place of a game that game.json got after it (the server was killed instead of stopped, so the shutdown did not write the
+marker again: ``Engine.saved_after``).
+
 The marker is read as a regular file only (no symlink, no FIFO, at most ``MAX_MARKER_BYTES``), and it is applied as
 a whole or not at all: every field is checked and the notice is built before the first piece of state changes, and
 the game is trial-loaded into a scratch board first.
 
 Sending to the board after the restart is exactly like a normal start, and not what the marker saved: TX is always on, so the clock transmits again (TX and automatic sending on). The
 marker's ``tx`` block is written but never applied.
+
+The way back by hand to a release without the cup modes (1.9.7 and older, docs/UPDATING.md): at its shutdown this version sees
+the older checkout and sets a stored cup game aside (``hold_for_rollback``, ``ROLLBACK``); its next start puts it back
+(``release_held``, #475).
 
 Root reads nothing of this: update.sh is unchanged, the security model of section 9 stays as it is.
 """
@@ -44,14 +53,16 @@ import json
 import logging
 import math
 import os
+import re
 import stat
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import __version__, modememory
+from . import __version__, cup, modememory
 from .config import atomic_write_json
+from .durable import fsync_dir
 from .state import Scoreboard
 
 log = logging.getLogger(__name__)
@@ -66,6 +77,9 @@ NOTICE_S = 10 * 60          # the panel's notice goes away by itself after 10 mi
 MAX_MARKER_BYTES = 1024 * 1024      # a game is a few kilobytes; anything bigger is not our marker
 ARMED_SKEW_S = 5            # status.json times are whole seconds from update.sh, written by another process
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+ROLLBACK = "game.rollback.json"     # a stored cup game, set aside for a version without the cup modes (#475)
+VERSION_FILE = Path(__file__).resolve().parent / "VERSION"      # of the checkout on the card: what starts after a restart
+CUP_SINCE = (1, 9, 8)               # the first version with the modes of the Celtics Cup (cup.CUP_PRESETS)
 
 
 def boot_id() -> str | None:
@@ -106,6 +120,16 @@ def _read_marker(path: Path) -> dict | None:
     return d if isinstance(d, dict) else None
 
 
+def version_on_card() -> tuple[int, ...] | None:
+    """The version of the checkout on the card (``VERSION_FILE``, read now: the way back checks the old version out before the
+    restart), or None when it cannot be read."""
+    try:
+        text = VERSION_FILE.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return tuple(int(x) for x in text.split(".")) if re.fullmatch(r"\d{1,4}(?:\.\d{1,4}){1,3}", text) else None
+
+
 def _number(v: object) -> bool:
     """A finite int or float; a bool is not a time, NaN and infinity are not either."""
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
@@ -119,6 +143,7 @@ class Resume:
         self.path = Path(data_dir) / MARKER if data_dir is not None else None
         self.engine, self.lights, self.sound, self.clock = engine, lights, sound, clock
         self.updater: Any = None
+        self.journal: Any = None            # set by the server (journal.py): the epoch and kind of the journal at the start
         self.armed: dict | None = None      # the update an admin started from this server
         self.resumed: dict | None = None    # the update this server resumed from (a rollback restart hands it back)
         self.practice = False               # the marker that was restored says: the game is a practice
@@ -215,6 +240,67 @@ class Resume:
             log.exception("resume: marker not written at shutdown")
             return False
 
+    # ---- the way back to a version without the cup modes (#475) -----------------------------------------------------
+    def hold_for_rollback(self) -> bool:
+        """At the shutdown, after the last save: when the version that starts next has no cup modes (the way back to 1.9.7,
+        docs/UPDATING.md, checks it out before the restart), a stored cup game leaves game.json for ``ROLLBACK``. 1.9.7
+        would offer it and resume it as "DEB Standard 3×20", with the time of the cup game as the time left in a period.
+        ``release_held`` of 1.9.9 or later puts it back. An unknown version on the card changes nothing, nor does an
+        earlier held game that is still there (it is never overwritten). Never raises (it runs in the lifespan's end)."""
+        e = self.engine
+        if self.path is None or getattr(e, "autosave_path", None) is None:
+            return False
+        try:
+            ver = version_on_card()
+            if ver is None or ver >= CUP_SINCE:
+                return False
+            game, held = Path(e.autosave_path), self.path.with_name(ROLLBACK)
+            with e.saving():
+                d = _read_marker(game)          # (a regular file of a sane size only)
+                if d is None or d.get("preset") not in cup.CUP_PRESETS:
+                    return False
+                if os.path.lexists(held):
+                    log.warning("resume: the cup game stays in %s for version %s: %s is taken", game.name,
+                                ".".join(map(str, ver)), held.name)
+                    return False
+                os.replace(game, held)
+                fsync_dir(held.parent)
+            log.warning("resume: version %s on the card has no cup modes: the stored cup game (%s) is set aside in %s until "
+                        "1.9.9 or later starts", ".".join(map(str, ver)), d.get("cup_slot"), held.name)
+            return True
+        except Exception:   # shutdown must go on
+            log.exception("resume: the stored cup game was not set aside")
+            return False
+
+    def release_held(self) -> str | None:
+        """At the start, before anything reads the stored game: a cup game set aside by ``hold_for_rollback`` goes back to
+        game.json, or, when the version without cup modes stored a game of its own meanwhile, to the replaced game (offered once
+        game.json holds no unfinished game; a stale one there is no place taken, ``Engine.replaced_free_locked``). With both
+        taken it stays where it is, nothing is overwritten. Returns the file it went to. Never raises."""
+        e = self.engine
+        if self.path is None or getattr(e, "autosave_path", None) is None:
+            return None
+        held = self.path.with_name(ROLLBACK)
+        try:
+            if not stat.S_ISREG(os.lstat(held).st_mode):
+                log.warning("resume: %s is not a file, left alone", held.name)
+                return None
+        except FileNotFoundError:
+            return None
+        try:
+            with e.saving():
+                for dst, free in ((Path(e.autosave_path), lambda: not os.path.lexists(e.autosave_path)),
+                                  (Path(e.replaced_path), e.replaced_free_locked)):
+                    if free():
+                        os.replace(held, dst)
+                        fsync_dir(dst.parent)
+                        log.info("resume: the cup game set aside for the way back is in %s again", dst.name)
+                        return dst.name
+            log.warning("resume: the cup game stays in %s: the stored and the replaced game are taken", held.name)
+        except Exception:   # the start must go on
+            log.exception("resume: the cup game set aside was not put back")
+        return None
+
     # ---- next start --------------------------------------------------------------------------------------------
     def _invalid(self, d: dict) -> str | None:
         if d.get("kind") != "update" or d.get("version") != 1:
@@ -230,7 +316,8 @@ class Resume:
             return f"older than {MAX_AGE_S // 60} minutes"
         if age < -60:
             return "from the future"
-        if isinstance(d.get("practice"), bool) and d["practice"] != bool(self.engine.practice_on_board()):
+        if (isinstance(d.get("practice"), bool) and d["practice"] != bool(self.engine.practice_on_board())
+                and not self._real_on_open_practice(d)):
             return "a practice began or ended since"        # a practice comes back only on its own journal, a real game never (#397)
         here, then = boot_id(), d.get("boot_id")
         if here is None or then is None or here != then:
@@ -246,6 +333,15 @@ class Resume:
             if not _number(started) or started < armed - ARMED_SKEW_S:
                 return "the status is of an earlier run"
         return None
+
+    def _real_on_open_practice(self, d: dict) -> bool:
+        """The marker's game is a real one that ran on a practice journal that could not end (the card took no pointer, #441,
+        #432): every start reads that journal as a practice again, but nothing began since. Its number was drawn after the
+        practice's epoch (a new number is above every epoch the card knows, journal.py); a practice begun after the marker
+        has an epoch above the game's number."""
+        j, no = self.journal, d["game"].get("game_no")
+        return (d.get("practice") is False and j is not None and j.test == "practice" and _number(no) and _number(j.epoch)
+                and no > j.epoch)
 
     def _kind(self, d: dict) -> str:
         st = self._status() or {}
@@ -303,6 +399,10 @@ class Resume:
         if (not isinstance(d.get("practice"), bool) and e.practice_on_board() and e.saved_is_another(d["game"])
                 and not (scratch.is_pristine() and not scratch.pregame_touched())):
             log.info("resume: marker ignored (it does not say whether its game is a practice, another game is stored)")
+            return None
+        if e.saved_after(d["game"], d["saved_at"]):
+            # the server was killed after the marker (no shutdown wrote it again) and another game was saved since (#432)
+            log.info("resume: marker ignored (game.json holds a game saved after it)")
             return None
         if not e.restore_state(d["game"]):
             return None

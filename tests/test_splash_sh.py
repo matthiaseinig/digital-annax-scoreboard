@@ -880,9 +880,11 @@ def test_big_logo_is_scaled_down_to_1024(tmp_path, tool):
 def test_script_parses_and_passes_shellcheck():
     assert subprocess.run(["bash", "-n", str(SPLASH)]).returncode == 0
     sc = shutil.which("shellcheck")
-    if sc:
-        for script in (SPLASH, KIOSK):
-            assert subprocess.run([sc, "-x", str(script)]).returncode == 0, script.name
+    if not sc:
+        pytest.skip("shellcheck not installed (bash -n passed)")
+    # SC2015 (a && b || c, info): 0.10.0 (Debian) reports it on lines where c is meant to run for both, 0.11.0 does not (#474)
+    for script in (SPLASH, KIOSK):
+        assert subprocess.run([sc, "-x", "-e", "SC2015", str(script)]).returncode == 0, script.name
 
 
 def test_a_damaged_block_never_eats_the_rest_of_config_txt(tmp_path):
@@ -998,6 +1000,7 @@ def test_the_script_cycles_the_frames_with_supported_calls_only(tmp_path):
 
 
 @needs_font
+@pytest.mark.skipif(REAL_MAGICK is None, reason="needs ImageMagick: the stand-in picture is the same for every text")
 def test_text_option_is_used_and_remembered(tmp_path):
     pi = Pi(tmp_path)
     out = pi.run("--text", "Bitte warten").stdout

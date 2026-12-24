@@ -25,9 +25,12 @@ the key is absent otherwise. It is tied to the journal epoch, so any new game en
 brings it back, whichever game was loaded since: its save names the slot (``cup_slot``).
 
 A restart empties the board, the teams stay in config.json. So the game loaded last stands on the board again then, at its start and
-in its mode (``on_start``), also when a stored game is offered: "Spiel beginnen" asks about that one as everywhere, and whatever the
-answer, no other mode begins under the cup teams. This ends when the operator chooses another game (``left``: a mode, a game of the
-Eisplan, "Spiel fortsetzen" of another game) and with the cup (``cup.HIDE_FROM``).
+in its mode (``on_start``), with what the operator changed by hand before its faceoff (#418: the period length, the number of periods,
+the intermission, the time-outs, the last-minute tenths, the horns and both colours; kept in ``cup.json`` at every save of the engine
+while the game is untouched, never in game.json, so it is no game to "Spiel fortsetzen"), also when a stored game is offered:
+"Spiel beginnen" asks about that one as everywhere, and whatever the answer, no other mode begins under the cup teams. This ends when
+the operator chooses another game (``left``: a mode, a game of the Eisplan, "Spiel fortsetzen" of another game) and with the cup
+(``cup.HIDE_FROM``).
 
 A U11 slot is time only (owner 2026-12-21): the mode, the clock and the horn. Nothing of it reaches a scoresheet, also when a link is
 on (Journal.time_only, the rule of a practice), and no goal and no penalty is entered for it. The links and the number of fields
@@ -42,6 +45,9 @@ the board (a load, "Spiel fortsetzen", the start after a restart) tells the offe
 mode, a game of the Eisplan, a reset of the board) tells them it is gone. ``state()["cup"]["link"]`` is their status for the panel,
 with ``warn`` once the game's clock ran without a scoresheet connected. A game ended by "Spiel abbrechen" counts as not played, so
 it is "Als Nächstes" again (a test run thrown away, AC18).
+
+The U11 has no scoresheet: the scores the operator keeps on the panel, the final results the clock sends and the QR codes on demand
+(issue #476) are in stadionuhr/api_cup_results.py.
 """
 from __future__ import annotations
 
@@ -61,6 +67,7 @@ from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import clubcolors, crests, cup, cuparchive
+from .api_cup_results import install as install_results
 from .durable import atomic_write_bytes
 from .horelay.cup_offer import Fixture
 from .state import Scoreboard
@@ -107,13 +114,50 @@ class CupSettings(BaseModel):
     hidden: bool
 
 
+SETUP_LIMITS = {"periods": (int, 1, 9), "period_length": (float, 1, 90 * 60), "intermission_s": (float, 0, 60 * 60),
+                "timeouts_per_team": (int, 0, 3), "timeout_s": (int, 10, 120)}     # as the routes take them (server.py)
+# the horn settings of the panel (server.py HornSettings) with their limits: no other key of the board's horns is read or written
+HORN_LIMITS = {"shift_enabled": None, "shift_interval_s": (10, 600), "period_end": None, "intermission_end": None, "timeout_end": None,
+               "intermission_warning": None}
+SIDES = ("home", "guest")
+
+
+def _setup_of(board) -> dict:
+    """What the operator may change by hand before the faceoff besides the colours (#418). Under the board lock."""
+    return {"periods": board.periods, "period_length": board.clock.period_length, "intermission_s": board.intermission_s,
+            "timeouts_per_team": board.timeouts_per_team, "timeout_s": board.timeout_s,
+            "tenths_last_minute": board.tenths_last_minute, "horns": {k: getattr(board.horns, k) for k in HORN_LIMITS}}
+
+
+def _put_setup(board, setup: object) -> None:
+    """The setup kept by ``_setup_of`` on the fresh board in its mode, past the journal (no entry). A value that is not one (a file
+    edited or damaged) is left as the mode has it. Under the board lock."""
+    if not isinstance(setup, dict):
+        return
+    for k, (kind, lo, hi) in SETUP_LIMITS.items():
+        v = setup.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and (kind is float or isinstance(v, int)) and lo <= v <= hi:
+            if k == "period_length":
+                Scoreboard.set_period_length(board, float(v))
+            else:
+                setattr(board, k, kind(v))
+    if isinstance(setup.get("tenths_last_minute"), bool):
+        board.tenths_last_minute = setup["tenths_last_minute"]
+    horns = setup.get("horns") if isinstance(setup.get("horns"), dict) else {}
+    for k, limits in HORN_LIMITS.items():
+        v = horns.get(k)
+        if (type(v) is bool) if limits is None else (type(v) is int and limits[0] <= v <= limits[1]):
+            setattr(board.horns, k, v)
+
+
 def _refuse(status: int, code: str, message: str, **extra) -> HTTPException:
     return HTTPException(status, {"code": code, "message": message, **extra})
 
 
 class _Store:
     """``cup.json``: ``hidden``, ``clocks`` (per class), the slot loaded last (``loaded``: ``{"epoch", "slot", "day", "preset",
-    "colors"}``; ``left``: the operator chose another game since; ``played``: its clock ran in an earlier epoch)."""
+    "colors"}``; ``left``: the operator chose another game since; ``played``: its clock ran in an earlier epoch; ``setup``: the
+    settings and horns changed by hand before the faceoff, #418)."""
 
     def __init__(self, path: Path | None):
         self.path, self.data = path, {}
@@ -128,6 +172,16 @@ class _Store:
     def put(self, **kw) -> None:
         with self._mu:
             new = {**self.data, **kw}
+            if self.path is not None:
+                atomic_write_bytes(self.path, json.dumps(new).encode("utf-8"))
+            self.data = new
+
+    def update(self, fn: Callable[[dict], dict | None]) -> None:
+        """``fn`` makes the new content from the current one (None: no change), in one hold: no other write comes between."""
+        with self._mu:
+            new = fn(dict(self.data))
+            if new is None:
+                return
             if self.path is not None:
                 atomic_write_bytes(self.path, json.dumps(new).encode("utf-8"))
             self.data = new
@@ -147,8 +201,11 @@ class _Store:
 def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, new_game: Callable[..., None],
             removal_lock: threading.Lock, team_update: Callable, write_logo: Callable, clear_logo: Callable,
             state: Callable[[], dict], default_colors: dict, before: Callable, http: Callable | None = None,
-            offers=None) -> None:
-    """``offers``: the cup offers to hockey-online (stadionuhr/horelay/cup_offer.py CupOffers), None for none."""
+            offers=None, results=None, hand_color: Callable[[str], str | None] = lambda side: None,
+            mark_hand: Callable[[str], None] = lambda side: None) -> None:
+    """``offers``: the cup offers to hockey-online (stadionuhr/horelay/cup_offer.py CupOffers), ``results``: the results of the U11
+    (stadionuhr/horelay/cup_results.py CupResults); None for none. ``hand_color(side)``: the colour the operator gave ``side`` by hand
+    in this game, ``mark_hand(side)``: the colour on the board is one (server.py, the ESV Türkheim rule of #490)."""
     board = engine.board
     base = None if data_dir is None else Path(data_dir)
     store = _Store(base and base / "cup.json")
@@ -234,6 +291,8 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
                           "colors": {s: board.team(s).color for s in ("home", "guest")}, "teams": teams})
         carried["epoch"], journal.time_only = journal.epoch, time_only(slot)
         tell_offers(slot, explicit=explicit)
+        if small is not None:
+            small.opened(slot)                       # the codes of the U11 are read at every slot (#476)
         if offers is not None:                       # a call of the console for this game is done (AC21)
             offers.calls_loaded([g["id"] for g in feed.plan.slot(slot) or []])
         archive.note(archive_context())              # the archive knows it from now on, also if it leaves the board at once (AC22)
@@ -321,10 +380,14 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
             with board.lock:
                 if not engine.game_on_board() and not board.sequence_on:
                     Scoreboard.change_preset(board, rec["preset"])       # past the journal's wrapper
-                    for side in ("home", "guest"):   # the only part of a team the board alone holds (a cup team is in no library)
+                    _put_setup(board, rec.get("setup"))       # what was changed by hand before the faceoff (#418)
+                    hands = (rec.get("setup") or {}).get("hand_colors") if isinstance(rec.get("setup"), dict) else None
+                    for side in SIDES:               # the only part of a team the board alone holds (a cup team is in no library)
                         color = (rec.get("colors") or {}).get(side)
                         if COLOR.fullmatch(str(color)):
                             board.set_team_color(side, color)
+                            if isinstance(hands, dict) and str(hands.get(side)).lower() == color.lower():
+                                mark_hand(side)      # a hand colour stays one for this game: the rule of #490 keeps it
                 elif rec["preset"] != board.preset.key:
                     return                           # an update brought another game back (resume.py)
                 elif rec["epoch"] != journal.epoch:
@@ -335,10 +398,44 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
                     store.put(loaded={**rec, "epoch": journal.epoch, "played": played})
                 carried["epoch"], journal.time_only = journal.epoch, time_only(rec["slot"])
                 tell_offers(rec["slot"])     # the stored offer is polled first (9.12.3)
+                if small is not None:
+                    small.opened(rec["slot"])
                 board.touch()
             engine.refresh_board()
         except Exception:   # noqa: BLE001 - the app must start
             log.exception("cup: the loaded game is not restored")
+
+    inner_autosave = engine.autosave
+
+    def keep_setup() -> None:
+        """The cup game on the board is untouched (before its faceoff, nothing for game.json): what was changed by hand on it goes
+        with the slot loaded last, so a restart brings it back (#418). Off the board lock for the card; never raises."""
+        try:
+            with board.lock:
+                slot = on_board()
+                if slot is None or board.phase != "game" or engine.game_kept():
+                    return
+                epoch, setup = journal.epoch, _setup_of(board)
+                colors = {s: board.team(s).color for s in SIDES}
+            hands = {s: hand_color(s) for s in SIDES}            # (reads the config: not under the board lock)
+            setup["hand_colors"] = {s: c for s, c in hands.items() if c and c.lower() == colors[s].lower()}
+
+            def put(d: dict) -> dict | None:
+                rec = d.get("loaded")
+                if (not isinstance(rec, dict) or rec.get("left") or (rec.get("epoch"), rec.get("slot")) != (epoch, slot)
+                        or (rec.get("setup"), rec.get("colors")) == (setup, colors)):
+                    return None
+                return {**d, "loaded": {**rec, "setup": setup, "colors": colors}}
+            store.update(put)
+        except Exception:   # noqa: BLE001 - the save of the game goes on; at worst a restart brings the mode's own settings
+            log.exception("cup: the settings by hand are not kept")
+
+    def autosave(force: bool = False) -> bool:
+        wrote = inner_autosave(force)
+        if engine.autosave_path:                     # (none: a test's power cut, nothing more is written)
+            keep_setup()
+        return wrote
+    engine.autosave = autosave
 
     def view() -> dict:
         plan, (day, hhmm), rec = feed.plan, today(), store.loaded()
@@ -356,7 +453,9 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
                         "games": sum(map(len, slots)), "next": up_next,
                         "teams": [team_view(plan, t["id"]) for t in plan.doc["teams"] if t["division"] == did],
                         "slots": [slot_view(plan, s) for s in slots]})
-        return {"name": plan.doc["name"], "today": day, "hidden": hidden, "show": not hidden and day < cup.HIDE_FROM,
+        # after the cup the tile leads to the games played on this clock only, while there are any (#477): read-only, the panel is enough
+        saved = not hidden and day >= cup.HIDE_FROM and bool(archive.listing())
+        return {"name": plan.doc["name"], "today": day, "hidden": hidden, "show": not hidden and day < cup.HIDE_FROM, "saved": saved,
                 "on_board": on_board(), "divisions": out, "feed": {"checked_at": feed.checked_at, "failed": feed.failed}}
 
     def eisplan_day(day: dt.date, entries: list[dict]) -> list[dict]:
@@ -454,6 +553,11 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
     if offers is not None:
         offers.board_from(board_ids)
 
+    small = None                                     # the results of the U11 (#476)
+    if results is not None:
+        small = install_results(app, results=results, feed=feed, engine=engine, auth=auth, on_board=on_board, team_view=team_view,
+                                active=calls_active, today=today)
+
     def with_link(c: dict, st: dict) -> dict:
         """The cup state with the status of the automatic link for the panel (U13, U15, U20): ``warn`` once the game's clock ran
         and no scoresheet is connected (AC17)."""
@@ -466,8 +570,9 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
 
     def state_with_cup() -> dict:
         c, st, call = cup_state(), inner_state(), call_view()
-        return {**st, **({"cup": with_link(c, st)} if c else {}), **({"time_only": True} if journal.clock_only else {}),
-                **({"cup_call": call} if call else {})}
+        out = {**st, **({"cup": with_link(c, st)} if c else {}), **({"time_only": True} if journal.clock_only else {}),
+               **({"cup_call": call} if call else {})}
+        return small.extend(out) if small is not None and today()[0] < cup.HIDE_FROM else out
     engine.state = state_with_cup
 
     # ---- loading ----------------------------------------------------------------------------------------------------------
@@ -557,7 +662,7 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
             v = team_view(plan, tid)
             data = (cup.CRESTS / v["logo"]).read_bytes() if v["logo"] else None
             out[side] = {**v, "data": data, "color": data and crests.dominant_color(data)}
-        # by its short name only when the plan gives one: initials built from the name ("ESVT" of ESV Traunstein) are no mark
+        # by its short name only when the plan gives one: initials built from the name ("ESVT" of ESV Tupfingen) are no mark
         marks = {s: {**t, "short": cup.given_short(plan.teams[t["id"]])} for s, t in out.items()}
         colors = clubcolors.game_colors(marks, {s: t["color"] for s, t in out.items()}, getattr(app.state.cup, "aliases", None))
         return {s: {**t, "color": colors[s], "crest_color": t["color"] == colors[s]} for s, t in out.items()}
@@ -621,7 +726,7 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
             "period_s": board.preset.period_minutes * 60, "periods": board.preset.periods,
             "teams": {s: {"name": names.get(f"{s}_name") or "", "short": names.get(f"{s}_short") or ""} for s in ("home", "guest")}}}
 
-    archive = cuparchive.CupArchive(base and base / cuparchive.FOLDER, journal=journal, context=archive_context)
+    archive = cuparchive.CupArchive(base and base / cuparchive.FOLDER, journal=journal, context=archive_context, scores=small)
     archive_state = engine.state
 
     def state_with_archive() -> dict:

@@ -150,6 +150,30 @@ def test_ac21_a_call_stays_between_reads_until_its_expires_at_whatever_the_poll(
     assert crig.offers.call() is None and crig.server.answers == []     # 600 s after the read: expired
 
 
+@pytest.mark.parametrize("bad", [(503, {"error": "unavailable"}, {}), "not one"])
+def test_469_a_503_or_a_malformed_answer_keeps_the_call_shown_until_its_expires_at(crig, bad):
+    """#469, a deliberate reading of 9.13.3: such an answer says nothing about the calls, so it adds none and takes none away. The
+    question shown stays until its expiresAt (it counts on the server until then) or a good read without it; the next read is
+    after pollS of the last good answer, at least 60 s, as 9.13.3 says."""
+    crig.server.start(U13)
+    crig.run(1)
+    shown = crig.offers.call()
+    assert shown is not None
+    if bad == "not one":
+        crig.server.calls_body = {"calls": "none", "pollS": 15, "serverNow": 1}
+    else:
+        crig.server.fail_next = bad
+    crig.run(16, step=1)                                      # the read at 15 s gets the bad answer
+    n = len(crig.gets())
+    assert crig.offers.call() == shown
+    crig.run(CALL_POLL_S - 5, step=1)
+    assert crig.offers.call() == shown and len(crig.gets()) == n
+    for c in crig.server.calls.values():                      # the next good read without it ends it
+        c["state"] = "cancelled"
+    crig.run(10, step=1)
+    assert len(crig.gets()) == n + 1 and crig.offers.call() is None
+
+
 def test_ac21_a_call_the_console_took_back_goes_with_the_next_read(crig):
     crig.server.start(U13)
     crig.run(1)

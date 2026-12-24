@@ -770,8 +770,10 @@ class CupOffers:
                     self._call_rows = []
             elif e.code == "rate_limited":           # the address limiter is shared: the offers wait too
                 self._calls_next = self._rate_hold = now + min(max(e.retry_after or RATE_RETRY_S, 1.0), 3600.0)
+            # 503 or no answer: no new calls, and a call shown stays until its expiresAt (it counts on the server until then).
+            # On purpose (#469): 9.13.3 says "no calls this time"; a dropped question would vanish for 60 s at least on a flaky wifi
             return
-        if ans["poll_s"] is None:              # read as no calls; the log said why
+        if ans["poll_s"] is None:              # read as no calls (the log said why): as a 503, the call shown stays (#469)
             return
         self._calls_poll = ans["poll_s"]
         self._calls_next = now + ans["poll_s"]

@@ -91,6 +91,9 @@ EXEMPT = {
         "POST /api/cup/refresh": None, "POST /api/cup/clock": {"division": "u13", "clock": "stop"}, "POST /api/cup/settings": {"hidden": False}},
     "\"Nein\" to a call of the tournament console: a question only, its \"Laden\" is /api/cup/load with its questions (#394 AC21)": {
         "POST /api/cup/call": None},
+    "the operator's notes and results of the U11 (#476): nothing of them is on the board": {
+        "POST /api/cup/results/score": {"game": "u11-g1", "side": "home", "delta": 1}, "POST /api/cup/results/send": None,
+        "POST /api/cup/results/cancel": {"game": "u11-g1"}, "POST /api/cup/results/code": None},
     "a kept cup game is removed from the archive (#394 AC22); the board, its journal and the stored game are not touched": {
         "DELETE /api/cup/archive/{key}": None},
     "names, crests and colours": {

@@ -354,6 +354,20 @@ def test_ac4_402_the_record_of_a_played_game_passes_the_backups_check(rig):
     assert rec["closed"] and _config_model().model_validate({"ho_offer": rec})
 
 
+def test_ac2_413_a_clock_that_is_not_enrolled_writes_nothing_for_offers(rig, monkeypatch):
+    """A code link whose game nobody names, ticked for an hour (the note is due every 5 minutes): no write to the card."""
+    rig.config.delete("ho_device")
+    writes, real = [], rig.config.set
+    monkeypatch.setattr(rig.config, "set", lambda key, value: (writes.append(key), real(key, value))[1])
+    assert rig.pair_by_code().status_code == 200
+    t = {"s": 1000.0}
+    set_clock(rig, mono=lambda: t["s"])
+    for _ in range(12):
+        t["s"] += 301.0
+        rig.discover()
+    assert rig.link() is not None and "ho_offer" not in writes
+
+
 # ---- AC5: a refused call does not stop the board's own game --------------------------------------------------------------
 @pytest.mark.parametrize("venue", ["Eishalle Woanders"])
 def test_ac5_402_a_call_refused_at_the_post_lets_the_boards_game_be_offered(rig, venue):

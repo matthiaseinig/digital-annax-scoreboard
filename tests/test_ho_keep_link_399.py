@@ -117,8 +117,9 @@ def test_ac4_a_new_game_before_the_collect_keeps_the_parked_link(rig):
         if out.get("link") is not None:
             ho.on_new_game()                                  # the reset lands while the link is on its way back
         return out
-    ho.client.get = late
-    new = rig.offers.accept()
+    with ho._act:                                             # no poll in flight that was sent with the real get (#459)
+        ho.client.get = late
+        new = rig.offers.accept()
     wait_for(lambda: rig.offers.last().get("collected_at"), what="the collect")
     wait_for(lambda: new not in rig.relay.rooms, what="the new link ended")
     assert kept(rig, link)

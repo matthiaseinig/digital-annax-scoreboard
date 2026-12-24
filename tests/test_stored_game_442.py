@@ -214,6 +214,8 @@ def test_442_ac3_an_empty_game_never_pushes_a_played_one_out(stored):
             ok(c, "/api/pregame/begin")
             ok(c, "/api/game/abort")
         else:
+            ok(c, "/api/pregame/pause")          # a running countdown is another save at every autosave (#501)
+            engine.autosave(force=True)
             s = c.get("/api/game/saved").json()
             r = c.request("DELETE", "/api/game/saved", json={"id": s["id"], "live": True})
             assert r.status_code == 200, r.text

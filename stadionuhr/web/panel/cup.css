@@ -277,3 +277,88 @@
 /* in the strips of the Spiel page: one slim line, so the clock key stays whole also under the link strip of #464 at 800x480 */
 .cup-strips .cup-arch-error { padding: 3px 12px; font-size: 0.9rem; }
 @media (max-height: 560px) { .cup-strips .cup-arch-error { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
+
+/* ---- the U11 results (cup-results.js, #476): the scores of the three games of a slot, the send and its question, the QR code on demand ----
+   A game is one line on a panel (field and number, both teams with their counters, the code key) and its status line under it; a phone
+   stacks the two teams, each with its counter. The counters' keys are 55 px. Nothing of it is on the board. */
+.cup-res-key { min-height: 44px; padding: 0 14px; font-size: 0.95rem; white-space: nowrap; }
+.cup-res-key[hidden] { display: none; }
+.page-cup-class .page-head .cup-res-key { margin-left: auto; min-height: var(--tap-min); }
+.cup-u11 .cup-res-key { flex: none; }
+/* a panel or a tablet, the strip alone: the key stands to the right of the fields and "Nur Zeit", as high as their two lines, so the strip
+   keeps its height and START stays whole at 800x480 */
+@media (min-width: 601px) {
+  .cup-strips:not(.many) > .cup-u11:not([hidden]):has(> .cup-res-key:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: center; align-items: center; gap: 2px 12px; padding-block: 0; }
+  .cup-strips:not(.many) > .cup-u11 > .cup-res-key { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; }
+}
+.cup-res-notes { display: grid; gap: 6px; }
+.cup-res-notes:empty { display: none; }
+.cup-res-warn { margin: 0; padding: 8px 14px; border-radius: var(--radius-button); background: var(--boards-yellow); color: var(--on-boards-yellow); font-weight: 800; }
+.cup-res-slots { display: grid; gap: calc(var(--gap) * 1.5); }
+.cup-res-slot { display: grid; gap: 8px; }
+.cup-res-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.cup-res-head h2 { margin: 0; font-size: 1.15rem; }
+.cup-res-note { font-weight: 700; }
+.cup-res-games { display: grid; gap: 8px; }
+.cup-res { display: grid; gap: 4px; padding: 6px 10px; border: 2px solid var(--border-soft); border-radius: var(--radius-button); background: var(--surface); box-shadow: var(--shadow-1); }
+.cup-res[data-phase="sent"] { border-color: var(--blue-line); }
+.cup-res-main { display: grid; align-items: center; gap: 4px 10px;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "where home hc colon ac away code"; }
+.cup-res-where { grid-area: where; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.cup-res-no { font-weight: 800; font-size: 0.9rem; color: var(--ink-muted); white-space: nowrap; }
+.cup-res-team { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cup-res-team.cup-res-home { grid-area: home; justify-content: flex-end; text-align: right; }
+.cup-res-team.cup-res-away { grid-area: away; }
+.cup-res-main > .cup-res-count[data-side="home"] { grid-area: hc; }
+.cup-res-main > .cup-res-count[data-side="away"] { grid-area: ac; }
+.cup-res-main > .cup-res-colon { grid-area: colon; }
+.cup-res-colon { font: 900 1.6rem / 1 var(--font-display); }
+.cup-res-count { display: inline-flex; align-items: center; gap: 6px; }
+.cup-res-n { min-width: 1.6em; text-align: center; font: 900 2rem / 1 var(--font-display); font-variant-numeric: tabular-nums; }
+.cup-res-step { min-width: var(--tap-min); min-height: var(--tap-min); padding: 0; }
+.cup-res-step[hidden] { visibility: hidden; display: inline-flex; }      /* a result that is not open keeps its place: the numbers do not jump */
+.cup-res-code { grid-area: code; min-height: var(--tap-min); display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; }
+.cup-res-so { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; }
+.cup-res-so[hidden] { display: none; }
+.cup-res-so-label { font-weight: 800; }
+.cup-res-so-name { font-weight: 700; color: var(--ink-muted); }
+.cup-res-so .cup-res-n { font-size: 1.5rem; }
+.cup-res-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; }
+.cup-res-foot[hidden], .cup-res-foot .btn[hidden] { display: none; }
+.cup-res-status { flex: 1 1 220px; margin: 0; font-weight: 700; line-height: 1.2; }
+.cup-res-status:empty { display: none; }
+.cup-res-status.is-bad { color: var(--goal-red); }
+.cup-res-status.is-ok { color: var(--blue-line); }
+.cup-res-foot .btn { min-height: var(--tap-min); }
+.cup-res-all { justify-self: start; min-height: var(--tap-min); }
+.cup-res-all[hidden] { display: none; }
+@media (max-height: 560px) and (min-width: 601px) {      /* 800x480: the three games of the slot on the board stand whole under its head */
+  .page-cup-results { gap: 8px; }
+  .cup-res { padding: 2px 8px; gap: 2px; }
+  .cup-res-games { gap: 6px; }
+  .cup-res .cup-crest { width: 30px; height: 30px; }
+  .cup-res-n { font-size: 1.7rem; }
+}
+@media (max-width: 600px) {      /* a phone: the field and the code key on top, then each team with its counter */
+  .cup-res-main { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "where code" "home hc" "away ac"; }
+  .cup-res-where { flex-direction: row; align-items: center; gap: 8px; }
+  .cup-res-main > .cup-res-colon { display: none; }
+  .cup-res-team.cup-res-home { justify-content: flex-start; text-align: left; }
+  .cup-res-so { justify-content: flex-start; }
+}
+/* the QR code of a game, asked for by a tap: the code as large as the dialog lets it be, field, teams and time beside it (under it on a phone) */
+.cup-code-dialog { width: min(760px, 96vw); }
+.cup-code-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 24px; }
+.cup-code-qr { flex: none; width: min(300px, 58vh, 80vw); aspect-ratio: 1; background: #fff; border-radius: 8px; padding: 4px; }
+.cup-code-qr svg { display: block; width: 100%; height: 100%; }
+.cup-code-text { flex: 1 1 220px; min-width: 0; display: grid; gap: 6px; }
+.cup-code-text p { margin: 0; line-height: 1.25; }
+.cup-code-teams { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 1.2rem; }
+.cup-code-time { font-weight: 800; }
+.cup-code-none { margin: 0; font-weight: 700; }
+/* the U11 strip in a line shared with other strips: the fields scroll sideways inside it, "Nur Zeit" gives way, the key "Ergebnisse" stays whole */
+.cup-strips.many > .cup-u11:not([hidden]):has(> .cup-res-key:not([hidden])) { overflow-x: visible; }
+.cup-strips.many > .cup-u11:has(> .cup-res-key:not([hidden])) > .cup-on-fields { flex: 1 1 auto; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }
+.cup-strips.many > .cup-u11:has(> .cup-res-key:not([hidden])) > .cup-time-only { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
