@@ -68,7 +68,7 @@ def set_key(c, key):
     return c.post("/api/hd/key", json={"key": key})
 
 
-def league_key(c, net, did=20971):
+def league_key(c, net, did=21354):
     """Opens a league (refresh: always one request) and returns the apiKey hockeydata got, None for hockey-online."""
     n = len(net.calls)
     c.post(f"/api/hd/leagues/{did}/refresh")
@@ -364,7 +364,7 @@ def test_key_never_reaches_the_log(rig, caplog):
     set_key(admin, SECRET)
     admin.post("/api/hd/key/test")
     net.routes = {"/Standings?": Resp(403, None, b""), "/api/hd/v1/": envelope(STANDINGS)}
-    admin.post("/api/hd/leagues/20971/refresh")
+    admin.post("/api/hd/leagues/21354/refresh")
     admin.post("/api/hd/key", json={"key": SECRET + " bad"})
     set_key(admin, None)
     assert SECRET not in caplog.text and "ADMINKEY" not in caplog.text

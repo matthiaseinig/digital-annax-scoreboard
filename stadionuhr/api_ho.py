@@ -34,7 +34,7 @@ from .ho import venue as hovenue
 from .ho.client import HoError
 from .ho.service import HoService
 
-_STATUS = {"not_found": 404, "not_linked": 409, "busy": 503, "offline": 503, "server": 502, "bad_answer": 502,
+_STATUS = {"not_found": 404, "league_gone": 404, "not_linked": 409, "busy": 503, "offline": 503, "server": 502, "bad_answer": 502,
            "not_allowed": 502}
 
 

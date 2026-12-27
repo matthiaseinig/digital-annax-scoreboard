@@ -109,19 +109,21 @@ async function run(browser, base) {
   await call(page, '/api/clock', {display: '00:10'});
   await call(page, '/api/clock/start', {});
   await page.evaluate(() => { location.hash = '#game'; });
-  check(await until(() => visible(page, '.cup-u11 .cup-res-key')), 'AC1: the U11 strip of the Spiel page has the key "Ergebnisse"');
+  // #550 AC1, AC3: the Spiel page of a U11 slot has its field rows and no key "Ergebnisse"; the results page is opened from the cup page
+  check(await until(() => visible(page, '.u11-field')) && !(await visible(page, '.cup-res-key')), '#550: the U11 Spiel page shows its fields and no key "Ergebnisse"');
   // measured once the layout holds still (the strip, its key and the page settle over a few frames): the same box 5 times in a row
   const startBox = () => page.evaluate(() => { const r = document.querySelector('.page-game .startstop')?.getBoundingClientRect(); return r ? [Math.round(r.top), Math.round(r.bottom), innerHeight] : null; });
   let last = null, same = 0;
   await until(async () => { const b = JSON.stringify(await startBox()); same = b === last ? same + 1 : 0; last = b; return same >= 4; }, 8000);
   const [top, bottom, win] = JSON.parse(last);
-  check(same >= 4 && bottom <= win && bottom - top >= 60, `AC6/800x480: START stays whole under the U11 strip with its key (${top} to ${bottom} of ${win}, steady)`);
+  check(same >= 4 && bottom <= win && bottom - top >= 60, `AC6/800x480: START stays whole beside the U11 fields (${top} to ${bottom} of ${win}, steady)`);
   await shot(page, '800x480-1-game-strip');
   check(await page.evaluate(() => !document.querySelector('.cup-code-dialog')), 'AC4: no code shows by itself on the Spiel page');
 
   // ---- AC1: the scores during the game, nothing sent, nothing on the board ----
-  await page.click('.cup-u11 .cup-res-key');
-  check(await until(() => page.evaluate(() => location.hash === '#cup/results')), 'AC1: the key opens the results page');
+  await page.evaluate(() => { location.hash = '#cup/u11'; });
+  await page.click('.page-head .cup-res-key');
+  check(await until(() => page.evaluate(() => location.hash === '#cup/results')), 'AC1: the key of the U11 cup page opens the results page');
   await page.waitForSelector(row(g3));
   const shown = await page.evaluate(q => [...document.querySelectorAll(q)].map(e => e.dataset.game), `.cup-res-slot[data-slot="${slot.id}"] .cup-res`);
   check(JSON.stringify(shown) === JSON.stringify([g1, g2, g3]), `AC1: the slot on the board shows its three games first (${shown})`);
@@ -261,11 +263,11 @@ async function run(browser, base) {
     const board = JSON.stringify(((s) => [s.phase, s.cup?.slot, s.clock.running])(await state(o.page)));
     await o.page.click('.tile-cup-saved');
     check(await until(() => o.page.evaluate(() => location.hash === '#cup/saved' && document.querySelectorAll('.cup-arch-row').length > 0)), '#477 AC1: the tile opens the list of the games played');
-    check(await o.page.evaluate(() => !document.querySelector('.cup-class, .cup-row-main, .cup-pick, .page-cup-saved .btn-danger')), '#477 AC2/AC3: the page has no class, no game to load and no delete key');
-    check(await o.page.evaluate(() => !!document.querySelector('.cup-arch-all a[href="/api/cup/archive/all.csv"]') && !!document.querySelector('.cup-arch-all a[href="/api/cup/archive/all.json"]')), '#477 AC1: the whole tournament downloads as CSV and JSON');
+    check(await o.page.evaluate(() => !document.querySelector('.cup-class, .cup-day, .cup-reset, .cup-reset-all, .cup-row-main, .cup-pick, .page-cup-saved .btn-danger')), '#477 AC2/AC3: the page has no class, no game to load and no delete key');
+    check(await o.page.evaluate(() => !document.querySelector('a[href^="/api/cup/archive/"], a[download]')), '#549 AC6: the page has no download of the tournament (the API keeps it)');
     await shot(o.page, '800x480-7-saved-games');
     await o.page.click('.cup-arch-row');
-    check(await until(() => o.page.evaluate(() => [...document.querySelectorAll('.cup-arch-dialog .dialog-actions a')].map(a => a.textContent).join() === 'CSV,JSON')), '#477 AC1: a game opens with its CSV and JSON');
+    check(await until(() => o.page.evaluate(() => !!document.querySelector('.cup-arch-dialog') && !document.querySelector('.cup-arch-dialog a[href^="/api/cup/archive/"], .cup-arch-dialog a[download]'))), '#477 AC1, #549 AC6: a game opens with its entries and no download');
     await o.page.click('.cup-arch-dialog .dialog-x');
     await o.page.waitForTimeout(300);
     check(sent.length === 0 && JSON.stringify(((s) => [s.phase, s.cup?.slot, s.clock.running])(await state(o.page))) === board, `#477 AC2: nothing was posted and the board is as it was (${sent.join()})`);

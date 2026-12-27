@@ -1,9 +1,16 @@
-"""A Celtics Cup game connects to its scoresheet by itself (issue #394 AC15 to AC18; tk-relay-protocol 9.12, hockey-online #2072).
+"""A Celtics Cup game connects to its scoresheet when the operator says so (issue #394 AC15 to AC18, #549 AC1 and AC2;
+tk-relay-protocol 9.12, hockey-online #2072).
 
-The clock offers the fixture it has loaded (``POST /api/tk/v1/offers`` with ``cup``), polls the offer every ``POLL_S`` and takes the
-link the scoresheet made (``HoRelay.adopt_link``, the tail of a code pairing). No code and no tap; the code stays one tap away.
+"Mit Spielbericht verbinden" on the panel names a game (``connect``); the clock offers that fixture (``POST /api/tk/v1/offers`` with
+``cup``) while its game is on the board, polls the offer every ``POLL_S`` and takes the link the scoresheet made
+(``HoRelay.adopt_link``, the tail of a code pairing). Putting a cup game on the board offers nothing by itself (#549 AC1, owner
+2026-12-26); the code stays one tap away.
 
-* **What is offered.** Only a fixture of U13, U15 or U20 that is loaded now (``load``, from stadionuhr/api_cup.py). U11 is time
+* **What is offered.** Only the fixture the operator chose (``connect``), of U13, U15 or U20, and only while it is the one on the
+  board (``load``, from stadionuhr/api_cup.py): a scoresheet never gets the entries of another game. A game chosen ahead (the next
+  one, while its predecessor is still on the board) waits and is offered once it comes to the board, also after "Neues Spiel" or
+  other games in between; the choice stays until another ``connect`` replaces it or ``connect(None)`` clears it (owner 2026-12-26:
+  a pick waits until its game is on the board), and is kept across a restart. U11 is time
   only: nothing is offered or sent for it (also when a caller passed one). Only while the device is enrolled, the field is free (a
   link by code holds it: nothing; a parked one is no hold), ``allowed`` gives no reason against it (a test game, Eisdisco, more
   than one field), and the clock holds no link for the fixture: a post would end that link (9.12.1).
@@ -12,9 +19,9 @@ link the scoresheet made (``HoRelay.adopt_link``, the tail of a code pairing). N
   ``expired``, ``withdrawn``, 404 and 409 ``offer-gone`` (a collect whose answer was lost): post again.
 * **When it offers again.** After the link of the loaded fixture ended by its host or the relay forgot it (``ended-host``, 4404,
   4401), unless the last mode was ``final``. Not after an end by the relay (a daily budget, 4029), not after "Stadionuhr trennen"
-  on the clock, not for a fixture the server refused (409), and never for a fixture whose scoresheet was signed on this clock:
-  that one only once the public copy of the tournament, read after the signing, shows it planned again (a test run thrown away,
-  hockey-online #2073; ``planned_again``). At most one automatic post every ``REPEAT_GAP_S`` and ``REPEATS_MAX`` for one
+  on the clock (a new ``connect`` of it offers it again), not for a fixture the server refused (409), and never for a fixture whose
+  scoresheet was signed on this clock: that one only once the public copy of the tournament, read after the signing, shows it planned
+  again (a test run thrown away, hockey-online #2073; ``planned_again``) or the operator reset the game on the clock (``forget``). At most one automatic post every ``REPEAT_GAP_S`` and ``REPEATS_MAX`` for one
   fixture in ``REPEATS_WINDOW_S``; the backoff of 4.8 after an error; ``Retry-After`` after a 429; ``OFF_S`` (10 minutes) after
   400 (an older Worker: said once in the log, the panel shows it), 404 ``offers-off`` and ``device-quota``.
 * **Another game.** A load of another fixture, a reset, a new game, a mode: what belongs to the earlier fixture ends first, no
@@ -23,14 +30,15 @@ link the scoresheet made (``HoRelay.adopt_link``, the tail of a code pairing). N
   by the relay's ``unpair`` once its entries without a final answer went out, at most ``DRAIN_S`` after the change. A link made
   for the fixture loaded now is never ended. Then the new fixture is offered: a new link is a new room, nothing of the earlier
   game goes on it (the relay's journal mark).
-* **Restart.** The offer id, the withdraws that wait, the link id and the signed fixtures are in ``path`` (``cup-offer.json``,
-  written whole or not at all). With the fixture loaded again (the game standing on the board, "Spiel fortsetzen") the stored
+* **Restart.** The offer id, the withdraws that wait, the link id, the signed fixtures and the operator's choice are in ``path``
+  (``cup-offer.json``, written whole or not at all). With the fixture loaded again (the game standing on the board, "Spiel fortsetzen") the stored
   offer is polled first and posted again only when the answer says so; without it the offer is withdrawn (``start``).
 * **Never in the way.** ``load`` writes the card and wakes the worker; it never touches the network. All requests run on one
   daemon thread (``start``), at most ``RATE_MAX`` in any 60 s (the server's limit is 20 per address, shared with the league
   calls). Logs carry a code and never a token, an offer id or a link id.
 
-``status()``: ``{"fixture", "phase", "note"}``. ``phase``: ``none`` (no cup game of U13, U15 or U20 loaded), ``connected``,
+``status()``: ``{"fixture", "phase", "note", "wanted"}``; ``fixture`` the game on the board, ``wanted`` the one chosen (None for none).
+``phase``: ``none`` (no cup game of U13, U15 or U20 loaded), ``idle`` (the game on the board is not chosen: nothing is offered), ``connected``,
 ``code`` (a link by code holds the field), ``offered`` (waiting for the scoresheet), ``connecting`` (about to offer, the earlier
 game's link or withdraw first, a backoff), ``off`` (it will not offer now; ``note`` says why: ``not_enrolled``, ``revoked``,
 ``old_server``, ``offers_off``, ``quota``, ``refused``, ``final``, ``stopped``, ``budget``, ``test``, ``disco``, ``fields``).
@@ -146,7 +154,9 @@ class CupOffers:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._fixture: Fixture | None = None   # loaded now (only one that connects)
+        self._on_board: Fixture | None = None     # the game on the board (only one that connects), ``load``
+        self._wanted: Fixture | None = None    # the game the operator chose (``connect``, kept until the next one), None for none
+        self._fixture: Fixture | None = None   # the one this module works for: ``_wanted`` while it is the game on the board
         self._changed_at = float("-inf")       # mono of the last change of ``_fixture``
         self._offer: dict | None = None        # {id, fixture: Fixture}
         self._accepted = False
@@ -208,6 +218,7 @@ class CupOffers:
         if isinstance(fin, dict):
             self._final = {k: float(v) for k, v in fin.items() if isinstance(k, str) and len(k) <= 130
                            and isinstance(v, (int, float)) and not isinstance(v, bool)}
+        self._wanted = _fixture_of(d.get("wanted"))
         if isinstance(d.get("stopped"), str) and len(d["stopped"]) <= 130:
             self._stopped = d["stopped"]
             self._stop_note = "budget" if d.get("stop_note") == "budget" else "stopped"
@@ -224,6 +235,8 @@ class CupOffers:
                            "mode": self._link.get("mode")}
         if self._stopped is not None:
             rec["stopped"], rec["stop_note"] = self._stopped, self._stop_note
+        if self._wanted is not None:
+            rec["wanted"] = _as_dict(self._wanted)
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_bytes(self.path, json.dumps(rec).encode("utf-8"))
@@ -231,18 +244,55 @@ class CupOffers:
             log.error("cup offer: record not saved (%s)", type(e).__name__)
 
     # ---- what the app tells ---------------------------------------------------------------------------------------------
-    def load(self, fixture: Fixture | None, *, explicit: bool = False) -> None:
-        """The fixture whose game is on the board now (None: another game, a reset, a U11 slot). ``explicit``: the operator loaded
-        it (from the cup pages): a fixture unpaired on the clock may be offered again. No network; may be called under the board
-        lock (this module's lock is a leaf)."""
-        if fixture is not None and (fixture.division not in CONNECTS or not fixture.valid()):
-            fixture = None
+    @staticmethod
+    def _connects(fixture: Fixture | None) -> Fixture | None:
+        return fixture if fixture is not None and fixture.division in CONNECTS and fixture.valid() else None
+
+    def _aim(self) -> None:
+        """Under ``_mu``: the fixture to work for follows the board and the choice."""
+        target = self._wanted if self._wanted is not None and self._wanted == self._on_board else None
+        if target != self._fixture:
+            self._fixture, self._changed_at = target, self.mono()
+
+    def load(self, fixture: Fixture | None) -> None:
+        """The fixture whose game is on the board now (None: another game, a reset, a U11 slot). Offers nothing by itself (#549
+        AC1): only a game the operator chose (``connect``). No network; may be called under the board lock (this module's lock is a
+        leaf)."""
+        fixture = self._connects(fixture)
         with self._mu:
-            if fixture != self._fixture:
-                self._fixture, self._changed_at = fixture, self.mono()
-            if explicit and fixture is not None and self._stopped == fixture.key:
+            self._on_board = fixture
+            self._aim()
+        self._wake.set()
+
+    def connect(self, fixture: Fixture | None) -> bool:
+        """"Mit Spielbericht verbinden" (#549 AC2): the operator chose ``fixture``; None takes the choice back (an open offer is
+        withdrawn, a link of it ends as at a change of game). Offered by the worker while it is the game on the board; the choice
+        stays until the next ``connect`` (other games, "Neues Spiel" and a restart in between keep it). A fixture unpaired on the
+        clock may be offered again. False for one that never connects (U11, not a fixture). No network."""
+        if fixture is not None and self._connects(fixture) is None:
+            return False
+        with self._mu:
+            self._wanted = fixture
+            if fixture is not None and self._stopped == fixture.key:
                 self._stopped = None
-                self._save()
+            self._aim()
+            self._save()
+        self._wake.set()
+        return True
+
+    def forget(self, fixtures) -> None:
+        """These games were reset on the clock (#549 AC7, a test run thrown away, "as never played"): a scoresheet signed for them or
+        unpaired here no longer keeps them from being offered, and a pick of one of them goes (nothing is offered that was not chosen).
+        No network."""
+        keys = {f.key for f in fixtures}
+        with self._mu:
+            self._final = {k: v for k, v in self._final.items() if k not in keys}
+            if self._stopped in keys:
+                self._stopped = None
+            if self._wanted is not None and self._wanted.key in keys:
+                self._wanted = None
+                self._aim()
+            self._save()
         self._wake.set()
 
     @contextlib.contextmanager
@@ -261,7 +311,7 @@ class CupOffers:
 
     def loaded(self) -> bool:
         """A fixture that connects is loaded: the league offers stay quiet (a post of theirs would withdraw this one)."""
-        return self._fixture is not None
+        return self._on_board is not None
 
     def on_code_link(self) -> None:
         """A code pairing went through: the open offer goes at the next step."""
@@ -270,10 +320,15 @@ class CupOffers:
     # ---- status (no network) --------------------------------------------------------------------------------------------
     def status(self) -> dict:
         with self._mu:
-            fx = self._fixture
-            if fx is None:
-                return {"fixture": None, "phase": "none", "note": None}
+            fx, board, wanted = self._fixture, self._on_board, self._wanted
+            chosen = wanted.fixture_id if wanted is not None else None
+            if board is None:
+                return {"fixture": None, "phase": "none", "note": None, "wanted": chosen}
             cur = self.relay.link()
+            if fx is None:
+                ours = self._link is not None and cur is not None and cur.get("link_id") == self._link["link_id"]
+                code = cur is not None and not ours and not cur.get("ending") and self.relay.occupied
+                return {"fixture": board.fixture_id, "phase": "code" if code else "idle", "note": None, "wanted": chosen}
             ours = (self._link is not None and cur is not None and cur.get("link_id") == self._link["link_id"]
                     and not cur.get("ending"))
             note = self._note(fx)
@@ -287,7 +342,7 @@ class CupOffers:
                 phase = "connecting"
             else:
                 phase = "off"
-            return {"fixture": fx.fixture_id, "phase": phase, "note": note}
+            return {"fixture": fx.fixture_id, "phase": phase, "note": note, "wanted": chosen}
 
     def _note(self, fx: Fixture) -> str | None:
         """Under ``_mu``: why the loaded fixture is not offered now, or ``offline``, or None."""
@@ -330,6 +385,7 @@ class CupOffers:
     def start(self, *, thread: bool = True) -> None:
         """After the app restored the game on the board: an offer of a fixture that is not loaded is withdrawn. Then the worker."""
         with self._mu:
+            self._aim()
             if self._offer is not None and self._offer["fixture"] != self._fixture:
                 self._withdraw()
                 self._save()

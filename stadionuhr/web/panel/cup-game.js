@@ -12,15 +12,74 @@
 // board, the clock or the horn. Its strip is in the same flow as the others (never over START, the horn or the clock); while it
 // shows, the title line makes room for it; the red strip of AC17 stays. Several strips at once share one line on a panel or a tablet
 // (.cup-strips.many in cup.css): the texts take two lines at most, the keys stay whole, the red strip becomes its sign and its key.
-import {$, api, confirmDialog, h, isOperator, lang, onState, setState, state, t, toast, ui} from './core.js';
+// #550: a U11 slot on the board has its fields on the Spiel page instead of home and guest (fieldScores, game.js): a row per field
+// with both teams, a -/+ per side and the score. Each tap is one call per field and side with a request id of its own
+// (POST /api/cup/fields/{field}/score, api_cup_results.py); the score comes back with the state (state.cup.results). The board
+// shows only the time. The strip then has no field list and no "Ergebnisse" key: the results are sent from the cup page.
+import {$, api, confirmDialog, h, hasKey, isOperator, lang, onState, setState, state, t, toast, txt, ui} from './core.js';
 import {errorText} from './cup-archive.js';
-import {cupName, cupTeams, fetchCup, fieldRows, loadGame} from './cup.js';
-import {resultsKey} from './cup-results.js';
+import {crest, cupName, cupTeams, fetchCup, fieldRows, loadGame} from './cup.js';
+import {requestId, resultsKey} from './cup-results.js';
 import {onPenaltyDialog} from './dialogs.js';
 import {hoSheet} from './ho.js';
 import {icon} from './icons.js';
 
 const LAST_S = 120;
+const SIDES = ['home', 'away'];
+const RETRY_MS = 400;          // the wait before a tap whose answer was lost goes once more
+
+/** #550: the game on the board is a U11 slot of the cup with its games on the fields. */
+export const u11Game = s => !!(s?.cup && s.time_only && s.cup.games?.length);
+
+const why = code => t(hasKey('cup.res.why.' + code) ? 'cup.res.why.' + code : 'cup.res.why.other');
+
+/** The fields of the U11 slot on the board, a row each: "Feld 1", both teams with crest and short name, a -/+ per side and the score.
+ * A slot with fewer games (11:27: game 28 alone) has only its rows. Built once per slot, changed in place. */
+export function fieldScores() {
+  const list = h('div.u11-list');
+  const el = h('section.u11-fields', list);
+  let key = '', rows = new Map();
+  // one request id per tap; a network error sends the same tap once more with it (the server counts it once), then the error shows
+  const tap = (g, side, delta) => api(`/api/cup/fields/${encodeURIComponent(g.rink)}/score`, {side, delta, request_id: requestId(), game: g.id},
+    {allow: [404, 409], retry: RETRY_MS})
+    .catch(e => { if (e?.status === 404 || e?.status === 409) toast(why(e.detail?.code), 'bad'); });
+  function row(g) {
+    const parts = {};
+    const side = which => {
+      const {team, source} = g[which];
+      const short = team ? team.short : txt(source), full = team ? team.name : txt(source);
+      const step = d => h('button.btn.u11-step' + (d > 0 ? '.u11-plus' : '.u11-minus'), {type: 'button', 'aria-label': t(d < 0 ? 'cup.res.less' : 'cup.res.more', {team: full}),
+        onclick: e => { e.currentTarget.blur(); tap(g, which, d); }}, icon(d < 0 ? 'minus' : 'plus', 30));
+      const n = h('output.u11-n', '0'), minus = step(-1), plus = step(1);
+      parts[which] = {n, minus, plus};
+      return h('div.u11-side.u11-' + which, h('span.u11-team', team ? crest(team) : null, h('span.u11-name', {title: full}, short)), h('div.u11-count', minus, n, plus));
+    };
+    const box = h('div.u11-field', {dataset: {game: g.id, field: g.rink}}, h('span.u11-rink', t('cup.field', {n: g.rink})), side('home'), h('span.u11-colon', ':'), side('away'));
+    return {el: box, set(r) {
+      const locked = !!r && (r.phase === 'sending' || r.phase === 'other');      // on its way to HockeyOnline, or somebody else's result
+      for (const s of SIDES) {
+        const v = r ? r[s] : 0;
+        if (parts[s].n.textContent !== String(v)) parts[s].n.textContent = String(v);
+        parts[s].minus.disabled = locked || v <= 0;
+        parts[s].plus.disabled = locked;
+      }
+      box.dataset.phase = r?.phase || 'open';
+      box.dataset.source = r?.source || '';                       // "ho": the score of the scorer phones at HockeyOnline (#550 AC6)
+    }};
+  }
+  return {el, update(s) {
+    const games = u11Game(s) ? s.cup.games : [];
+    const k = JSON.stringify([lang, games]);
+    if (k !== key) {
+      key = k;
+      rows = new Map(games.map(g => [g.id, row(g)]));
+      list.replaceChildren(...[...rows.values()].map(r => r.el));
+      el.dataset.fields = String(games.length);
+    }
+    const by = new Map((s?.cup?.results || []).map(r => [r.id, r]));
+    for (const [id, r] of rows) r.set(by.get(id));
+  }};
+}
 
 /** In the penalty dialog of a U13, U15 or U20 game while the clock runs: "Uhr bei Strafen anhalten". These classes play with running
  * time and stop it for a penalty; entering one never stops it, the operator does. One line in the dialog's head, so no key is covered. */
@@ -126,15 +185,16 @@ export function mountCupGame() {
       callYes.textContent = t('cup.call.load'); callNo.textContent = t('cup.call.no');
       title.hidden = true;                                // room for the question; the red strip stays (AC17)
     }
-    // time only: also after "Neues Spiel" from a U11 slot, which has no cup game any more, only its rule
-    fields.hidden = !(isOperator() && route === 'game' && s?.time_only);
+    // time only: also after "Neues Spiel" from a U11 slot, which has no cup game any more, only its rule. With the slot on the board
+    // its fields are rows of the page (#550), so the strip has no field list and no key "Ergebnisse" (AC3).
+    fields.hidden = !(isOperator() && route === 'game' && s?.time_only) || (u11Game(s) && !s.pregame?.active);
     const games = fields.hidden ? '' : JSON.stringify([lang, c?.games || null]);
     if (games && fields.dataset.games !== games) {
       fields.dataset.games = games;
       onFields.replaceChildren(...(c ? fieldRows(c) : []));
       timeOnly.textContent = t('cup.timeOnly');
     }
-    if (!fields.hidden) scores.sync(s);
+    if (!fields.hidden) { scores.sync(s); if (u11Game(s)) scores.el.hidden = true; }
     const left = c ? s.clock.period_length - s.clock.elapsed : Infinity;
     reminder.hidden = !(c && c.effective_end && s.phase === 'game' && !s.pregame?.active && s.clock.elapsed > 0 && left <= LAST_S && dismissed !== key(s));
     const end = !!c && s.phase === 'final';

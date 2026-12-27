@@ -540,10 +540,12 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   anlegen" (name, short name, colour, optional crest from the crest picker; it goes into the library). A team without a
   crest shows none (no initials) in the header, the board view and the list. Admins can delete local entries.
 * **Hockeydata teams** (`stadionuhr/hdindex.py`), per league and on demand, no timer, no background work:
-  * "In Liga suchen" lists the bundled division catalogue (`stadionuhr/data/hd-divisions.json`, 285 divisions, copied
-    2026-11-21 from hockey-online's public catalogue), offline. Opening a league fetches its teams once
-    (Standings; Schedule as fallback) and caches them in `<data>/hd-teams.json` with the long and the short name as
-    hockeydata sends them (a missing short name stays empty). A cached league is used without any age limit until
+  * "In Liga suchen" lists the bundled division catalogue (`stadionuhr/data/hd-divisions.json`, 131 divisions: German
+    league divisions only, no tournaments or national teams, each answered by hockey-online on 2026-12-26; #547), offline. A saved
+    league that hockey-online refuses (HTTP 400) is named in plain words so that another one can be chosen. Opening a
+    league fetches its teams once (Standings; Schedule as fallback) and caches them in `<data>/hd-teams.json` with the
+    long and the short name as hockeydata sends them (a missing short name stays empty). A cached league is used without
+    any age limit until
     "Liste aktualisieren" refetches it. Cap `MAX_LEAGUES` = 100, least recently used first. Cached teams also show in the
     local search.
   * Picking a team downloads its logo once (1 request per team logo, cached in `<data>/hd-logos`, a body under 200 bytes
@@ -928,7 +930,40 @@ a test game are never lost without a confirmation.
   final horn, nothing else. No goals and no penalties are entered, no team stands on the board, and nothing of the slot reaches a
   scoresheet, also when a link is on: the link stays and the panel says "Nur Zeit, kein Spielbericht". The panel shows which game is on which
   field. This holds until another game or a mode comes to the board, also after "Neues Spiel", a restart and "Spiel fortsetzen".
+* **The U11 game page (#550, owner 2026-12-26):** while a U11 slot is on the board and its game has begun, the Spiel page shows a row
+  per field instead of home and guest: "Feld 1", "Feld 2", "Feld 3", each with both teams (crest and short name), a minus and a plus
+  per side and the score. A slot with fewer games shows only its fields (11:27: game 28 alone, on field 1). The scores are kept per
+  cup game with the results of the U11 (they survive a restart and are on the U11 results page of the cup) and are never on the board:
+  during a U11 slot the board shows the time only, the score and penalty digits stay dark. There are no penalties, no timeout or
+  goalie keys, no "Alle Strafen" and no key "Ergebnisse" on the game page; results are sent from the cup page (U11, "Ergebnisse").
+  At the end the rows stay; the board's 0:0 is no tie, so no overtime is offered. Each tap is one call per field and side with a
+  request id of its own, which counts once (docs/API.md, `POST /api/cup/fields/{field}/score`). When the answer is lost on the way (a
+  network error), the panel sends the same tap once more with the same request id before it shows the error.
+* **Scores from hockey-online (owner rule 2026-12-26; prepared, the reading is the next step):** for the U11 the score of the scorer
+  phones at hockey-online is authoritative. The clock will read it per cup game with hockey-online's rev (tk-relay-protocol 9.15,
+  `cup-live`); a newer rev replaces the score on the panel, an older one is ignored. The panel's minus and plus are for live scores
+  being off, stale or out of reach and go on from the last score. Each game says who set its score last, `ho` or `panel`; a row set
+  from hockey-online carries a small "HO".
+* **Period length:** every cup game shows its length under the running time: "Spielzeit 16:00" (one period), "Drittel 20:00" in a game
+  of several periods. A timeout, a break or the last minute caption take that line while they show.
 * **Fields and links** are never changed by a load: no paired field is unpaired, their number stays.
+* **Scoresheet link by hand (#549 AC1, AC2, owner 2026-12-26):** putting a cup game on the board never offers it to hockey-online. The
+  operator taps "Mit Spielbericht verbinden" (the HockeyOnline key of the game page, or "Verbinden" in its strip) and picks the game from
+  a list: by default the game on the board and the next ones, "Alle Spiele" shows every game with a scoresheet. The chosen game is offered
+  by the existing offer path while it is on the board; a game chosen ahead waits and is offered once it is loaded, so no game gets the
+  entries of another. Picking another game while one is connected asks first and ends the current link. The choice stays until
+  another game is picked or "Nicht verbinden" clears it, also across other games, "Neues Spiel" and a restart; it is offered only while
+  its game is on the board. "Nicht verbinden" while the chosen game is connected asks first too. "Trennen" stays as before. U11 slots
+  cannot be chosen (time only).
+* **Plan per day (#549 AC3 to AC5):** the cup page is one page per day, 28.12. (U13, U20) and 29.12. (U11, U15); today's page opens, the
+  other is one tap away. Every row shows start and end ("07:50 bis 08:06"); the breaks of the plan (Eisbereitung, Siegerehrung,
+  Kabinenwechsel, Skills) are rows with their times, from the public copy and the bundled one. The page has the music strip with
+  "Läuft gerade" (the shared player), so music runs between games without leaving the plan. A U11 game counted on the clock
+  (on the panel or by the scorers at HockeyOnline, #550) shows that score in its row, marked, until the public copy has one.
+* **Reset (#549 AC7):** a played cup game can be reset after a question: its saved games (the archive, and "Spiel fortsetzen" of it:
+  its stored game goes as "Verwerfen" sends it), its counted U11 scores, the mark of a signed scoresheet and a pick of it for the
+  scoresheet are removed ("Testlauf zurücksetzen": every pick), and it can be played and connected again. When it was the game loaded last, "Als Nächstes" is worked out from the plan as if it had never been
+  loaded; a reset of an earlier game leaves "Als Nächstes" as it is. The game on the board cannot be reset (load another first). "Testlauf zurücksetzen" does it for every cup game after a question and the admin PIN.
 * **Teams that depend on results** appear once they are certain (a table place when every group game is final and the place is not
   shared, a winner or loser when that game is decided); an entry of the organizer wins. Until then the operator picks both teams from
   the class, and may change any automatic entry by hand.
@@ -966,7 +1001,8 @@ a test game are never lost without a confirmation.
   Eisplan. Loading one ends the warm-up of another game (4.11) for good, also when the power goes right after it: nothing of it starts
   or sounds the horn later. The operator can still start the warm-up countdown by hand. A game of the Eisplan taken over later is another
   game, with its warm-up as everywhere.
-* **Horn** as everywhere (4.5): one period, so its end is three blasts.
+* **Horn** as everywhere (4.5): one period, so its end is three blasts. A U11 slot also has one horn when its clock starts the period at
+  0:00 (#550: the three fields begin together); a restart of the clock after a stop sounds nothing. The shift horn every 60 s is as before.
 * **Players:** with a linked scoresheet (tk.v3) their names show as in any game. Names never come with the app, are not read
   from the public copy and are not logged; without a link the game works without them.
 * **Shootout:** placement games, semifinals and finals of U13, U20, U15 that end in a tie offer the existing shootout page
@@ -978,8 +1014,8 @@ a test game are never lost without a confirmation.
   entered, corrections, time-outs, start and end time and status (running, finished, aborted, interrupted, discarded). It is saved during
   the game (a power cut loses nothing the journal holds), when the game leaves the board and at shutdown; it survives restarts, updates and
   backups (a restore adds missing games and never replaces or removes one) and is never deleted by the clock (at least until 31.01.2027),
-  only in the Admin area after a question. The cup page lists the games per class with score and status; a tap shows a game's entries in
-  order for a scoresheet written by hand; CSV and JSON per game and for the whole tournament. Saving never waits on the board, clock or
+  only in the Admin area after a question or by a reset (#549 AC7). The cup page lists the games per class with score and status; a tap shows a game's entries in
+  order for a scoresheet written by hand. No downloads on the clock (#549 AC6; the API keeps CSV and JSON). Saving never waits on the board, clock or
   horn; a failed write is shown on the Spiel page and the game goes on. A cup day is about 1 MB. No player names are kept or logged, and
   nothing more is sent to hockey-online.
 * **Eisplan (AC20):** on 28. and 29.12. every view of the Eisplan shows the games of the cup in place of the feed's placeholder: also with no

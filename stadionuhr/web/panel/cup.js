@@ -1,10 +1,13 @@
-// Celtics Cup 2026 (#394): the start tile, the cup page (#cup), the class pages (#cup/u13 ...), loading a game and the team picker.
+// Celtics Cup 2026 (#394): the start tile, the plan with one page per day (#cup, #cup/2026-12-28; #cup/u13 opens its class's day; #549),
+// loading a game, the team picker and resetting played games (#549 AC7).
 // The server side is stadionuhr/api_cup.py; styles are in cup.css. The cup pages are the only ones that ask the server to read the
 // public plan (POST /api/cup/refresh, on open and every 60 s while the page is open); nothing else here makes a request by itself.
 import {api, confirmDialog, h, hasKey, isAdmin, lang, onState, openDialog, setState, state, switchRow, t, teamName, toast, txt, ui} from './core.js';
 import {archiveAdmin, archiveSection} from './cup-archive.js';
 import {resultsKey} from './cup-results.js';
+import {pinPad} from './dialogs.js';
 import {icon} from './icons.js';
+import {soundStrip} from './sound.js';
 import {markPregamePicked} from './pregame-open.js';
 import {confirmEndTest} from './testgame.js';
 
@@ -58,6 +61,7 @@ export const fieldRows = c => c.games.map(g => h('span.cup-on-field', {dataset: 
   }).filter(Boolean)));
 
 function scoreText(g) {
+  if (!g.score && g.counted) return `${g.counted.home}:${g.counted.away}`;      // a U11 game counted on the clock (#550), no public score yet
   if (!g.score) return t('cup.vs');
   const so = g.shootout ? ' ' + t('cup.so', {home: g.shootout.home, away: g.shootout.away}) : '';
   return `${g.score.home}:${g.score.away}${so}`;
@@ -209,15 +213,15 @@ function feedLine(view) {
   return t('cup.stand', {time: clockText(f.checked_at * 1000)});
 }
 
-/** Both pages hold the same data and refresh it the same way: a cup page is open, so the plan is read now and every 60 s. */
+/** The page holds the plan and refreshes it: a cup page is open, so the plan is read now and every 60 s. */
 function livePage(view, render) {
   let gone = false, data = null, timer = null;
   const scroller = () => view.querySelector('.page-cup');
-  const apply = v => {
+  const apply = (v, again = false) => {
     if (gone || !v || !Array.isArray(v.divisions)) return;
     lastView = data = v;
     const sc = scroller(), top = sc ? sc.scrollTop : 0;
-    if (render(data) !== 'scrolled' && sc) sc.scrollTop = top;      // a refresh keeps the place; the first render of a class page scrolls to the next game
+    if (render(data, again) !== 'scrolled' && sc) sc.scrollTop = top;      // a refresh keeps the place; the first render scrolls to the next game
   };
   const refresh = async () => {
     try { apply(await api('/api/cup/refresh', {}, {quiet: true})); } catch { /* keep what is shown */ }
@@ -227,43 +231,100 @@ function livePage(view, render) {
     await refresh();
     if (!gone) timer = setInterval(refresh, REFRESH_MS);
   })();
-  return {destroy() { gone = true; clearInterval(timer); }, apply};
+  return {destroy() { gone = true; clearInterval(timer); }, apply, again: () => data && apply(data, true)};
 }
 
 const back = to => h('button.btn.cup-back', {'aria-label': t('common.back'), title: t('common.back'), onclick: () => ui.navigate(to)}, icon('back'));
 
-function cupPage(view) {
-  const feed = h('span.cup-feed.muted', {role: 'status'});
-  const classes = h('div.cup-classes');
-  const played = archiveSection();      // AC22: the games played on this clock, also without internet
-  view.append(h('div.page.page-scroll.page-cup', h('header.page-head', back('#start'), h('h1', t('cup.title')), feed), classes, played.el));
-  return livePage(view, v => {
-    feed.textContent = feedLine(v);
-    played.refresh();
-    classes.replaceChildren(...v.divisions.map(d => h('button.cup-class' + (d.today ? '.is-today' : ''), {dataset: {division: d.id}, onclick: () => ui.navigate('#cup/' + d.id)},
-      h('span.cup-class-name', d.name),
-      h('span.cup-class-day', dayText(d.date)),
-      h('span.cup-class-games', t('cup.games', {n: d.games})),
-      d.today ? h('span.cup-today', t('cup.today')) : null)));
-  });
+/** "07:50 bis 08:06" (#549 AC3): the start, the end, one line. */
+const timeSpan = (start, end) => h('span.cup-time', h('span.cup-start', start), h('span.cup-until', ` ${t('cup.until')} `), h('span.cup-end', end));
+
+/** The day to show (#549 AC4): the one asked for, else today's, else the first. ``ask``: a date or a class. */
+function dayOf(v, ask) {
+  const byClass = v.divisions.find(d => d.id === ask)?.date;
+  const want = byClass || ask;
+  return (v.days.find(d => d.date === want) || v.days.find(d => d.today) || v.days[0])?.date;
 }
 
-function classPage(view, id) {
+/** The plan of one day (#549 AC3 to AC5, AC7): the day keys, the music, the games of its classes and its breaks in the order of the
+ * day, each with its start and end, the clock setting of its classes, the games played on this clock and "Testlauf zurücksetzen".
+ * ``ask``: a date (#cup/2026-12-28) or a class (#cup/u13, the page of its day); none: today's page, else the first day. */
+function dayPage(view, ask) {
   const feed = h('span.cup-feed.muted', {role: 'status'});
-  const title = h('h1', id.toUpperCase());
-  const setting = h('div.cup-setting');
+  const title = h('h1', t('cup.title'));
+  const daysEl = h('div.seg-row.cup-days', {role: 'group', 'aria-label': t('cup.days')});
   const list = h('div.cup-rows');
-  const scores = id === 'u11' ? resultsKey('button.btn.cup-res-key', {always: true}) : null;      // #476: the scores and results of the U11
-  view.append(h('div.page.page-scroll.page-cup.page-cup-class', {dataset: {division: id}},
-    h('header.page-head', back('#cup'), title, feed, scores?.el), setting, list));
-  let first = true;
-  const live = livePage(view, v => {
-    const div = v.divisions.find(d => d.id === id);
-    if (!div) { ui.navigate('#cup'); return; }
-    title.textContent = `${div.name} · ${dayText(div.date)}`;
+  const setting = h('div.cup-settings-day');
+  const strip = soundStrip();      // #549 AC5: the shared strip (what plays, Play/Pause), so music runs between games without leaving the cup
+  const music = h('section.cup-music', {'aria-label': t('sound.nowPlaying')}, h('span.cup-music-label', t('sound.nowPlaying')), strip.el);
+  let played = new Map();            // slot -> the saved games of it (AC7: such a game can be reset)
+  const archive = archiveSection({onList: v => {
+    played = new Map();
+    for (const g of v?.games || []) played.set(g.slot, [...(played.get(g.slot) || []), g]);
+    live?.again();
+  }});
+  const resetAll = h('button.btn.btn-danger.cup-reset-all', {type: 'button', onclick: () => resetEverything()}, t('cup.reset.all'));
+  const scores = resultsKey('button.btn.cup-res-key', {always: true});      // #476: the scores and results of the U11, on its day
+  let u11Day = false;
+  const syncScores = s => { scores.sync(s); scores.el.hidden = !u11Day; };
+  const page = h('div.page.page-scroll.page-cup.page-cup-day',
+    h('header.page-head', back('#start'), title, feed, scores.el), daysEl, music, list, setting, archive.el, h('div.cup-reset-row', resetAll));
+  view.append(page);
+  let first = true, shown = null;
+  const resetGame = async slot => {
+    const v = lastView, sl = v?.divisions.flatMap(d => d.slots).find(s => s.id === slot);
+    const div = v?.divisions.find(d => d.slots.includes(sl));
+    const name = sl && div ? cupName({division_name: div.name, nos: sl.games.map(g => g.no), label: sl.games.length === 1 ? sl.games[0].label : null}) : slot;
+    if (!(await confirmDialog(t('cup.reset.confirm', {name}), {danger: true, ok: t('cup.reset.one')}))) return;
+    try {
+      const r = await api('/api/cup/reset', {slot}, {allow: [404, 409]});
+      toast(t('cup.reset.done', {name}));
+      live.apply(r.cup);
+      archive.refresh();
+    } catch (e) { if ([404, 409].includes(e.status)) toast(errText(e.detail), 'bad'); }
+  };
+  const resetEverything = async () => {
+    if (!(await confirmDialog(t('cup.reset.allConfirm'), {danger: true, ok: t('cup.reset.all')}))) return;
+    openDialog({title: t('cup.reset.pinTitle'), className: 'dialog-small cup-reset-pin', body: (el, close) => {
+      el.append(h('p.dialog-text', t('cup.reset.pinHint')), pinPad({okLabel: t('cup.reset.all'), onSubmit: async pin => {
+        try {
+          const r = await api('/api/cup/reset-all', {pin}, {allow: [403, 409, 422, 429]});
+          close();
+          toast(t('cup.reset.allDone'));
+          live.apply(r.cup);
+          archive.refresh();
+          return true;
+        } catch (e) {
+          if (e.status === 403 || e.status === 422) return false;      // the pad says "falsche PIN"
+          close();
+          toast(e.status === 429 ? t('cup.reset.wait') : errText(e.detail), 'bad');
+          return true;
+        }
+      }}), h('div.dialog-actions', h('button.btn.btn-large', {onclick: () => close()}, t('common.cancel'))));
+    }});
+  };
+  const live = livePage(view, (v, again) => {
+    if (!again) archive.refresh();      // with every answer of the plan: the games played, so a game played meanwhile can be reset
+    if (!Array.isArray(v.days) || !v.days.length) return;
+    const date = dayOf(v, shown || ask);
+    shown = date;
+    const day = v.days.find(d => d.date === date);
+    const divs = day.divisions.map(id => v.divisions.find(d => d.id === id)).filter(Boolean);
+    page.dataset.date = date;
+    title.textContent = `${t('cup.title')} · ${dayText(date)}`;
     feed.textContent = feedLine(v);
-    setting.replaceChildren(...clockSetting(div, nv => live.apply(nv)));
-    list.replaceChildren(...div.slots.map(s => slotRow(v, div, s)));
+    daysEl.replaceChildren(...v.days.map(d => h('button.btn.seg.cup-day' + (d.date === date ? '.selected' : ''),
+      {type: 'button', dataset: {date: d.date}, 'aria-pressed': String(d.date === date), onclick: () => { if (d.date !== shown) { shown = d.date; first = true; live.again(); } }},
+      h('span.cup-day-name', dayText(d.date)), h('span.cup-day-classes', d.divisions.map(x => v.divisions.find(y => y.id === x)?.name || x).join(', ')),
+      d.today ? h('span.cup-today', t('cup.today')) : null)));
+    const rows = [...divs.flatMap(div => div.slots.map(s => ({start: s.start, end: s.end, order: 0, el: () => slotRow(v, div, s, played.has(s.id), resetGame)}))),
+      ...day.breaks.map(b => ({start: b.start, end: b.end, order: 1, el: () => breakRow(b)}))];
+    rows.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.order - b.order));
+    list.replaceChildren(...rows.map(r => r.el()));
+    setting.replaceChildren(...divs.map(div => h('div.cup-setting', {dataset: {division: div.id}}, ...clockSetting(div, nv => live.apply(nv)))));
+    u11Day = day.divisions.includes('u11');
+    syncScores(state);
+    strip.update(state || {});
     if (first) {
       first = false;
       const next = list.querySelector('.cup-row.is-next'), sc = view.querySelector('.page-cup');
@@ -271,44 +332,56 @@ function classPage(view, id) {
       if (next && (r.top < box.top || r.bottom > box.bottom)) { next.scrollIntoView({block: 'center'}); return 'scrolled'; }      // already in view: the header stays
     }
   });
-  if (!scores) return live;
-  scores.sync(state);
-  const off = onState(s => scores.sync(s));      // the number of results still to send follows the clock
+  const off = onState(s => { strip.update(s); syncScores(s); });      // the music and the U11's open results follow the clock
   return {...live, destroy() { off(); live.destroy(); }};
 }
 
 /** Stoppzeit or Durchlaufend for the next games of the class (POST /api/cup/clock); the U11 has no choice. */
 function clockSetting(div, applyView) {
+  const label = h('span.cup-setting-label', t('cup.clockOf', {division: div.name}));
   if (div.clock_fixed) {
-    return [h('span.cup-setting-label', t('cup.clock')), h('strong.cup-fixed', t('cup.clock.running')), h('span.muted.cup-hint', t('cup.clock.fixed'))];
+    return [label, h('strong.cup-fixed', t('cup.clock.running')), h('span.muted.cup-hint', t('cup.clock.fixed'))];
   }
   const set = async clock => {
     try { applyView(await api('/api/cup/clock', {division: div.id, clock})); } catch { /* toast shown */ }
   };
   const key = clock => h('button.btn.seg' + (div.clock === clock ? '.selected' : ''), {dataset: {clock}, 'aria-pressed': String(div.clock === clock), onclick: () => set(clock)},
     t('cup.clock.' + clock));
-  return [h('span.cup-setting-label', t('cup.clock')), h('div.seg-row.cup-seg', key('stop'), key('running')), h('span.muted.cup-hint', t('cup.clock.hint'))];
+  return [label, h('div.seg-row.cup-seg', key('stop'), key('running')), h('span.muted.cup-hint', t('cup.clock.hint'))];
 }
 
-function slotRow(v, div, slot) {
+/** A break of the day (#549 AC3): Eisbereitung, Siegerehrung, Kabinenwechsel, Skills, with its times; nothing to tap. */
+const breakRow = b => h('div.cup-row.cup-break', {dataset: {break: b.id}}, h('div.cup-break-main', timeSpan(b.start, b.end), h('span.cup-break-label', txt(b.label))));
+
+/** The score of a U11 game counted on the clock (the U11 store, #476 and #550) while the public copy has none: marked, and named for
+ * a screen reader: counted on the panel, or the score of the scorer phones at HockeyOnline. */
+function countedAttrs(g) {
+  if (g.score || !g.counted) return {};
+  const said = g.counted.source === 'ho' ? t('cup.countedHo') : t('cup.counted');
+  return {dataset: {source: g.counted.source || 'panel'}, title: said, 'aria-label': `${g.counted.home}:${g.counted.away}, ${said}`};
+}
+
+function slotRow(v, div, slot, played = false, reset = null) {
   const next = div.next === slot.id, onBoard = v.on_board === slot.id;
   const games = slot.games.map(g => h('span.cup-game' + (g.rink ? '.has-rink' : ''), {dataset: {game: g.id}},
     g.rink ? h('span.cup-rink', t('cup.field', {n: g.rink})) : null,
     side(g, 'home'),
-    h('span.cup-score' + (g.score ? '.has-score' : ''), scoreText(g)),
+    h('span.cup-score' + (g.score ? '.has-score' : g.counted ? '.has-score.is-counted' : ''), countedAttrs(g), scoreText(g)),
     side(g, 'away'),
     g.label || g.status === 'live' ? h('span.cup-label', g.status === 'live' ? t('cup.live') : '', g.status === 'live' && g.label ? ' · ' : '', g.label ? txt(g.label) : '') : null));
-  const flags = [next ? h('span.cup-flag.cup-flag-next', t('cup.next')) : null, onBoard ? h('span.cup-flag.cup-flag-board', t('cup.onBoard')) : null].filter(Boolean);
+  const flags = [h('span.cup-flag.cup-flag-class', div.name), next ? h('span.cup-flag.cup-flag-next', t('cup.next')) : null,
+    onBoard ? h('span.cup-flag.cup-flag-board', t('cup.onBoard')) : null, played ? h('span.cup-flag.cup-flag-played', t('cup.played')) : null].filter(Boolean);
   const one = div.id !== 'u11' && slot.games[0].stage !== 'group';      // no team of the U11 is on the clock
-  return h('div.cup-row' + (next ? '.is-next' : '') + (onBoard ? '.is-board' : ''), {dataset: {slot: slot.id}},
+  return h('div.cup-row' + (next ? '.is-next' : '') + (onBoard ? '.is-board' : ''), {dataset: {slot: slot.id, division: div.id}},
     h('button.cup-row-main', {onclick: () => loadGame(div, slot)},
-      h('span.cup-time', slot.start),
+      timeSpan(slot.start, slot.end),
       h('span.cup-games', games),
-      flags.length ? h('span.cup-flags', flags) : null),
-    one ? h('button.btn.cup-pick', {onclick: () => pickAndLoad(div, slot)}, t('cup.pick')) : null);
+      h('span.cup-flags', flags)),
+    one ? h('button.btn.cup-pick', {onclick: () => pickAndLoad(div, slot)}, t('cup.pick')) : null,
+    played && reset && !onBoard ? h('button.btn.cup-reset', {type: 'button', onclick: () => reset(slot.id)}, t('cup.reset.one')) : null);
 }
 
-/** #cup/saved (#477): the games played on this clock, to read and download, after the cup too. Nothing here loads a game or deletes one. */
+/** #cup/saved (#477): the games played on this clock, to read, after the cup too. Nothing here loads a game or deletes one. */
 function savedPage(view) {
   const played = archiveSection();
   view.append(h('div.page.page-scroll.page-cup.page-cup-saved', h('header.page-head', back('#start'), h('h1', t('cup.title'))), played.el));
@@ -319,8 +392,8 @@ function savedPage(view) {
 export default {
   mount(view, param) {
     if (param === 'saved') return savedPage(view);
-    if (param && !['u13', 'u20', 'u11', 'u15'].includes(param)) { ui.navigate('#cup'); return {}; }
-    return param ? classPage(view, param) : cupPage(view);
+    if (param && !['u13', 'u20', 'u11', 'u15'].includes(param) && !/^2026-12-\d\d$/.test(param)) { ui.navigate('#cup'); return {}; }
+    return dayPage(view, param || null);
   },
 };
 

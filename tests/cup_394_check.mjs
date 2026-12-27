@@ -65,6 +65,7 @@ function shaped(v, over) {
     const i = d.slots.findIndex(s => s.id === out.on_board);
     d.next = i < 0 ? d.slots[0].id : (d.slots[i + 1]?.id ?? null);
   }
+  for (const day of out.days || []) day.today = day.divisions.some(id => out.divisions.find(d => d.id === id)?.today);      // #549: the day keys
   if (over.mod) over.mod(out);
   return out;
 }
@@ -142,13 +143,13 @@ const picks = d => ({home: TEAMS[d][0], away: TEAMS[d][1]});
 
 async function setClock(page, div, clock) {
   await goto(page, '#cup/' + div);
-  await page.waitForSelector(`.page-cup-class[data-division="${div}"] .cup-seg`);
-  await page.click(`.cup-seg [data-clock="${clock}"]`);
+  await page.waitForSelector(`.page-cup-day .cup-setting[data-division="${div}"] .cup-seg`);
+  await page.click(`.cup-setting[data-division="${div}"] .cup-seg [data-clock="${clock}"]`);
   await until(async () => (await call(page, '/api/cup')).json.divisions.find(d => d.id === div).clock === clock);
 }
 
 async function run(browser, base, restart) {
-  // ---- AC1: the tile after Young Celtics, the page with four classes, hidden when show is false, the switch in Admin ----
+  // ---- AC1: the tile after Young Celtics, the plan of today with the two days (#549 AC4), hidden when show is false, the switch in Admin ----
   {
     const {ctx, page, errors, warnings} = await open(browser, base, 1280, 800);
     const grid = () => page.evaluate(() => [...document.querySelectorAll('.tile-grid-start > *')].map(e => e.querySelector('.tile-title')?.textContent.trim() || e.className));
@@ -157,11 +158,10 @@ async function run(browser, base, restart) {
     check(await until(() => page.evaluate(() => { const i = document.querySelector('.tile-cup img'); return i.complete && i.naturalWidth > 0 && /celticscup-tile\.png$/.test(i.src); })), 'AC1: the tile shows the cup logo (the panel asset loads)');
     check(await page.getByRole('button', {name: 'Celtics Cup 2026, 28. und 29.12.', exact: true}).count() === 1, 'AC1: a screen reader hears the name of the cup and the dates, once');
     await page.click('.tile-cup');
-    check(await until(() => page.evaluate(() => location.hash === '#cup' && document.querySelectorAll('.cup-class').length === 4)), 'AC1: the tile opens the cup page with four classes');
-    check(JSON.stringify(await texts(page, '.cup-class-name')) === '["U13","U20","U11","U15"]', 'AC1: the classes are U13, U20, U11, U15');
-    check(JSON.stringify(await texts(page, '.cup-class-day')) === '["Mo., 28.12.","Mo., 28.12.","Di., 29.12.","Di., 29.12."]', 'AC1: U13 and U20 on Monday 28.12., U11 and U15 on Tuesday 29.12.');
-    check(JSON.stringify(await texts(page, '.cup-class-games')) === '["12 Spiele","8 Spiele","32 Spiele","11 Spiele"]', 'AC1: the number of games per class');
-    check(JSON.stringify(await texts(page, '.cup-today')) === '["Heute","Heute"]' && await page.evaluate(() => [...document.querySelectorAll('.cup-class.is-today .cup-class-name')].map(e => e.textContent).join() === 'U13,U20'), 'AC1: today\'s classes are marked with the text "Heute"');
+    check(await until(() => page.evaluate(() => location.hash === '#cup' && document.querySelectorAll('.cup-day').length === 2)), 'AC1: the tile opens the plan with the two days');
+    check(JSON.stringify(await texts(page, '.cup-day-name')) === '["Mo., 28.12.","Di., 29.12."]' && JSON.stringify(await texts(page, '.cup-day-classes')) === '["U13, U20","U11, U15"]', 'AC1: U13 and U20 on Monday 28.12., U11 and U15 on Tuesday 29.12.');
+    check(await page.evaluate(() => [...document.querySelectorAll('.cup-row[data-slot]')].map(r => r.dataset.division).filter((x, i, a) => a.indexOf(x) === i).sort().join() === 'u13,u20'), 'AC1: the plan of today has the games of U13 and U20');
+    check(JSON.stringify(await texts(page, '.cup-today')) === '["Heute"]' && await page.evaluate(() => document.querySelector('.cup-day.selected').dataset.date === '2026-12-28' && !!document.querySelector('.cup-day.selected .cup-today')), 'AC1: today is open and marked with the text "Heute"');
     check(await page.evaluate(() => { const k = document.querySelector('.page-cup .cup-back'); return !!k; }), 'AC1: the cup page has a back key');
     await page.click('.cup-back');
     check(await until(() => page.evaluate(() => location.hash === '#start')), 'AC1: the back key leads to the Start page');
@@ -196,22 +196,22 @@ async function run(browser, base, restart) {
     const want = {u13: [12, 12], u20: [8, 8], u15: [11, 11], u11: [12, 32]};
     for (const [d, [rows, games]] of Object.entries(want)) {
       await goto(page, '#cup/' + d);
-      await page.waitForSelector(`.page-cup-class[data-division="${d}"] .cup-row`);
+      await page.waitForSelector(`.page-cup-day .cup-row[data-division="${d}"]`);
       await until(() => page.evaluate(() => [...document.querySelectorAll('.cup-crest img')].every(i => i.complete && i.naturalWidth > 0)));
-      const m = await page.evaluate(() => ({rows: document.querySelectorAll('.cup-row').length, games: document.querySelectorAll('.cup-game').length,
-        times: [...document.querySelectorAll('.cup-time')].every(e => /^\d\d:\d\d$/.test(e.textContent)),
-        sorted: (a => a.every((x, i) => !i || a[i - 1] <= x))([...document.querySelectorAll('.cup-time')].map(e => e.textContent)),
+      const m = await page.evaluate(d => ({rows: document.querySelectorAll(`.cup-row[data-division="${d}"]`).length, games: document.querySelectorAll(`.cup-row[data-division="${d}"] .cup-game`).length,
+        times: [...document.querySelectorAll('.cup-row .cup-time')].every(e => /^\d\d:\d\d bis \d\d:\d\d$/.test(e.textContent)),
+        sorted: (a => a.every((x, i) => !i || a[i - 1] <= x))([...document.querySelectorAll('.cup-row .cup-start')].map(e => e.textContent)),
         names: [...document.querySelectorAll('.cup-game')].every(g => g.querySelectorAll('.cup-name').length === 2 && [...g.querySelectorAll('.cup-name')].every(n => n.textContent.trim())),
-        crests: [...document.querySelectorAll('.cup-crest img')].every(i => i.complete && i.naturalWidth > 0)}));
+        crests: [...document.querySelectorAll('.cup-crest img')].every(i => i.complete && i.naturalWidth > 0)}), d);
       check(m.rows === rows && m.games === games, `AC2 ${d}: ${rows} rows with ${games} games (${m.rows} rows, ${m.games} games)`);
-      check(m.times && m.sorted && m.names && m.crests, `AC2 ${d}: every row has a start time in order, two team names or source texts and crests that load`);
+      check(m.times && m.sorted && m.names && m.crests, `AC2 ${d}: every row of the day has start and end (#549 AC3) in order, two team names or source texts and crests that load`);
     }
     await goto(page, '#cup/u13');
     await page.waitForSelector('.cup-row');
-    check(await page.evaluate(() => { const r = document.querySelector('.cup-row'); return r.querySelector('.cup-time').textContent === '08:00' && r.querySelector('.cup-home .cup-name').textContent === 'ESV Türkheim' && r.querySelector('.cup-away .cup-name').textContent === 'EV Pfronten' && r.querySelectorAll('.cup-crest img').length === 2; }), 'AC2 u13: the first row is 08:00 ESV Türkheim against EV Pfronten with both crests');
+    check(await page.evaluate(() => { const r = document.querySelector('.cup-row[data-division="u13"]'); return r.querySelector('.cup-start').textContent === '08:00' && r.querySelector('.cup-home .cup-name').textContent === 'ESV Türkheim' && r.querySelector('.cup-away .cup-name').textContent === 'EV Pfronten' && r.querySelectorAll('.cup-crest img').length === 2; }), 'AC2 u13: the first row is 08:00 ESV Türkheim against EV Pfronten with both crests');
     await goto(page, '#cup/u11');
-    await page.waitForSelector('.page-cup-class[data-division="u11"] .cup-row');
-    check(await page.evaluate(() => { const r = document.querySelector('.cup-row'); return [...r.querySelectorAll('.cup-rink')].map(e => e.textContent).join() === 'Feld 1,Feld 2,Feld 3'; }), 'AC2 u11: a slot shows its games on Feld 1 to 3');
+    await page.waitForSelector('.page-cup-day .cup-row[data-division="u11"]');
+    check(await page.evaluate(() => { const r = document.querySelector('.cup-row[data-division="u11"]'); return [...r.querySelectorAll('.cup-rink')].map(e => e.textContent).join() === 'Feld 1,Feld 2,Feld 3'; }), 'AC2 u11: a slot shows its games on Feld 1 to 3');
     check(errors.length === 0 && warnings.length === 0, `AC2: no page errors, no missing text keys (${errors.concat(warnings).join('; ')})`);
     await ctx.close();
   }
@@ -314,8 +314,9 @@ async function run(browser, base, restart) {
       const stop = async on => { await call(page, on ? '/api/clock/start' : '/api/clock/stop', {}); await new Promise(r => setTimeout(r, 400)); };
       if (slot === 'u11-g1') {      // time only: the games on the fields, no goal, no penalty (AC4)
         await sizes(async (w, h, tag) => {
-          const strip = (await box(page, '.cup-u11'))[0], rows = await texts(page, '.cup-on-field'), under = await page.evaluate(() => { const b = document.querySelector('.cup-u11').getBoundingClientRect().bottom; return [...document.querySelectorAll('.page-game button')].filter(e => e.getClientRects().length && e.getBoundingClientRect().top < b - 0.5).length; });
-          check(inside(strip, w, h) && under === 0 && rows.length === 3 && /ESVT/.test(rows[0]) && /EHCK/.test(rows[0]) && strip.text.includes(de ? 'Nur Zeit, kein Spielbericht' : 'Time only, no scoresheet'), `AC4 ${tag}: the strip names the games on the three fields and "time only", whole, over no key (${strip?.text})`);
+          // #550: during the game the fields are rows of the page (cup-game.js fieldScores), the strip has gone
+          const rows = await texts(page, '.u11-field'), field = (await box(page, '.u11-fields'))[0];
+          check(inside(field, w, h + 2000) && rows.length === 3 && /ESVT/.test(rows[0]) && /EHCK/.test(rows[0]) && (await box(page, '.cup-u11')).length === 0, `AC4 ${tag}: the page names the games on the three fields in its rows (${rows[0]})`);
           // (the offer of the Eismeister page on a narrow window is one banner the operator closes once: its height is not the strip's)
           const start = (await box(page, '.page-game .startstop'))[0], banner = await page.evaluate(() => { const b = document.querySelector('.update-banner:not([hidden])'); return b ? b.getBoundingClientRect().height : 0; });
           if (w > h) check(start.b <= h + banner && start.b - start.t >= 60, `AC4 ${tag}: START is whole in the window (${JSON.stringify(start)}, banner ${banner})`);
@@ -415,8 +416,8 @@ async function run(browser, base, restart) {
     const {ctx, page, warnings} = await open(browser, base, 800, 480, {}, '#start');
     const clocks = (await call(page, '/api/cup')).json.divisions.map(d => d.id + ':' + d.clock).join();
     check(clocks === 'u13:running,u20:running,u11:running,u15:running', `AC11: every class runs through by default (${clocks})`);
-    await goto(page, '#cup/u13'); await page.waitForSelector('.cup-seg');
-    check(await page.evaluate(() => { const s = [...document.querySelectorAll('.cup-seg .seg')]; return s.length === 2 && s.filter(b => b.classList.contains('selected')).map(b => b.textContent).join() === 'Durchlaufend'; }), 'AC11: the class page shows Durchlaufend, with the switch to Stoppzeit');
+    await goto(page, '#cup/u13'); await page.waitForSelector('.cup-setting[data-division="u13"] .cup-seg');
+    check(await page.evaluate(() => { const s = [...document.querySelectorAll('.cup-setting[data-division="u13"] .cup-seg .seg')]; return s.length === 2 && s.filter(b => b.classList.contains('selected')).map(b => b.textContent).join() === 'Durchlaufend'; }), 'AC11: the class page shows Durchlaufend, with the switch to Stoppzeit');
     await setClock(page, 'u13', 'stop');
     await loadApi(page, 'u13-g1');
     await goto(page, '#mode');
@@ -527,9 +528,9 @@ async function run(browser, base, restart) {
   // ---- AC8: the reminder, the shootout key, the hint of the U11 ----
   {
     const {ctx, page} = await open(browser, base, 800, 480, {}, '#cup/u13');
-    await page.waitForSelector('.cup-seg');
-    check(await page.evaluate(() => document.querySelector('.cup-seg .selected').dataset.clock === 'stop' && document.querySelector('.cup-hint').textContent.includes('nächsten geladenen Spiel')), 'AC8: the class setting reads Stoppzeit and says it applies from the next loaded game');
-    await page.click('.cup-seg [data-clock="running"]');
+    await page.waitForSelector('.cup-setting[data-division="u13"] .cup-seg');
+    check(await page.evaluate(() => document.querySelector('.cup-setting[data-division="u13"] .cup-seg .selected').dataset.clock === 'stop' && document.querySelector('.cup-hint').textContent.includes('nächsten geladenen Spiel')), 'AC8: the class setting reads Stoppzeit and says it applies from the next loaded game');
+    await page.click('.cup-setting[data-division="u13"] .cup-seg [data-clock="running"]');
     check(await until(async () => (await call(page, '/api/cup')).json.divisions[0].clock === 'running'), 'AC8: the switch sets Durchlaufend (POST /api/cup/clock)');
     await playing(page, 'u13-g12', 130, picks('u13'));
     await goto(page, '#game');
@@ -658,7 +659,7 @@ async function run(browser, base, restart) {
   // ---- AC9: the pages fit, in German and English ----
   const fit = page => page.evaluate(() => {
     const vis = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
-    const scope = [...document.querySelectorAll('#view .tile-cup .cup-tile-date, #view .cup-class, #view .cup-row-main, #view .cup-pick, #view .cup-back, #view .cup-seg .seg, #view .cup-fixed')].filter(vis);
+    const scope = [...document.querySelectorAll('#view .tile-cup .cup-tile-date, #view .cup-day, #view .cup-row-main, #view .cup-pick, #view .cup-back, #view .cup-seg .seg, #view .cup-fixed')].filter(vis);
     const clipped = scope.filter(e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map(e => e.className);
     const small = [...document.querySelectorAll('#view .tile-cup, #view .page-cup button')].filter(vis).filter(e => { const r = e.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).map(e => e.className + ' ' + Math.round(e.getBoundingClientRect().width) + 'x' + Math.round(e.getBoundingClientRect().height));
     const rects = [...document.querySelectorAll('#view .tile-cup, #view .page-cup button, #view .page-cup .cup-name')].filter(vis);
@@ -671,7 +672,7 @@ async function run(browser, base, restart) {
     for (const [w, h] of SIZES) {
       for (const [name, hash] of [['start', '#start'], ['cup', '#cup'], ['u13', '#cup/u13'], ['u11', '#cup/u11']]) {
         const {ctx, page, warnings, errors} = await open(browser, base, w, h, {lang}, hash);
-        await page.waitForSelector(name === 'start' ? '.tile-cup' : name === 'cup' ? '.cup-class' : `.cup-row`);
+        await page.waitForSelector(name === 'start' ? '.tile-cup' : name === 'cup' ? '.cup-day' : `.cup-row`);
         await new Promise(r => setTimeout(r, 400));
         const m = await fit(page);
         const tag = `${name} ${w}x${h} ${lang}`;
@@ -930,7 +931,7 @@ async function run(browser, base, restart) {
     check((await state(page)).cup === undefined, 'AC10: the game state has no cup entry');
     await ctx.close();
     const o = await open(browser, base, 1280, 800, {}, '#cup');
-    await o.page.waitForSelector('.cup-class');
+    await o.page.waitForSelector('.cup-day');
     check(net_.refreshSeen > before, 'AC10: a cup page does ask for the refresh (the check would otherwise prove nothing)');
     const seen = net_.refreshSeen;
     await goto(o.page, '#start'); await o.page.waitForSelector('.page-start');

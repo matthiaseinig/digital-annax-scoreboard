@@ -32,7 +32,7 @@ let listener = null;
 fs.writeFileSync(path.join(dir, 'core.js'), `${hSrc}
 export let state = null;
 export const api = async p => { (globalThis.__calls ||= []).push(p); return p === '/api/ho/relay/status' ? (globalThis.__relay || {}) : {}; }; export const confirmDialog = async () => true; export const setState = () => {}; export const gameLine = () => ''; export const storedAtStake = async () => null;
-export const lang = 'de'; export const isOperator = () => true; export const t = k => k; export const toast = () => {}; export const ui = {navigate() {}}; export const teamName = s => s;
+export const lang = 'de'; export const isOperator = () => true; export const t = k => k; export const toast = () => {}; export const ui = {navigate() {}}; export const teamName = s => s; export const txt = s => s;
 export const onState = fn => { globalThis.__paint = fn; return () => {}; };
 export const openDialog = ({body}) => { const el = document.createElement('div'); globalThis.__sheet = el; body(el, () => {}); };
 export function switchRow(label, checked, onChange, hint) {
@@ -40,6 +40,7 @@ export function switchRow(label, checked, onChange, hint) {
   return {el: h('label.switch-row', input, h('span', label), hint ? h('small', hint) : null), input};
 }`);
 fs.writeFileSync(path.join(dir, 'light.js'), 'export const errText = e => String(e);');
+fs.writeFileSync(path.join(dir, 'cup.js'), 'export const cupName = s => s; export const fetchCup = async () => null;');   // ho.js imports the cup page since #549
 fs.writeFileSync(path.join(dir, 'icons.js'), "export const icon = () => document.createElement('span');");   // testgame.js draws a stop icon (#48)
 for (const f of ['ho.js', 'testgame.js', 'ho-relay-card.js', 'ho-fields-card.js', 'fields-math.js', 'code-boxes.js', 'ho-offer.js']) fs.copyFileSync(path.join(panel, f), path.join(dir, f));
 const ho = await import(pathToFileURL(path.join(dir, 'ho.js')).href);

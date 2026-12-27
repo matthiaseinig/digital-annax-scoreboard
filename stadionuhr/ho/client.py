@@ -30,7 +30,7 @@ from typing import NamedTuple
 from urllib.parse import urlencode, urlsplit
 
 from .. import crests
-from ..hdindex import ho_base, parse_retry_after
+from ..hdindex import MSG_LEAGUE_GONE, ho_base, parse_retry_after
 
 REQUEST_TIMEOUT = 10.0
 MAX_JSON_BYTES = 4 * 1024 * 1024
@@ -47,7 +47,8 @@ class HoResp(NamedTuple):
 
 
 class HoError(Exception):
-    """A read that gave no usable answer. ``code``: offline, busy, server, bad_answer, not_found, not_allowed.
+    """A read that gave no usable answer. ``code``: offline, busy, server, bad_answer, not_found, not_allowed,
+    league_gone.
     ``message`` is German for the operator."""
 
     def __init__(self, code: str, message: str, retry_after: float | None = None, *, blocked: bool = False):
@@ -158,6 +159,8 @@ class HoClient:
             return 304, None, r.etag or etag
         if r.status == 404:
             return 404, None, None
+        if r.status == 400 and kind == "schedule":      # the gateway's answer for a division it no longer serves (#547)
+            raise HoError("league_gone", MSG_LEAGUE_GONE)
         if r.status != 200:
             raise HoError("bad_answer", f"HockeyOnline antwortet mit {r.status}")
         try:

@@ -62,6 +62,8 @@ DATE = re.compile(r"2026-12-\d\d")
 TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 LOGO = re.compile(r"[a-z0-9][a-z0-9-]{0,40}\.png")
 BREAKERS = ("headToHead", "goalDifference", "goalsFor", "shootout")
+BREAK_LABEL_MAX = 160                     # "Skills Competition: härtester Schuss, ..." has 83 characters
+MAX_BREAKS = 100
 
 
 class BadCup(ValueError):
@@ -105,9 +107,26 @@ def _text(v: Any, most: int, where: str) -> str:
     return v.strip()
 
 
-def _both(v: Any, where: str) -> dict:
+def _both(v: Any, where: str, most: int = 60) -> dict:
     v = _dict(v, where)
-    return {k: _text(v.get(k), 60, where) for k in ("de", "en")}
+    return {k: _text(v.get(k), most, where) for k in ("de", "en")}
+
+
+def _break(v: Any) -> dict | None:
+    """A break of the plan (#549 AC3: Eisbereitung, Siegerehrung, Kabinenwechsel, Skills), or None when it is not one to show: it
+    is only shown, so an odd one is left out and never refuses the plan."""
+    try:
+        v = _dict(v, "break")
+        out = {"id": _match(v.get("id"), ID, "break id")}
+        if v.get("division") is not None:
+            _need(v["division"] in DIVISIONS, "break division")
+            out["division"] = v["division"]
+        out.update(date=_match(v.get("date"), DATE, "break date"), start=_match(v.get("start"), TIME, "break start"),
+                   end=_match(v.get("end"), TIME, "break end"), label=_both(v.get("label"), "break label", BREAK_LABEL_MAX))
+        _need(out["start"] <= out["end"], "break time")
+        return out
+    except BadCup:
+        return None
 
 
 def _ref(v: Any) -> dict:
@@ -157,6 +176,12 @@ def parse_doc(raw: Any) -> dict:
     _need({d["id"] for d in divisions} == set(DIVISIONS), "divisions missing")
     groups_of = {d["id"]: {g["id"] for g in d["groups"]} for d in divisions}
     games: dict[str, dict] = {}
+    breaks: dict[str, dict] = {}
+    for b in [*_list(raw.get("schedule"), 300, "schedule"), *(raw.get("breaks") or [] if isinstance(raw.get("breaks"), list) else [])]:
+        if isinstance(b, dict) and (b.get("kind") == "break" or "kind" not in b):
+            got = _break(b)
+            if got is not None and got["id"] not in breaks and len(breaks) < MAX_BREAKS:
+                breaks[got["id"]] = got
     for s in _list(raw.get("schedule"), 300, "schedule"):
         s = _dict(s, "schedule item")
         if s.get("kind") != "game":
@@ -192,7 +217,8 @@ def parse_doc(raw: Any) -> dict:
     scoring["tieBreakers"] = _list(sc.get("tieBreakers"), 8, "tie breakers")
     _need(all(b in BREAKERS for b in scoring["tieBreakers"]), "tie breaker")
     return {"schema": 1, "slug": SLUG, "club": CLUB, "name": _text(raw.get("name"), 40, "name"), "scoring": scoring,
-            "divisions": divisions, "teams": list(teams.values()), "schedule": list(games.values())}
+            "divisions": divisions, "teams": list(teams.values()), "schedule": list(games.values()),
+            "breaks": sorted(breaks.values(), key=lambda b: (b["date"], b["start"], b["end"], b["id"]))}
 
 
 def parse_doc_answer(raw: Any) -> tuple[int, dict]:
@@ -428,6 +454,8 @@ class CupFeed:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             rev, doc = parse_doc_answer(d)
             live = parse_live(d["live"])
+            if "breaks" not in d["doc"] and not any(isinstance(x, dict) and x.get("kind") == "break" for x in d["doc"]["schedule"]):
+                doc["breaks"] = self.doc["breaks"]       # a copy kept before the breaks were read (#549): the bundled ones
         except (OSError, ValueError, KeyError, TypeError, RecursionError) as e:
             log.warning("cup: the stored copy is not usable (%s), the bundled plan is shown", type(e).__name__)
             return

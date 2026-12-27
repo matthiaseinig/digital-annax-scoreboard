@@ -11,7 +11,7 @@ import time as _time
 
 import pytest
 from ho_cup_offer_fakes import RINK, FakeCupServer
-from test_cup_auto_link_394 import BASE, IDS, CupSite, Rig, fx, wait
+from test_cup_auto_link_394 import BASE, IDS, CupSite, Rig, choose, fx, wait
 
 from stadionuhr import cup
 from stadionuhr.horelay import offer_client
@@ -189,7 +189,7 @@ def test_ac21_loading_the_game_answers_loaded_and_the_scoresheet_link_follows(cr
     crig.run(1)
     c = crig.offers.call()
     crig.offers.calls_loaded([U13])                           # what api_cup's load does once the game is on the board
-    crig.offers.load(fx(U13), explicit=True)
+    choose(crig, fx(U13))
     crig.run(1)
     assert [a["answer"] for a in crig.server.answers] == ["loaded"] and crig.offers.call() is None
     assert [json.loads(r["body"])["cup"]["fixtureId"] for r in crig.offer_posts()] == [U13] and c["id"]
@@ -300,7 +300,7 @@ def test_ac21_a_call_counts_until_its_expires_at_by_the_servers_time(crig):
 
 
 def test_ac21_calls_and_the_offer_stay_within_the_address_limit(crig):
-    crig.offers.load(fx(U13), explicit=True)
+    choose(crig, fx(U13))
     for i in range(20):                                       # the console calls again and again for ten minutes
         crig.server.start(IDS[i % len(IDS)])
         crig.run(30)
@@ -330,7 +330,7 @@ def _still(st: dict) -> dict:
     return {k: v for k, v in st.items() if k not in ("cup_call", "server_time", "now", "wall")}
 
 
-def test_ac21_in_the_app_the_question_shows_and_one_load_puts_the_game_on_and_connects(tmp_path):
+def test_ac21_in_the_app_the_question_shows_and_one_load_puts_the_game_on_the_link_by_hand(tmp_path):
     s = CallSite(tmp_path, U13)
     try:
         before = s.state()
@@ -343,8 +343,11 @@ def test_ac21_in_the_app_the_question_shows_and_one_load_puts_the_game_on_and_co
         assert _still(st) == _still(before)                   # the question touches nothing
         s.load(k["slot"])
         wait(lambda: s.answers() == ["loaded"])
-        wait(lambda: s.posts() == [U13])                     # AC15 takes over
         assert "cup_call" not in s.state()
+        _time.sleep(1.5)
+        assert s.posts() == []                                # #549 AC1: the load offers nothing, also out of a call
+        assert s.c.post("/api/cup/connect", json={"slot": k["slot"]}).status_code == 200
+        wait(lambda: s.posts() == [U13])                     # "Mit Spielbericht verbinden": AC15 takes over
     finally:
         s.stop()
 
@@ -455,7 +458,7 @@ def test_ac21_a_quota_on_the_offers_never_stops_the_calls(crig):
     """Offers and calls keep separate holds: after a device-quota refusal (24 h) the calls are still read and answered (review of
     PR #464, issue 3)."""
     crig.server.fail_next = (429, {"error": "device-quota"}, {"Retry-After": "86400"})
-    crig.offers.load(fx(U13), explicit=True)
+    choose(crig, fx(U13))
     crig.run(1)
     assert crig.offers.status()["note"] == "quota"
     n = len(crig.gets())

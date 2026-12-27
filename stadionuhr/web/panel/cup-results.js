@@ -19,6 +19,10 @@ const resultText = r => pair(r.score) + (r.shootout ? ' ' + t('cup.so', r.shooto
 const sideName = (g, s, long = false) => (g[s].team ? g[s].team[long ? 'name' : 'short'] : txt(g[s].source));
 const same = (a, b) => a.home === b.home && a.away === b.away;
 
+/** A request id of its own for every tap on a score (8 to 64 of A-Za-z0-9_-, #550): a call sent twice counts once. getRandomValues
+ * also works in a page that is not a secure context (a tablet on http://192.168.x.y), randomUUID does not. */
+export const requestId = () => 'p' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+
 /** The key to this page with the number of results still to send (``state.cup_results``). */
 export function resultsKey(spec = 'button.btn.cup-res-key', {always = false} = {}) {
   const el = h(spec, {type: 'button', onclick: e => { e.currentTarget.blur(); ui.navigate('#cup/results'); }});
@@ -51,7 +55,7 @@ function statusText(g, slot, fixing) {
 /** The row of one game: built once, ``update`` sets what it shows. ``act``: {post, code}. */
 function gameRow(act) {
   let g = null, slot = null, fixing = false;
-  const step = (side, delta, shootout) => h('button.btn.cup-res-step', {onclick: () => act.post('score', {game: g.id, side, delta, ...(shootout ? {shootout: true} : {})})}, icon(delta < 0 ? 'minus' : 'plus', 24));
+  const step = (side, delta, shootout) => h('button.btn.cup-res-step', {onclick: () => act.post('score', {game: g.id, side, delta, request_id: requestId(), ...(shootout ? {shootout: true} : {})})}, icon(delta < 0 ? 'minus' : 'plus', 24));
   const counter = (side, shootout) => {
     const minus = step(side, -1, shootout), plus = step(side, 1, shootout), n = h('strong.cup-res-n');
     return {el: h('span.cup-res-count', {dataset: {side}}, minus, n, plus), set(value, name, edit) {

@@ -1637,6 +1637,22 @@ class Engine:
         """"Verwerfen" of the offered game, under the save lock since ``offered()`` gave it."""
         return self._move_locked(self.replaced_path, self.discarded_path) if o.replaced else self._discard_locked()
 
+    def discard_stored_of(self, belongs: Callable[[dict], bool], *, keep: object = None) -> bool:
+        """The stored and the replaced game whose save ``belongs`` (a cup game reset on the panel, #549 AC7: a test run thrown
+        away) go as "Verwerfen" sends them, to the discarded copy: "Spiel fortsetzen" offers neither any more. Never the save of the
+        game numbered ``keep`` (the one on the board). Returns whether one went. Takes the save lock: never under the board lock."""
+        if not self.autosave_path:
+            return False
+        gone = False
+        with self._save_lock:
+            for path in (self.replaced_path, self.autosave_path):
+                d = self._read_saved(path)
+                if d is None or not belongs(d) or (keep is not None and d.get("game_no") == keep):
+                    continue
+                gone = (self._discard_locked() if path == self.autosave_path else self._move_locked(path, self.discarded_path)) or gone
+            self._keep_given_locked()
+        return gone
+
     def saved_is_on_board(self) -> bool:
         """The game on the board is the stored one, unchanged since this engine wrote or loaded that save (#233:
         "Verwerfen" with ``live: true`` removes only the game the stored file holds, never a newer or unsaved one). Any

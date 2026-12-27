@@ -362,3 +362,92 @@
 .cup-strips.many > .cup-u11:not([hidden]):has(> .cup-res-key:not([hidden])) { overflow-x: visible; }
 .cup-strips.many > .cup-u11:has(> .cup-res-key:not([hidden])) > .cup-on-fields { flex: 1 1 auto; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }
 .cup-strips.many > .cup-u11:has(> .cup-res-key:not([hidden])) > .cup-time-only { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- #549: the plan per day, the breaks, the music, resetting, "Mit Spielbericht verbinden" ---------------------------------------- */
+.cup-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cup-day { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; min-height: var(--tap-min); }
+.cup-day-name { font: 900 1.25rem / 1 var(--font-display); }
+.cup-day-classes { color: var(--ink-muted); font-weight: 700; }
+.cup-day.selected .cup-day-classes { color: inherit; }
+.cup-time { display: inline-flex; align-items: baseline; flex-wrap: nowrap; white-space: nowrap; min-width: 0; }
+.cup-until { padding-inline: 0.25em; font: 700 0.95rem / 1 var(--font-body); color: var(--ink-muted); }
+.cup-break-main { flex: 1 1 320px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 48px; padding: 6px 14px;
+  border: 2px dashed var(--border-soft); border-radius: var(--radius-button); background: var(--surface-sunk); color: var(--ink-muted); }
+.cup-break .cup-time { font-size: 1.2rem; }
+.cup-break-label { min-width: 0; font-weight: 800; overflow-wrap: break-word; }
+.cup-flag-class { background: var(--surface-sunk); }
+.cup-flag-played { background: var(--surface-3); color: var(--ink-muted); }
+.cup-reset { flex: 0 0 auto; align-self: stretch; min-width: 130px; min-height: var(--tap-min); }
+.cup-settings-day { display: grid; gap: 8px; }
+.cup-reset-row { display: flex; justify-content: flex-end; }
+.cup-reset-all { min-height: var(--tap-min); }
+.cup-music { display: flex; align-items: center; gap: 10px; }
+.cup-music-label { flex: none; display: inline-flex; align-items: center; gap: 6px; font-weight: 800; color: var(--ink-muted); }
+.cup-music .sound-strip { flex: 1 1 0; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; }
+.cup-music .sound-strip > * { min-height: var(--tap-min); }
+.cup-music .ss-status { position: relative; }
+.page-cup-day .page-head .cup-res-key { margin-left: auto; min-height: var(--tap-min); }
+.cup-connect-list { display: grid; gap: 8px; }
+.cup-connect-game { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 4px 12px; min-height: var(--tap-min);
+  padding: 6px 12px; text-align: left; }
+.cup-connect-game.selected { border-color: var(--blue-line); box-shadow: 0 0 0 2px var(--blue-line); }
+.cup-connect-when { font-variant-numeric: tabular-nums; color: var(--ink-muted); font-weight: 700; }
+.cup-connect-teams { font-weight: 800; }
+@media (max-width: 600px) {
+  .cup-reset { flex: 1 1 100%; }
+  .cup-music { flex-wrap: wrap; gap: 4px 10px; }
+  .cup-music .sound-strip { flex-basis: 100%; }
+}
+@media (max-height: 560px) {
+  .cup-music .sound-strip > * { min-height: 48px; }
+  .cup-music .ss-status { padding: 2px 10px; }
+}
+/* #549 with #550: a U11 score counted on the clock, before the public copy has one */
+.cup-score.is-counted { font-style: italic; text-decoration: underline dotted; text-underline-offset: 3px; }
+
+/* ---- #550: a U11 slot on the Spiel page: its fields instead of home and guest (cup-game.js fieldScores, game.js) ---- */
+.page-game.u11-game { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.page-game.u11-game > .g-team, .page-game.u11-game > .g-pbp { display: none; }
+.u11-fields[hidden] { display: none; }
+.u11-fields { display: flex; flex-direction: column; min-height: 0; padding: var(--gap); background: var(--frost); border: 2px solid var(--border-soft);
+  border-radius: var(--radius-rink); box-shadow: var(--shadow-2); }
+.u11-list { flex: 1 1 auto; min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: var(--gap); }
+.u11-fields[data-fields="1"] .u11-list { grid-auto-rows: minmax(0, 33%); }      /* one game (11:27): the row of a full slot, not the whole column */
+.u11-fields[data-fields="2"] .u11-list { grid-auto-rows: minmax(0, 50%); }
+.u11-field { min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 10px;
+  padding: 4px 8px; border: 2px solid var(--border-soft); border-radius: var(--radius-button); }
+.u11-rink { writing-mode: vertical-rl; transform: rotate(180deg); font: 800 0.95rem / 1 var(--font-display); letter-spacing: 0.04em; color: var(--ink-muted);
+  text-transform: uppercase; white-space: nowrap; }
+.u11-side { min-width: 0; display: grid; grid-template-rows: auto auto; gap: 4px; justify-items: stretch; }
+.u11-team { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.u11-away .u11-team { flex-direction: row-reverse; }
+.u11-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 900 clamp(1.05rem, 3.4vh, 1.6rem) / 1.1 var(--font-display);
+  letter-spacing: 0.03em; text-transform: uppercase; }
+.u11-count { display: grid; grid-template-columns: var(--u11-btn) minmax(2ch, 1fr) var(--u11-btn); align-items: center; gap: 4px; --u11-btn: clamp(48px, 11vh, 72px); }
+.u11-step { min-width: 0; min-height: var(--u11-btn); height: var(--u11-btn); padding: 0; }
+.u11-n { text-align: center; font: 900 clamp(1.8rem, 8vh, 3.4rem) / 1 var(--font-display); font-variant-numeric: tabular-nums; }
+.u11-colon { font: 900 clamp(1.4rem, 5vh, 2.4rem) / 1 var(--font-display); color: var(--ink-muted); align-self: end; padding-bottom: calc(var(--u11-btn, 56px) / 2 - 0.6em); }
+.u11-field .cup-crest { width: 30px; height: 30px; }
+.u11-field[data-phase="sending"], .u11-field[data-phase="other"] { opacity: 0.75; }
+.u11-field { position: relative; }
+.u11-field[data-source="ho"]::after { content: "HO"; position: absolute; top: 2px; left: 50%; transform: translateX(-50%); padding: 0 6px; border-radius: 8px;
+  font: 800 0.7rem / 1.4 var(--font-body); color: var(--ink-muted); border: 1px solid var(--border-soft); pointer-events: none; }
+.g-post.u11 .g-post-score { display: none; }
+.page-game .tk-sub.tk-length { margin-top: 0; }               /* #550 AC5: the length under the clock never reaches into the clock's key */                  /* the board's 0:0 is no result: the scores are per field */
+/* a phone (the page scrolls, START sticks to the bottom): the rows under the clock across the width, each as high as it needs */
+@media (max-width: 700px) and (orientation: portrait), (orientation: landscape) and (max-height: 430px) {
+  .view .page-game.u11-game:not(.page-shootout) > .u11-fields { order: 2; grid-column: 1 / -1; min-height: auto; padding: 6px; }
+  .view .page-game.u11-game .u11-list, .view .page-game.u11-game .u11-fields[data-fields] .u11-list { grid-auto-rows: auto; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .view .page-game.u11-game:not(.page-shootout) { grid-template-columns: minmax(0, 1fr); }
+  /* narrow: home over away, each on one line (name, then -, score, +) */
+  .u11-field { grid-template-columns: auto minmax(0, 1fr); row-gap: 6px; }
+  .u11-rink { grid-row: 1 / span 2; }
+  .u11-colon { display: none; }
+  .u11-side { grid-template-rows: none; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+  .u11-away .u11-team { flex-direction: row; }
+  .u11-count { --u11-btn: 56px; grid-template-columns: var(--u11-btn) 2.2ch var(--u11-btn); }
+  .u11-step { min-width: var(--u11-btn); width: var(--u11-btn); }
+  .u11-n { font-size: 2.2rem; }
+}

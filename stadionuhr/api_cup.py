@@ -13,6 +13,16 @@
 * ``POST /api/cup/clock`` ``{"division", "clock": "stop" | "running"}``: how the next games of U13, U20 or U15 are timed
   (default ``running``); the game on the board keeps its mode. U11 always runs (422 ``fixed_clock``).
 * ``POST /api/cup/settings`` ``{"hidden": true}``: the tile on the start page (admin).
+* ``POST /api/cup/connect`` ``{"slot": id | null}``: "Mit Spielbericht verbinden" (#549 AC2): the scoresheet of this game (U13, U15,
+  U20) is offered to hockey-online while the game is on the board (one chosen ahead: once it comes there), the existing offer path of
+  stadionuhr/horelay/cup_offer.py; null takes the choice back. 404 ``unknown_slot``, 422 ``time_only`` (U11). Answers as the state.
+* ``POST /api/cup/reset`` ``{"slot"}``: a played game is reset (#549 AC7): its saved games are removed (the archive, and its stored game
+  goes as "Verwerfen" sends it: no "Spiel fortsetzen" for it), the scores counted for a U11 slot are forgotten, a scoresheet signed for
+  it no longer keeps it from being connected; when it was the game loaded last, "Als Nächstes" is worked out from the plan as if it had
+  never been loaded (a reset of an earlier game leaves it as it is). The panel asks first. 409 ``on_board`` (its game is on the board: another game or "Neues Spiel" first),
+  409 ``busy`` (a U11 result is on its way), 404 ``unknown_slot``. Results at hockey-online stay there.
+  ``POST /api/cup/reset-all`` ``{"pin"}``: "Testlauf zurücksetzen", the same for every game of the cup, with the admin PIN (403 wrong,
+  429 too many tries) and 409 ``on_board`` while any cup game is on the board. Both answer ``{"cup": GET /api/cup, "archive": list}``.
 * ``POST /api/cup/call`` ``{"id", "answer": "declined"}``: "Nein" to a call of the tournament console (AC21); 404 ``unknown_call``.
   While a call waits, ``state()["cup_call"]`` is ``{"id", "slot", "division", "division_name", "nos", "label", "games", "teams",
   "pick", "time_only"}`` (not for the game on the board; ``pick`` the call's teams where they differ from this copy of the plan,
@@ -40,10 +50,11 @@ or another game comes to the board.
 What is kept is in ``cup.json``; nothing of it is in config.json, a stored game only names its slot, and the team library is only
 read.
 
-A game of U13, U15 or U20 connects to its scoresheet by itself (AC15 to AC18, stadionuhr/horelay/cup_offer.py): whatever puts it on
-the board (a load, "Spiel fortsetzen", the start after a restart) tells the offers its fixture, and whatever takes it away (another
-mode, a game of the Eisplan, a reset of the board) tells them it is gone. ``state()["cup"]["link"]`` is their status for the panel,
-with ``warn`` once the game's clock ran without a scoresheet connected. A game ended by "Spiel abbrechen" counts as not played, so
+A game of U13, U15 or U20 connects to its scoresheet when the operator chooses it (``/api/cup/connect``, #549 AC2; putting it on the
+board offers nothing, AC1; stadionuhr/horelay/cup_offer.py): whatever puts it on the board (a load, "Spiel fortsetzen", the start after
+a restart) tells the offers its fixture, and whatever takes it away (another mode, a game of the Eisplan, a reset of the board) tells
+them it is gone. ``state()["cup"]["link"]`` is their status for the panel (``wanted``: the game chosen), with ``warn`` once the game's
+clock ran without a scoresheet connected. A game ended by "Spiel abbrechen" counts as not played, so
 it is "Als Nächstes" again (a test run thrown away, AC18).
 
 The U11 has no scoresheet: the scores the operator keeps on the panel, the final results the clock sends and the QR codes on demand
@@ -63,13 +74,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import clubcolors, crests, cup, cuparchive
 from .api_cup_results import install as install_results
 from .durable import atomic_write_bytes
 from .horelay.cup_offer import Fixture
+from .horelay.cup_results import ResultProblem
 from .state import Scoreboard
 from .wallclock import TZ
 
@@ -112,6 +124,21 @@ class CupCallAnswer(BaseModel):
 class CupSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     hidden: bool
+
+
+class CupConnect(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slot: str | None = Field(pattern=TEAM_ID)
+
+
+class CupReset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slot: str = Field(pattern=TEAM_ID)
+
+
+class CupResetAll(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pin: str = Field(min_length=1, max_length=32)
 
 
 SETUP_LIMITS = {"periods": (int, 1, 9), "period_length": (float, 1, 90 * 60), "intermission_s": (float, 0, 60 * 60),
@@ -202,10 +229,11 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
             removal_lock: threading.Lock, team_update: Callable, write_logo: Callable, clear_logo: Callable,
             state: Callable[[], dict], default_colors: dict, before: Callable, http: Callable | None = None,
             offers=None, results=None, hand_color: Callable[[str], str | None] = lambda side: None,
-            mark_hand: Callable[[str], None] = lambda side: None) -> None:
+            mark_hand: Callable[[str], None] = lambda side: None, settle_saved: Callable[[], None] = lambda: None) -> None:
     """``offers``: the cup offers to hockey-online (stadionuhr/horelay/cup_offer.py CupOffers), ``results``: the results of the U11
     (stadionuhr/horelay/cup_results.py CupResults); None for none. ``hand_color(side)``: the colour the operator gave ``side`` by hand
-    in this game, ``mark_hand(side)``: the colour on the board is one (server.py, the ESV Türkheim rule of #490)."""
+    in this game, ``mark_hand(side)``: the colour on the board is one (server.py, the ESV Türkheim rule of #490). ``settle_saved``: a
+    stored game was discarded here, the anchor hold looks again (server.py recheck_anchor_hold, as after "Verwerfen")."""
     board = engine.board
     base = None if data_dir is None else Path(data_dir)
     store = _Store(base and base / "cup.json")
@@ -236,11 +264,25 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
     def mode_of(slot: list[dict]) -> str:
         return cup.preset_of(slot[0]["division"], slot[0]["stage"], store.clock(slot[0]["division"]))
 
-    def slot_view(plan: cup.Plan, slot: list[dict]) -> dict:
+    def counted_of(rec: dict) -> dict:
+        """The score of a U11 game in the store (#476, #550): a result stored from elsewhere wins, as on the results page;
+        ``source`` (``panel`` or ``ho``) when the store says who counted."""
+        other = (rec.get("other") or {}).get("result") or {}
+        score = other.get("score") or rec.get("score") or {}
+        out = {"home": score.get("home", 0), "away": score.get("away", 0)}
+        if rec.get("source") in ("panel", "ho"):
+            out["source"] = rec["source"]
+        return out
+
+    def slot_view(plan: cup.Plan, slot: list[dict], kept: dict | None = None) -> dict:
+        """``kept``: the U11 store's games (CupResults.all()); a U11 game in it carries ``counted`` (the addition from #550)."""
         def game(g: dict) -> dict:
             r = plan.result(g["id"])
-            return {**game_view(plan, g), "stage": g["stage"], "label": g.get("label"),
-                    "status": r["status"], "score": r["score"], "shootout": r["shootout"]}
+            out = {**game_view(plan, g), "stage": g["stage"], "label": g.get("label"),
+                   "status": r["status"], "score": r["score"], "shootout": r["shootout"]}
+            if kept and g["division"] not in cup.FULL_ICE and isinstance(kept.get(g["id"]), dict):
+                out["counted"] = counted_of(kept[g["id"]])
+            return out
         key = mode_of(slot)
         return {"id": slot[0]["id"], "date": slot[0]["date"], "start": slot[0]["start"], "end": max(g["end"] for g in slot),
                 "preset": key, "minutes": board.find_preset(key).period_minutes, "fields": len(slot),
@@ -268,13 +310,14 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
             return None
         return Fixture(cup.CLUB, cup.SLUG, slot[0]["id"], slot[0]["division"])
 
-    def tell_offers(slot_id: object, *, explicit: bool = False) -> None:
-        """The game of ``slot_id`` is on the board now (None: no cup game). Never raises, never the network."""
+    def tell_offers(slot_id: object) -> None:
+        """The game of ``slot_id`` is on the board now (None: no cup game). Offers nothing by itself (#549 AC1). Never raises, never
+        the network."""
         if offers is None:
             return
         try:
-            offers.load(fixture_of(slot_id), explicit=explicit)
-        except Exception:   # noqa: BLE001 - the clock goes on without the automatic link
+            offers.load(fixture_of(slot_id))
+        except Exception:   # noqa: BLE001 - the clock goes on without the link
             log.exception("cup: the offers were not told")
 
     def planned_again(fixture_id: str, since: float) -> bool:
@@ -282,7 +325,7 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
         return (feed.checked_at is not None and feed.checked_at > since
                 and feed.plan.result(fixture_id)["status"] == "scheduled")
 
-    def loaded(slot: str, *, explicit: bool = False, teams: dict | None = None) -> None:
+    def loaded(slot: str, *, teams: dict | None = None) -> None:
         """The game on the board is the one of ``slot``; ``teams``: the cup team of each side (a load). Under the board lock."""
         if teams is None:                            # "Spiel fortsetzen": the teams it was loaded with, when it is the same slot
             rec = store.loaded()
@@ -290,7 +333,7 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
         store.put(loaded={"epoch": journal.epoch, "slot": slot, "day": today()[0], "preset": board.preset.key,
                           "colors": {s: board.team(s).color for s in ("home", "guest")}, "teams": teams})
         carried["epoch"], journal.time_only = journal.epoch, time_only(slot)
-        tell_offers(slot, explicit=explicit)
+        tell_offers(slot)
         if small is not None:
             small.opened(slot)                       # the codes of the U11 are read at every slot (#476)
         if offers is not None:                       # a call of the console for this game is done (AC21)
@@ -374,7 +417,7 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
         something happens the board is the idle one, as after every restart. Never raises."""
         try:
             rec = store.loaded()
-            if (rec.get("left") or journal.test or engine.disco or today()[0] >= cup.HIDE_FROM
+            if (rec.get("left") or rec.get("reset") or journal.test or engine.disco or today()[0] >= cup.HIDE_FROM
                     or board.find_preset(str(rec.get("preset"))) is None):
                 return
             with board.lock:
@@ -440,10 +483,11 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
     def view() -> dict:
         plan, (day, hhmm), rec = feed.plan, today(), store.loaded()
         hidden = store.data.get("hidden") is True
+        kept = results.all() if results is not None else {}          # the counted U11 scores (#476, #550)
         out = []
         for did in cup.DIVISIONS:
             d, slots = plan.divisions[did], plan.slots(did)
-            last = rec.get("slot") if rec.get("day") == day else None
+            last = rec.get("slot") if rec.get("day") == day and not rec.get("reset") else None
             if waiting(last) and any(s[0]["id"] == last for s in slots):
                 up_next = last
             else:
@@ -452,11 +496,16 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
                         "clock": store.clock(did), "clock_fixed": did not in cup.FULL_ICE,
                         "games": sum(map(len, slots)), "next": up_next,
                         "teams": [team_view(plan, t["id"]) for t in plan.doc["teams"] if t["division"] == did],
-                        "slots": [slot_view(plan, s) for s in slots]})
+                        "slots": [slot_view(plan, s, kept if did not in cup.FULL_ICE else None) for s in slots]})
         # after the cup the tile leads to the games played on this clock only, while there are any (#477): read-only, the panel is enough
         saved = not hidden and day >= cup.HIDE_FROM and bool(archive.listing())
+        # one page per day (#549 AC4): its classes and its breaks (AC3), in the order of the plan
+        dates = sorted({d["date"] for d in out})
+        days = [{"date": x, "today": x == day, "divisions": [d["id"] for d in out if d["date"] == x],
+                 "breaks": sorted((b for b in plan.doc.get("breaks") or [] if b["date"] == x), key=lambda b: (b["start"], b["end"]))}
+                for x in dates]
         return {"name": plan.doc["name"], "today": day, "hidden": hidden, "show": not hidden and day < cup.HIDE_FROM, "saved": saved,
-                "on_board": on_board(), "divisions": out, "feed": {"checked_at": feed.checked_at, "failed": feed.failed}}
+                "on_board": on_board(), "divisions": out, "days": days, "feed": {"checked_at": feed.checked_at, "failed": feed.failed}}
 
     def eisplan_day(day: dt.date, entries: list[dict]) -> list[dict]:
         """The Eisplan of a day of the cup: its games, one row per slot, in place of what the feed holds for them (the placeholder,
@@ -701,7 +750,7 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
             board.change_preset(mode_of(slot))
             for side, t in sides.items():
                 put_side(side, t)
-            loaded(body.slot, explicit=True, teams={s: t["id"] if t else None for s, t in sides.items()})
+            loaded(body.slot, teams={s: t["id"] if t else None for s, t in sides.items()})
             board.touch()
         # What may wait is taken first: "Spiel fortsetzen" and "Verwerfen" (server.py), then the guard's: a save, the team library,
         # which everyone takes before the board lock (#416), and the board.
@@ -824,3 +873,75 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
         with load_mu:
             store.put(hidden=body.hidden)
         return view()
+
+    # ---- the scoresheet by hand (#549 AC2) -----------------------------------------------------------------------------------
+    @app.post("/api/cup/connect", dependencies=write)
+    def cup_connect(body: CupConnect):
+        """"Mit Spielbericht verbinden": the offer of the chosen game goes out while it is on the board (cup_offer.py)."""
+        f = None
+        if body.slot is not None:
+            slot = feed.plan.slot(body.slot)
+            if slot is None:
+                raise _refuse(404, "unknown_slot", "Dieses Spiel gibt es im Spielplan nicht.")
+            f = fixture_of(body.slot)
+            if f is None:
+                raise _refuse(422, "time_only", "Die U11 läuft nur mit der Zeit: kein Spielbericht.")
+        if offers is not None:
+            offers.connect(f)
+        return state()
+
+    # ---- resetting played games (#549 AC7) ---------------------------------------------------------------------------------
+    def reset_games(slots: list[list[dict]], *, everything: bool = False) -> dict:
+        """The games of ``slots`` as never played on this clock: their saved games (the archive and "Spiel fortsetzen"), the U11
+        scores counted for them, the signed scoresheet that keeps one from being connected, and the mark of the game loaded last (then
+        "Als Nächstes" is worked out from the plan again). Under ``load_mu``; the whole of it, from the look at the board on, holds
+        ``removal_lock`` (the order of a load): a "Spiel fortsetzen" comes before it (then the game on the board is refused) or after
+        it (then nothing of the game is left to resume). Refuses before it changes anything."""
+        with removal_lock:
+            out = reset_locked(slots, everything=everything)
+        settle_saved()                               # nothing offered any more: the anchor hold ends (as after "Verwerfen")
+        return out
+
+    def reset_locked(slots: list[list[dict]], *, everything: bool) -> dict:
+        """``reset_games`` under ``removal_lock``."""
+        ids = {x["id"] for sl in slots for x in sl}
+        board_slot = on_board()
+        if everything and board_slot is not None:
+            raise _refuse(409, "on_board", "Ein Cup-Spiel steht auf der Uhr: erst Neues Spiel.")
+        if board_slot is not None and board_slot in {sl[0]["id"] for sl in slots}:
+            raise _refuse(409, "on_board", "Dieses Spiel steht auf der Uhr: erst ein anderes Spiel oder Neues Spiel.")
+        if results is not None:
+            try:
+                results.forget(list(results.all()) if everything else [g for g in ids if g in results.all()])
+            except ResultProblem as e:
+                raise _refuse(409, e.code, "Ein Ergebnis ist gerade unterwegs zu HockeyOnline: bitte gleich noch einmal.") from e
+        archive.tick()                               # a game noted on its load and not yet written is written first, then removed
+        for r in archive.listing():
+            if everything or r["slot"] in {sl[0]["id"] for sl in slots} or set(x.get("id") for x in r.get("games") or []) & ids:
+                archive.delete(r["key"])
+        if offers is not None:
+            offers.forget([Fixture(cup.CLUB, cup.SLUG, sl[0]["id"], sl[0]["division"]) for sl in slots if fixture_of(sl[0]["id"])])
+        # "Spiel fortsetzen" of a reset game would bring it back with its score and archive it again: its save goes as "Verwerfen"
+        # sends it (the stored or the replaced game), never the save of the game on the board
+        reset_ids = {sl[0]["id"] for sl in slots}
+        engine.discard_stored_of(lambda d: d.get("cup_slot") in reset_ids, keep=journal.on_board())
+        rec = store.loaded()
+        if rec.get("slot") in {sl[0]["id"] for sl in slots}:
+            store.put(loaded={**rec, "left": True, "reset": True, "played": False})
+        return {"cup": view(), "archive": archive.listing()}
+
+    @app.post("/api/cup/reset", dependencies=write)
+    def cup_reset(body: CupReset):
+        """One played game; the panel asks first."""
+        slot = feed.plan.slot(body.slot)
+        if slot is None:
+            raise _refuse(404, "unknown_slot", "Dieses Spiel gibt es im Spielplan nicht.")
+        with load_mu:
+            return reset_games([slot])
+
+    @app.post("/api/cup/reset-all", dependencies=write)
+    def cup_reset_all(body: CupResetAll, request: Request):
+        """"Testlauf zurücksetzen": every game of the cup, with the admin PIN (the panel asks first)."""
+        auth.check_pin(request, body.pin)
+        with load_mu:                                # (409 on_board while any cup game is on the board: reset_locked)
+            return reset_games([sl for d in cup.DIVISIONS for sl in feed.plan.slots(d)], everything=True)

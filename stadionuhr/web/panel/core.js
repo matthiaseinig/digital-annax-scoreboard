@@ -150,6 +150,8 @@ export async function storedAtStake() {
  * api('/api/state') is a GET; api('/api/clock/start', {}) a JSON POST. opts.method overrides (DELETE),
  * opts.form sends multipart, opts.quiet suppresses the error toast, opts.allow lists statuses the caller handles.
  * A game at stake is asked about here (#442); "no" throws an ApiError with ``cancelled``. opts.ask false: the caller handles that 409.
+ * opts.retry (ms): after a network error the same request goes once more after that wait, with the same body, before the error shows;
+ * only for a request the server takes once (a request id, #550), so an answer that was lost never counts twice.
  */
 export async function api(path, body, opts = {}) {
   const init = {method: opts.method || (body === undefined && !opts.form ? 'GET' : 'POST'), headers: {}, credentials: 'same-origin'};
@@ -162,6 +164,10 @@ export async function api(path, body, opts = {}) {
   try {
     res = await fetch(path, init);
   } catch (e) {
+    if (opts.retry) {
+      await new Promise(r => setTimeout(r, opts.retry));
+      return api(path, body, {...opts, retry: 0});
+    }
     if (!opts.quiet) toast(t('err.network'), 'bad');
     throw new ApiError(0, String(e));
   }

@@ -1547,5 +1547,269 @@
     "en": "Final"
    }
   }
+ ],
+ "breaks": [
+  {
+   "id": "u13-ice1",
+   "division": "u13",
+   "date": "2026-12-28",
+   "start": "08:47",
+   "end": "09:09",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u13-ice2",
+   "division": "u13",
+   "date": "2026-12-28",
+   "start": "09:56",
+   "end": "10:18",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u13-ice3",
+   "division": "u13",
+   "date": "2026-12-28",
+   "start": "11:05",
+   "end": "11:27",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u13-ice4",
+   "division": "u13",
+   "date": "2026-12-28",
+   "start": "12:14",
+   "end": "12:36",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u13-ice5",
+   "division": "u13",
+   "date": "2026-12-28",
+   "start": "13:23",
+   "end": "13:45",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u13-awards",
+   "division": "u13",
+   "date": "2026-12-28",
+   "start": "14:32",
+   "end": "15:12",
+   "label": {
+    "de": "Siegerehrung U13",
+    "en": "U13 award ceremony"
+   }
+  },
+  {
+   "id": "cabins-day1",
+   "date": "2026-12-28",
+   "start": "15:12",
+   "end": "15:27",
+   "label": {
+    "de": "Kabinenwechsel",
+    "en": "Cabin change"
+   }
+  },
+  {
+   "id": "u20-ice1",
+   "division": "u20",
+   "date": "2026-12-28",
+   "start": "16:14",
+   "end": "16:36",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u20-ice2",
+   "division": "u20",
+   "date": "2026-12-28",
+   "start": "17:23",
+   "end": "17:45",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u20-ice3",
+   "division": "u20",
+   "date": "2026-12-28",
+   "start": "18:32",
+   "end": "18:54",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u20-skills",
+   "division": "u20",
+   "date": "2026-12-28",
+   "start": "18:54",
+   "end": "19:34",
+   "label": {
+    "de": "Skills Competition: härtester Schuss, Zielschießen und Goalie-Challenge, alle Teams",
+    "en": "Skills Competition: hardest shot, target shooting and goalie challenge, all teams"
+   }
+  },
+  {
+   "id": "u20-ice4",
+   "division": "u20",
+   "date": "2026-12-28",
+   "start": "19:34",
+   "end": "19:56",
+   "label": {
+    "de": "Eisbereitung, frisches Eis für die Platzierungsspiele",
+    "en": "Ice resurfacing, fresh ice for the placement games"
+   }
+  },
+  {
+   "id": "u20-awards",
+   "division": "u20",
+   "date": "2026-12-28",
+   "start": "20:43",
+   "end": "21:23",
+   "label": {
+    "de": "Siegerehrung U20 mit den Skills-Siegern",
+    "en": "U20 award ceremony with the skills winners"
+   }
+  },
+  {
+   "id": "u11-ice1",
+   "division": "u11",
+   "date": "2026-12-29",
+   "start": "08:50",
+   "end": "09:08",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u11-ice2",
+   "division": "u11",
+   "date": "2026-12-29",
+   "start": "10:06",
+   "end": "10:24",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u11-ice3",
+   "division": "u11",
+   "date": "2026-12-29",
+   "start": "11:43",
+   "end": "12:01",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u11-awards",
+   "division": "u11",
+   "date": "2026-12-29",
+   "start": "12:54",
+   "end": "13:34",
+   "label": {
+    "de": "Siegerehrung U11",
+    "en": "U11 award ceremony"
+   }
+  },
+  {
+   "id": "cabins-day2",
+   "date": "2026-12-29",
+   "start": "13:34",
+   "end": "14:07",
+   "label": {
+    "de": "Kabinenwechsel",
+    "en": "Cabin change"
+   }
+  },
+  {
+   "id": "u15-ice1",
+   "division": "u15",
+   "date": "2026-12-29",
+   "start": "14:54",
+   "end": "15:16",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u15-ice2",
+   "division": "u15",
+   "date": "2026-12-29",
+   "start": "16:03",
+   "end": "16:25",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u15-ice3",
+   "division": "u15",
+   "date": "2026-12-29",
+   "start": "17:12",
+   "end": "17:34",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u15-ice4",
+   "division": "u15",
+   "date": "2026-12-29",
+   "start": "18:21",
+   "end": "18:43",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u15-ice5",
+   "division": "u15",
+   "date": "2026-12-29",
+   "start": "19:30",
+   "end": "19:52",
+   "label": {
+    "de": "Eisbereitung",
+    "en": "Ice resurfacing"
+   }
+  },
+  {
+   "id": "u15-awards",
+   "division": "u15",
+   "date": "2026-12-29",
+   "start": "20:12",
+   "end": "20:52",
+   "label": {
+    "de": "Siegerehrung U15",
+    "en": "U15 award ceremony"
+   }
+  }
  ]
 }

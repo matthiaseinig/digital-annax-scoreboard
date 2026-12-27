@@ -93,9 +93,15 @@ EXEMPT = {
         "POST /api/cup/call": None},
     "the operator's notes and results of the U11 (#476): nothing of them is on the board": {
         "POST /api/cup/results/score": {"game": "u11-g1", "side": "home", "delta": 1}, "POST /api/cup/results/send": None,
-        "POST /api/cup/results/cancel": {"game": "u11-g1"}, "POST /api/cup/results/code": None},
+        "POST /api/cup/results/cancel": {"game": "u11-g1"}, "POST /api/cup/results/code": None,
+        "POST /api/cup/fields/{field}/score": None},          # one field of the U11 slot on the board (#550): test_lock_order_416.py
     "a kept cup game is removed from the archive (#394 AC22); the board, its journal and the stored game are not touched": {
         "DELETE /api/cup/archive/{key}": None},
+    "the scoresheet link of a cup game is chosen by hand (#549 AC2): only the offer to hockey-online changes, never the board": {
+        "POST /api/cup/connect": {"slot": "u13-g2"}},
+    "a played cup game is reset (#549 AC7): its kept games and results go, and a stored game only when it is that cup game's; the "
+    "board and any other stored game stay, the game on the board is refused (409 on_board)": {
+        "POST /api/cup/reset": {"slot": "u13-g5"}, "POST /api/cup/reset-all": None},
     "names, crests and colours": {
         "POST /api/team/{side}": None, "POST /api/team/{side}/hd/{tid}": None, "POST /api/team/{side}/library": None,
         "POST /api/team/{side}/logo": None, "POST /api/team/{side}/logo/library": None, "POST /api/team/{side}/logo/url": None,

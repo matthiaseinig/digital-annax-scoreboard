@@ -17,7 +17,7 @@ from stadionuhr.server import create_app
 from stadionuhr.state import DEFAULT_TEAM_COLORS, Scoreboard
 from stadionuhr.transport import MockTransport
 
-LEAGUE = 20971
+LEAGUE = 21354
 BLUE = png(20, 20, lambda x, y: (10, 60, 200, 255) if 3 <= x < 17 else (255, 255, 255, 255), pad=300)
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle r="4" fill="red"/></svg>'
 

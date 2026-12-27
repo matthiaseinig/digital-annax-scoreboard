@@ -132,7 +132,7 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
   class for home and away (preselected with the automatic entries, two different teams), and a game whose teams are not certain opens
   it by itself. Above the rows the setting "Uhr": the keys Stoppzeit and Durchlaufend (the U11 has none: it only reads Durchlaufend),
   valid from the next game loaded. The U11 page has the key "Ergebnisse" in its head.
-* **The U11 results** (`#cup/results`, `cup-results.js`, #476): reached by "Ergebnisse" in the U11 strip of the Spiel page and on the U11
+* **The U11 results** (`#cup/results`, `cup-results.js`, #476): reached by "Ergebnisse" on the U11
   page ("Ergebnisse (2 offen)" in blue while results of games over on this clock are not at HockeyOnline). The slot on the board first,
   then those with something left to send, the rest behind "Alle U11-Spiele". A game is one line on a panel (field and number, both teams
   with a counter of 55 px keys, "QR-Code"), on a phone the two teams one above the other; a status line under it. During the game the
@@ -154,8 +154,11 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
   flow like the Testspiel band (the page below gives them their room, `.view.has-cup` in `cup.css`; never over a control, also at
   800x480 and 390x844). Before the game a **line** names it ("U13, Spiel 1: ESV Türkheim gegen
   EV Bergdorf"; a U11 slot its numbers), and the team keys show whole short names; a **U11 slot** has a strip with the games on
-  the fields ("Feld 1 ESVT gegen EVP", with crests), "Nur Zeit, kein Spielbericht" and the key "Ergebnisse" (on a panel to the right of the
-  two lines, so the strip keeps its height), also during the game, and its goal and penalty keys are locked; during the game the line over the clock does ("U13, Spiel 1"), on a
+  the fields ("Feld 1 ESVT gegen EVP", with crests) and "Nur Zeit, kein Spielbericht" before the game. Once it has begun the fields are
+  rows of the page instead of home and guest (#550, `fieldScores` in `cup-game.js`): "Feld 1" upright at the left, both teams with crest
+  and short name, a minus and a plus of 48 to 72 px per side and the score; on a phone home above away, each on one line. No penalty
+  rows, timeout, goalie, "Alle Strafen" or "Ergebnisse" key; the strip is gone. Every cup game has its length under the clock
+  ("Spielzeit 16:00"); during the game the line over the clock does ("U13, Spiel 1"), on a
   phone with the full teams under the clock. The **penalty dialog** of U13, U20 and U15 has "Uhr bei Strafen anhalten" in its head while the clock
   runs (a phone: a line under the title). The **reminder** "Letzte 2 Minuten: effektive Spielzeit, Uhr bei jedem Pfiff anhalten" shows in the final of
   U13, U20, U15 with running time at 2:00 or less left and has a key to hide it for this game; it never stops the clock. At 800x480 the team slab (48 px)

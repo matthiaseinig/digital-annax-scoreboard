@@ -35,7 +35,7 @@ def hd_net(**routes):
 
 def test_league_catalogue_is_bundled_and_searchable_offline():
     ix = HdIndex(key="", http=Net())
-    assert len(ix._div) == 285
+    assert len(ix._div) == 131
     labels = [d["label"] for d in ix.search_leagues("bayernliga")]
     assert labels and all("bayernliga" in x.lower() for x in labels)
     assert [d["label"] for d in ix.search_leagues("Landesliga bayern")]

@@ -23,7 +23,7 @@ from tests.ho_fakes import FakeHo, snapshot
 
 BLUE, YELLOW, WHITE = "#1d5bd6", "#f2c100", "#eef4f9"
 RED, GREEN, NAVY = "#c8102e", "#1f9d3a", "#1e50d0"          # NAVY looks like Türkheim's blue
-LEAGUE, OPP_ID, HOME_ID = 20971, 11, 21
+LEAGUE, OPP_ID, HOME_ID = 21354, 11, 21
 REAL_ID = "ZyXwVuTsRqPoNmLkJiHgFe"
 STANDINGS = {"rows": [{"teamId": OPP_ID, "teamLongname": "EHC Nordstadt", "teamShortname": "EHN", "tableRank": 1},
                       {"teamId": HOME_ID, "teamLongname": "ESV Türkheim", "teamShortname": "TUR", "tableRank": 2}]}

@@ -4337,8 +4337,12 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                 new_game=new_game_reset, removal_lock=removal_lock, team_update=team_update,
                 write_logo=write_team_logo, clear_logo=clear_team_logo, state=state, default_colors=DEFAULT_TEAM_COLORS,
                 before=end_line_test, http=cup_http, offers=cup_offers, results=cup_results,
-                hand_color=hand_color, mark_hand=mark_hand)  # a hand colour put back after a restart stays one (#418, #490)
+                hand_color=hand_color, mark_hand=mark_hand,  # a hand colour put back after a restart stays one (#418, #490)
+                settle_saved=recheck_anchor_hold)           # a reset discarded a stored game (#549 AC7)
     eisplan_service.overlay = app.state.cup.eisplan_day      # every reader of the Eisplan sees the games of the cup on its days
+    # one horn at the start of a U11 slot of the cup on the board (#550): the three fields begin together. Not after "Neues Spiel"
+    # from such a slot: that game stays time only (api_cup.py), but no cup game is on the board
+    board.start_horn = lambda: journal.clock_only and str(app.state.cup.on_board()).startswith("u11-")
     app.state.cup.aliases = eisplan_service.aliases          # the club spellings with the team library's: who is ESV Türkheim (AC19)
     for factory in extra_routers or []:
         app.include_router(factory(engine, config, auth))

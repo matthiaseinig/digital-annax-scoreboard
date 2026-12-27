@@ -426,7 +426,7 @@ def _crest_pick(s):
 
 def _hd(s):
     pregame(s)
-    s.ok("GET", "/api/hd/leagues/20971")
+    s.ok("GET", "/api/hd/leagues/21354")
     s.post("/api/team/home/hd/11")
 
 
@@ -552,6 +552,18 @@ def _archive(method, tail="", when=None):
     return call
 
 
+def _cup_reset(when):
+    """#549 AC7: a cup game played with a goal and kept by a pass of the archive, then reset in the moment ``when``."""
+    def call(s):
+        cup_game(s)
+        s.post("/api/pregame/begin")
+        s.post("/api/score", {**T, "delta": 1})
+        s.app.state.cup.archive.tick()
+        when(s)
+        s.post("/api/cup/reset", {"slot": "u13-g1"})
+    return call
+
+
 def _restore(s):
     pregame(s)
     backup = s.ok("GET", "/api/backup").content
@@ -663,11 +675,20 @@ CALLS: dict[str, list] = {
     "POST /api/cup/clock": [to("POST", "/api/cup/clock", {"division": "u13", "clock": c}, cup_game) for c in ("running", "stop")],
     "POST /api/cup/settings": [to("POST", "/api/cup/settings", {"hidden": h}) for h in (True, False)],
     "POST /api/cup/call": [_cup_call(w) for w in (pregame, cup_game)],
+    "POST /api/cup/connect": [to("POST", "/api/cup/connect", {"slot": slot}, w) for slot, w in (("u13-g1", cup_game), ("u13-g2", pregame),
+                                                                                                 (None, cup_game))],
+    "POST /api/cup/reset": [_cup_reset(w) for w in (pregame, game)]
+                           + [to("POST", "/api/cup/reset", {"slot": "u13-g1"}, cup_game, status=409)],
+    "POST /api/cup/reset-all": [to("POST", "/api/cup/reset-all", {"pin": "0000"}, w) for w in (pregame, game)]
+                               + [to("POST", "/api/cup/reset-all", {"pin": "0000"}, cup_game, status=409)],
     "GET /api/cup/results": [to("GET", "/api/cup/results", when=w) for w in (pregame, u11_game)],
     "POST /api/cup/results/score": [_u11("score", 200, side="home", delta=1)],
     "POST /api/cup/results/send": [_u11("send", 409, home=0, away=0, teams={"home": "u11-t1", "away": "u11-t2"})],
     "POST /api/cup/results/cancel": [_u11("cancel", 200)],
     "POST /api/cup/results/code": [_u11("code", 409)],
+    "POST /api/cup/fields/{field}/score": [to("POST", "/api/cup/fields/1/score", {"side": "home", "delta": 1, "request_id": "lock-f1-0001"}, u11_game),
+                                           to("POST", "/api/cup/fields/1/score", {"side": "home", "delta": 1, "request_id": "lock-f1-0002"},
+                                              cup_game, status=409)],        # (#550) a U13 game on the board: no U11 slot
     "GET /api/cup/archive": [_archive("GET", None)],
     "GET /api/cup/archive/{key}": [_archive("GET"), _archive("GET", when=game)],
     "GET /api/cup/archive/{key}.{ext}": [_archive("GET", f".{ext}") for ext in ("json", "csv")],
@@ -680,7 +701,7 @@ CALLS: dict[str, list] = {
     "PATCH /api/teams/{club_id}": [lambda s: (game(s), s.ok("PATCH", f"/api/teams/{_club(s)}", {"short": "EVN", "color_home": "#202020"}))],
     "POST /api/teams/{club_id}/field-from-ho": [_field_from_ho],
     "POST /api/teams/clash/switch": [_clash],
-    "POST /api/team/{side}/hd/{tid}": [_hd, lambda s: (practice(s), s.ok("GET", "/api/hd/leagues/20971"), s.post("/api/team/home/hd/11"))],
+    "POST /api/team/{side}/hd/{tid}": [_hd, lambda s: (practice(s), s.ok("GET", "/api/hd/leagues/21354"), s.post("/api/team/home/hd/11"))],
     "POST /api/team/{side}/logo": [_upload],
     "POST /api/team/{side}/logo/url": [to("POST", "/api/team/home/logo/url", {"url": "https://example.org/crest.png"})],
     "POST /api/team/{side}/logo/library": [_crest_pick],

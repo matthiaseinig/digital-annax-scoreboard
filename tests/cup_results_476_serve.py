@@ -8,6 +8,7 @@ of JSON):
     RINK 08:20              hockey-online's time of day on 29.12.
     DAY 2026-12-31T10:00    the clock's own date and time (rink time), for the start page after the cup (#477)
     QR u11-g2 1 1           a helper enters a result by QR code
+    LIVE u11-g2 2 1 5       hockey-online's score of a game with its rev, as the cup-live poller will put it (#550)
     POSTS                   the result bodies hockey-online received, as JSON
     ADDR                    whether an address of a code is on the card or in the state, as JSON
 
@@ -77,6 +78,8 @@ def main() -> None:
             day["now"] = dt.datetime.fromisoformat(arg[0]).replace(tzinfo=TZ)
         elif cmd == "QR":
             ho.qr_result(arg[0], int(arg[1]), int(arg[2]))
+        elif cmd == "LIVE":
+            app.state.cup_score_state(arg[0], int(arg[1]), int(arg[2]), int(arg[3]))
         elif cmd == "POSTS":
             print(json.dumps([json.loads(r["body"]) for r in ho.requests if r["path"] == RESULTS]), flush=True)
             continue

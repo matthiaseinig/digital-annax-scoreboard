@@ -1,6 +1,8 @@
-"""Celtics Cup 2026 (#394): the clock connects a U13, U15 or U20 game to its scoresheet by itself (AC15 to AC18), after
-tk-relay-protocol 9.12 of hockey-online #2072. The lowest seam: CupOffers (stadionuhr/horelay/cup_offer.py) with the real
-OfferClient and HoDevice against the in-process fake of tests/ho_cup_offer_fakes.py, the relay a stand-in, time the test's.
+"""Celtics Cup 2026 (#394): the clock connects a U13, U15 or U20 game to its scoresheet (AC15 to AC18), after
+tk-relay-protocol 9.12 of hockey-online #2072. Since #549 the game is chosen by hand ("Mit Spielbericht verbinden": ``connect``)
+and offered while it is on the board; ``choose`` below is that (the load, then the choice), the old "explicit" load.
+The lowest seam: CupOffers (stadionuhr/horelay/cup_offer.py) with the real OfferClient and HoDevice against the in-process
+fake of tests/ho_cup_offer_fakes.py, the relay a stand-in, time the test's.
 The parts that live in the app (the panel's status, "Als Nächstes" after an abort) are at the end, against create_app."""
 import json
 
@@ -71,6 +73,12 @@ def rig(tmp_path):
     return Rig(tmp_path)
 
 
+def choose(rig, f):
+    """The game comes to the board and the operator connects it (#549 AC2)."""
+    rig.offers.load(f)
+    return rig.offers.connect(f)
+
+
 def linked(rig, fid):
     """The scoresheet asks, the clock polls: the link is adopted."""
     assert rig.server.ask(fid)["state"] == "linked"
@@ -88,7 +96,7 @@ def test_the_fixture_id_is_the_contracts_vector():
 
 # ---- AC15: offered by itself, U11 never ------------------------------------------------------------------------------------
 def test_ac15_a_full_ice_game_is_offered_and_its_scoresheet_links(rig):
-    rig.offers.load(fx("u15-g4"), explicit=True)
+    choose(rig, fx("u15-g4"))
     assert rig.server.requests == []                          # the load itself sends nothing: the clock never waits
     rig.run(1)
     (post,) = rig.reqs("POST")
@@ -102,13 +110,13 @@ def test_ac15_a_full_ice_game_is_offered_and_its_scoresheet_links(rig):
 
 def test_ac15_u11_never_offers_or_sends(rig):
     for fid in ("u11-g1", "u11-g17"):
-        rig.offers.load(fx(fid), explicit=True)
+        choose(rig, fx(fid))
         rig.run(60)
     assert rig.server.requests == [] and rig.offers.status()["phase"] == "none"
 
 
 def test_ac15_restart_polls_the_stored_offer_first(rig, tmp_path):
-    rig.offers.load(fx("u13-g1"), explicit=True)
+    choose(rig, fx("u13-g1"))
     rig.run(1)
     (post,) = rig.reqs("POST")
     oid = rig.server.offers[next(iter(rig.server.offers))]["id"]
@@ -126,7 +134,7 @@ def test_ac15_restart_polls_the_stored_offer_first(rig, tmp_path):
 
 
 def test_ac15_restart_without_the_game_withdraws_the_offer(rig):
-    rig.offers.load(fx("u13-g1"), explicit=True)
+    choose(rig, fx("u13-g1"))
     rig.run(1)
     oid = next(iter(rig.server.offers))
     rig.boot()
@@ -137,7 +145,7 @@ def test_ac15_restart_without_the_game_withdraws_the_offer(rig):
 
 
 def test_ac15_offers_again_when_the_offer_expires_or_the_link_is_lost(rig):
-    rig.offers.load(fx("u20-g2"), explicit=True)
+    choose(rig, fx("u20-g2"))
     rig.run(1)
     rig.run(2 * 3600 + 30, step=5)                            # the offer ran out: posted again
     assert len(rig.reqs("POST")) == 2 and rig.phase() == "offered"
@@ -153,7 +161,7 @@ def test_ac15_offers_again_when_the_offer_expires_or_the_link_is_lost(rig):
 
 
 def test_ac15_lost_collect_answer_posts_again_and_links(rig):
-    rig.offers.load(fx("u13-g3"), explicit=True)
+    choose(rig, fx("u13-g3"))
     rig.run(1)
     assert rig.server.ask("u13-g3")["state"] == "linked"
     rig.server.lose_next = True
@@ -166,12 +174,12 @@ def test_ac15_lost_collect_answer_posts_again_and_links(rig):
 
 # ---- AC16: the link of the game before -------------------------------------------------------------------------------------
 def test_ac16_the_old_link_waits_for_its_entries_then_ends(rig):
-    rig.offers.load(fx("u13-g1"), explicit=True)
+    choose(rig, fx("u13-g1"))
     rig.run(1)
     old = linked(rig, "u13-g1")
     rig.relay.entry("queued", type="goal")
     rig.relay.entry("stored", type="penalty")
-    rig.offers.load(fx("u13-g2"), explicit=True)
+    choose(rig, fx("u13-g2"))
     rig.run(DRAIN_S / 2)
     assert rig.relay.link()["link_id"] == old and not rig.relay.link().get("ending")   # still waiting for its entries
     assert len(rig.reqs("POST")) == 1                         # nothing new is offered while the old link is on
@@ -183,33 +191,33 @@ def test_ac16_the_old_link_waits_for_its_entries_then_ends(rig):
 
 
 def test_ac16_the_wait_is_bounded(rig):
-    rig.offers.load(fx("u13-g1"), explicit=True)
+    choose(rig, fx("u13-g1"))
     rig.run(1)
     linked(rig, "u13-g1")
     rig.relay.entry("waiting", type="goal")                   # one that never settles
-    rig.offers.load(fx("u13-g2"), explicit=True)
+    choose(rig, fx("u13-g2"))
     rig.run(DRAIN_S + GRACE_S + 1)
     assert rig.relay.link() is None and len(rig.reqs("POST")) == 2
 
 
 def test_ac16_a_link_made_for_this_game_never_ends(rig):
-    rig.offers.load(fx("u15-g1"), explicit=True)
+    choose(rig, fx("u15-g1"))
     rig.run(1)
     lid = linked(rig, "u15-g1")
     rig.offers.load(None)                                     # "Nächstes Spiel" of the same game: the reset of the load,
     rig.offers.step()                                         # (the worker may come in between)
-    rig.offers.load(fx("u15-g1"), explicit=True)              # then the same fixture again
+    choose(rig, fx("u15-g1"))              # then the same fixture again
     rig.run(60)
     assert rig.relay.link()["link_id"] == lid and not rig.relay.link().get("ending")
     assert len(rig.reqs("POST")) == 1
 
 
 def test_ac16_the_withdraw_waits_for_the_network_and_goes_first(rig):
-    rig.offers.load(fx("u15-g1"), explicit=True)
+    choose(rig, fx("u15-g1"))
     rig.run(1)
     oid = next(iter(rig.server.offers))
     rig.server.reachable = False
-    rig.offers.load(fx("u15-g2"), explicit=True)
+    choose(rig, fx("u15-g2"))
     rig.run(30)
     rig.server.reachable = True
     rig.run(40)                                               # the backoff of 4.8 is at most 30 s
@@ -221,14 +229,14 @@ def test_ac16_the_withdraw_waits_for_the_network_and_goes_first(rig):
 # ---- AC17: what the panel shows, the clock stays the clock ------------------------------------------------------------------
 def test_ac17_not_enrolled_sends_nothing(tmp_path):
     r = Rig(tmp_path, enrolled=False)
-    r.offers.load(fx("u13-g1"), explicit=True)
+    choose(r, fx("u13-g1"))
     r.run(60)
     assert r.server.requests == [] and r.offers.status() == {**r.offers.status(), "phase": "off", "note": "not_enrolled"}
 
 
 def test_ac17_an_old_server_falls_back_to_the_code_and_says_so_once(rig, caplog):
     rig.server.old = True                                     # hockey-online production 1a446256: no cup form
-    rig.offers.load(fx("u13-g1"), explicit=True)
+    choose(rig, fx("u13-g1"))
     caplog.set_level("INFO")
     rig.run(9 * 60)
     assert len(rig.reqs("POST")) == 1 and rig.offers.status()["note"] == "old_server" and rig.phase() == "off"
@@ -238,7 +246,7 @@ def test_ac17_an_old_server_falls_back_to_the_code_and_says_so_once(rig, caplog)
 
 
 def test_ac17_refused_quota_rate_limit_and_offline_leave_the_code(rig):
-    rig.offers.load(fx("u13-g1"), explicit=True)
+    choose(rig, fx("u13-g1"))
     rig.server.fail_next = (429, {"error": "rate-limited"}, {"Retry-After": "60"})
     rig.run(30)
     assert len(rig.reqs()) == 1                               # Retry-After holds everything back
@@ -251,21 +259,21 @@ def test_ac17_refused_quota_rate_limit_and_offline_leave_the_code(rig):
     rig.relay.pair_code()                                     # the code, one tap away: the open offer is withdrawn
     rig.run(35)
     assert rig.reqs()[-1]["method"] == "DELETE" and rig.phase() == "code"
-    rig.offers.load(fx("u13-x9"), explicit=True)              # not in the tournament
+    choose(rig, fx("u13-x9"))              # not in the tournament
     rig.relay.rec = None
     rig.run(30)
     assert rig.offers.status()["note"] == "refused" and len([r for r in rig.reqs("POST")]) == 3
 
 
 def test_ac17_polling_stays_within_the_address_limit(rig):
-    rig.offers.load(fx("u13-g1"), explicit=True)
+    choose(rig, fx("u13-g1"))
     rig.run(1800, step=0.5)
     assert rig.server.window_max() <= 14 and len(rig.reqs("GET")) >= 170
 
 
 # ---- AC18 and the signed scoresheet ----------------------------------------------------------------------------------------
 def test_ac18_after_the_abort_the_re_offer_goes_and_nothing_is_offered_until_loaded_again(rig):
-    rig.offers.load(fx("u13-g1"), explicit=True)
+    choose(rig, fx("u13-g1"))
     rig.run(1)
     test = linked(rig, "u13-g1")
     rig.relay.entry("queued", type="goal")
@@ -276,14 +284,14 @@ def test_ac18_after_the_abort_the_re_offer_goes_and_nothing_is_offered_until_loa
     rig.run(60)
     assert rig.reqs()[-1]["method"] == "DELETE" and len(rig.reqs("POST")) == 2
     assert rig.server.counting("u13-g1") == [] and rig.phase() == "none"
-    rig.offers.load(fx("u13-g1"), explicit=True)              # the real game
+    choose(rig, fx("u13-g1"))              # the real game
     rig.run(1)
     real = linked(rig, "u13-g1")
     assert real != test and rig.relay.outbox.entries() == [] and rig.relay.sent == []
 
 
 def test_a_signed_scoresheets_game_is_never_offered_again(rig):
-    rig.offers.load(fx("u15-g3"), explicit=True)
+    choose(rig, fx("u15-g3"))
     rig.run(1)
     linked(rig, "u15-g3")
     rig.server.final("u15-g3")
@@ -291,9 +299,9 @@ def test_a_signed_scoresheets_game_is_never_offered_again(rig):
     rig.server.end_link(rig.server.link_of("u15-g3"), "host")   # the auto end after the final
     rig.run(60)
     rig.offers.load(None)
-    rig.offers.load(fx("u15-g3"), explicit=True)              # loaded again by hand
+    choose(rig, fx("u15-g3"))              # loaded again by hand
     rig.boot()
-    rig.offers.load(fx("u15-g3"), explicit=True)              # and after a restart
+    choose(rig, fx("u15-g3"))              # and after a restart
     rig.offers.start(thread=False)
     rig.run(60)
     assert len(rig.reqs("POST")) == 1 and rig.offers.status()["note"] == "final"
@@ -349,6 +357,13 @@ def wait(cond, timeout=8.0):
         _time.sleep(0.02)
 
 
+def chosen(s, slot):
+    """The cup game is loaded and "Mit Spielbericht verbinden" picks it (#549 AC2)."""
+    s.load(slot)
+    r = s.c.post("/api/cup/connect", json={"slot": slot})
+    assert r.status_code == 200, r.text
+
+
 @pytest.fixture
 def app_site(tmp_path):
     s = CupSite(tmp_path)
@@ -359,7 +374,7 @@ def app_site(tmp_path):
 def test_ac15_in_the_app_a_full_ice_load_offers_and_u11_never(app_site):
     s = app_site
     u13 = s.view("u13")["slots"][0]["id"]
-    s.load(u13)
+    chosen(s, u13)
     wait(lambda: s.posts() == [u13])
     assert s.state()["cup"]["link"]["phase"] == "offered"
     oid = next(iter(s.server.offers))
@@ -381,7 +396,7 @@ def test_ac15_in_the_app_the_league_offers_stay_quiet_while_a_cup_game_is_loaded
 def test_ac17_the_state_shows_the_link_and_warns_when_the_game_starts_unconnected(tmp_path):
     s = CupSite(tmp_path, enrolled=False)
     try:
-        s.load(s.view("u13")["slots"][0]["id"])
+        chosen(s, s.view("u13")["slots"][0]["id"])
         link = s.state()["cup"]["link"]
         assert link["phase"] == "off" and link["note"] == "not_enrolled" and link["warn"] is False
         s.play()                                              # the clock runs: it never waits for a scoresheet
@@ -394,7 +409,7 @@ def test_ac17_the_state_shows_the_link_and_warns_when_the_game_starts_unconnecte
 def test_ac18_after_spiel_abbrechen_the_game_is_next_again_and_cannot_be_resumed(app_site):
     s = app_site
     slot = s.view("u13")["slots"][0]["id"]
-    s.load(slot)
+    chosen(s, slot)
     wait(lambda: s.posts() == [slot])
     s.play()                                                  # the test run
     r = s.c.post("/api/game/abort")
@@ -409,7 +424,7 @@ def test_ac18_after_spiel_abbrechen_the_game_is_next_again_and_cannot_be_resumed
 
 def test_ac17_automatic_posts_are_paced_and_capped(rig):
     """Whatever ends the offer at once (here a second process with the same token), at most one post every 10 s and five in 10 min."""
-    rig.offers.load(fx("u13-g5"), explicit=True)
+    choose(rig, fx("u13-g5"))
     for _ in range(1200):
         for o in rig.server.offers.values():
             o["state"] = "withdrawn" if o["state"] == "open" else o["state"]
@@ -435,7 +450,7 @@ def test_ac16_in_the_app_reloading_the_same_game_keeps_its_offer_however_slow_th
     from pathlib import Path
     s = app_site
     slot = s.view("u13")["slots"][0]["id"]
-    s.load(slot)
+    chosen(s, slot)
     wait(lambda: s.posts() == [slot])
     oid = next(iter(s.server.offers))
     real, slow = Path.write_bytes, []
@@ -457,7 +472,7 @@ def test_ac16_in_the_app_reloading_the_same_game_keeps_its_offer_however_slow_th
 def test_ac16_a_load_in_progress_never_ends_this_games_link(rig):
     """The same at the seam, with the link: during a load (reset, then the game written again) the gap is no change of game."""
     F = fx("u15-g4")
-    rig.offers.load(F)
+    choose(rig, F)
     rig.run(1)
     lid = linked(rig, "u15-g4")
     with rig.offers.loading():
@@ -471,11 +486,11 @@ def test_ac16_a_load_in_progress_never_ends_this_games_link(rig):
 def test_ac17_offers_switched_off_before_the_withdraw_say_so_and_back_off(rig):
     """The switch goes off between a post and its withdraw (404 offers-off on the DELETE): the panel says "offers off", not
     "connecting", and the withdraw is not tried twice a minute (review of PR #464, issue 3)."""
-    rig.offers.load(fx("u15-g4"))
+    choose(rig, fx("u15-g4"))
     rig.run(1)
     assert len(rig.reqs("POST")) == 1
     rig.server.offers_on = False
-    rig.offers.load(fx("u15-g5"))                             # another game: its offer goes first
+    choose(rig, fx("u15-g5"))                                 # another game: its offer goes first
     rig.run(GRACE_S + 2)
     st = rig.offers.status()
     assert (st["phase"], st["note"]) == ("off", "offers_off"), st

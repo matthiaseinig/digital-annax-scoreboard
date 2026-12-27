@@ -4,7 +4,23 @@ The scores are the operator's own notes on the panel: nothing of them is on the 
 and the horn never wait for them.
 
 * ``GET /api/cup/results``: every U11 slot with its games, scores and what became of each result. Never the network.
-* ``POST /api/cup/results/score`` ``{"game", "side", "delta": 1 | -1, "shootout"?: true}``: one goal more or less.
+* ``POST /api/cup/results/score`` ``{"game", "side", "delta": 1 | -1, "shootout"?: true, "request_id"?}``: one goal more or less on
+  the field of ``game`` (#550: the field rows of the Spiel page, later a phone per field). With ``request_id`` (8 to 64 of
+  ``A-Za-z0-9_-``, new for every step) it counts once: the same id again answers as now and counts nothing, also after a restart;
+  the same id for another step is ``request_reused``. Operators of this panel only (same origin), as every write here.
+* ``POST /api/cup/fields/{field}/score`` ``{"side", "delta": 1 | -1, "request_id", "game"?}``: the seam for the scorers of a field
+  (#550 AC6): one goal more or less for one side of the game on field ``field`` ("1" to "3", the plan's ``rink``) of the U11 slot on
+  the board. ``request_id`` is required and counts once as above; ``game``, when given, must be the game on that field now
+  (``other_game``: a step meant for the slot before never lands on the next). 404 ``unknown_field`` for a field without a game in
+  the slot, 409 ``no_slot`` without a U11 slot on the board. Answers ``{"field", "game", "home", "away", "phase"}``. Operators of
+  this panel only. The same step without HTTP is ``app.state.cup_field_step(field, side, delta, request_id, game=None)`` (raises
+  ResultProblem). For the U11 the score of the scorer phones at hockey-online is authoritative (below); these steps are for live
+  scores being off, stale or out of reach.
+* No route: ``app.state.cup_score_state(game, home, away, rev)`` takes the absolute score of a U11 game of the plan as hockey-online
+  has it from the scorer phones (owner rule 2026-12-26: for the U11 that score is authoritative; tk-relay-protocol 9.15
+  ``GET /api/tk/v1/devices/self/cup-live``, one entry per game with hockey-online's rev). A newer rev replaces the panel's score.
+  Answers ``{game, home, away, phase, source, taken}`` with ``taken`` ``applied``, ``stale`` or ``busy`` (CupResults.remote); raises
+  ResultProblem ``unknown_game`` or ``bad_score``. The poller that calls it is the next lane.
 * ``POST /api/cup/results/send`` ``{"game", "home", "away", "shootout"?, "teams": {"home", "away"}}``: what the operator confirmed. The
   worker sends it; the answer of this route never says that it arrived (``phase``). Refused while the game runs.
 * ``POST /api/cup/results/cancel`` ``{"game"}``: takes back a result that surely did not leave yet.
@@ -18,10 +34,12 @@ A slot counts as played on this clock only once a run of it ended (final, #494):
 abbrechen" (as #394 AC18: a test, or a game to be played again) or cut off by a restart is none; one that ended before stays.
 
 A refusal is 409 ``{"code"}`` (404 ``unknown_game``), one of ``playing``, ``not_played``, ``changed``, ``already``, ``busy``,
-``has_result``, ``no_winner``, ``no_shootout``, ``teams_open``, ``not_enrolled``, and for a code also ``codes_off``, ``no_code``, ``offline``,
+``has_result``, ``no_winner``, ``no_shootout``, ``teams_open``, ``not_enrolled``, ``request_reused``, ``other_game``, ``no_slot``
+(404 ``unknown_field``), and for a code also ``codes_off``, ``no_code``, ``offline``,
 ``old_server``, ``offers_off``, ``device_revoked``, ``unavailable``, ``bad_answer``, ``rate_limited``. The panel has the words.
 
-``state()["cup"]["results"]`` (a U11 slot on the board) is ``[{"id", "home", "away", "phase"}]``, ``state()["cup_results"]`` ``{"rev",
+``state()["cup"]["results"]`` (a U11 slot on the board) is ``[{"id", "home", "away", "phase", "source"}]`` (``source``: ``panel`` or ``ho``,
+who set the score last, null before any, #550), ``state()["cup_results"]`` ``{"rev",
 "open", "error"}``: ``rev`` changes with every change, ``open`` counts the games that are over on this clock and whose result is not at
 hockey-online yet, ``error`` the card refused the last write. Absent without a U11 game."""
 from __future__ import annotations
@@ -61,10 +79,22 @@ class Game(BaseModel):
     game: str = Field(pattern=GAME_ID)
 
 
+REQUEST_ID = r"^[A-Za-z0-9_-]{8,64}$"
+
+
 class ScoreStep(Game):
     side: Literal["home", "away"]
     delta: Literal[-1, 1]
     shootout: bool = False
+    request_id: str | None = Field(default=None, pattern=REQUEST_ID, strict=True)
+
+
+class FieldStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    side: Literal["home", "away"]
+    delta: Literal[-1, 1]
+    request_id: str = Field(pattern=REQUEST_ID, strict=True)
+    game: str | None = Field(default=None, pattern=GAME_ID)
 
 
 class SendResult(Game):
@@ -186,7 +216,7 @@ def install(app: FastAPI, *, results: CupResults, feed: cup.CupFeed, engine, aut
         sent = rec["sent"] and {k: rec["sent"][k] for k in ("score", "shootout")}
         return {"id": gid, "no": g["no"], "rink": g.get("rink"), "label": g.get("label"),
                 **{s: {"team": team_view(plan, ids[s]), "source": plan.source(gid, s)} for s in SIDES},
-                "score": rec["score"], "shootout": rec["shootout"], "by_shootout": by_shootout(g),
+                "score": rec["score"], "shootout": rec["shootout"], "by_shootout": by_shootout(g), "source": rec["source"],
                 "played": rec["played"] or gid in ended(),            # (an end on the board, before the worker's pass)
                 "over": over(slot, g, rec), "phase": phase,
                 "sent": sent, "other": other, "public": public if sent and public != sent else None,
@@ -227,7 +257,7 @@ def install(app: FastAPI, *, results: CupResults, feed: cup.CupFeed, engine, aut
             def row(gid: str) -> dict:
                 rec = records.get(gid) or results.get(gid)
                 phase, other = seen(gid, rec)
-                return {"id": gid, **((other or {}).get("score") or rec["score"]), "phase": phase}
+                return {"id": gid, **((other or {}).get("score") or rec["score"]), "phase": phase, "source": rec["source"]}
             made.update(key=key, top={"rev": results.rev, "open": count, "error": results.card_error} if slot or records else None,
                         rows=[row(gid) for gid in here])
         return made["top"], made["rows"]
@@ -296,11 +326,57 @@ def install(app: FastAPI, *, results: CupResults, feed: cup.CupFeed, engine, aut
     @app.post("/api/cup/results/score", dependencies=write)
     def results_score(body: ScoreStep):
         _slot, g = known(body.game)
+        rid = body.request_id
+        try:
+            if rid is not None and results.taken(rid, body.game, body.side, body.delta, shootout=body.shootout):
+                return view()                         # the same step again (a lost answer): nothing counts twice
+        except ResultProblem as e:
+            raise refuse(e.code) from None
         if seen(body.game, results.get(body.game))[0] == "other":
             raise refuse("has_result")
         if body.shootout and not by_shootout(g):
             raise refuse("no_shootout")
-        return do(results.change, body.game, body.side, body.delta, shootout=body.shootout)
+        return do(results.change, body.game, body.side, body.delta, shootout=body.shootout, request=rid)
+
+    def field_step(field: str, side: str, delta: int, request_id: str, game: str | None = None) -> dict:
+        """One goal more or less for ``side`` of the game on ``field`` of the U11 slot on the board, once per ``request_id`` (#550 AC6).
+        Raises ResultProblem. No lock of the board; the card is written before it returns."""
+        slot = board_slot()
+        if slot is None:
+            raise ResultProblem("no_slot")
+        g = next((x for x in slot if str(x.get("rink")) == field), None)
+        if g is None:
+            raise ResultProblem("unknown_field")
+        gid = g["id"]
+        if game is not None and game != gid:
+            raise ResultProblem("other_game")
+        if not results.taken(request_id, gid, side, delta):
+            if seen(gid, results.get(gid))[0] == "other":
+                raise ResultProblem("has_result")
+            results.change(gid, side, delta, request=request_id)
+        rec = results.get(gid)
+        phase, other = seen(gid, rec)
+        return {"field": field, "game": gid, **((other or {}).get("score") or rec["score"]), "phase": phase, "source": rec["source"]}
+
+    app.state.cup_field_step = field_step
+
+    def score_state(game: str, home: object, away: object, rev: object) -> dict:
+        """The absolute score of a U11 game of the plan at hockey-online, with its rev (#550 AC6, 9.15). No lock of the board."""
+        if not isinstance(game, str) or slot_of(game) is None:
+            raise ResultProblem("unknown_game")
+        taken = results.remote(game, {"home": home, "away": away}, rev=rev)
+        rec = results.get(game)
+        phase, other = seen(game, rec)
+        return {"game": game, **((other or {}).get("score") or rec["score"]), "phase": phase, "source": rec["source"], "taken": taken}
+
+    app.state.cup_score_state = score_state
+
+    @app.post("/api/cup/fields/{field}/score", dependencies=write)
+    def fields_score(field: str, body: FieldStep):
+        try:
+            return field_step(field, body.side, body.delta, body.request_id, body.game)
+        except ResultProblem as e:
+            raise refuse(e.code, 404 if e.code == "unknown_field" else 409) from None
 
     @app.post("/api/cup/results/send", dependencies=write)
     def results_send(body: SendResult):

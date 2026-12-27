@@ -29,6 +29,7 @@ import {markTestLocked, testBlocks} from './testmode.js';
 import {offerMark} from './ho-offer.js';
 import {hoSheet} from './ho.js';
 import {cupName, cupTeams} from './cup.js';
+import {fieldScores, u11Game} from './cup-game.js';
 import {timeoutUndoHold} from './timeout-undo.js';
 
 const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
@@ -52,6 +53,12 @@ export function releaseBanner() {
       else if (!first) undoToast(releaseText(r), () => post('/api/penalty/undo-release'));
     },
   };
+}
+
+/** #550 AC5: the period length of a cup game beside its running time: "Spielzeit 16:00" (one period), "Drittel 20:00". */
+export function lengthText(s) {
+  const L = Math.round(s.clock.period_length);
+  return t(s.periods === 1 ? 'game.lengthGame' : 'game.lengthPeriod', {time: `${Math.floor(L / 60)}:${String(L % 60).padStart(2, '0')}`});
 }
 
 const pct = p => (p.length > 0 ? Math.max(0, Math.min(1, p.remaining / Math.max(p.length, p.remaining))) : 0);
@@ -417,6 +424,8 @@ export default {
     const gm = gameModeButton();
     const tr = trainingButton();
     const gp = gamePbp();   // the play-by-play between the teams on wide screens (game-pbp.js)
+    // #550: a U11 slot of the cup has its fields instead of home and guest: no penalties, timeouts, goalie (cup-game.js)
+    const fields = fieldScores();
     const vl = verlaufView();   // the Verlauf sub view (verlauf.js), opened by its button in the action row, left by its back bar
     const verlaufBtn = h('button.btn.btn-large.g-verlauf', {onclick: () => setGameView('verlauf')}, icon('list', 22), h('span', t('vl.view.verlauf')));
     // the Verlauf view (wide layout, game-pbp.css) has no Verlauf key: top left is the way back to the Zeitnehmer view, remembered like the Verlauf choice
@@ -446,6 +455,7 @@ export default {
     gp.attach({ctl, card});
     const page = h('div.page.page-game',
       home.el,
+      fields.el,
       center,
       guest.el,
       gp.el);
@@ -492,6 +502,11 @@ export default {
         ab.update(s);
         if (!tr.el.hidden && !isPristine(s)) gm.el.hidden = true;   // mid-game the centre row has room for one of the two: in a training "Dauer und Hupe" takes "Spielmodus ändern" (Modus page still changes the mode); the untouched game keeps "Zurück ins Pregame"
         home.update(s); guest.update(s); banner.update(s); hoInd.update(s);
+        const u11 = u11Game(s);
+        page.classList.toggle('u11-game', u11);
+        fields.el.hidden = !u11;
+        home.el.hidden = guest.el.hidden = u11;
+        if (u11) { fields.update(s); allPensBtn.hidden = true; pp.el.hidden = true; } else allPensBtn.hidden = false;
         const fn = s.phase === 'final';
         const pg = !fn && !!s.pregame?.active;
         pp.el.hidden = pp.el.hidden || pg || (s.phase === 'intermission' && !s.timeout.active);   // no strength chip in pregame; in an intermission the label says "Pause" (issue #112)
@@ -500,6 +515,8 @@ export default {
         fin.update(s);
         postg.el.hidden = !fn;
         if (fn) postg.update(s);
+        if (u11) fin.el.querySelectorAll('.g-tied, .g-ot').forEach(x => { x.hidden = true; });   // the board's 0:0 is no tie: the scores are per field
+        postg.el.classList.toggle('u11', u11);
         pre.update(s);
         // the centre shows what is counting: a timeout, the intermission or the game clock
         const pause = s.phase === 'intermission', to = s.timeout.active;
@@ -520,6 +537,9 @@ export default {
         } else if (s.clock.tenths_active && !s.clock.count_down) {
           subText = t('game.remaining');   // a counting-up clock in its last minute: the board shows the time left (#259)
         }
+        const showLength = !subText && !!s.cup && !fn;
+        if (showLength) subText = lengthText(s);                  // #550 AC5: "Spielzeit 16:00" under the running time of a cup game
+        sub.classList.toggle('tk-length', showLength);
         const ps = s.prestart || {};
         prestartBtn.hidden = !(ps.active && ps.switch);
         prestartBtn.textContent = t(ps.time ? 'prestart.showGame' : 'prestart.showTime');

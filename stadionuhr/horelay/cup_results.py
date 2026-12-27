@@ -9,6 +9,17 @@ its last answer); one by QR code, from the console or of another clock is shown 
   one replaced, aborted or cut off is none, #494), the result that was sent with its ``rev``, the one on its way, a stored result
   of somebody else and why the last send was refused. It is written before the tap is answered and before a request goes out, whole
   or not at all. A card that refuses keeps the score in memory (``card_error``).
+* **A goal more or less, once** (#550). A step may carry a request id: the same id again (a phone that did not hear the answer, also
+  after a restart of the clock) changes nothing, the same id for another step is refused (``request_reused``). The last
+  ``MAX_REQUESTS`` ids are on the card beside the games (``requests``); a build before #550 reads ``games`` alone.
+* **The live score from hockey-online** (#550 AC6, owner rule 2026-12-26: for the U11 the scorer phones' score is authoritative). The
+  phones of the fields keep the score of their game at hockey-online, and the clock takes it from there (tk-relay-protocol 9.15,
+  ``GET .../cup-live`` ``{games: [{cup, home, away, rev}]}``; the poller is not built yet): ``remote`` puts the absolute score of a
+  game with hockey-online's rev. A rev at or below the last one of the game is ignored (``stale``); a newer one replaces the score,
+  also one the operator counted. The operator's +/- is for live scores being off, stale or out of reach, and goes on from the last
+  score. ``source`` says who set the score: ``panel`` or ``ho``. While a result of this clock is on its way the score is locked: the
+  live score is not taken (``busy``) and the next rev applies. The record keeps ``remote`` ``{score, rev, at}`` and ``source``; a build
+  before #550 drops both when it reads the card.
 * **On its way** (``pending``). The body is fixed when the operator confirms and never changes; the score is locked meanwhile. No
   answer, 5xx and an answer that is none say nothing about whether it was stored: the same body goes out again with the backoff of
   4.8 (hockey-online answers ``same`` when it was), also after a restart. ``maybe``: it may have been stored, so it cannot be taken
@@ -52,6 +63,8 @@ STALE_S = 2 * 3600.0                   # without a network: from one at most thi
 EARLY_MAX_S = 30 * 60.0                # too early by at most this: it waits for the window; else it is refused
 TICK_S = 0.5
 MAX_GAMES = 100
+MAX_REQUESTS = 256                     # the request ids of the last steps kept (#550): a phone resends within seconds
+REQUEST_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 SETTLED = frozenset(RESULT_REFUSALS.values())      # answers that say what is stored: nothing of this clock is on its way any more
 UNKNOWN = frozenset({"no_answer", "unavailable", "bad_answer"})     # the result may have been stored
 SIDES = ("home", "away")
@@ -67,7 +80,19 @@ class ResultProblem(Exception):
 
 def blank() -> dict:
     return {"score": {"home": 0, "away": 0}, "shootout": None, "played": False, "sent": None, "pending": None, "other": None,
-            "problem": None, "teams": None}
+            "problem": None, "teams": None, "remote": None, "source": None}
+
+
+def _rev(v: object) -> bool:
+    return type(v) is int and v >= 1
+
+
+def _remote(v: object) -> dict | None:
+    """The last live score from hockey-online on the card (#550), checked; None when it is not one."""
+    if not isinstance(v, dict) or _pair(v.get("score")) is None or not _rev(v.get("rev")):
+        return None
+    at = v.get("at")
+    return {"score": _pair(v["score"]), "rev": v["rev"], "at": float(at) if isinstance(at, (int, float)) else 0.0}
 
 
 def _teams(v: object, *, open_: bool = False) -> dict | None:
@@ -81,7 +106,8 @@ def _record(d: object) -> dict | None:
     if not isinstance(d, dict) or _pair(d.get("score")) is None:
         return None
     rec = {**blank(), "score": _pair(d["score"]), "shootout": _pair(d.get("shootout")), "played": d.get("played") is True,
-           "teams": _teams(d.get("teams"), open_=True)}
+           "teams": _teams(d.get("teams"), open_=True), "remote": _remote(d.get("remote")),
+           "source": d.get("source") if d.get("source") in ("panel", "ho") else None}
     s, w, o, e = (d.get(k) for k in ("sent", "pending", "other", "problem"))
     if s is not None:
         got = result_of(s)
@@ -118,6 +144,7 @@ class CupResults:
         self._act = threading.Lock()             # one step at a time
         self._fetching = threading.Lock()        # one read of the codes at a time
         self._games: dict[str, dict] = {}
+        self._requests: collections.OrderedDict[str, list] = collections.OrderedDict()   # id -> [game, side, delta, shootout]
         self._due: dict[str, list] = {}          # game -> [next try (mono), tries]
         self._waits: dict[str, dict] = {}        # game -> {code, opens_at?}: why the result on its way is not there yet
         self._flying: set[str] = set()
@@ -156,13 +183,22 @@ class CupResults:
                 log.warning("cup results: a game on the card is not usable")
             else:
                 self._games[gid] = rec
+        raw = d.get("requests") if isinstance(d, dict) else None
+        for rid, step in list(raw.items())[-MAX_REQUESTS:] if isinstance(raw, dict) else ():
+            ok = (isinstance(rid, str) and REQUEST_RE.fullmatch(rid) and isinstance(step, list) and len(step) == 4
+                  and isinstance(step[0], str) and CUP_KEY_RE.fullmatch(step[0]) and step[1] in SIDES and step[2] in (-1, 1)
+                  and type(step[3]) is bool)
+            if ok:
+                self._requests[rid] = list(step)
+            else:
+                log.warning("cup results: a request id on the card is not usable")
 
     def _save(self) -> None:
         """The newest records on the card. Never under ``_mu``; a card that refuses is said, the memory goes on."""
         if self.path is not None:
             with self._card:
                 with self._mu:
-                    data = json.dumps({"v": 1, "games": self._games}).encode()
+                    data = json.dumps({"v": 1, "games": self._games, "requests": self._requests}).encode()
                 try:
                     atomic_write_bytes(self.path, data)
                     self.card_error = False
@@ -211,9 +247,26 @@ class CupResults:
         return "sent" if rec["score"] == s["score"] and (not level or rec["shootout"] == s["shootout"]) else "changed"
 
     # ---- what the operator does ---------------------------------------------------------------------------------------------
-    def change(self, gid: str, side: str, delta: int, *, shootout: bool = False) -> None:
-        """One goal more or less, also of the shootout. On the card when this returns."""
+    def taken(self, request: str, gid: str, side: str, delta: int, *, shootout: bool = False) -> bool:
+        """This step was taken already under ``request`` (#550): its answer is the one of now. Another step under it is refused."""
         with self._mu:
+            had = self._requests.get(request)
+        if had is not None and had != [gid, side, delta, shootout]:
+            raise ResultProblem("request_reused")
+        return had is not None
+
+    def change(self, gid: str, side: str, delta: int, *, shootout: bool = False, request: str | None = None) -> None:
+        """One goal more or less, also of the shootout. On the card when this returns. ``request``: the caller's id of this step; a
+        step with an id already taken changes nothing (the same step) or is refused (another one, ``request_reused``)."""
+        step = [gid, side, delta, shootout]
+        with self._mu:
+            if request is not None:
+                if not REQUEST_RE.fullmatch(request):
+                    raise ResultProblem("bad_request")
+                if request in self._requests:
+                    if self._requests[request] != step:
+                        raise ResultProblem("request_reused")
+                    return                                   # taken already: the same answer, nothing counted twice
             rec = self._games.get(gid) or blank()
             if rec["pending"] is not None:
                 raise ResultProblem("busy")
@@ -231,8 +284,36 @@ class CupResults:
                 rec["shootout"] = copy.copy(rec["sent"]["shootout"])      # back at what was sent
             if (rec["problem"] or {}).get("code") != "teams_changed":
                 rec["problem"] = None
+            rec["source"] = "panel"
+            self._games[gid] = rec
+            if request is not None:
+                self._requests[request] = step
+                while len(self._requests) > MAX_REQUESTS:
+                    self._requests.popitem(last=False)
+        self._save()
+
+    def remote(self, gid: str, score: object, *, rev: object) -> str:
+        """The absolute score of this game at hockey-online, with its rev (#550 AC6, 9.15): ``applied``, ``stale`` (a rev at or below the
+        last one) or ``busy`` (a result of this clock is on its way). Raises ``bad_score`` for a score or rev that is not one. On the
+        card when it returns ``applied``."""
+        pair = _pair(score)
+        if pair is None or not _rev(rev):
+            raise ResultProblem("bad_score")
+        with self._mu:
+            rec = self._games.get(gid) or blank()
+            had = rec["remote"]
+            if had is not None and rev <= had["rev"]:
+                return "stale"
+            if rec["pending"] is not None:
+                return "busy"
+            if pair != rec["score"]:
+                rec["shootout"] = None                       # another score: a shootout counted for the one before says nothing
+            rec.update(score=dict(pair), remote={"score": dict(pair), "rev": rev, "at": self.wall()}, source="ho")
+            if (rec["problem"] or {}).get("code") != "teams_changed":
+                rec["problem"] = None
             self._games[gid] = rec
         self._save()
+        return "applied"
 
     def send(self, gid: str, *, score: dict, shootout: dict | None, teams: dict, knockout: bool, ran: bool = False) -> None:
         """The operator confirmed this result with these teams: it goes out from the worker. Nothing is sent here. ``knockout``: a level
@@ -285,6 +366,22 @@ class CupResults:
                 return
             rec["other"] = None
         self._save()
+
+    def forget(self, games: Iterable[str]) -> None:
+        """These games were reset on the clock (#549 AC7, a test run): their scores, their played mark and what this clock sent are
+        forgotten here; a result stored at hockey-online stays there. ResultProblem ``busy`` while one of them is on its way, and then
+        nothing is forgotten."""
+        gids = list(games)
+        with self._mu:
+            if any((self._games.get(g) or {}).get("pending") is not None or g in self._flying for g in gids):
+                raise ResultProblem("busy")
+            hit = [g for g in gids if g in self._games]
+            for g in hit:
+                del self._games[g]
+                self._due.pop(g, None)
+                self._waits.pop(g, None)
+        if hit:
+            self._save()
 
     def mark_played(self, games: Iterable[str]) -> None:
         """A run of these games ended and leaves the board now (before the worker's next pass saw it). Under the board lock: memory
@@ -369,6 +466,8 @@ class CupResults:
 
     def _hold(self, gid: str, code: str, seconds: float, **more) -> None:
         with self._mu:
+            if gid not in self._games:                       # reset meanwhile (``forget``): nothing waits for it any more
+                return
             self._due[gid] = [self.mono() + seconds, self._due.get(gid, [0, 0])[1] + 1]
             new = {"code": code, **more}
             same, self._waits[gid] = self._waits.get(gid) == new, new
@@ -376,8 +475,10 @@ class CupResults:
             self._tell()
 
     def _attempt(self, gid: str) -> None:
-        """One try of the result on its way, when it is due."""
+        """One try of the result on its way, when it is due. A game reset since the pass began (``forget``) is skipped."""
         with self._mu:
+            if gid not in self._games:
+                return
             due, tries = self._due.setdefault(gid, [float("-inf"), 0])
         if self.mono() < due:
             return
@@ -392,8 +493,8 @@ class CupResults:
                 self._hold(gid, "rate_limited", 0.0)
             return
         with self._mu:
-            pending = self._games[gid]["pending"]
-            if pending is None:                              # taken back meanwhile
+            pending = (self._games.get(gid) or {}).get("pending")
+            if pending is None:                              # taken back meanwhile, or reset
                 return
             before, pending["maybe"] = pending["maybe"], True
             body = pending["body"]

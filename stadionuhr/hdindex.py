@@ -84,7 +84,7 @@ MAX_RETRY_S = 900.0
 DIVISIONS_FILE = Path(__file__).parent / "data" / "hd-divisions.json"
 # federation code -> region word, searchable ("Landesliga Bayern"); only what is certain
 REGIONS = {"BEV": "Bayern", "EBW": "Baden-Württemberg", "HES": "Hessen", "NEV": "Niedersachsen", "NRW": "Nordrhein-Westfalen",
-           "RLP": "Rheinland-Pfalz", "ÖEHV": "Österreich"}
+           "RLP": "Rheinland-Pfalz"}
 _LOGO_ID = re.compile(r"^[1-9][0-9]{0,8}$")
 
 # What the operator reads in the panel (German, specific, never the text or number of an OS error): {server} is
@@ -97,6 +97,8 @@ MSG_STATUS = "{server} antwortet mit HTTP-Status {status}"
 MSG_BUSY = "{server} ist ausgelastet (HTTP-Status 429), bitte später erneut versuchen"
 MSG_DOWN = "{server} meldet einen Serverfehler (HTTP-Status {status}), bitte später erneut versuchen"
 MSG_BLOCKED = "{server} ist ausgelastet, bitte in {seconds} s erneut versuchen"
+# a league that left the catalogue or that hockey-online no longer answers (#547)
+MSG_LEAGUE_GONE = "Diese Liga gibt es nicht mehr. Bitte eine andere Liga wählen."
 # connect errors that mean "no way out": no network, no route, nothing listening (a captive or dead uplink)
 _OFFLINE_ERRNOS = frozenset(getattr(errno, n) for n in (
     "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN", "EADDRNOTAVAIL") if hasattr(errno, n))
@@ -448,7 +450,7 @@ class HdIndex:
         (``stale`` true) unless it was a forced refresh."""
         info = self.league_info(did)
         if info is None:
-            raise HdError(404, "Unbekannte Liga")
+            raise HdError(404, MSG_LEAGUE_GONE)
         key = str(did)
         with self._lock:
             held = self._leagues.get(key)
