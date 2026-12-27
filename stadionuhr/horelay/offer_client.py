@@ -38,6 +38,14 @@
   result, rev, serverNow}``. A 200 that does not name exactly the result that was sent is ``bad_answer``: never a success. The
   refusals are the codes of ``RESULT_REFUSALS`` with what helps the clock in ``data``; 404 is ``offers_off`` or ``old_server``.
 
+* The live score of the small field (tk-relay-protocol 9.15, hockey-online #2437, StadionUhr #554): ``GET
+  /api/tk/v1/devices/self/cup-live`` -> ``{v:1, on, games: [{cup, home, away, rev}], pollS, serverNow}``, read only. Read strictly
+  (9.15.3): ``v`` not 1, ``on`` not a boolean, ``games`` not an array, ``pollS`` not a whole number from 1 to 3600 or ``serverNow`` not
+  one is ``bad_answer`` (no answer); a ``pollS`` below 5 is read as 5 (``LIVE_POLL_FLOOR_S``, the clock's own floor); a game with a
+  score outside 0 to 99, a ``rev`` that is not a whole number from 0 or a ``cup`` without its three keys is dropped, the others stay. 404 is ``offers_off`` or ``old_server``, and so is a 405 (a GET refused:
+  nothing to ask there); 401 ``device_revoked``, 429 ``rate_limited`` with ``Retry-After``, anything else ``unavailable``. The
+  answer names the origin it came from (``host``): the clock's own guard keeps the last rev applied per origin (cup_live.py).
+
 ``Authorization: Bearer <deviceToken>``, no Origin header (the Pi is not a browser). The token goes to the base the device
 was enrolled with only (``HoDevice.credentials``). Nothing here logs a token, an offer id or a game uuid; an error carries a
 fixed code and never the request. The transport is the device's (``HoDevice.send``), so a test points both at one fake.
@@ -81,6 +89,11 @@ RESULT_REFUSALS = {"has-result": "has_result", "has-sheet": "has_sheet", "too-ea
                    "division-excluded": "division_excluded"}
 _DAY_RE, _TIME_RE = re.compile(r"\d{4}-\d\d-\d\d"), re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 _CUP_REFUSALS = {"unknown-fixture": "unknown_fixture", "division-excluded": "division_excluded"}
+CUP_LIVE_PATH = "/api/tk/v1/devices/self/cup-live"
+LIVE_MAX = 16 * 1024                 # an answer of 9.15 with every game of a round and the one before is about 1 KB
+MAX_LIVE_GAMES = 32
+LIVE_POLL_MIN_S, LIVE_POLL_MAX_S = 1, 3600   # what 9.15.1 allows; outside it the answer is none
+LIVE_POLL_FLOOR_S = 5                # the clock's own floor: a pollS below it is read as it (not in 9.15; a guard of the budget)
 
 
 class OfferError(Exception):
@@ -159,12 +172,27 @@ def _result_link(c: object) -> dict | None:
             "end": c["end"], "url": c["url"], "opens_at": c["opensAt"], "closes_at": c["closesAt"], "final": c["final"]}
 
 
+def _live_game(c: object) -> dict | None:
+    """One game of 9.15.1, or None to drop it. Unknown keys are ignored, also in ``cup``; its three keys must be there."""
+    if not isinstance(c, dict):
+        return None
+    key = c.get("cup")
+    if not (isinstance(key, dict)
+            and all(isinstance(key.get(k), str) and CUP_KEY_RE.fullmatch(key[k]) for k in ("club", "slug", "fixtureId"))):
+        return None
+    if not (all(_whole(c.get(k)) and 0 <= c[k] <= 99 for k in ("home", "away")) and _whole(c.get("rev")) and c["rev"] >= 0):
+        return None
+    return {"club": key["club"], "slug": key["slug"], "fixture_id": key["fixtureId"], "home": c["home"], "away": c["away"],
+            "rev": c["rev"]}
+
+
 class OfferClient:
     def __init__(self, device: HoDevice):
         self.device = device
 
-    def _call(self, method: str, path: str, body: bytes | None = None, limit: int | None = None):
-        cred = self.device.credentials()
+    def _call(self, method: str, path: str, body: bytes | None = None, limit: int | None = None,
+              cred: tuple[str, str] | None = None):
+        cred = cred if cred is not None else self.device.credentials()
         if cred is None:
             raise OfferError("not_enrolled")
         base, token = cred
@@ -354,6 +382,34 @@ class OfferClient:
         ok = _whole(s) and LINKS_REFRESH_MIN_S <= s <= LINKS_REFRESH_MAX_S
         return {"on": data["on"], "links": links if data["on"] else [], "refresh_s": s if ok else LINKS_REFRESH_DEFAULT_S,
                 "server_now": data["serverNow"]}
+
+    # ---- the live score of the small field (9.15) ---------------------------------------------------------------------------
+    def cup_live(self) -> dict:
+        """The scores of the scorer phones (9.15.1): ``{on, games: [{club, slug, fixture_id, home, away, rev}], poll_s, server_now,
+        host}``, ``games`` empty while ``on`` is false, ``host`` the hockey-online origin that answered. Raises OfferError
+        ``offers_off`` / ``old_server`` (404, 405), ``device_revoked``, ``rate_limited``, ``unavailable``, ``bad_answer`` (no answer,
+        9.15.3), ``no_answer`` / ``unreachable``, ``not_enrolled``."""
+        cred = self.device.credentials()
+        r = self._call("GET", CUP_LIVE_PATH, limit=LIVE_MAX, cred=cred)
+        err = _error_of(r)
+        if r.status == 404 and err == "offers-off":
+            raise OfferError("offers_off", 404)
+        if r.status in (404, 405):
+            raise OfferError("old_server", r.status)
+        if r.status != 200:
+            raise self._common(r, err)
+        data = _json(r.body, LIVE_MAX)
+        raw = data.get("games") if isinstance(data, dict) else None
+        poll = data.get("pollS") if isinstance(data, dict) else None
+        if not (isinstance(raw, list) and type(data.get("v")) is int and data["v"] == 1 and isinstance(data.get("on"), bool)
+                and _whole(poll) and LIVE_POLL_MIN_S <= poll <= LIVE_POLL_MAX_S and _whole(data.get("serverNow"))):
+            log.warning("ho cup live: the answer is not one")
+            raise OfferError("bad_answer", 200)
+        games = [x for x in map(_live_game, raw[:MAX_LIVE_GAMES]) if x is not None]
+        if len(games) < len(raw):
+            log.info("ho cup live: %d dropped", len(raw) - len(games))
+        return {"on": data["on"], "games": games if data["on"] else [], "poll_s": max(LIVE_POLL_FLOOR_S, poll),
+                "server_now": data["serverNow"], "host": cred[0]}
 
     def post_cup_result(self, body: dict) -> dict:
         """One final result (9.14.2), ``body`` as it goes out: ``{saved: "new"|"same", rev}``. Raises for everything else; the

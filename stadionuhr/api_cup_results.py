@@ -16,11 +16,14 @@ and the horn never wait for them.
   this panel only. The same step without HTTP is ``app.state.cup_field_step(field, side, delta, request_id, game=None)`` (raises
   ResultProblem). For the U11 the score of the scorer phones at hockey-online is authoritative (below); these steps are for live
   scores being off, stale or out of reach.
-* No route: ``app.state.cup_score_state(game, home, away, rev)`` takes the absolute score of a U11 game of the plan as hockey-online
-  has it from the scorer phones (owner rule 2026-12-26: for the U11 that score is authoritative; tk-relay-protocol 9.15
+* No route: ``app.state.cup_score_state(game, home, away, rev, host=origin)`` takes the absolute score of a U11 game of the plan as
+  hockey-online has it from the scorer phones (owner rule 2026-12-26: for the U11 that score is authoritative; tk-relay-protocol 9.15
   ``GET /api/tk/v1/devices/self/cup-live``, one entry per game with hockey-online's rev). A newer rev replaces the panel's score.
   Answers ``{game, home, away, phase, source, taken}`` with ``taken`` ``applied``, ``stale`` or ``busy`` (CupResults.remote); raises
-  ResultProblem ``unknown_game`` or ``bad_score``. The poller that calls it is the next lane.
+  ResultProblem ``unknown_game`` or ``bad_score``. The poller that calls it is stadionuhr/horelay/cup_live.py (#554).
+* No route: ``app.state.cup_live_wanted()``: whether that poller asks hockey-online now (#554 AC1): the cup tile is on, and a U11 slot
+  is on the board or the clock's time is in the window of a U11 day (``LIVE_LEAD_S`` before its first game to ``LIVE_TAIL_S`` after the
+  end of its last, by the plan). How often is hockey-online's ``pollS``. Memory only.
 * ``POST /api/cup/results/send`` ``{"game", "home", "away", "shootout"?, "teams": {"home", "away"}}``: what the operator confirmed. The
   worker sends it; the answer of this route never says that it arrived (``phase``). Refused while the game runs.
 * ``POST /api/cup/results/cancel`` ``{"game"}``: takes back a result that surely did not leave yet.
@@ -60,6 +63,8 @@ DIVISION = "u11"
 GAME_ID = r"^[a-z0-9][a-z0-9-]{0,31}$"
 FEED_LAG_S = 120.0             # the public copy may be this much older than an answer of hockey-online
 CLOSE_AFTER_S = 120 * 60       # 9.14.2: hockey-online takes a result until this long after the planned end
+LIVE_LEAD_S = 30 * 60          # #554: the live scores are read from so long before the first U11 game of a day
+LIVE_TAIL_S = 60 * 60          # and until so long after the end of its last (9.15.1: a game is listed up to 30 min after its end)
 
 
 class Pair(BaseModel):
@@ -179,6 +184,23 @@ def install(app: FastAPI, *, results: CupResults, feed: cup.CupFeed, engine, aut
         return engine.wallclock.now() >= end + dt.timedelta(seconds=CLOSE_AFTER_S)
 
     results.rules(blocked=blocked, played=played, links_wanted=lambda: active() and board_slot() is not None, late=late)
+
+    def live_wanted() -> bool:
+        """#554 AC1: the live scores are read now. Memory only, no lock."""
+        if not active():
+            return False
+        if board_slot() is not None:
+            return True
+        now = engine.wallclock.now()
+        games = [g for s in feed.plan.slots(DIVISION) for g in s if g["date"] == now.date().isoformat()]
+        if not games:
+            return False
+        def at(g: dict, k: str) -> dt.datetime:
+            return dt.datetime.fromisoformat(f"{g['date']}T{g[k]}").replace(tzinfo=TZ)
+        first, last = min(at(g, "start") for g in games), max(at(g, "end") for g in games)
+        return first - dt.timedelta(seconds=LIVE_LEAD_S) <= now <= last + dt.timedelta(seconds=LIVE_TAIL_S)
+
+    app.state.cup_live_wanted = live_wanted
 
     inner_reset = board.reset
 
@@ -360,11 +382,18 @@ def install(app: FastAPI, *, results: CupResults, feed: cup.CupFeed, engine, aut
 
     app.state.cup_field_step = field_step
 
-    def score_state(game: str, home: object, away: object, rev: object) -> dict:
-        """The absolute score of a U11 game of the plan at hockey-online, with its rev (#550 AC6, 9.15). No lock of the board."""
+    def score_state(game: str, home: object, away: object, rev: object, *, host: str | None = None) -> dict:
+        """The absolute score of a U11 game of the plan at hockey-online, with its rev (#550 AC6, 9.15). ``host``: the hockey-online
+        origin that answered. As a guard of the clock's own (#554, not part of 9.15.2), the last rev applied belongs to that host, this
+        cup, the game and the plan's date of the game: a rev of another host or date never holds back a score. 9.15.2 itself: a load
+        of the game forgets it (``opened``). No lock of the board."""
         if not isinstance(game, str) or slot_of(game) is None:
             raise ResultProblem("unknown_game")
-        taken = results.remote(game, {"home": home, "away": away}, rev=rev)
+        g = feed.plan.games.get(game)               # (a plan read meanwhile may have dropped it)
+        if g is None:
+            raise ResultProblem("unknown_game")
+        key = None if host is None else {"host": host, "club": results.club, "slug": results.slug, "date": g["date"]}
+        taken = results.remote(game, {"home": home, "away": away}, rev=rev, key=key)
         rec = results.get(game)
         phase, other = seen(game, rec)
         return {"game": game, **((other or {}).get("score") or rec["score"]), "phase": phase, "source": rec["source"], "taken": taken}
@@ -413,9 +442,13 @@ def install(app: FastAPI, *, results: CupResults, feed: cup.CupFeed, engine, aut
         v = game_view(g, results.get(body.game), _slot)
         return {"id": g["id"], "no": g["no"], "rink": g.get("rink"), "label": g.get("label"), "home": v["home"], "away": v["away"], **c}
 
-    def opened(slot: object) -> None:
-        """A cup slot came to the board (a load, "Spiel fortsetzen", a restart). Under the board lock: no card, no network."""
+    def opened(slot: object, *, load: bool = False) -> None:
+        """A cup slot came to the board (a load, "Spiel fortsetzen", a restart). ``load``: the operator loaded it, the same one again
+        too: the last rev of hockey-online of its games is forgotten (9.15.2, #558); "Spiel fortsetzen" and a restart keep it. Under
+        the board lock: no card, no network."""
         if isinstance(slot, str) and slot.startswith(DIVISION + "-"):
+            if load:
+                results.loaded([g["id"] for g in feed.plan.slot(slot) or []])
             results.opened()
 
     return SimpleNamespace(opened=opened, extend=extend, counted=counted, stamp=stamp)

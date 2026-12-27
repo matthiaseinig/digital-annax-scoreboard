@@ -16,6 +16,9 @@
 // with both teams, a -/+ per side and the score. Each tap is one call per field and side with a request id of its own
 // (POST /api/cup/fields/{field}/score, api_cup_results.py); the score comes back with the state (state.cup.results). The board
 // shows only the time. The strip then has no field list and no "Ergebnisse" key: the results are sent from the cup page.
+// #554 AC4: each row says where its score comes from, "Handy" (the scorer phone at HockeyOnline, 9.15 cup-live) or "Panel" (by hand),
+// and a line over the rows says whether the phone scores come in (state.cup_live.phase): live, off, HockeyOnline out of reach, the
+// clock signed out or not signed in, or nothing asked now (``idle``: the cup tile off). Then the operator counts by hand with -/+.
 import {$, api, confirmDialog, h, hasKey, isOperator, lang, onState, setState, state, t, toast, txt, ui} from './core.js';
 import {errorText} from './cup-archive.js';
 import {crest, cupName, cupTeams, fetchCup, fieldRows, loadGame} from './cup.js';
@@ -37,7 +40,8 @@ const why = code => t(hasKey('cup.res.why.' + code) ? 'cup.res.why.' + code : 'c
  * A slot with fewer games (11:27: game 28 alone) has only its rows. Built once per slot, changed in place. */
 export function fieldScores() {
   const list = h('div.u11-list');
-  const el = h('section.u11-fields', list);
+  const live = h('p.u11-live', {role: 'status', hidden: true});
+  const el = h('section.u11-fields', live, list);
   let key = '', rows = new Map();
   // one request id per tap; a network error sends the same tap once more with it (the server counts it once), then the error shows
   const tap = (g, side, delta) => api(`/api/cup/fields/${encodeURIComponent(g.rink)}/score`, {side, delta, request_id: requestId(), game: g.id},
@@ -54,7 +58,8 @@ export function fieldScores() {
       parts[which] = {n, minus, plus};
       return h('div.u11-side.u11-' + which, h('span.u11-team', team ? crest(team) : null, h('span.u11-name', {title: full}, short)), h('div.u11-count', minus, n, plus));
     };
-    const box = h('div.u11-field', {dataset: {game: g.id, field: g.rink}}, h('span.u11-rink', t('cup.field', {n: g.rink})), side('home'), h('span.u11-colon', ':'), side('away'));
+    const src = h('span.u11-src', {hidden: true});
+    const box = h('div.u11-field', {dataset: {game: g.id, field: g.rink}}, h('span.u11-rink', t('cup.field', {n: g.rink})), side('home'), h('span.u11-colon', ':'), side('away'), src);
     return {el: box, set(r) {
       const locked = !!r && (r.phase === 'sending' || r.phase === 'other');      // on its way to HockeyOnline, or somebody else's result
       for (const s of SIDES) {
@@ -65,6 +70,12 @@ export function fieldScores() {
       }
       box.dataset.phase = r?.phase || 'open';
       box.dataset.source = r?.source || '';                       // "ho": the score of the scorer phones at HockeyOnline (#550 AC6)
+      const from = r?.source === 'ho' || r?.source === 'panel' ? r.source : '';
+      src.hidden = !from;                                         // #554 AC4: "Handy" or "Panel", nothing before the first goal
+      if (from && src.textContent !== t('cup.live.src.' + from)) {
+        src.textContent = t('cup.live.src.' + from);
+        src.title = t('cup.live.src.' + from + 'Title');
+      }
     }};
   }
   return {el, update(s) {
@@ -78,6 +89,13 @@ export function fieldScores() {
     }
     const by = new Map((s?.cup?.results || []).map(r => [r.id, r]));
     for (const [id, r] of rows) r.set(by.get(id));
+    const phase = u11Game(s) ? s.cup_live?.phase : null;          // #554 AC4: whether the phone scores come in
+    live.hidden = !phase;
+    if (phase) {
+      const text = t(hasKey('cup.live.' + phase) ? 'cup.live.' + phase : 'cup.live.offline');
+      if (live.textContent !== text) live.textContent = text;
+      live.dataset.phase = phase;
+    }
   }};
 }
 

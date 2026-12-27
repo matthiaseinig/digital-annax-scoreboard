@@ -14,12 +14,17 @@ its last answer); one by QR code, from the console or of another clock is shown 
   ``MAX_REQUESTS`` ids are on the card beside the games (``requests``); a build before #550 reads ``games`` alone.
 * **The live score from hockey-online** (#550 AC6, owner rule 2026-12-26: for the U11 the scorer phones' score is authoritative). The
   phones of the fields keep the score of their game at hockey-online, and the clock takes it from there (tk-relay-protocol 9.15,
-  ``GET .../cup-live`` ``{games: [{cup, home, away, rev}]}``; the poller is not built yet): ``remote`` puts the absolute score of a
+  ``GET .../cup-live`` ``{games: [{cup, home, away, rev}]}``; the poller is cup_live.py, #554): ``remote`` puts the absolute score of a
   game with hockey-online's rev. A rev at or below the last one of the game is ignored (``stale``); a newer one replaces the score,
   also one the operator counted. The operator's +/- is for live scores being off, stale or out of reach, and goes on from the last
   score. ``source`` says who set the score: ``panel`` or ``ho``. While a result of this clock is on its way the score is locked: the
-  live score is not taken (``busy``) and the next rev applies. The record keeps ``remote`` ``{score, rev, at}`` and ``source``; a build
-  before #550 drops both when it reads the card.
+  live score is not taken (``busy``) and the next rev applies. The record keeps ``remote`` ``{score, rev, at, key}`` and ``source``; a
+  build before #550 drops both when it reads the card. 9.15.2: the last rev is forgotten when the game is loaded, the same one again
+  too (``loaded``, #558); the score stays, and the next rev of hockey-online is taken whatever its number. ``key`` (#554, a guard of
+  the clock's own, not part of 9.15.2): ``{host, club, slug, date}``, the hockey-online origin that answered, the cup and the game's
+  date. The last rev holds back only a rev of the same key: one of another host or date is applied whatever its number, so a trial
+  against staging never blocks the cup day. A card without a key (a build before) or with one that is not one holds back nothing. A
+  reset of the game (``forget``) forgets it with the record.
 * **On its way** (``pending``). The body is fixed when the operator confirms and never changes; the score is locked meanwhile. No
   answer, 5xx and an answer that is none say nothing about whether it was stored: the same body goes out again with the backoff of
   4.8 (hockey-online answers ``same`` when it was), also after a restart. ``maybe``: it may have been stored, so it cannot be taken
@@ -65,6 +70,8 @@ TICK_S = 0.5
 MAX_GAMES = 100
 MAX_REQUESTS = 256                     # the request ids of the last steps kept (#550): a phone resends within seconds
 REQUEST_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
+HOST_RE = re.compile(r"https?://([A-Za-z0-9.-]{1,253}|\[[0-9A-Fa-f:.]{2,45}\])(:\d{1,5})?")    # an origin (check_base)
+DATE_RE = re.compile(r"\d{4}-\d\d-\d\d")
 SETTLED = frozenset(RESULT_REFUSALS.values())      # answers that say what is stored: nothing of this clock is on its way any more
 UNKNOWN = frozenset({"no_answer", "unavailable", "bad_answer"})     # the result may have been stored
 SIDES = ("home", "away")
@@ -87,12 +94,22 @@ def _rev(v: object) -> bool:
     return type(v) is int and v >= 1
 
 
+def _key(v: object) -> dict | None:
+    """The key of a last rev on the card (#554): ``{host, club, slug, date}``; None when it is not one (then it holds back nothing)."""
+    if not (isinstance(v, dict) and set(v) == {"host", "club", "slug", "date"} and all(isinstance(x, str) for x in v.values())):
+        return None
+    ok = (HOST_RE.fullmatch(v["host"]) and CUP_KEY_RE.fullmatch(v["club"]) and CUP_KEY_RE.fullmatch(v["slug"])
+          and DATE_RE.fullmatch(v["date"]))
+    return dict(v) if ok else None
+
+
 def _remote(v: object) -> dict | None:
     """The last live score from hockey-online on the card (#550), checked; None when it is not one."""
     if not isinstance(v, dict) or _pair(v.get("score")) is None or not _rev(v.get("rev")):
         return None
     at = v.get("at")
-    return {"score": _pair(v["score"]), "rev": v["rev"], "at": float(at) if isinstance(at, (int, float)) else 0.0}
+    return {"score": _pair(v["score"]), "rev": v["rev"], "at": float(at) if isinstance(at, (int, float)) else 0.0,
+            "key": _key(v.get("key"))}
 
 
 def _teams(v: object, *, open_: bool = False) -> dict | None:
@@ -292,23 +309,25 @@ class CupResults:
                     self._requests.popitem(last=False)
         self._save()
 
-    def remote(self, gid: str, score: object, *, rev: object) -> str:
+    def remote(self, gid: str, score: object, *, rev: object, key: dict | None = None) -> str:
         """The absolute score of this game at hockey-online, with its rev (#550 AC6, 9.15): ``applied``, ``stale`` (a rev at or below the
-        last one) or ``busy`` (a result of this clock is on its way). Raises ``bad_score`` for a score or rev that is not one. On the
-        card when it returns ``applied``."""
+        last one of the same ``key``) or ``busy`` (a result of this clock is on its way). ``key``: ``{host, club, slug, date}`` (#554,
+        the clock's own guard); a last rev of another key holds back nothing. Raises ``bad_score`` for a score or rev that is not one. On
+        the card when it returns ``applied``."""
         pair = _pair(score)
         if pair is None or not _rev(rev):
             raise ResultProblem("bad_score")
         with self._mu:
             rec = self._games.get(gid) or blank()
             had = rec["remote"]
-            if had is not None and rev <= had["rev"]:
+            if had is not None and had.get("key") == key and rev <= had["rev"]:
                 return "stale"
             if rec["pending"] is not None:
                 return "busy"
             if pair != rec["score"]:
                 rec["shootout"] = None                       # another score: a shootout counted for the one before says nothing
-            rec.update(score=dict(pair), remote={"score": dict(pair), "rev": rev, "at": self.wall()}, source="ho")
+            rec.update(score=dict(pair), remote={"score": dict(pair), "rev": rev, "at": self.wall(), "key": copy.copy(key)},
+                       source="ho")
             if (rec["problem"] or {}).get("code") != "teams_changed":
                 rec["problem"] = None
             self._games[gid] = rec
@@ -382,6 +401,16 @@ class CupResults:
                 self._waits.pop(g, None)
         if hit:
             self._save()
+
+    def loaded(self, games: Iterable[str]) -> None:
+        """These games were loaded on the clock, the same ones again too (9.15.2, #558): their last rev of hockey-online is forgotten,
+        the score stays. Under the board lock: memory only, the worker writes the card at once."""
+        with self._mu:
+            for gid in games:
+                rec = self._games.get(gid)
+                if rec is not None and rec["remote"] is not None:
+                    rec["remote"], self._dirty = None, True
+        self._wake.set()
 
     def mark_played(self, games: Iterable[str]) -> None:
         """A run of these games ended and leaves the board now (before the worker's next pass saw it). Under the board lock: memory

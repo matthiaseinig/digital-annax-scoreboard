@@ -8,7 +8,12 @@ of JSON):
     RINK 08:20              hockey-online's time of day on 29.12.
     DAY 2026-12-31T10:00    the clock's own date and time (rink time), for the start page after the cup (#477)
     QR u11-g2 1 1           a helper enters a result by QR code
-    LIVE u11-g2 2 1 5       hockey-online's score of a game with its rev, as the cup-live poller will put it (#550)
+    LIVE u11-g2 2 1 5       hockey-online's score of a game with its rev, as the cup-live poller puts it (#550)
+    PHONE u11-g2 2 1 5      a scorer phone's score at hockey-online, listed in cup-live from now on (#554; U11_LIVE=1)
+    SWITCH ON / OFF         the live score switched on or off at the console (cup-live ``on``)
+
+With ``U11_LIVE=1`` in the environment hockey-online has cup-live (9.15) with ``pollS`` 1; without it the route is 404 (an older
+Worker), as for the checks of #476 and #550.
     POSTS                   the result bodies hockey-online received, as JSON
     ADDR                    whether an address of a code is on the card or in the state, as JSON
 
@@ -18,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import sys
 import threading
 import time
@@ -47,6 +53,8 @@ def main() -> None:
     port, data = int(sys.argv[1]), Path(sys.argv[2])
     ho = FakeCupServer(time.monotonic, fixtures=IDS)
     ho.results_on = True
+    ho.live_on = os.environ.get("U11_LIVE") == "1"
+    ho.live_poll_s = ho.live_idle_s = 1
     rink = {"at": "08:03"}
     ho.rink_ms = lambda: ms(rink["at"])
     device_id, token = ho.add_device()
@@ -80,6 +88,10 @@ def main() -> None:
             ho.qr_result(arg[0], int(arg[1]), int(arg[2]))
         elif cmd == "LIVE":
             app.state.cup_score_state(arg[0], int(arg[1]), int(arg[2]), int(arg[3]))
+        elif cmd == "PHONE":
+            ho.live[arg[0]] = [int(arg[1]), int(arg[2]), int(arg[3])]
+        elif cmd == "SWITCH":
+            ho.live_switch = arg[0] == "ON"
         elif cmd == "POSTS":
             print(json.dumps([json.loads(r["body"]) for r in ho.requests if r["path"] == RESULTS]), flush=True)
             continue

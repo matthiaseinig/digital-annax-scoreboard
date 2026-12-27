@@ -5,8 +5,8 @@
 // page here asks for POST /api/cup/refresh without the route below answering it.
 //  - the cup page lists the games played per class with score and status, at 800x480 and 390x844, in German and English;
 //  - one tap opens a game's goals, penalties and period marks in order (the cup's modes have no time-outs), with the numbers as entered and the corrections applied;
-//  - CSV and JSON per game and for the whole tournament;
-//  - deleting only in the Admin area, after a question; the cup page has no key for it;
+//  - no download buttons or links on the clock (#549 AC6); the API keeps CSV and JSON per game and for the whole tournament;
+//  - deleting only in the Admin area, after a question; the cup page has no key for it (its reset, #549 AC7, is tests/cup_ops_549_check.mjs);
 //  - a failed write (the archive folder made read only) is shown on the Spiel page while the clock runs on, and goes when writing works again.
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -96,6 +96,10 @@ const fit = (page, scopeSel) => page.evaluate(sel => {
   return {n: all.length, clipped, outside, small, raw, over: document.documentElement.scrollWidth > innerWidth + 0.5};
 }, scopeSel);
 
+/** No download button or link under ``sel``: no download attribute, no link to the archive API, no key labelled CSV or JSON. */
+const noDownloads = (page, sel) => page.evaluate(s => !!document.querySelector(s) && ![...document.querySelectorAll(`${s} a, ${s} button`)]
+  .some(e => e.matches('[download], .cup-arch-dl, [href*="/api/cup/archive"]') || /\b(CSV|JSON)\b/.test(e.textContent)), sel);
+
 async function run(browser, base, data) {
   // ---- the games: a U13 game with goals, a penalty with its number and a corrected number, ended; a U11 slot (time only) ----
   {
@@ -119,7 +123,7 @@ async function run(browser, base, data) {
     await ctx.close();
   }
 
-  // ---- the list, a game's rows, the downloads: 800x480 and 390x844, German and English ----
+  // ---- the list, a game's rows, no downloads: 800x480 and 390x844, German and English ----
   for (const lang of ['de', 'en']) {
     for (const [w, h] of [[800, 480], [390, 844]]) {
       const tag = `${w}x${h} ${lang}`;
@@ -130,8 +134,9 @@ async function run(browser, base, data) {
       const fin = lang === 'de' ? 'beendet' : 'finished', only = lang === 'de' ? 'Nur Zeit' : 'Time only';
       check(u13?.rows.length === 1 && /ESVT 2:1 EVP/.test(u13.rows[0]) && u13.rows[0].includes(fin) && u11?.rows.length === 1 && u11.rows[0].includes(only),
         `AC22 ${tag}: the cup page lists the games per class with score and status (${JSON.stringify(list)})`);
-      check(await page.evaluate(() => !document.querySelector('.page-cup .btn-danger') && [...document.querySelectorAll('.cup-arch-all a')].map(a => a.getAttribute('href')).join() === '/api/cup/archive/all.csv,/api/cup/archive/all.json'),
-        `AC22 ${tag}: the whole tournament as CSV and JSON; no key on the cup page deletes`);
+      check(await page.evaluate(() => [...document.querySelectorAll('.page-cup .btn-danger')].every(e => e.matches('.cup-reset-all'))),
+        `AC22 ${tag}: no key on the cup page deletes a saved game (only the reset of #549 AC7)`);
+      check(await noDownloads(page, '.page-cup'), `#549 AC6 ${tag}: no download button or link on the cup page`);
       await page.locator('.cup-arch').scrollIntoViewIfNeeded();
       const m = await fit(page, '.cup-arch, .cup-arch *');
       check(m.n > 0 && !m.clipped.length && !m.outside.length && !m.over && !m.small.length && !m.raw.length && !errors.length && !warnings.length,
@@ -148,9 +153,11 @@ async function run(browser, base, data) {
       const whole = await page.evaluate(() => { const r = document.querySelector('.cup-arch-dialog').getBoundingClientRect(); return r.left >= -0.5 && r.right <= innerWidth + 0.5; });
       check(whole && !dm.clipped.length && !dm.outside.length && !dm.small.length && !dm.raw.length, `AC22 ${tag}: the game dialog fits (${JSON.stringify(dm)})`);
       await shot(page, `archiv-spiel-${w}x${h}-${lang}`);
-      const hrefs = await page.evaluate(() => [...document.querySelectorAll('.cup-arch-dialog .dialog-actions a')].map(a => a.getAttribute('href')));
+      check(await noDownloads(page, '.cup-arch-dialog'), `#549 AC6 ${tag}: no download button or link in the game dialog`);
+      const key = (await archive(page)).games.find(g => g.slot === 'u13-g1').key;
+      const hrefs = ['csv', 'json'].map(x => `/api/cup/archive/${encodeURIComponent(key)}.${x}`);
       const got = await Promise.all(hrefs.map(u => call(page, u)));
-      check(hrefs.length === 2 && got[0].status === 200 && /text\/csv/.test(got[0].type) && got[0].text.includes('penalty.start') && got[0].text.includes(';17;')
+      check(got[0].status === 200 && /text\/csv/.test(got[0].type) && got[0].text.includes('penalty.start') && got[0].text.includes(';17;')
         && got[1].status === 200 && got[1].json?.slot === 'u13-g1' && got[1].json.rows.length === 8, `AC22 ${tag}: the game as CSV and JSON (${hrefs.join(', ')}: ${got.map(g => g.status).join(', ')})`);
       await ctx.close();
     }
@@ -176,6 +183,7 @@ async function run(browser, base, data) {
         await page.locator('.cup-arch-admin').scrollIntoViewIfNeeded();
         const m = await fit(page, '.cup-arch-admin, .cup-arch-admin *');
         check(!m.clipped.length && !m.outside.length && !m.small.length && !m.raw.length && !errors.length, `AC22 Admin ${w}x${h} ${lang}: the saved games fit (${JSON.stringify(m)})`);
+        check(await noDownloads(page, '.cup-arch-admin'), `#549 AC6 Admin ${w}x${h} ${lang}: no download button or link on the saved games`);
         await shot(page, `archiv-admin-${w}x${h}-${lang}`);
         await page.click('.cup-arch-admin-row .cup-arch-open');      // from 31.12. there is no tile: the games open here too
         check(await until(() => page.evaluate(() => document.querySelectorAll('.cup-arch-dialog .cup-arch-line').length > 0)), `AC22 Admin ${w}x${h} ${lang}: a game opens from the Admin list`);

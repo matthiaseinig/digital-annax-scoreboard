@@ -569,7 +569,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
                ho_device_kw: dict | None = None, ho_offer_kw: dict | None = None,
                ho_http: Callable | None = None, network=None, display: DisplayPower | None = None,
                rotation: DisplayRotation | None = None, cup_http: Callable | None = None,
-               ho_cup_kw: dict | None = None, ho_results_kw: dict | None = None) -> FastAPI:
+               ho_cup_kw: dict | None = None, ho_results_kw: dict | None = None, ho_live_kw: dict | None = None) -> FastAPI:
     """``pin``: initial admin PIN, used only if the config has none yet (default 0000).
     ``data_dir``: config.json and game.json live here. None keeps config in memory and disables autosave.
     ``trusted_hosts``: client hosts treated as the panel itself (default 127.0.0.1 and ::1).
@@ -595,6 +595,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     ``rotation``: panel picture rotation (stadionuhr/display_rotation.py); applied at every start and on a config change.
     ``cup_http``: transport of the two public Celtics Cup files (stadionuhr/cup.py; tests pass a fake).
     ``ho_results_kw``: keyword arguments of the U11 results (stadionuhr/horelay/cup_results.py, CupResults: mono, wall, tick_s, client).
+    ``ho_live_kw``: keyword arguments of the U11 live scores (stadionuhr/horelay/cup_live.py, CupLive: mono, tick_s, client; #554).
     ``ho_cup_kw``: keyword arguments of the cup offers (stadionuhr/horelay/cup_offer.py, CupOffers: mono, wall, tick_s, client;
     tests pass a fake client or time). They go through the enrolled device's transport (``ho_device_kw``)."""
     captures_dir = Path(captures_dir)
@@ -925,6 +926,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if ho_offers is not None:
             ho_offers.start()      # the 10 s discovery of the venue's game (#322): local, the schedule's cache only
         cup_results.start()        # one daemon thread: a U11 result confirmed before the restart goes on (#476)
+        cup_live.start()           # one daemon thread: the scorer phones' U11 scores, only while wanted (#554)
         cup_offers.start()         # after the cup game stands on the board again: its stored offer is polled, else withdrawn
         hold_watch = asyncio.create_task(watch_anchor_hold())
         sequence_watch = asyncio.create_task(watch_sequence()) if waits else None
@@ -939,6 +941,7 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
         if ho_offers is not None:
             await asyncio.to_thread(ho_offers.close, 2.0)
         await asyncio.to_thread(cup_offers.close, 2.0)
+        await asyncio.to_thread(cup_live.close, 2.0)
         await asyncio.to_thread(cup_results.close, 2.0)
         resume.on_shutdown()       # the update's restart: the marker with the latest state (otherwise nothing)
         engine.autosave(force=True)
@@ -4343,6 +4346,20 @@ def create_app(engine: Engine, captures_dir: str | Path = "captures", pin: str |
     # one horn at the start of a U11 slot of the cup on the board (#550): the three fields begin together. Not after "Neues Spiel"
     # from such a slot: that game stays time only (api_cup.py), but no cup game is on the board
     board.start_horn = lambda: journal.clock_only and str(app.state.cup.on_board()).startswith("u11-")
+    # the U11 scores of the scorer phones at hockey-online (#554, protocol 9.15): read while a U11 slot is on the board or in the
+    # window of the U11 day, put into the U11 store by rev (api_cup_results.py, cup_score_state)
+    from .horelay.cup_live import CupLive
+    cup_live = CupLive(ho_device, club=cup_data.CLUB, slug=cup_data.SLUG, on_change=offer_changed, **(ho_live_kw or {}))
+    cup_live.rules(wanted=app.state.cup_live_wanted, apply=app.state.cup_score_state)
+    app.state.cup_live = cup_live
+    _state_before_live = engine.state
+
+    def state_with_live() -> dict:
+        """With a U11 slot on the board: where its scores come from (AC4). Memory only."""
+        s = _state_before_live()
+        return {**s, "cup_live": cup_live.status()} if (s.get("cup") or {}).get("results") is not None else s
+
+    engine.state = state_with_live
     app.state.cup.aliases = eisplan_service.aliases          # the club spellings with the team library's: who is ESV Türkheim (AC19)
     for factory in extra_routers or []:
         app.include_router(factory(engine, config, auth))

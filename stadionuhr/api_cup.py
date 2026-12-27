@@ -327,6 +327,7 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
 
     def loaded(slot: str, *, teams: dict | None = None) -> None:
         """The game on the board is the one of ``slot``; ``teams``: the cup team of each side (a load). Under the board lock."""
+        load = teams is not None
         if teams is None:                            # "Spiel fortsetzen": the teams it was loaded with, when it is the same slot
             rec = store.loaded()
             teams = rec.get("teams") if rec.get("slot") == slot and isinstance(rec.get("teams"), dict) else {}
@@ -335,7 +336,7 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
         carried["epoch"], journal.time_only = journal.epoch, time_only(slot)
         tell_offers(slot)
         if small is not None:
-            small.opened(slot)                       # the codes of the U11 are read at every slot (#476)
+            small.opened(slot, load=load)            # the codes of the U11 at every slot (#476); a load forgets its revs (#558)
         if offers is not None:                       # a call of the console for this game is done (AC21)
             offers.calls_loaded([g["id"] for g in feed.plan.slot(slot) or []])
         archive.note(archive_context())              # the archive knows it from now on, also if it leaves the board at once (AC22)

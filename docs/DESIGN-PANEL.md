@@ -156,7 +156,9 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
   EV Bergdorf"; a U11 slot its numbers), and the team keys show whole short names; a **U11 slot** has a strip with the games on
   the fields ("Feld 1 ESVT gegen EVP", with crests) and "Nur Zeit, kein Spielbericht" before the game. Once it has begun the fields are
   rows of the page instead of home and guest (#550, `fieldScores` in `cup-game.js`): "Feld 1" upright at the left, both teams with crest
-  and short name, a minus and a plus of 48 to 72 px per side and the score; on a phone home above away, each on one line. No penalty
+  and short name, a minus and a plus of 48 to 72 px per side and the score; on a phone home above away, each on one line. Each row has a
+  small badge at its top, "Handy" (the score of the scorer phone at HockeyOnline) or "Panel" (by hand), and one line over the rows says
+  whether the phone scores come in, on a red ground when not (#554). No penalty
   rows, timeout, goalie, "Alle Strafen" or "Ergebnisse" key; the strip is gone. Every cup game has its length under the clock
   ("Spielzeit 16:00"); during the game the line over the clock does ("U13, Spiel 1"), on a
   phone with the full teams under the clock. The **penalty dialog** of U13, U20 and U15 has "Uhr bei Strafen anhalten" in its head while the clock

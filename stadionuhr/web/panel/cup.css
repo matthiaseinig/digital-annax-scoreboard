@@ -430,8 +430,14 @@
 .u11-field .cup-crest { width: 30px; height: 30px; }
 .u11-field[data-phase="sending"], .u11-field[data-phase="other"] { opacity: 0.75; }
 .u11-field { position: relative; }
-.u11-field[data-source="ho"]::after { content: "HO"; position: absolute; top: 2px; left: 50%; transform: translateX(-50%); padding: 0 6px; border-radius: 8px;
-  font: 800 0.7rem / 1.4 var(--font-body); color: var(--ink-muted); border: 1px solid var(--border-soft); pointer-events: none; }
+/* #554 AC4: where the score of a row comes from ("Handy" or "Panel"), and over the rows whether the phone scores come in */
+.u11-src[hidden], .u11-live[hidden] { display: none; }
+.u11-src { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); padding: 0 6px; border-radius: 8px; pointer-events: none;
+  font: 800 0.7rem / 1.4 var(--font-body); color: var(--ink-muted); border: 1px solid var(--border-soft); background: var(--frost); }
+.u11-field[data-source="ho"] .u11-src { color: var(--ink); border-color: currentColor; }
+.u11-live { margin: 0 0 6px; font: 700 0.9rem / 1.25 var(--font-body); color: var(--ink-muted); }
+.u11-live:not([data-phase="live"]):not([data-phase="waiting"]) { padding: 2px 8px; border-radius: var(--radius-button); background: var(--goal-red);
+  color: var(--on-goal-red); }                               /* as the red strip of a missing scoresheet link (AC17 of #394) */
 .g-post.u11 .g-post-score { display: none; }
 .page-game .tk-sub.tk-length { margin-top: 0; }               /* #550 AC5: the length under the clock never reaches into the clock's key */                  /* the board's 0:0 is no result: the scores are per field */
 /* a phone (the page scrolls, START sticks to the bottom): the rows under the clock across the width, each as high as it needs */

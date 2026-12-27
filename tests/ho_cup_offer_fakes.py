@@ -38,6 +38,14 @@ server's: this very result already 200 ``same``; with ``replaces`` anything but 
 ``rows`` holds what is stored ``{fixture: {rev, score, shootout, teams, by}}``; ``console_result`` and ``qr_result`` write as the
 organizers and a helper do, ``console_plans`` takes a result back; ``delay_min`` moves the plan; ``teams_now`` sets the teams.
 
+The live score of the small field (9.15, hockey-online #2437; stadionuhr #554), after worker/src/tk/cupLive.ts: with ``live_on`` False
+(a Worker older than #2437) ``GET .../cup-live`` is 404 ``not-found``. Any other method is 405 ``method`` with ``Allow: GET``; an
+Origin header 403, a body 400 ``schema``, then 401, 404 ``offers-off``, and 429 ``rate-limited`` (``Retry-After: 60``) past 20 polls
+in 60 s per address, a limiter of its own (``tk:live:<client>``). ``live`` holds the games in the list now, ``{fixture: [home, away,
+rev]}`` (the test is the phones and the server's clock); ``live_switch`` False is ``on`` false without games, and so is a device of
+another rink. ``pollS`` is ``live_poll_s`` while a game is listed, else ``live_idle_s``; ``live_body`` is the next answer as it is
+(the test vector).
+
 ``fail_next = (status, body, headers)`` answers the next offer request so; ``lose_next = True`` processes it and loses the answer.
 """
 from __future__ import annotations
@@ -62,6 +70,7 @@ PATH = "/api/tk/v1/offers"
 CUP_CALLS = "/api/tk/v1/devices/self/cup-calls"
 RESULT_LINKS = "/api/tk/v1/devices/self/cup-result-links"
 RESULTS = "/api/tk/v1/devices/self/cup-results"
+CUP_LIVE = "/api/tk/v1/devices/self/cup-live"
 RESULT_END_REV = 20
 RINK = "Türkheim - Sieben-Schwaben Stadion"
 CALL_TTL_S = 15 * 60.0
@@ -118,6 +127,11 @@ class FakeCupServer:
         self.teams_now: dict[str, tuple] = {}      # fixture -> (home, away) where the organizers changed them
         self.links_body: dict | None = None        # the next links answer as it is
         self.taken: list[dict] = []                # every result that was written: {fixture, score, shootout, rev, by}
+        self.live_on, self.live_switch = False, True
+        self.live: dict[str, list] = {}            # fixture -> [home, away, rev]: the small-field games in the list now (9.15.1)
+        self.live_poll_s, self.live_idle_s = 7, 60
+        self.live_body: dict | None = None         # the next cup-live answer as it is
+        self._live_hits: collections.deque = collections.deque()
 
     # ---- set-up ------------------------------------------------------------------------------------------------------
     def add_device(self, venue: str = RINK) -> tuple[str, str]:
@@ -151,6 +165,8 @@ class FakeCupServer:
         fail, self.fail_next = self.fail_next, None
         if fail is not None:
             return fail if len(fail) == 3 else (*fail, {})
+        if path == CUP_LIVE and self.live_on:
+            return self._live(dev, method, body, headers)
         if path in (RESULT_LINKS, RESULTS) and self.results_on:
             return self._results(dev, method, path, body, headers)
         if path.startswith(CUP_CALLS) and self.calls_on:
@@ -195,6 +211,38 @@ class FakeCupServer:
             return True
         self._hits.append(now)
         return False
+
+    def _live(self, dev, method, body, headers):
+        """9.15: the live score of the small field, read only."""
+        if method != "GET":
+            return 405, {"error": "method"}, {"Allow": "GET"}
+        if headers.get("Origin") is not None:
+            return 403, {"error": "origin"}, {}
+        if body:
+            return 400, {"error": "schema"}, {}
+        if dev is None:
+            return 401, {"error": "unauthorized"}, {}
+        if not self.offers_on:
+            return 404, {"error": "offers-off"}, {}
+        now = self.now()
+        while self._live_hits and self._live_hits[0] <= now - RATE_S:
+            self._live_hits.popleft()
+        if len(self._live_hits) >= RATE_N:
+            return 429, {"error": "rate-limited"}, {"Retry-After": "60"}
+        self._live_hits.append(now)
+        given, self.live_body = self.live_body, None
+        if given is not None:
+            return 200, given, {}
+        on = self.live_switch and dev["venue"] == RINK
+        club, slug = self.tournament
+        games = [{"cup": {"club": club, "slug": slug, "fixtureId": fid}, "home": h, "away": a, "rev": rev}
+                 for fid, (h, a, rev) in self.live.items()] if on else []
+        return 200, {"v": 1, "on": on, "games": games, "pollS": self.live_poll_s if games else self.live_idle_s,
+                     "serverNow": self.rink_ms()}, {}
+
+    def lives(self) -> list[dict]:
+        """The polls of cup-live that reached the server."""
+        return [r for r in self.requests if r["path"] == CUP_LIVE]
 
     def _calls(self, dev, method, path, body):
         if dev is None:

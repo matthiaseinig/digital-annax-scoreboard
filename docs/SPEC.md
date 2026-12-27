@@ -939,11 +939,21 @@ a test game are never lost without a confirmation.
   At the end the rows stay; the board's 0:0 is no tie, so no overtime is offered. Each tap is one call per field and side with a
   request id of its own, which counts once (docs/API.md, `POST /api/cup/fields/{field}/score`). When the answer is lost on the way (a
   network error), the panel sends the same tap once more with the same request id before it shows the error.
-* **Scores from hockey-online (owner rule 2026-12-26; prepared, the reading is the next step):** for the U11 the score of the scorer
-  phones at hockey-online is authoritative. The clock will read it per cup game with hockey-online's rev (tk-relay-protocol 9.15,
-  `cup-live`); a newer rev replaces the score on the panel, an older one is ignored. The panel's minus and plus are for live scores
-  being off, stale or out of reach and go on from the last score. Each game says who set its score last, `ho` or `panel`; a row set
-  from hockey-online carries a small "HO".
+* **Scores from hockey-online (owner rule 2026-12-26, D31, D32, D34; #554):** for the U11 the score of the scorer phones at
+  hockey-online is authoritative. An enrolled clock with the cup tile on reads it (tk-relay-protocol 9.15, `cup-live`) while a U11 slot
+  is on the board or within the window of a U11 day (30 minutes before its first game to 60 after its last), as often as hockey-online
+  says (7 s in a game, up to 60 s between rounds) and never more often than every 5 s; on errors it waits longer, up to 60 s, and after
+  a 429 as long as told. A newer rev of a game replaces its score, an older one and rev 0 (nobody counts) are ignored. Loading a U11
+  game, the same one again too, forgets its last rev (9.15.2): the next rev from hockey-online is taken whatever its number; "Spiel
+  fortsetzen" and a restart keep it. As a guard of the clock's own, not part of 9.15.2, the last rev also belongs to the hockey-online
+  host that was asked, the cup and the game's date: a rev of another host or date never holds back a score, so a trial against staging
+  never blocks the cup day. A reset of the game (one game, or "Testlauf zurücksetzen") forgets it too. Switched off, out of reach or no
+  longer listed: the last score stays.
+  The panel's minus and plus are for those cases and go on from the last score; a change by hand stands until the phone changes the
+  score again or the game is loaded again. Each row says who set its score last, "Handy" or "Panel", and a line over the rows says
+  whether the phone scores come in ("Ergebnisse vom Handy (HockeyOnline)") or why not, in red ("HockeyOnline nicht erreichbar: hier von
+  Hand zählen"; with the cup tile off "Handy-Ergebnisse werden nicht abgefragt: hier von Hand zählen"). A spare clock has the cup tile
+  switched off, so only one clock asks.
 * **Period length:** every cup game shows its length under the running time: "Spielzeit 16:00" (one period), "Drittel 20:00" in a game
   of several periods. A timeout, a break or the last minute caption take that line while they show.
 * **Fields and links** are never changed by a load: no paired field is unpaired, their number stays.
