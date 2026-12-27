@@ -4,13 +4,16 @@ tk-relay-protocol 9.12, hockey-online #2072).
 "Mit Spielbericht verbinden" on the panel names a game (``connect``); the clock offers that fixture (``POST /api/tk/v1/offers`` with
 ``cup``) while its game is on the board, polls the offer every ``POLL_S`` and takes the link the scoresheet made
 (``HoRelay.adopt_link``, the tail of a code pairing). Putting a cup game on the board offers nothing by itself (#549 AC1, owner
-2026-12-26); the code stays one tap away.
+2026-12-26) unless the tournament switch is on (``connect_all``, #607); the code stays one tap away.
 
 * **What is offered.** Only the fixture the operator chose (``connect``), of U13, U15 or U20, and only while it is the one on the
   board (``load``, from stadionuhr/api_cup.py): a scoresheet never gets the entries of another game. A game chosen ahead (the next
   one, while its predecessor is still on the board) waits and is offered once it comes to the board, also after "Neues Spiel" or
   other games in between; the choice stays until another ``connect`` replaces it or ``connect(None)`` clears it (owner 2026-12-26:
-  a pick waits until its game is on the board), and is kept across a restart. U11 is time
+  a pick waits until its game is on the board), and is kept across a restart. With the tournament switch on (``connect_all``, #607,
+  owner 2026-12-27: one clock at the cup, one "verbinden" per tournament) every game of U13, U15 or U20 on the board counts as
+  chosen: a load offers it as if ``connect`` had been tapped for it, with every rule below; off, only a ``connect`` choice counts
+  again. The app keeps the switch (cup.json) and tells it at its start, before ``start``. U11 is time
   only: nothing is offered or sent for it (also when a caller passed one). Only while the device is enrolled, the field is free (a
   link by code holds it: nothing; a parked one is no hold), ``allowed`` gives no reason against it (a test game, Eisdisco, more
   than one field), and the clock holds no link for the fixture: a post would end that link (9.12.1).
@@ -156,6 +159,7 @@ class CupOffers:
         self._thread: threading.Thread | None = None
         self._on_board: Fixture | None = None     # the game on the board (only one that connects), ``load``
         self._wanted: Fixture | None = None    # the game the operator chose (``connect``, kept until the next one), None for none
+        self._all = False                      # the tournament switch (#607): every game on the board counts as chosen
         self._fixture: Fixture | None = None   # the one this module works for: ``_wanted`` while it is the game on the board
         self._changed_at = float("-inf")       # mono of the last change of ``_fixture``
         self._offer: dict | None = None        # {id, fixture: Fixture}
@@ -249,14 +253,17 @@ class CupOffers:
         return fixture if fixture is not None and fixture.division in CONNECTS and fixture.valid() else None
 
     def _aim(self) -> None:
-        """Under ``_mu``: the fixture to work for follows the board and the choice."""
-        target = self._wanted if self._wanted is not None and self._wanted == self._on_board else None
+        """Under ``_mu``: the fixture to work for follows the board and the choice (or the tournament switch, #607)."""
+        if self._all:
+            target = self._on_board
+        else:
+            target = self._wanted if self._wanted is not None and self._wanted == self._on_board else None
         if target != self._fixture:
             self._fixture, self._changed_at = target, self.mono()
 
     def load(self, fixture: Fixture | None) -> None:
         """The fixture whose game is on the board now (None: another game, a reset, a U11 slot). Offers nothing by itself (#549
-        AC1): only a game the operator chose (``connect``). No network; may be called under the board lock (this module's lock is a
+        AC1): only a game the operator chose (``connect``), or any with the tournament switch on (#607). No network; may be called under the board lock (this module's lock is a
         leaf)."""
         fixture = self._connects(fixture)
         with self._mu:
@@ -279,6 +286,16 @@ class CupOffers:
             self._save()
         self._wake.set()
         return True
+
+    def connect_all(self, on: bool) -> None:
+        """The tournament switch (#607): on, every game of U13, U15 or U20 on the board is offered as if it were chosen by ``connect``;
+        off, only the choice counts again (an offer of the game on the board that is not chosen is withdrawn, its link ends, as at
+        ``connect(None)``). The app keeps it (cup.json, off while the cup tile is off) and tells it again at every start. No network;
+        the same value again changes nothing."""
+        with self._mu:
+            self._all = bool(on)
+            self._aim()
+        self._wake.set()
 
     def forget(self, fixtures) -> None:
         """These games were reset on the clock (#549 AC7, a test run thrown away, "as never played"): a scoresheet signed for them or

@@ -379,6 +379,9 @@
 .cup-flag-played { background: var(--surface-3); color: var(--ink-muted); }
 .cup-reset { flex: 0 0 auto; align-self: stretch; min-width: 130px; min-height: var(--tap-min); }
 .cup-settings-day { display: grid; gap: 8px; }
+.cup-connect-all { padding: 4px 14px; border: 2px solid var(--border-soft); border-radius: var(--radius-button); background: var(--surface); }
+.cup-connect-all.is-on { border-color: var(--blue-line); }
+.cup-connect-all .switch-row { min-height: var(--tap-min); }
 .cup-reset-row { display: flex; justify-content: flex-end; }
 .cup-reset-all { min-height: var(--tap-min); }
 .cup-music { display: flex; align-items: center; gap: 10px; }

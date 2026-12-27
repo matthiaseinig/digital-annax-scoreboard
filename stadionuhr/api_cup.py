@@ -16,6 +16,11 @@
 * ``POST /api/cup/connect`` ``{"slot": id | null}``: "Mit Spielbericht verbinden" (#549 AC2): the scoresheet of this game (U13, U15,
   U20) is offered to hockey-online while the game is on the board (one chosen ahead: once it comes there), the existing offer path of
   stadionuhr/horelay/cup_offer.py; null takes the choice back. 404 ``unknown_slot``, 422 ``time_only`` (U11). Answers as the state.
+* ``POST /api/cup/connect-all`` ``{"on": bool}``: "Turnier mit HockeyOnline verbinden" (#607, owner 2026-12-27: one clock at the cup,
+  one "verbinden" per tournament): on, every U13, U15 and U20 game put on the board is offered as if it were chosen by
+  ``/api/cup/connect``, with all its rules; off, an open offer of a game not chosen is withdrawn and the choice by game counts again.
+  Kept in ``cup.json`` (``connect_all``), off by default and off while the cup tile is off (``hidden``). Answers as the GET, whose
+  ``connect_all`` is the switch as it works now.
 * ``POST /api/cup/reset`` ``{"slot"}``: a played game is reset (#549 AC7): its saved games are removed (the archive, and its stored game
   goes as "Verwerfen" sends it: no "Spiel fortsetzen" for it), the scores counted for a U11 slot are forgotten, a scoresheet signed for
   it no longer keeps it from being connected; when it was the game loaded last, "Als Nächstes" is worked out from the plan as if it had
@@ -129,6 +134,11 @@ class CupSettings(BaseModel):
 class CupConnect(BaseModel):
     model_config = ConfigDict(extra="forbid")
     slot: str | None = Field(pattern=TEAM_ID)
+
+
+class CupConnectAll(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on: bool = Field(strict=True)
 
 
 class CupReset(BaseModel):
@@ -506,7 +516,7 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
                  "breaks": sorted((b for b in plan.doc.get("breaks") or [] if b["date"] == x), key=lambda b: (b["start"], b["end"]))}
                 for x in dates]
         return {"name": plan.doc["name"], "today": day, "hidden": hidden, "show": not hidden and day < cup.HIDE_FROM, "saved": saved,
-                "on_board": on_board(), "divisions": out, "days": days, "feed": {"checked_at": feed.checked_at, "failed": feed.failed}}
+                "on_board": on_board(), "connect_all": connect_all(), "divisions": out, "days": days, "feed": {"checked_at": feed.checked_at, "failed": feed.failed}}
 
     def eisplan_day(day: dt.date, entries: list[dict]) -> list[dict]:
         """The Eisplan of a day of the cup: its games, one row per slot, in place of what the feed holds for them (the placeholder,
@@ -573,6 +583,17 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
         """The console's calls are read unless the tile is switched off; how often is hockey-online's ``pollS`` (9.13.3: 15 s
         from the day before the cup through its last day, 300 s before, 3600 s otherwise)."""
         return store.data.get("hidden") is not True
+
+    def connect_all() -> bool:
+        """The tournament switch (#607) as it works now: stored on, and the cup tile not switched off."""
+        return store.data.get("connect_all") is True and calls_active()
+
+    def tell_connect_all() -> None:
+        """The offers follow the switch: at the start (before their worker, so a restored game is polled as chosen) and after every
+        change of it or of the tile. Never the network; never under ``load_mu`` (the offers' lock is a leaf anyway)."""
+        if offers is not None:
+            offers.connect_all(connect_all())
+    tell_connect_all()
 
     def call_view() -> dict | None:
         """The call of the console to ask about (AC21): its slot as on the cup page. None without one, for a fixture this plan does
@@ -873,6 +894,7 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
     def cup_settings(body: CupSettings):
         with load_mu:
             store.put(hidden=body.hidden)
+        tell_connect_all()                           # a tile switched off turns the tournament switch off (#607 AC2)
         return view()
 
     # ---- the scoresheet by hand (#549 AC2) -----------------------------------------------------------------------------------
@@ -890,6 +912,14 @@ def install(app: FastAPI, *, engine, auth, data_dir, journal, library, memory, n
         if offers is not None:
             offers.connect(f)
         return state()
+
+    @app.post("/api/cup/connect-all", dependencies=write)
+    def cup_connect_all(body: CupConnectAll):
+        """"Turnier mit HockeyOnline verbinden" (#607): every U13, U15 and U20 game on the board is offered by itself (cup_offer.py)."""
+        with load_mu:
+            store.put(connect_all=body.on)
+        tell_connect_all()
+        return view()
 
     # ---- resetting played games (#549 AC7) ---------------------------------------------------------------------------------
     def reset_games(slots: list[list[dict]], *, everything: bool = False) -> dict:

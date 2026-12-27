@@ -1,5 +1,5 @@
 // Celtics Cup 2026 (#394): the start tile, the plan with one page per day (#cup, #cup/2026-12-28; #cup/u13 opens its class's day; #549),
-// loading a game, the team picker and resetting played games (#549 AC7).
+// loading a game, the team picker, resetting played games (#549 AC7) and the tournament switch "Turnier mit HockeyOnline verbinden" (#607).
 // The server side is stadionuhr/api_cup.py; styles are in cup.css. The cup pages are the only ones that ask the server to read the
 // public plan (POST /api/cup/refresh, on open and every 60 s while the page is open); nothing else here makes a request by itself.
 import {api, confirmDialog, h, hasKey, isAdmin, lang, onState, openDialog, setState, state, switchRow, t, teamName, toast, txt, ui} from './core.js';
@@ -265,10 +265,11 @@ function dayPage(view, ask) {
   }});
   const resetAll = h('button.btn.btn-danger.cup-reset-all', {type: 'button', onclick: () => resetEverything()}, t('cup.reset.all'));
   const scores = resultsKey('button.btn.cup-res-key', {always: true});      // #476: the scores and results of the U11, on its day
+  const linkAll = connectAllSwitch(v => live.apply(v));                       // #607: one "verbinden" for the tournament
   let u11Day = false;
   const syncScores = s => { scores.sync(s); scores.el.hidden = !u11Day; };
   const page = h('div.page.page-scroll.page-cup.page-cup-day',
-    h('header.page-head', back('#start'), title, feed, scores.el), daysEl, music, list, setting, archive.el, h('div.cup-reset-row', resetAll));
+    h('header.page-head', back('#start'), title, feed, scores.el), daysEl, linkAll.el, music, list, setting, archive.el, h('div.cup-reset-row', resetAll));
   view.append(page);
   let first = true, shown = null;
   const resetGame = async slot => {
@@ -313,6 +314,7 @@ function dayPage(view, ask) {
     page.dataset.date = date;
     title.textContent = `${t('cup.title')} · ${dayText(date)}`;
     feed.textContent = feedLine(v);
+    linkAll.sync(v);
     daysEl.replaceChildren(...v.days.map(d => h('button.btn.seg.cup-day' + (d.date === date ? '.selected' : ''),
       {type: 'button', dataset: {date: d.date}, 'aria-pressed': String(d.date === date), onclick: () => { if (d.date !== shown) { shown = d.date; first = true; live.again(); } }},
       h('span.cup-day-name', dayText(d.date)), h('span.cup-day-classes', d.divisions.map(x => v.divisions.find(y => y.id === x)?.name || x).join(', ')),
@@ -334,6 +336,26 @@ function dayPage(view, ask) {
   });
   const off = onState(s => { strip.update(s); syncScores(s); });      // the music and the U11's open results follow the clock
   return {...live, destroy() { off(); live.destroy(); }};
+}
+
+/** "Turnier mit HockeyOnline verbinden" (#607, POST /api/cup/connect-all): on, every U13, U15 and U20 game put on the board is offered
+ * to HockeyOnline by itself, as if "Mit Spielbericht verbinden" were tapped for it; the HockeyOnline key of the game says per game
+ * whether it is offered or connected (ho.js, as before). Off asks first: it ends a running game's scoresheet link. ``sync(view)``: the switch as the server works now (off while the tile is off). */
+function connectAllSwitch(applyView) {
+  const sw = switchRow(t('cup.all.label'), false, async on => {
+    sw.input.disabled = true;      // sync() leaves the switch alone while it asks and sends
+    if (!on && !(await confirmDialog(t('cup.all.offConfirm'), {danger: true, ok: t('cup.all.offOk')}))) {
+      sw.input.checked = true;
+      sw.input.disabled = false;
+      return;
+    }
+    let v = null;
+    try { v = await api('/api/cup/connect-all', {on}); } catch { sw.input.checked = !on; }      // toast shown by api()
+    sw.input.disabled = false;
+    if (v) applyView(v);      // the server's word: off while the cup tile is off
+  }, t('cup.all.hint'));
+  const el = h('section.cup-connect-all', sw.el);
+  return {el, sync: v => { if (typeof v?.connect_all === 'boolean' && !sw.input.disabled) { sw.input.checked = v.connect_all; el.classList.toggle('is-on', v.connect_all); } }};
 }
 
 /** Stoppzeit or Durchlaufend for the next games of the class (POST /api/cup/clock); the U11 has no choice. */

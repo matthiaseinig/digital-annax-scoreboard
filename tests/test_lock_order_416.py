@@ -677,6 +677,8 @@ CALLS: dict[str, list] = {
     "POST /api/cup/call": [_cup_call(w) for w in (pregame, cup_game)],
     "POST /api/cup/connect": [to("POST", "/api/cup/connect", {"slot": slot}, w) for slot, w in (("u13-g1", cup_game), ("u13-g2", pregame),
                                                                                                  (None, cup_game))],
+    "POST /api/cup/connect-all": [to("POST", "/api/cup/connect-all", {"on": on}, w) for on, w in ((True, cup_game), (True, pregame),
+                                                                                                 (False, cup_game))],
     "POST /api/cup/reset": [_cup_reset(w) for w in (pregame, game)]
                            + [to("POST", "/api/cup/reset", {"slot": "u13-g1"}, cup_game, status=409)],
     "POST /api/cup/reset-all": [to("POST", "/api/cup/reset-all", {"pin": "0000"}, w) for w in (pregame, game)]
