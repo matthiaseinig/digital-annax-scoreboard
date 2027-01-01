@@ -1,5 +1,5 @@
 // Dialogs shared by several pages: number keypad, PIN pad, set clock, add penalty.
-import {ApiError, api, confirmDialog, dialogKeys, h, local, mm_ss, openDialog, repeatOnHold, setState, state, t, teamName, toast, typedTime} from './core.js';
+import {ApiError, api, confirmDialog, dialogKeys, h, local, mm_ss, onState, openDialog, repeatOnHold, setState, state, t, teamName, toast, typedTime} from './core.js';
 
 // ---- number keypad ----------------------------------------------------------------------------------
 /** A 3x4 keypad. onKey receives '0'..'9', 'back' or 'clear'. */
@@ -92,6 +92,58 @@ function timeEntry(el, {start, max, onChange, onEnter}) {
   return {el: set, seconds: () => sec};
 }
 
+// ---- the start/stop key of the game views ------------------------------------------------------------
+/** The key shows the clock's state (#623): red "Uhr steht", green "Uhr läuft"; the accessible name adds what a tap does. */
+export function paintClockKey(key, s) {
+  const timeout = s.timeout.active, running = s.clock.running && !timeout;
+  key.classList.toggle('running', running);
+  key.classList.toggle('timeout', timeout);
+  key.children[0].textContent = t(timeout ? 'game.endTimeout' : running ? 'game.clockRunning' : 'game.clockStopped');
+  const aria = running ? 'game.clockRunningAria' : s.phase !== 'intermission' ? 'game.clockStoppedAria'
+    : s.intermission.resumes ? 'game.clockResumeAria' : 'game.clockNextAria';
+  if (timeout || s.phase === 'final') key.removeAttribute('aria-label');
+  else key.setAttribute('aria-label', t(aria));
+}
+
+/** The clock stands at the end of its period where Start would continue it, so Start does nothing (#621, counting down #628). */
+function stuckAtEnd(s) {
+  const c = s?.clock;
+  return !!c && !c.running && (c.elapsed_exact ?? c.elapsed) >= c.period_length
+    && (s.phase === 'game' || (s.phase === 'intermission' && s.intermission.resumes));
+}
+
+/** Start or stop the clock. At the end of the period, say why it does not start and offer the start of the period; setting it
+ * does not start it. The question goes away when another device moves the game on, and the answer is checked against the
+ * server's state: a clock that runs again is never set back. */
+export async function toggleClock() {
+  if (!stuckAtEnd(state)) return api('/api/clock/toggle', {}).then(setState).catch(() => {});
+  const {period} = state, {count_down: down, period_length: length} = state.clock;
+  const same = s => stuckAtEnd(s) && s.period === period && s.clock.count_down === down && s.clock.period_length === length;
+  const time = down ? mm_ss(length) : '0:00';
+  let off;
+  openDialog({
+    title: t('common.confirmTitle'),
+    className: 'dialog-small',
+    backdropGuardMs: 500,      // the second tap of a double tap on the key lands on the backdrop
+    onClose: () => off(),
+    body: (el, close) => {
+      off = onState(s => { if (!same(s)) close(); });
+      const apply = async () => {
+        close();
+        const now = await api('/api/state').catch(() => null);
+        if (!now) return;
+        setState(now);
+        if (same(now)) await api('/api/clock', {display: time}).then(setState).catch(() => {});
+      };
+      el.append(
+        h('p.dialog-text', down ? t('clock.atEndTextDown', {time}) : t('clock.atEndText', {time: mm_ss(length)})),
+        h('div.dialog-actions',
+          h('button.btn.btn-large', {onclick: () => close()}, t('common.cancel')),
+          h('button.btn.btn-large.btn-blue', {onclick: apply}, t('clock.atEndReset', {time}))));
+    },
+  });
+}
+
 // ---- set clock --------------------------------------------------------------------------------------
 // ``reopen`` (#378, "Uhr korrigieren"): after a period end (the final after it, or the break after a middle period) the
 // time applied opens that period again in the same step (POST /api/period/undo-end with the time). The title says the time
@@ -103,13 +155,13 @@ export function clockDialog({reopen = false} = {}) {
   const countDown = !!state.clock.count_down;
   const start = Math.floor(state.clock.seconds);
   openDialog({
-    title: t(reopen ? 'clock.correctTitle' : 'clock.title'),
+    title: t(reopen ? 'clock.correctTitle' : countDown ? 'clock.title' : 'clock.titleUp'),
     className: 'dialog-clock' + (reopen ? ' dialog-reopen' : ''),
     body: (el, close) => {
       const title = el.parentElement && el.parentElement.querySelector('.dialog-header h2');
       const apply = () => api(reopen ? '/api/period/undo-end' : '/api/clock', {display: mm_ss(entry.seconds())}).then(s => { setState(s); close(); }).catch(() => {});
       const entry = timeEntry(el, {start, max: maxSec, onEnter: apply, onChange: sec => {
-        if (reopen && title) title.textContent = t('clock.correctLeft', {left: mm_ss(countDown ? sec : maxSec - sec)});
+        if (reopen && title) title.textContent = t(countDown ? 'clock.correctLeft' : 'clock.correctLeftUp', {left: mm_ss(countDown ? sec : maxSec - sec)});
       }});
       // after "Spiel beginnen", before the first start: what the board shows until then (time of day by default)
       const pre = !reopen && state.prestart?.active ? (() => {
@@ -172,7 +224,7 @@ export const PENALTY_KINDS = [
 ];
 
 const penaltyExtras = [];
-/** ``fn(box)`` runs for every penalty dialog that opens and may return a function that runs when it closes (cup-game.js). */
+/** ``fn(box)`` runs for every penalty dialog that opens and may return a function that runs when it closes (tournament.js). */
 export const onPenaltyDialog = fn => { penaltyExtras.push(fn); };
 
 /** Enter a penalty. ``slot`` (#262, 0 or 1): the operator tapped that free penalty clock, so the team is fixed and the

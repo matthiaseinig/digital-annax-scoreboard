@@ -107,7 +107,7 @@
     <div class="card">
       <h2>Spielzeit</h2>
       <div class="row">
-        <button class="big go" id="startstop">Start</button>
+        <button class="big halt" id="startstop" aria-label="Uhr steht, tippen zum Starten">Uhr steht</button>
         <input id="clock-set" placeholder="mm:ss" size="6">
         <button id="clock-set-btn">Setzen</button>
         <button data-adjust="-1">-1 s</button><button data-adjust="1">+1 s</button>
@@ -287,8 +287,9 @@ function render(s) {
   TM_KEYS.forEach(id => { const k = $(id); k.classList.toggle('tm-locked', testOn); if (testOn) k.setAttribute('aria-disabled', 'true'); else k.removeAttribute('aria-disabled'); });   // test mode (#223): nothing is sent from here
   $('#clock').textContent = s.clock.display;
   const ss = $('#startstop');
-  ss.textContent = s.clock.running ? 'Stop' : 'Start';
-  ss.className = 'big ' + (s.clock.running ? 'halt' : 'go');
+  ss.textContent = s.clock.running ? 'Uhr läuft' : 'Uhr steht';     // the state of the clock (#623), as on the panel
+  ss.setAttribute('aria-label', s.clock.running ? 'Uhr läuft, tippen zum Anhalten' : 'Uhr steht, tippen zum Starten');
+  ss.className = 'big ' + (s.clock.running ? 'go' : 'halt');
   $('#countdown').checked = s.clock.count_down;
   $('#period').textContent = s.period;
   const phaseText = {game: `Drittel ${s.period} von ${s.periods}`, intermission: 'Drittelpause', final: 'Spielende'}[s.phase];
@@ -441,7 +442,20 @@ $('#undo-release').onclick = () => api('/api/penalty/undo-release', {}).then(ren
 // game controls
 let settingsDirty = false;
 ['#set-periods', '#set-minutes', '#set-inter', '#set-to'].forEach(id => $(id).oninput = () => settingsDirty = true);
-$('#startstop').onclick = () => tmBlocked() || api('/api/clock/toggle', {}).then(render);
+// #621, #628: where Start would do nothing (the clock at the end of its period), say why and offer the start of the period
+const stuckAtEnd = s => !s.clock.running && s.clock.elapsed_exact >= s.clock.period_length
+  && (s.phase === 'game' || (s.phase === 'intermission' && s.intermission.resumes));
+$('#startstop').onclick = async () => {
+  if (tmBlocked()) return;
+  if (!stuckAtEnd(state)) return api('/api/clock/toggle', {}).then(render);
+  const {period} = state, {count_down: down, period_length: length} = state.clock;
+  const time = down ? mmss(length) : '0:00';
+  const why = down ? 'Die Uhr zählt rückwärts und steht bei 0:00, am Ende der Spielzeit' : 'Die Uhr zählt vorwärts und steht am Ende der Spielzeit';
+  if (!confirm(`${why}, darum startet sie nicht. Uhr auf ${time} stellen?`)) return;
+  const now = await api('/api/state');     // another device may have moved on while the question stood: never set a clock back then
+  render(now);
+  if (stuckAtEnd(now) && now.period === period && now.clock.count_down === down && now.clock.period_length === length) api('/api/clock', {display: time}).then(render);
+};
 $('#clock-set-btn').onclick = () => api('/api/clock', {display: $('#clock-set').value}).then(render);
 $$('[data-adjust]').forEach(b => b.onclick = () =>
   api('/api/clock', {seconds: Math.max(0, state.clock.seconds + Number(b.dataset.adjust))}).then(render));

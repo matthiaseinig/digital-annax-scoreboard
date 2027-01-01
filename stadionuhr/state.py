@@ -571,9 +571,6 @@ class Scoreboard:
         # Multi-field mode (#217): while this returns True the game events (goal, penalty, timeout, ten-minute lamp, history
         # edits) are entered on the Spielbericht, not here. HoFields wires the real predicate; the default is off.
         self.game_events_locked: Callable[[], bool] = lambda: False
-        # One horn when the clock starts a period at 0:00 (#550): a U11 slot of the Celtics Cup, three fields that begin together.
-        # server.py wires it (a U11 slot of the cup on the board); the default is off. The shift horn and the end horn are as before.
-        self.start_horn: Callable[[], bool] = lambda: False
         # Custom presets live in the config store; the server wires this lookup in.
         self.preset_lookup = preset_lookup
         self.preset: Preset = self.find_preset(preset) or PRESETS[DEFAULT_PRESET]
@@ -1526,11 +1523,8 @@ class Scoreboard:
             if self.timeout.active:
                 self.timeout.cancel()
                 self.timeout_team = None
-            fresh = self.phase == "game" and not self.clock.running and self.clock.elapsed() <= EPS
             self._end_pregame()      # the first start of the game clock is the faceoff: the pregame is over
             self.clock.start()
-            if fresh and self.start_horn():
-                self.horn("short", "start")      # the board's "e" (engine.py), as the other automatic horns
             self.touch()
 
     def stop_clock(self) -> None:

@@ -2,7 +2,7 @@
 // left and right, end period and set clock on top, music and horn below the clock. Never scrolls.
 import {api, confirmDialog, dialogOpen, h, mm_ss, mmss, onMessage, openDialog, setState, state, stepper, switchRow, t, teamName, ui, undoToast, closeUndoToast, wsSend} from './core.js';
 import {holdSender, hornHold} from './horn-hold.js';
-import {clockDialog, isSd, penaltyDialog} from './dialogs.js';
+import {clockDialog, isSd, paintClockKey, penaltyDialog, toggleClock} from './dialogs.js';
 import {phaseText, powerplayChip} from './board.js';
 import {clockFace} from './clockface.js';
 import {liveClock} from './livetime.js';
@@ -28,8 +28,6 @@ import {markGameKey} from './multifield.js';
 import {markTestLocked, testBlocks} from './testmode.js';
 import {offerMark} from './ho-offer.js';
 import {hoSheet} from './ho.js';
-import {cupName, cupTeams} from './cup.js';
-import {fieldScores, u11Game} from './cup-game.js';
 import {timeoutUndoHold} from './timeout-undo.js';
 
 const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
@@ -53,12 +51,6 @@ export function releaseBanner() {
       else if (!first) undoToast(releaseText(r), () => post('/api/penalty/undo-release'));
     },
   };
-}
-
-/** #550 AC5: the period length of a cup game beside its running time: "Spielzeit 16:00" (one period), "Drittel 20:00". */
-export function lengthText(s) {
-  const L = Math.round(s.clock.period_length);
-  return t(s.periods === 1 ? 'game.lengthGame' : 'game.lengthPeriod', {time: `${Math.floor(L / 60)}:${String(L % 60).padStart(2, '0')}`});
 }
 
 const pct = p => (p.length > 0 ? Math.max(0, Math.min(1, p.remaining / Math.max(p.length, p.remaining))) : 0);
@@ -397,8 +389,7 @@ export default {
       if (state?.prestart?.active) post('/api/prestart', {time: !state.prestart.time});
     }});
     const sub = h('span.tk-sub');
-    const cupPair = h('span.tk-cup-teams', {hidden: true});      // a phone shows the short names only: the full ones of a cup game (cup.css, #394)
-    const run = markTestLocked(h('button.btn.startstop', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : post('/api/clock/toggle'))},
+    const run = markTestLocked(h('button.btn.startstop', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : toggleClock())},
       h('span.startstop-label')));
     // the last minute (#423): the hundredths count on every screen refresh between two state messages; what is repainted
     // follows the last update (the centre face, or the game clock in the timeout caption)
@@ -424,8 +415,6 @@ export default {
     const gm = gameModeButton();
     const tr = trainingButton();
     const gp = gamePbp();   // the play-by-play between the teams on wide screens (game-pbp.js)
-    // #550: a U11 slot of the cup has its fields instead of home and guest: no penalties, timeouts, goalie (cup-game.js)
-    const fields = fieldScores();
     const vl = verlaufView();   // the Verlauf sub view (verlauf.js), opened by its button in the action row, left by its back bar
     const verlaufBtn = h('button.btn.btn-large.g-verlauf', {onclick: () => setGameView('verlauf')}, icon('list', 22), h('span', t('vl.view.verlauf')));
     // the Verlauf view (wide layout, game-pbp.css) has no Verlauf key: top left is the way back to the Zeitnehmer view, remembered like the Verlauf choice
@@ -441,7 +430,7 @@ export default {
     const ctl = h('div.tk-ctl', setClock, verlaufBtn, lq.el);   // Uhr stellen, Verlauf, Licht: the row under the action row (#300); wide Verlauf view (game-pbp.js): this row moves to the key group right of the clock
     const card = h('div.tk-clock-card', {onclick: e => {      // #258: after a final a tap anywhere on the card (caption, label) is the key, except its controls
       if (tapDark && !e.target.closest('.tk-ctl') && !e.target.closest('.tk-clock-btn')) api('/api/board/time', {}).catch(() => {});
-    }}, ctl, h('div.tk-head', phase, pp.el, hoInd.el), clockBtn, sub, cupPair, prestartBtn);
+    }}, ctl, h('div.tk-head', phase, pp.el, hoInd.el), clockBtn, sub, prestartBtn);
     const allPensBtn = h('button.btn.btn-large.g-all-pens', {onclick: () => ui.navigate('#penalties')}, icon('penalty', 22), h('span', t('game.allPenalties')));
     const center = h('section.g-center',
       h('div.g-center-actions',
@@ -455,7 +444,6 @@ export default {
     gp.attach({ctl, card});
     const page = h('div.page.page-game',
       home.el,
-      fields.el,
       center,
       guest.el,
       gp.el);
@@ -468,7 +456,7 @@ export default {
       if (state && (state.phase === 'final' || state.phase === 'shootout' || state.pregame?.active)) return;   // pregame: the card's buttons, never a blind start
       e.preventDefault();
       if (testBlocks()) return;
-      if (!e.repeat) post('/api/clock/toggle');
+      if (!e.repeat) toggleClock();
     };
     document.addEventListener('keydown', onKey);
 
@@ -502,11 +490,6 @@ export default {
         ab.update(s);
         if (!tr.el.hidden && !isPristine(s)) gm.el.hidden = true;   // mid-game the centre row has room for one of the two: in a training "Dauer und Hupe" takes "Spielmodus ändern" (Modus page still changes the mode); the untouched game keeps "Zurück ins Pregame"
         home.update(s); guest.update(s); banner.update(s); hoInd.update(s);
-        const u11 = u11Game(s);
-        page.classList.toggle('u11-game', u11);
-        fields.el.hidden = !u11;
-        home.el.hidden = guest.el.hidden = u11;
-        if (u11) { fields.update(s); allPensBtn.hidden = true; pp.el.hidden = true; } else allPensBtn.hidden = false;
         const fn = s.phase === 'final';
         const pg = !fn && !!s.pregame?.active;
         pp.el.hidden = pp.el.hidden || pg || (s.phase === 'intermission' && !s.timeout.active);   // no strength chip in pregame; in an intermission the label says "Pause" (issue #112)
@@ -515,15 +498,12 @@ export default {
         fin.update(s);
         postg.el.hidden = !fn;
         if (fn) postg.update(s);
-        if (u11) fin.el.querySelectorAll('.g-tied, .g-ot').forEach(x => { x.hidden = true; });   // the board's 0:0 is no tie: the scores are per field
-        postg.el.classList.toggle('u11', u11);
         pre.update(s);
         // the centre shows what is counting: a timeout, the intermission or the game clock
         const pause = s.phase === 'intermission', to = s.timeout.active;
         const resume = pause && !!s.intermission.resumes;   // a manual break inside a period: Start continues it
         const gameText = page.hidden ? (live.stop(), s.clock.display) : live.feed(s.clock);   // a hidden page counts nothing per frame
-        // a cup game has one period, so this line is free: "U13, Spiel 1" (#394)
-        let text = gameText, label = phaseText(s) || (s.cup ? cupName(s.cup) : ''), subText = '', onFace = true;
+        let text = gameText, label = phaseText(s), subText = '', onFace = true;
         if (to) {
           text = mm_ss(s.timeout.remaining); label = t('game.timeoutLabel', {team: teamName(s.timeout.team)});
           subText = t('board.gameClock', {time: gameText}); onFace = false;
@@ -537,9 +517,6 @@ export default {
         } else if (s.clock.tenths_active && !s.clock.count_down) {
           subText = t('game.remaining');   // a counting-up clock in its last minute: the board shows the time left (#259)
         }
-        const showLength = !subText && !!s.cup && !fn;
-        if (showLength) subText = lengthText(s);                  // #550 AC5: "Spielzeit 16:00" under the running time of a cup game
-        sub.classList.toggle('tk-length', showLength);
         const ps = s.prestart || {};
         prestartBtn.hidden = !(ps.active && ps.switch);
         prestartBtn.textContent = t(ps.time ? 'prestart.showGame' : 'prestart.showTime');
@@ -549,18 +526,13 @@ export default {
         clockBtn.setAttribute('aria-label', t(tapDark ? 'pre.timeOfDay' : 'game.setClock'));
         // otherwise the game clock itself has no caption (the counting direction is a setting, not news)
         phase.textContent = label;
-        cupPair.hidden = !s.cup || fn;
-        if (s.cup) cupPair.textContent = cupTeams(s);
         liveFace = onFace; liveSub = to;
         face.set(text);
         sub.textContent = subText;
         face.el.classList.toggle('alt', to || pause);
         face.el.classList.toggle('tenths', !!s.clock.tenths_active && !to && !pause);
-        run.classList.toggle('running', s.clock.running && !to);
-        run.classList.toggle('timeout', to);
         phase.classList.toggle('alert', to);
-        run.setAttribute('aria-pressed', String(s.clock.running));
-        run.children[0].textContent = to ? t('game.endTimeout') : s.clock.running ? t('game.stop') : (resume ? t('game.resume') : pause ? t('game.startNext') : t('game.start'));
+        paintClockKey(run, s);
         run.disabled = fn;
         periodBtn.textContent = fn ? t('game.newGame') : pause ? t('game.nextPeriod') : t('game.endPeriod');
         periodBtn.hidden = resume || (!tr.el.hidden && isPristine(s));   // an untouched training keeps the row for Zurück ins Pregame next to Dauer und Hupe (nothing to end yet)

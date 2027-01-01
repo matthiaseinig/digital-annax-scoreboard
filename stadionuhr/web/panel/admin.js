@@ -12,7 +12,6 @@ import {hoDeviceCard} from './admin-hodevice.js';
 import {lineTestCard} from './admin-linetest.js';
 import {testmodePage as testmodeBody} from './admin-testmode.js';
 import {setDisplayOffMinutes, setScreensaverMinutes} from './screensaver.js';
-import {cupSettingsCard} from './cup.js';
 
 const fmtTime = v => {
   if (v === null || v === undefined || v === '') return '-';
@@ -499,7 +498,7 @@ export const systemPage = adminOnly({
           h('h2.mt', t('system.more')),
           h('div.button-col',
             h('button.btn.btn-large', {disabled: true}, icon('download'), h('span', t('system.exportAll')), h('small.badge', t('system.notYet'))))),
-        upd.el, health.el, lineTest.el, logoCard(), eisplanCard().el, cupSettingsCard(), venueCard().el, hoDeviceCard().el, signageCard().el, credentialsCard(changePin), hdKeyCard().el)));
+        upd.el, health.el, lineTest.el, logoCard(), eisplanCard().el, venueCard().el, hoDeviceCard().el, signageCard().el, credentialsCard(changePin), hdKeyCard().el)));
     (async () => {
       let cfg = {};
       try { cfg = await api('/api/config', undefined, {quiet: true}) || {}; } catch { /* older server */ }

@@ -207,7 +207,7 @@ def test_ac3_player_names_next_to_the_number_in_verlauf_penalty_and_goal(rig):
     _app, c = boot()
     pair(fake, c)
     fake.host_game_info(info(1, HOME, GUEST, 2), [roster(1, "home", HOME_ROSTER), roster(1, "guest", GUEST_ROSTER)])
-    wait_for(lambda: c.get("/api/state").json()["ho_info"]["players"] == {"home": 3, "guest": 2}, what="rosters")
+    wait_for(lambda: (c.get("/api/state").json()["ho_info"] or {}).get("players") == {"home": 3, "guest": 2}, what="rosters")
     players = c.get("/api/roster/home").json()["players"]
     assert {(p["n"], p["name"], p["goalie"]) for p in players} == {(1, "Max Keller", True), (17, "Lukas Brandl", False),
                                                                     (4, "Jonas Weiß", False)}
@@ -232,7 +232,7 @@ def test_ac3_a_lineup_split_over_parts_counts_only_when_complete(rig):
     pair(fake, c)
     fake.host_game_info(info(1, HOME, GUEST, 2), [roster(1, "home", HOME_ROSTER[:2], 1, 2),
                                                    roster(1, "home", HOME_ROSTER[2:], 2, 2)])
-    wait_for(lambda: c.get("/api/state").json()["ho_info"]["players"]["home"] == 3, what="both parts")
+    wait_for(lambda: (c.get("/api/state").json()["ho_info"] or {}).get("players", {}).get("home") == 3, what="both parts")
     fake.host_game_info(info(2, HOME, GUEST, 2), [roster(2, "home", [(5, "Nur Einer", None)], 1, 2)])
     wait_for(lambda: c.get("/api/state").json()["ho_info"]["rev"] == 2, what="rev 2")
     assert len(c.get("/api/roster/home").json()["players"]) == 3     # half a lineup never replaces a whole one

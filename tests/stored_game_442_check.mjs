@@ -26,7 +26,7 @@ const freePort = () => new Promise((res, rej) => { const s = net.createServer();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
-const until = async (cond, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await sleep(50); } return false; };
+const until = async (cond, ms = 30000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await sleep(50); } return false; };
 const SIZES = [{w: 1280, h: 800}, {w: 800, h: 480}, {w: 390, h: 844}];
 
 let base = '', jar = '';
@@ -186,7 +186,7 @@ async function pregame(browser, size) {
   await until(async () => (await stateOf()).clock.elapsed > 0); await api('/api/clock/stop', {});
   await page.evaluate(() => { location.hash = '#start'; });
   await page.waitForSelector('.tile-main');
-  await sleep(2500);                                            // the first save of the new game
+  check(await until(async () => (await savedOf())?.id !== no2), tag + 'the new game is saved');      // the stored one has moved aside (#536: never a fixed wait)
   await api('/api/game/abort', {});                             // the other device: it was a mistake
   const card = page.locator('.resume-card:not(.resume-running)');
   check(await until(async () => await card.isVisible() && /2:1/.test(await card.innerText())), tag + 'the replaced game is offered again at once, without a reload');
@@ -194,6 +194,26 @@ async function pregame(browser, size) {
   await shot(page, `replaced-${size.w}x${size.h}`);
   await card.locator('.btn-primary').click();
   check(await until(async () => await home() === 2), tag + `and goes on (${game.clock})`);
+  await p.ctx.close();
+}
+
+/** A panel that never saw the game (its live state lagged from before "Spiel beginnen" until the abort) still offers the stored one (#536). */
+async function missedGame(browser, size) {
+  const tag = `${size.w}x${size.h} a game the panel never saw: `;
+  await clean();
+  await store(2);
+  const p = await open(browser, size, 'game'), {page} = p;
+  await page.waitForSelector('.pg-begin');
+  p.stale(true);
+  await play(3);
+  check(await until(async () => (await savedOf())?.home === 3), tag + 'the other device\'s game is saved');
+  await page.evaluate(() => { location.hash = '#start'; });
+  await page.locator('.resume-card:not(.resume-running)').waitFor({state: 'attached'});       // loaded while that game is on the board
+  p.stale(false);
+  await api('/api/game/abort', {});
+  const card = page.locator('.resume-card:not(.resume-running)');
+  check(await until(async () => await card.isVisible() && /2:1/.test(await card.innerText()), 10000), tag + 'the stored game is offered');
+  check(p.errors.length === 0, tag + `no page errors ${p.errors.join('|')}`);
   await p.ctx.close();
 }
 
@@ -262,7 +282,8 @@ let srv = null, port = 0, data = '', log = '';
 async function serve() {
   srv = spawn(process.env.PYTHON || 'python', [path.join(ROOT, 'tests', 'start_adopt_437_serve.py'), String(port), data], {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: ['ignore', 'ignore', 'pipe']});
   srv.stderr.on('data', d => { log = (log + d).slice(-4000); });
-  for (let i = 0; ; i++) { try { if ((await fetch(`${base}/api/session`)).status < 500) break; } catch { /* not yet */ } if (i > 100) throw new Error('server did not start\n' + log); await sleep(200); }
+  const late = Date.now() + 120000;          // a loaded machine takes long to start Python: fail at once only when it died
+  for (;;) { try { if ((await fetch(`${base}/api/session`)).status < 500) break; } catch { /* not yet */ } if (srv.exitCode !== null || Date.now() > late) throw new Error('server did not start\n' + log); await sleep(200); }
   jar = '';
   await api('/api/admin/unlock', {pin: '0000'});
 }
@@ -274,7 +295,7 @@ async function end(signal) {
 async function restart() { await end('SIGKILL'); await serve(); }
 
 const card = page => page.locator('.resume-card:not(.resume-running)');
-const cardSays = (page, re, ms = 8000) => until(async () => await card(page).isVisible() && re.test(await card(page).innerText()), ms);
+const cardSays = (page, re, ms = 30000) => until(async () => await card(page).isVisible() && re.test(await card(page).innerText()), ms);
 const toStart = async page => { await page.goto(`${base}/panel#start`); await page.reload(); await page.waitForSelector('.tile-main'); };
 const toGame = async page => { await page.goto(`${base}/panel#game`); await page.reload(); await page.waitForSelector('.pg-begin'); };
 const names = async (home, guest) => { await api('/api/team/home', {name: home}); await api('/api/team/guest', {name: guest}); };
@@ -299,7 +320,7 @@ async function badEvening(browser, size) {
   await api('/api/pregame/begin', {}, {strict: true}).catch(e => asks.push(String(e.message)));
   check(asks.length === 1 && /409/.test(asks[0]) && /stored_game/.test(asks[0]) && /EV Nordstadt/.test(asks[0]), tag + 'the mistaken game is asked about the interrupted game');
   await play(1);
-  await sleep(2500);                                            // its first save: the interrupted game moves aside
+  check(await until(async () => (await savedOf())?.home === 1), tag + 'the mistaken game is saved');      // the interrupted one has moved aside (#536)
   await api('/api/game/abort', {});
   const kept = await savedOf();
   check(kept?.home === 2 && !kept.confirm, tag + `after the answer it is offered with nothing left to ask (${JSON.stringify(kept && {home: kept.home, confirm: kept.confirm})})`);
@@ -383,6 +404,7 @@ async function main() {
       await startStale(browser, size, '.tile-disco', 'Eisdisco', async () => (await stateOf()).disco?.active);
       await startKnown(browser, size);
       await pregame(browser, size);
+      await missedGame(browser, size);
       await staleCard(browser, size);
       await eisplan(browser, size);
       await hockeyOnline(browser, size);

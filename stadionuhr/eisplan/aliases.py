@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from typing import Callable, Iterable, Mapping
 
+from ..teams import other_club, town_alone, town_types
+
 HOME_CLUB = "ESV Türkheim"
 
 CLUBS: dict[str, tuple[str, ...]] = {
@@ -29,7 +31,7 @@ CLUBS: dict[str, tuple[str, ...]] = {
     "EV Sonthofen": ("Sonthofen", "EV Sonthofen"),
     "Würzburg": ("Würzburg", "Wuerzburg"),
     "EV Oberstdorf": ("Oberstdorf", "EV Oberstdorf"),
-    "EHC Fürstenfeldbruck": ("Fürstenfeldbruck", "EV Fürstenfeldbruck", "FFB"),
+    "EHC Fürstenfeldbruck": ("Fürstenfeldbruck", "FFB"),
     "EV Ravensburg": ("Ravensburg", "EV Ravensburg"),
     "SC Reichersbeuern": ("Reichersbeuern", "SC Reichersbeuern"),
     "Augsburger EV": ("Augsburg", "AEV"),
@@ -69,13 +71,17 @@ class AliasTable:
         return out
 
     def _index(self) -> dict[str, str]:
+        """Every spelling to its club; the library's last, so they win. A spelling with another club type than its club's name
+        ("EV Nordstadt" for "EHC Nordstadt") is no spelling of it, and a town alone is none while two clubs of the town with
+        different types are known (#595 AC2: the town alone is not enough)."""
+        lib = self._library()
+        clubs = [(name, "", aliases) for name, aliases in CLUBS.items()] + [(name, abbr, (abbr, *aliases)) for name, abbr, aliases in lib]
+        towns = town_types(name for name, _, _ in clubs)
         idx: dict[str, str] = {}
-        for name, aliases in CLUBS.items():
-            for a in (name, *aliases):
-                idx[norm(a)] = name
-        for name, abbr, aliases in self._library():
-            for a in (name, abbr, *aliases):
-                if norm(a):
+        for name, abbr, aliases in clubs:
+            idx[norm(name)] = name
+            for a in aliases:
+                if norm(a) and not other_club(a, name, abbr) and not town_alone(a, towns):
                     idx[norm(a)] = name
         return idx
 

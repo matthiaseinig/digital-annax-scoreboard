@@ -351,12 +351,13 @@ label.check input { width: 26px; height: 26px; }
 .tk-clock { width: 100%; justify-content: center; font: 900 clamp(56px, min(20vh, 11vw), 190px) / 1.05 var(--font-display); color: #fff; pointer-events: none; }
 .tk-clock.alt { color: var(--led); }
 .tk-sub { font: 800 clamp(0.8rem, 2.1vh, 1.05rem) / 1.2 var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--scoreboard-muted); min-height: 1.2em; }
-/* start is green, stop is red: yellow stays reserved for penalties */
+/* the key shows the clock's state (#623): red while it stands, green while it runs; yellow stays reserved for penalties */
 .startstop { flex: 1 1 auto; min-height: 72px; gap: 16px; border-color: transparent; border-radius: var(--radius-rink);
   font: 900 clamp(1.8rem, 7.5vh, 4rem) / 1 var(--font-display); letter-spacing: 0.04em; text-transform: uppercase;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--start-green) 88%, white), var(--start-green)); color: var(--on-start-green);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--goal-red) 90%, white), var(--goal-red)); color: var(--on-goal-red);
   box-shadow: inset 0 1px 0 var(--gloss), var(--shadow-3); }
-.startstop.running { background: linear-gradient(180deg, color-mix(in srgb, var(--goal-red) 90%, white), var(--goal-red)); color: var(--on-goal-red); }
+/* the lightest stop of the green stays at 3:1 against the light theme's white label */
+.startstop.running { background: linear-gradient(180deg, color-mix(in srgb, var(--start-green) 96%, white), var(--start-green)); color: var(--on-start-green); }
 .startstop:disabled { background: var(--surface-sunk); }
 .startstop { position: relative; }
 /* text only (no play/pause icon): the word sits in the exact centre of the button */
@@ -485,6 +486,15 @@ label.check input { width: 26px; height: 26px; }
    room at 800x480; the music column scrolls there), hidden until there is something to say; the candidate list scrolls inside the card */
 .pg-music > .ho-offer { flex: none; }
 .pg-music:has(> .ho-offer:not([hidden])) { overflow-y: auto; overscroll-behavior: contain; }
+/* #564: the phone remote of the hobby league pregame, above the music; the column scrolls to the music where the screen is short */
+.pg-music:has(> .pg-phone:not([hidden])) { overflow-y: auto; overscroll-behavior: contain; }
+.pg-music > .pg-phone { flex: none; }
+.pg-phone { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.pg-phone[hidden], .pg-phone > [hidden] { display: none; }
+.pg-phone-line, .pg-phone-left { margin: 0; text-align: center; font-weight: 700; font-size: 0.9rem; }
+.pg-phone-left { color: var(--ink-muted); font-size: 0.8rem; }
+.pg-phone-qr { width: min(150px, 100%); flex: none; padding: 4px; }
+.page-pregame .pg-phone-key { width: 100%; }
 .ho-offer { display: grid; gap: var(--tap-gap); padding: 8px 12px; border: 2px solid var(--border, color-mix(in srgb, var(--ink-muted) 40%, transparent)); border-radius: var(--radius-rink, 12px); background: var(--surface); }
 .ho-offer[hidden] { display: none; }
 .ho-offer-text { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: center; }
@@ -556,6 +566,24 @@ label.check input { width: 26px; height: 26px; }
 }
 /* a phone in portrait: one column that scrolls as a whole (teams, clock and "Spiel beginnen" first, then music and light);
    no box inside it scrolls or clips, so no card lies over another and nothing is cut off at the sides */
+/* #564: 800x480 without scrolling in the middle: the time and its two keys in one row, the countdown's keys in the next
+   (pregame.js moves the Einlauf and the Eisplan card into the side columns) */
+@media (max-height: 560px) and (orientation: landscape) {
+  .page-pregame .pg-clock-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 2px var(--tap-gap); padding: 0; background: none; border: 0; }
+  .page-pregame .pg-clock-card > .pg-hint, .page-pregame .pg-clock-card > .pg-cd { grid-column: 1 / -1; }
+  .page-pregame .pg-clock-card .pg-clock-key { padding: 0; min-height: var(--tap-crit); justify-content: center; }
+  .page-pregame .pg-clock .tk-clock { font-size: 44px; }
+  .page-pregame .pg-cd { border-top: 0; padding-top: 0; gap: 2px; }
+  .page-pregame .pg-cd > h3 { flex-wrap: nowrap; gap: 0; white-space: nowrap; font-size: 0.75rem; }
+  .page-pregame .pg-cd-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }   /* it stands under the time already */
+  .page-pregame .pg-cd-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 0.75rem; }      /* one row: what matters comes first */
+  .page-pregame .pg-music .pg-eis { grid-template-columns: minmax(0, 1fr); }
+  .page-pregame .pg-light > .pg-actions { display: grid; }
+  /* #613: the Einlauf and every scene key are whole without scrolling; master switch, hall light and "Licht aus" follow below */
+  .pg-light > h2 { order: -3; }
+  .pg-light > .pg-actions { order: -2; }
+  .pg-light > .pg-scenes, .pg-light > .light-offer { order: -1; }
+}
 @media (max-width: 700px) and (orientation: portrait) {
   .page-pregame { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: max-content; align-content: start; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   .pg-centre { order: -1; min-height: auto; }
@@ -718,7 +746,7 @@ label.check input { width: 26px; height: 26px; }
     grid-template-rows: auto 1fr; justify-content: center; align-items: start; column-gap: 16px; row-gap: 10px; overflow: hidden; }
   .dialog-clock:has(.clock-prestart) .clock-set { display: contents; }
   .dialog-clock:has(.clock-prestart) .clock-board { grid-area: board; }
-  .dialog-clock:has(.clock-prestart) .clock-set .keypad { grid-area: keys; width: auto; grid-template-columns: repeat(3, 92px); }
+  .dialog-clock:has(.clock-prestart) .clock-set .keypad { grid-area: keys; width: auto; grid-template-columns: repeat(3, clamp(92px, 12.5vw, 100px)); }   /* 100 px from 800 px of width (#300 AC-U1) */
   .dialog-clock:has(.clock-prestart) .clock-set .keypad .key { min-height: 0; height: clamp(48px, calc((100vh - 160px) / 4 - 8px), 76px); }
   .dialog-clock:has(.clock-prestart) .clock-col .btn { min-width: 132px; min-height: 52px; }
   .dialog-clock:has(.clock-prestart) .clock-digits, .dialog-clock:has(.clock-prestart) .clock-colon { font-size: clamp(2.8rem, 12vh, 4.4rem); }
@@ -1012,7 +1040,7 @@ label.check input { width: 26px; height: 26px; }
 .dialog-rows-1 { height: min(60vh, calc(98vh - var(--osk-h))); }
 .dialog-rows-2 { height: min(80vh, calc(98vh - var(--osk-h))); }
 .dialog-rows-3 { height: calc(98vh - var(--osk-h)); }
-.tile-grid-dialog { flex: 1 1 auto; min-height: 0; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr)); }
+.tile-grid-dialog { flex: 1 1 auto; min-height: 0; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), minmax(min-content, 1fr)); overflow-y: auto; overscroll-behavior: contain; }   /* many modes on a small panel: whole tiles, the grid scrolls */
 .tile-grid-dialog .tile { min-height: 0; }
 .tile-grid-dialog .tile-title { font-size: clamp(1.4rem, 4vh, 2rem); }
 .tile-grid-dialog .tile-desc { font-size: clamp(0.85rem, 2.1vh, 1.05rem); gap: 2px; }
@@ -2389,6 +2417,10 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
   .view.has-band .g-center > .sound-strip .ss-status { --cv-strip: 38px; padding: 2px 10px; font-size: 0.85rem; line-height: 1.1; }
   .view.has-band .g-center > .sound-strip .musik-stopp.compact { padding: 2px 6px; font-size: 0.75rem; }
   .view.has-band .page-game .tk-clock-card { padding-block: 2px; }
+  /* the period line and the digits give up their spare height: with Linux fonts START was 5 px below the window (#581) */
+  .view.has-band .page-game .tk-head { margin: 0; line-height: 1; }
+  .view.has-band .page-game .tk-head .pp-versus { line-height: 1; padding-block: 0; }
+  .view.has-band .page-game .tk-clock { line-height: 1; }
   .view.has-band .page-game .tk-sub:empty { display: none; }
   .view.has-band .g-center > .sound-strip .musik-stopp.compact .icon svg { width: 20px; height: 20px; }
   .view.has-band .page-game .tk-clock-card:not(.pg-clock) .tk-clock { font-size: clamp(40px, 9vh, 90px); }
@@ -2939,6 +2971,11 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
   .page-pen .p-hold, .page-pen .p-release { padding-inline: 6px; font-size: 0.9rem; }   /* "Aufgehoben" (#387) fits 360 px */
   .page-pen .p-adj { min-width: var(--tap-crit); }
 }
+/* a narrow phone: "Aufgehoben" and "Freigeben" in the Linux fonts are wider than in the Mac's, the row of a slot was 28 px too long at 360 px (#581) */
+@media (max-width: 400px) and (orientation: portrait) {
+  .page-pen .p-team { padding-inline: 4px; }
+  .page-pen .p-hold, .page-pen .p-release { padding-inline: 3px; font-size: 0.8rem; }
+}
 @media (max-width: 600px) and (orientation: portrait) { .view .page-game:not(.page-shootout) .g-pen { font-size: 0.95rem; padding-inline: 2px; column-gap: 2px; } .view .page-game:not(.page-shootout) .g-pen-time { font-size: 1.25em; } .view .page-game:not(.page-shootout) .g-pen.no-num .g-pen-num { font-size: 0.9em; } }   /* "Penalty" whole on a 390 px phone (#438) */
 
 /* Song titles with artist and length (issue #123): one line each, long text is cut with an ellipsis */
@@ -3046,6 +3083,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .eis-hint { margin: 0; padding: 12px 0; }
 @media (max-width: 900px) and (min-width: 601px) { .eis-slot { grid-template-columns: 50px minmax(0, 1fr) auto; column-gap: 8px; } .eis-time { padding-right: 6px; } .eis-time b { font-size: 1.05rem; } .eis-teams, .eis-head .epl-mark { display: none; } .eis-head { flex-wrap: nowrap; } }   /* 800 px: a 256 px column. The title already names the teams, the running slot shows by its yellow rail */
 @media (max-height: 560px) { .start-eis-head { padding: 6px 10px; } .eis-leaf { width: 38px; } .eis-leaf-day { font-size: 1.15rem; } .start-eis-body { padding-inline: 10px; } .eis-slot { padding: 6px 0; } .eis-title, .eis-mode { font-size: 0.85rem; } .eis-day { padding-top: 8px; } }
+@media (max-width: 600px) { .eis-teams { font-size: 1rem; } }   /* a phone: team names are running text, 16 px at least (#561) */
 @media (max-width: 600px) and (orientation: portrait) {
   .tabbar { padding-inline: 2px; } .tab-clock { min-width: 2.2em; font-size: 1.45rem; }   /* the second row holds Mehr, play, volume, hall light, HUPE and the clock at 390 px */
   .tab[data-tab="more"] { order: 1; flex: none; }   /* seven tabs do not fit one row at 55 px: Mehr leads the second row, with the status controls */
@@ -3058,7 +3096,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
    their own; a narrow screen has the rows only, the date button opens the calendar. The rows are the Start column's (.eis-slot). */
 .page-eisplan { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 2fr); gap: var(--gap); overflow: hidden; }
 .epl-side { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
-.epl-side .epl-nav { flex-wrap: nowrap; gap: 6px; margin-bottom: 0; }
+.epl-side .epl-nav { flex-wrap: nowrap; margin-bottom: 0; }
 .epl-side .epl-nav .btn { padding-inline: 10px; min-width: 0; }
 .epl-side .epl-day { flex: 1 1 auto; min-width: 0; }
 .epl-pane { min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 14px 6px;
@@ -3069,13 +3107,15 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cal-month { text-align: center; text-transform: capitalize; font: 800 1.05rem / 1.2 var(--font-display); }
 .cal-arrow { min-width: var(--tap-min); min-height: var(--tap-min); padding: 0; justify-content: center; }
-.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--tap-gap); }   /* the days are keys: 8 px apart (#592) */
 .cal-wd { text-align: center; color: var(--ink-muted); font: 800 0.75rem / 1.6 var(--font-body); text-transform: uppercase; }
 .cal-day { aspect-ratio: 1; min-height: 0; padding: 0; border: 1px solid transparent; border-radius: 12px; background: var(--surface); color: var(--ink); font: 700 1rem / 1 var(--font-body); font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
 .cal-day.is-out { background: transparent; color: var(--ink-muted); opacity: 0.55; }
 .cal-day.is-today { border-color: var(--blue-line); box-shadow: inset 0 0 0 1px var(--blue-line); }
 .cal-day.is-sel { background: var(--blue-line); color: var(--on-blue-line); border-color: transparent; }
-@media (max-height: 560px) { .cal { padding: 6px; gap: 4px; } .cal-arrow { min-height: 40px; } }
+@media (min-width: 1100px) and (min-height: 700px) { .page-eisplan { grid-template-columns: minmax(452px, 1fr) minmax(0, 2fr); } }   /* #600: seven 55 px day keys with 8 px between them */
+@media (max-height: 560px) { .cal { padding: 6px 5px; gap: 4px; } .cal-arrow { min-height: 40px; } }
+@media (max-height: 560px) and (min-width: 700px) { .page-eisplan { grid-template-columns: minmax(320px, 1fr) minmax(0, 2fr); } }   /* a little wider side column: the days stay 37 px with 8 px between them, the column at most 40 % of 800 px (#244) */
 @media (max-width: 699px) {
   .page-eisplan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .epl-side { overflow: visible; }
@@ -3276,7 +3316,7 @@ select, select.text-input, select.pl-picker { appearance: none; -webkit-appearan
 #tabbar .g-horn-top { width: calc(var(--tb-btn) * 2); min-width: calc(var(--tb-btn) * 2); min-height: var(--tb-btn); }
 button.start-eis-head { width: 100%; min-height: var(--tap-crit); border: 0; border-bottom: 1px solid var(--border-soft); font: inherit; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
 button.start-eis-head:focus-visible { outline: 3px solid var(--blue-line); outline-offset: -3px; }
-.resume-actions > .resume-end[hidden] { display: none; }
+.resume-actions > .resume-end[hidden], .resume-actions > .resume-discard-pre[hidden] { display: none; }
 
 /* Bearbeiten-Dialoge und Torhüterwechsel ohne Nummer (issue #301): the edit sheet stages its changes; its fields keep a gap of their own */
 .vl-sheet .dialog-body { display: grid; gap: var(--tap-gap); }
@@ -3382,4 +3422,53 @@ button.start-eis-head:focus-visible { outline: 3px solid var(--blue-line); outli
   .page-pregame .pg-begin { height: var(--tap-crit); min-height: var(--tap-crit); }
   .page-pregame .pg-begin-hint { display: none; }
   .page-pregame .pg-clock { padding-block: 4px; }
+}
+
+/* ---- the tournament modes of one period (tournament.js): the reminder for the last 2 minutes above the Spiel page. The page below
+   takes the rest of the height, as under the Testspiel band (.view.has-band), so it never lies on a tab or a control. */
+.view.has-tn { display: flex; flex-direction: column; }
+.view.has-tn > .page { flex: 1 1 0; height: auto; min-height: 0; overflow-y: auto; }
+.view.has-tn .page-game .g-score-row { --goal-btn: 84px; }
+.view.has-tn .page-game { --slab-h: var(--tap-crit); }
+.view.has-tn .page-game .g-slab { min-height: var(--tap-crit); flex: none; }
+.view.has-tn .g-team .g-score-row, .view.has-tn .g-team .g-actions { flex: none; }
+.view.has-tn .g-team .g-pens { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.view.has-tn .g-team .g-pens > * { flex: none; }
+@media (max-width: 600px) and (orientation: portrait), (orientation: landscape) and (max-height: 430px) {
+  .view.has-tn .g-team .g-pens { flex: none; }      /* a phone: the page scrolls, the rows keep their height as without a strip */
+}
+@media (max-height: 560px) {
+  .view.has-tn .page-game .g-score-row { --goal-btn: var(--tap-crit); }
+  .view.has-tn .g-center > .g-center-actions { height: var(--tap-min); }
+  .view.has-tn .g-center > .sound-strip > *, .view.has-tn .g-center > .sound-strip .musik-stopp.compact { min-height: var(--tap-min); }
+  .view.has-tn .g-center { padding-top: 0; }
+  .view.has-tn .g-center > .sound-strip .ss-status { --cv-strip: 38px; padding: 2px 10px; font-size: 0.85rem; line-height: 1.1; }
+  .view.has-tn .g-center > .sound-strip .musik-stopp.compact { padding: 2px 6px; font-size: 0.75rem; }
+  .view.has-tn .page-game .tk-clock-card { padding-block: 2px; }
+  .view.has-tn .page-game .startstop { min-height: 60px; height: 60px; }      /* whole inside the window, the reminder takes its 60 px */
+  .view.has-tn .page-game .tk-sub:empty { display: none; }
+  .view.has-tn .g-center > .sound-strip .musik-stopp.compact .icon svg { width: 20px; height: 20px; }
+  .view.has-tn .page-game .tk-clock-card:not(.pg-clock) .tk-clock { font-size: clamp(40px, 9vh, 90px); }
+}
+/* 800x480: the reminder takes 48 px, and the team column gives them back (a lower slab, lower rows), so both penalty rows stay whole */
+@media (max-height: 560px) and (min-height: 431px) {
+  .view.has-tn .tn-dismiss { min-height: 44px; }
+  .view.has-tn .page-game[data-mode="play"] { --slab-h: 48px; --pen-h: 58px; }
+  .view.has-tn .page-game[data-mode="play"] .g-slab { min-height: 48px; }
+  .view.has-tn .page-game[data-mode="play"] .g-slab .g-crest { width: 38px; height: 38px; }
+  .view.has-tn .page-game[data-mode="play"] .g-score-row { --goal-btn: 60px; }
+  .view.has-tn .page-game[data-mode="play"] .g-score-btn { min-width: 0; }
+  .view.has-tn .page-game[data-mode="play"] .g-center > .g-center-actions .btn { min-height: var(--tap-min); }
+}
+.tn-reminder { flex: none; display: flex; align-items: center; gap: 12px; padding: 2px 8px 2px 16px; background: var(--boards-yellow); color: var(--on-boards-yellow); }
+.tn-reminder-text { flex: 1; min-width: 0; font-weight: 800; font-size: 1.1rem; line-height: 1.2; }
+.tn-dismiss { min-height: var(--tap-min); background: var(--surface); color: var(--ink); }
+@media (max-width: 600px) { .tn-reminder-text { font-size: 1rem; } }
+/* the hint in the head of the penalty dialog */
+.tn-pen-hint { flex: 0 1 auto; display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 700; font-size: 1rem; line-height: 1.2; color: var(--boards-yellow); }
+.tn-pen-hint[hidden] { display: none; }
+.tn-pen-hint .icon { flex: none; display: flex; }
+@media (max-width: 600px) {      /* a phone: a line of its own under the title */
+  .dialog-header:has(> .tn-pen-hint:not([hidden])) { flex-wrap: wrap; }
+  .dialog-header > .tn-pen-hint { order: 1; flex-basis: 100%; padding-bottom: 4px; }
 }

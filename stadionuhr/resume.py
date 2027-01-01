@@ -40,8 +40,8 @@ the game is trial-loaded into a scratch board first.
 Sending to the board after the restart is exactly like a normal start, and not what the marker saved: TX is always on, so the clock transmits again (TX and automatic sending on). The
 marker's ``tx`` block is written but never applied.
 
-The way back by hand to a release without the cup modes (1.9.7 and older, docs/UPDATING.md): at its shutdown this version sees
-the older checkout and sets a stored cup game aside (``hold_for_rollback``, ``ROLLBACK``); its next start puts it back
+The way back by hand to a release without the tournament modes of one period (1.9.7 and older, docs/UPDATING.md): at its
+shutdown this version sees the older checkout and sets a stored game in one of them aside (``hold_for_rollback``, ``ROLLBACK``); its next start puts it back
 (``release_held``, #475).
 
 Root reads nothing of this: update.sh is unchanged, the security model of section 9 stays as it is.
@@ -60,9 +60,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import __version__, cup, modememory
+from . import __version__, modememory
 from .config import atomic_write_json
 from .durable import fsync_dir
+from .presets import TOURNAMENT_1X20
 from .state import Scoreboard
 
 log = logging.getLogger(__name__)
@@ -77,9 +78,9 @@ NOTICE_S = 10 * 60          # the panel's notice goes away by itself after 10 mi
 MAX_MARKER_BYTES = 1024 * 1024      # a game is a few kilobytes; anything bigger is not our marker
 ARMED_SKEW_S = 5            # status.json times are whole seconds from update.sh, written by another process
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
-ROLLBACK = "game.rollback.json"     # a stored cup game, set aside for a version without the cup modes (#475)
+ROLLBACK = "game.rollback.json"     # a stored tournament game, set aside for a version without these modes (#475)
 VERSION_FILE = Path(__file__).resolve().parent / "VERSION"      # of the checkout on the card: what starts after a restart
-CUP_SINCE = (1, 9, 8)               # the first version with the modes of the Celtics Cup (cup.CUP_PRESETS)
+TOURNAMENT_SINCE = (1, 9, 8)        # the first version with the tournament modes of one period (presets.TOURNAMENT_1X20)
 
 
 def boot_id() -> str | None:
@@ -240,41 +241,42 @@ class Resume:
             log.exception("resume: marker not written at shutdown")
             return False
 
-    # ---- the way back to a version without the cup modes (#475) -----------------------------------------------------
+    # ---- the way back to a version without the tournament modes of one period (#475) ---------------------------------
     def hold_for_rollback(self) -> bool:
-        """At the shutdown, after the last save: when the version that starts next has no cup modes (the way back to 1.9.7,
-        docs/UPDATING.md, checks it out before the restart), a stored cup game leaves game.json for ``ROLLBACK``. 1.9.7
-        would offer it and resume it as "DEB Standard 3×20", with the time of the cup game as the time left in a period.
-        ``release_held`` of 1.9.9 or later puts it back. An unknown version on the card changes nothing, nor does an
-        earlier held game that is still there (it is never overwritten). Never raises (it runs in the lifespan's end)."""
+        """At the shutdown, after the last save: when the version that starts next has no tournament modes of one period (the
+        way back to 1.9.7, docs/UPDATING.md, checks it out before the restart), a stored game in one of them leaves game.json
+        for ``ROLLBACK``. 1.9.7 would offer it and resume it as "DEB Standard 3×20", with the time of that game as the time
+        left in a period. ``release_held`` of 1.9.9 or later puts it back. An unknown version on the card changes nothing, nor
+        does an earlier held game that is still there (it is never overwritten). Never raises (it runs in the lifespan's
+        end)."""
         e = self.engine
         if self.path is None or getattr(e, "autosave_path", None) is None:
             return False
         try:
             ver = version_on_card()
-            if ver is None or ver >= CUP_SINCE:
+            if ver is None or ver >= TOURNAMENT_SINCE:
                 return False
             game, held = Path(e.autosave_path), self.path.with_name(ROLLBACK)
             with e.saving():
                 d = _read_marker(game)          # (a regular file of a sane size only)
-                if d is None or d.get("preset") not in cup.CUP_PRESETS:
+                if d is None or d.get("preset") not in TOURNAMENT_1X20:
                     return False
                 if os.path.lexists(held):
-                    log.warning("resume: the cup game stays in %s for version %s: %s is taken", game.name,
+                    log.warning("resume: the tournament game stays in %s for version %s: %s is taken", game.name,
                                 ".".join(map(str, ver)), held.name)
                     return False
                 os.replace(game, held)
                 fsync_dir(held.parent)
-            log.warning("resume: version %s on the card has no cup modes: the stored cup game (%s) is set aside in %s until "
-                        "1.9.9 or later starts", ".".join(map(str, ver)), d.get("cup_slot"), held.name)
+            log.warning("resume: version %s on the card has no tournament modes: the stored game (%s) is set aside in %s until "
+                        "1.9.9 or later starts", ".".join(map(str, ver)), d.get("preset"), held.name)
             return True
         except Exception:   # shutdown must go on
-            log.exception("resume: the stored cup game was not set aside")
+            log.exception("resume: the stored tournament game was not set aside")
             return False
 
     def release_held(self) -> str | None:
-        """At the start, before anything reads the stored game: a cup game set aside by ``hold_for_rollback`` goes back to
-        game.json, or, when the version without cup modes stored a game of its own meanwhile, to the replaced game (offered once
+        """At the start, before anything reads the stored game: a game set aside by ``hold_for_rollback`` goes back to
+        game.json, or, when the older version stored a game of its own meanwhile, to the replaced game (offered once
         game.json holds no unfinished game; a stale one there is no place taken, ``Engine.replaced_free_locked``). With both
         taken it stays where it is, nothing is overwritten. Returns the file it went to. Never raises."""
         e = self.engine
@@ -294,11 +296,11 @@ class Resume:
                     if free():
                         os.replace(held, dst)
                         fsync_dir(dst.parent)
-                        log.info("resume: the cup game set aside for the way back is in %s again", dst.name)
+                        log.info("resume: the tournament game set aside for the way back is in %s again", dst.name)
                         return dst.name
-            log.warning("resume: the cup game stays in %s: the stored and the replaced game are taken", held.name)
+            log.warning("resume: the tournament game stays in %s: the stored and the replaced game are taken", held.name)
         except Exception:   # the start must go on
-            log.exception("resume: the cup game set aside was not put back")
+            log.exception("resume: the tournament game set aside was not put back")
         return None
 
     # ---- next start --------------------------------------------------------------------------------------------

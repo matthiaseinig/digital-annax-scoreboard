@@ -1,7 +1,7 @@
 """The teams of a stored game (#442): they go into its save and come back with "Spiel fortsetzen".
 
 Names, short names, the jersey worn and the crest are settings of the clock (config.json, team-<side>.png), not of the board, so
-another game in between puts its own there: an entry of the Eisplan, a team picked by hand, a loaded cup game. Each save holds
+another game in between puts its own there: an entry of the Eisplan, a team picked by hand. Each save holds
 them in ``teams``; the colour is part of the board's own state. The crest is kept as a file of its own beside the saves
 (game-teams/<id>.png, named by its content, written once), because the crest library may never have had it or may drop it.
 

@@ -5,9 +5,9 @@ under that lock, before the board is reset: a sample that saw no hold never read
 waits in the relay to go out at the first sender kick after the resume, before the resample.
 
 H1 (the part after the resume): an anchor of the real time the relay refused (anchor-time, after a stall) or dropped (rate) right
-before a mode goes nowhere while the hold is on. Its re-send needs a kick of the sender, and the resample after the resume finds
-the clock where it was (no change, no kick): the first sample after the hold kicks the sender, so it goes at the resume and not
-with the next ping, up to 30 s later. (Whether it may go while the hold is on: #526.)"""
+before a mode goes to its sheet while the hold is on (#526, D20: tests/test_anchor_hold_526.py). One that could not go then (the link
+dropped, the host moved on) goes at the resume: the resample after the resume finds the clock where it was (no change, no kick), so
+the first sample after the hold kicks the sender, and it goes at the resume and not with the next ping, up to 30 s later."""
 import asyncio
 import json
 import sys
@@ -100,8 +100,12 @@ def test_525_h1_a_refused_anchor_of_the_real_time_goes_at_the_resume(site, fake)
     time.sleep(QUIET_S)
     site.ok("/api/pregame/begin")
     site.ok("/api/clock/start")
+    # stop only once the sampler saw it run (#570): a start and a stop between two samples are no change to it, the relay then
+    # keeps the anchor from before them, a few ms off the board, or takes the stop's only after the next refusal was set
+    wait_for(lambda: (fake.room(link).anchor or {}).get("running"), what="the start taken by the relay")
     site.ok("/api/clock/stop")
-    wait_for(lambda: taken(fake, link, read_clock(site.engine.board).gs_ms), what="the stop taken by the relay")
+    stopped = read_clock(site.engine.board).gs_ms
+    wait_for(lambda: taken(fake, link, stopped) and not fake.room(link).anchor["running"], what="the stop taken by the relay")
     gate = late_pong(fake)
     fake.room(link).refuse_anchors = 1                      # the next anchor, the real time, is refused once
     length = site.engine.board.clock.period_length
@@ -115,7 +119,9 @@ def test_525_h1_a_refused_anchor_of_the_real_time_goes_at_the_resume(site, fake)
     assert r.status_code == 200, r.text
     gate.set()                                              # the estimate comes back while the hold is on
     synced(site, "A")
-    time.sleep(QUIET_S)
+    # #526 (D20): the real time goes while the hold is on, the sheet does not run from 0:00 during the mode
+    wait_for(lambda: fake.room(link).anchor["gsMs"] == gs, timeout=3.0, what="the real time on the sheet during the hold")
+    assert site.engine.guard.on_offer.__self__.held()
     assert site.c.get("/api/game/saved").json()["clock"] == "07:30"
     site.ok("/api/game/restore")                            # "Spiel fortsetzen"
     wait_for(lambda: fake.room(link).anchor["gsMs"] == gs, timeout=3.0, what="the real time on the sheet at the resume")

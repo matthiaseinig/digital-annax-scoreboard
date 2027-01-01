@@ -10,6 +10,10 @@ game on the board; on every connection the anchor of the game on the board goes 
 what the relay had stored, penalties are corrected and ended. After every takeover, once it plays on, all of the game on the board is
 at the relay, in order, every correction after the entry it names, unless it is the signed scoresheet's game: nothing that one refused
 goes again. Nor where the signed scoresheet keeps a goal, penalty or correction of it: nothing proves it another game's (#483).
+Sometimes the signature is withdrawn (#523, D19: final, then live, seen live or only in the welcome after an outage) and a game plays
+on: while that reopen lasts nothing but periods of a game the reopened scoresheet does not own and that began before this clock saw it
+Final (another game's) reaches it, and everything held back is counted. Owned, from the host's records alone: its own game, and each game
+of which it holds a goal, penalty or correction the host decided there (a period, merged or not, proves nothing; #523 AC10).
 
 ``STADIONUHR_WALKS=first:count`` runs other seeds (default 0:2 of each kind)."""
 import json
@@ -376,6 +380,10 @@ class SignedWalk(Walk):
         self.took: set[Game] = set()                              # the games it took entries of (outbox.py ``_signed``)
         self.answered: set[Game] = set()                          # the games it applied or merged anything of
         self.takeovers = self.sent_again = 0
+        self.reopen: dict | None = None                           # the signature withdrawn: until the next takeover
+        self.withdrawn = False                                    # this scoresheet's signature was withdrawn since its takeover
+        self.reopens, self.held_back = 0, set()                  # (the entries seen held back at a check)
+        self.final_n = 0                                          # what was written when this clock saw the Final
         self.fake.host_mode("live", self.lid)
 
     def sheet(self):
@@ -411,19 +419,27 @@ class SignedWalk(Walk):
             self.do(act)
 
     def sign(self):
-        """Mostly the next game has begun, before the signature or after it."""
+        """Mostly the next game has begun, before the signature or after it. Sometimes the signature is withdrawn at once, and then
+        another game had begun before it, whose entries the signature mostly refuses: the reopened scoresheet holds nothing of it (#523)."""
         if self.signed or self.offline:
             return
-        if self.rnd.random() < 0.3:
+        back = self.rnd.random() < 0.25
+        if back or self.rnd.random() < 0.3:
             self.game_goes_on(again=True)
             if self.offline:
                 self.outage()
-        self.sign_now()
-        if self.rnd.random() < 0.7:
+            if back:
+                self.do(self.goal)                                # a game on the scoresheet besides its own
+        self.sign_now(0.95 if back else 0.5, 0.4 if back else 0)
+        if back:
+            self.withdraw()
+        elif self.rnd.random() < 0.7:
             self.game_goes_on(again=self.rnd.random() < 0.8)
 
-    def sign_now(self):
+    def sign_now(self, refuse=0.5, merge=0):
+        """``merge``: how often the signed scoresheet merges another game's period instead of refusing it (verifier round 3 on #539)."""
         self.settled()
+        self.reopen_check()
         self.signed, self.before = True, len(self.written)
         of, rows = self.sheet(), self.fake.stored(self.lid)[self.since:]
         mine = [of[r["id"]] for r in rows if r["id"] in of and of[r["id"]][1] not in self.along]
@@ -431,20 +447,97 @@ class SignedWalk(Walk):
         self.fake.host_mode("final", self.lid)
         ob = self.site.fields.relay("A").outbox
         wait_for(lambda: ob.get("host_mode") == "final", what="the signature")
+        self.final_n = len(self.written)
         self.held = set()
         for r in rows:                                          # another game's, that came too late for the signature
-            if r["id"] in of and of[r["id"]][1] is not self.its and self.its is not None and self.rnd.random() < 0.5:
+            other = r["id"] in of and of[r["id"]][1] is not self.its and self.its is not None
+            if other and r["status"] is None and r["type"] in ("period.start", "period.end") and self.rnd.random() < merge:
+                self.fake.host_result(r["id"], "merged", link_id=self.lid)
+                wait_for(lambda: ob.entry(r["id"])["state"] == "merged", what="the result")
+            elif other and r["status"] != "merged" and self.rnd.random() < refuse:     # (merged at a signature before: final)
                 self.fake.host_result(r["id"], "rejected", "final", link_id=self.lid)
                 wait_for(lambda: ob.entry(r["id"])["state"] == "rejected", what="the result")
             elif r["id"] in of and r["type"] not in ("period.start", "period.end"):
                 self.held.add(of[r["id"]][1])
         self.took, self.answered = set(), set()
         for r in rows:
-            state = ob.entry(r["id"])["state"] if r["id"] in of else None
+            x = ob.entry(r["id"]) if r["id"] in of else None
+            state = x and x["state"]                            # (none: pruned, merged two host games ago; the outbox sees it no more)
             if state in ("applied", "merged"):
                 self.answered.add(of[r["id"]][1])
                 if state == "applied" or r["type"] not in ("period.start", "period.end"):
                     self.took.add(of[r["id"]][1])
+
+    def withdraw(self):
+        """The scorekeeper withdraws the signature: the signed scoresheet is open again (final, then live: ``reopen``), seen live or only
+        in the welcome after an outage. Then mostly a game plays on: the one on the board, or the stored one resumed, mostly where that
+        is another game of the signed scoresheet's time."""
+        if not self.signed or self.offline:
+            return
+        self.settled()
+        self.reopen_check()
+        of, rows = self.sheet(), self.fake.stored(self.lid)
+        # owned (independent of the outbox): a goal, penalty or correction the host decided on this scoresheet; never a period
+        has = {of[r["id"]][1] for r in rows[self.since:] if r["id"] in of and r["type"] not in ("period.start", "period.end")
+               and r["status"] in ("applied", "merged", "waiting", "superseded")}
+        before = {g for _, g in self.written[:self.final_n] if not g.practice}
+        self.reopen = {"rows": len(rows), "at": len(self.written), "others": before - has - {self.its}, "its": self.its}
+        self.log.append(f"    withdrawn: {self.its}, held back: {self.reopen['others']}")
+        away = self.rnd.random() < 0.4
+        if away:
+            self.outage()
+        self.fake.host_mode("live", self.lid)
+        if away:
+            self.outage()
+        ob = self.site.fields.relay("A").outbox
+        wait_for(lambda: ob.get("host_mode") == "live", what="the withdrawal")
+        assert ob.get("reopen") == ob.get("game")
+        self.signed, self.withdrawn = False, True
+        self.reopens += 1
+        if (self.game not in self.reopen["others"] and self.stored in self.reopen["others"] and self.rnd.random() < 0.7
+                or self.rnd.random() < 0.2):
+            self.do(self.resume)                                  # "Spiel fortsetzen", mostly to a game of the signed one's time
+        if self.rnd.random() < 0.9:
+            self.game_goes_on()
+        if self.rnd.random() < 0.7:
+            for act in (self.goal, self.penalty, self.correct):
+                self.do(act)
+
+    def reopen_check(self):
+        """While the reopen lasts: no goal, penalty, correction or time-out of another game (one the reopened scoresheet holds nothing
+        of, begun before this clock saw it Final) reached it after the withdrawal, and what of such a game is not at the relay is counted;
+        so is everything the outbox holds back (``back``) and that waits still."""
+        if self.reopen is None:
+            return
+        ob = self.site.fields.relay("A").outbox
+        of, rows = self.sheet(), self.fake.stored(self.lid)
+        others = self.reopen["others"]
+        if self.reopen["its"] is not None:                    # (else nothing says whose the scoresheet is)
+            wrong = [(r["type"], of[r["id"]][1]) for r in rows[self.reopen["rows"]:] if r["id"] in of
+                     and r["type"] not in ("period.start", "period.end") and of[r["id"]][1] in others]
+            assert not wrong, f"another game's on the reopened scoresheet of {self.reopen['its']}: {wrong}"
+        with self.site.engine.board.lock:
+            number = self.j.game
+        at = {of[r["id"]][0]["id"] for r in rows if r["id"] in of}
+        frames = {e["id"]: relay_entry(e) for e, _ in self.written if self.relayed(e)}
+        back = {f["body"]["target"] for f in frames.values() if f["type"] == "goal.revoke"}
+        begins = [i for e, g in self.written[self.reopen["at"]:] if g in others and (i := e["id"]) in frames and i not in at
+                  and frames[i]["type"] in ("goal.mark", "penalty.start", "timeout") and i not in back]
+        lost = ob.lost(number)
+        assert lost >= len(begins), ("held back under the reopen and not counted", begins, lost)
+        with ob._lock:
+            missing = ob._missing(number)
+            ids = {x for e in missing for x in (e["id"], e.get("copy_of")) if x is not None}
+            held = [e for e in ob.entries() if "back" in e and e.get("wait") == e["back"]]
+            undone = {ob._root(ob._latest(e["body"]["target"])) for e in ob.entries() if e["type"] == "goal.revoke"
+                      and ob._latest(e["body"]["target"]) is not None}
+            # (what names an entry that reached no scoresheet either goes with it: shown with it, or nothing, a goal taken back)
+            nowhere = {ob._root(e) for e in ob.entries() if e["state"] in ("refused", "rejected") or "miss" in e or "wait" in e}
+            silent = [e["type"] for e in held if e["id"] not in ids and e["body"].get("target") not in ids
+                      and not (e["type"] == "goal.mark" and ob._root(e) in undone)
+                      and not ((t := ob._latest(e["body"].get("target") or "")) is not None and ob._root(t) in nowhere)]
+        assert not silent, f"held back and not counted: {silent}"
+        self.held_back |= {e["id"] for e in held}
 
     def take_over(self):
         if not self.signed:
@@ -453,6 +546,8 @@ class SignedWalk(Walk):
         if self.offline:
             self.outage()
         self.settled()
+        self.reopen_check()
+        self.reopen, withdrawn, self.withdrawn = None, self.withdrawn, False
         rows, at = self.fake.stored(self.lid), len(self.written)
         ob, taken = self.site.fields.relay("A").outbox, len(self.fake.stored(self.lid))
         refused = [e["id"] for e in ob.entries() if e["state"] == "refused" and e["code"] == "final"]
@@ -495,8 +590,11 @@ class SignedWalk(Walk):
             want = [e["id"] for e, g in self.written[self.mark:at] if g is game and self.relayed(e)
                     and (relay_entry(e)["body"].get("target") is None or self.named(e))]
             have = [of[i][0]["id"] for i in got if i in of and of[i][1] is game]
-            if self.kept(game):
-                # held back, so shown: each goal, penalty and time-out missing is counted (Outbox._missing), but a goal taken back
+            if self.kept(game) or withdrawn:
+                # held back, so shown: each goal, penalty and time-out missing is counted (Outbox._missing), but a goal taken back.
+                # After a withdrawn signature, too: each reopen is a host game of its own, and the clock knows of the scoresheet only what
+                # it acknowledged since then; where that proves nothing (it may hold nothing of anybody, or only a period copy of the game
+                # on the board, which D19 lets go) the game on the board may be the signed one's (Outbox._signed, _provably_not)
                 if game not in self.took:
                     frames = {e["id"]: relay_entry(e) for e, _ in self.written if self.relayed(e)}
                     back = {f["body"]["target"] for f in frames.values() if f["type"] == "goal.revoke"}
@@ -531,7 +629,7 @@ class SignedWalk(Walk):
         """Only as ``sign`` and ``take_over``."""
 
     def step(self):
-        act = self.rnd.choice([None, None, None, self.penalty, self.correct, self.clear, self.sign, self.sign, self.take_over])
+        act = self.rnd.choice([None, None, None, self.penalty, self.correct, self.clear, self.sign, self.sign, self.take_over, self.withdraw])
         if act is None:
             super().step()
             return
@@ -547,7 +645,10 @@ class SignedWalk(Walk):
             target = r["body"].get("target")
             assert target is None or target in seen, f"{r['type']} before the entry it names"
             seen.append(r["id"])
-        print(f"{self.takeovers} takeovers, {self.sent_again} entries of the game on the board after them")
+        self.settled()
+        self.reopen_check()
+        print(f"{self.takeovers} takeovers, {self.sent_again} entries of the game on the board after them, {self.reopens} reopens, "
+              f"{len(self.held_back)} entries held back at the checks")
         return super().check()
 
 
@@ -555,9 +656,7 @@ KINDS = {"one-field": ("A", False), "three-fields": ("ABC", False), "next-sheets
          "signed-sheets": ("A", True)}
 
 
-@pytest.mark.parametrize("seed", range(FIRST, FIRST + COUNT))
-@pytest.mark.parametrize("kind", KINDS)
-def test_433_random_walk(tmp_path, kind, seed):
+def walk(tmp_path, kind, seed):
     w = (SignedWalk if kind == "signed-sheets" else Walk)(tmp_path, *KINDS[kind], seed)
     try:
         for _ in range(STEPS):
@@ -575,3 +674,18 @@ def test_433_random_walk(tmp_path, kind, seed):
         raise
     finally:
         w.close()
+
+
+@pytest.mark.parametrize("seed", range(FIRST, FIRST + COUNT))
+@pytest.mark.parametrize("kind", KINDS)
+def test_433_random_walk(tmp_path, kind, seed):
+    walk(tmp_path, kind, seed)
+
+
+# one seed per variant that failed the resume check, and the seed of the one order failure seen once under load
+ONCE_FAILED = [("one-field", 19), ("one-field", 89), ("three-fields", 30), ("next-sheets", 8), ("signed-sheets", 24)]
+
+
+@pytest.mark.parametrize("kind,seed", ONCE_FAILED)
+def test_457_ac1_a_seed_that_failed_the_walk_passes(tmp_path, kind, seed):
+    walk(tmp_path, kind, seed)

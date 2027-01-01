@@ -189,6 +189,15 @@ async function run(browser, base, size, mode) {
       document.body.append(host);
     });
     await page.waitForTimeout(150);
+    if (size.w === 800 && name === 'normal (scene)') {   // #613 AC1: before anything scrolls, the Einlauf and every scene key are whole in the window
+      const keys = await page.evaluate(() => [...document.querySelectorAll('.page-pregame .pg-entrance, .page-pregame .pg-scene')].map(e => {
+        const r = e.getBoundingClientRect(), hit = y => e.contains(document.elementFromPoint(r.left + r.width / 2, y));
+        return {name: e.textContent.trim(), scene: e.matches('.pg-scene'), whole: r.height > 8 && hit(r.top + 2) && hit(r.bottom - 2)};
+      }));
+      check(keys.some(k => k.scene) && keys.some(k => !k.scene) && keys.every(k => k.whole), tag + `#613 AC1: the Einlauf and every scene key are whole without scrolling (${keys.filter(k => !k.whole).map(k => k.name).join(', ') || keys.length + ' keys'})`);
+    }
+    // the Start page's tile grid scrolls in its own box (#241): a resume card or the Spielvorbereitung bar move a lower tile below its edge
+    if (/^tile/.test(name)) await page.locator(sel).first().scrollIntoViewIfNeeded({timeout: 2000}).catch(() => {});      // not there: said below
     const pt = await findFirst(page, sel);
     if (!pt) {
       if (size.w <= 900 && /disco|shutdown/.test(name)) { console.log('skip:', tag + 'not shown at this size'); continue; }   // the 800x480 start page has no disco tile, the bar no shutdown key

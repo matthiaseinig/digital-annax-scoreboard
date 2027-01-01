@@ -3,8 +3,7 @@
 // panel only: the board and the fan display never see the plan (titles hold booking and teacher names).
 import {api, gameLine, h, hasKey, onState, openDialog, setState, state, storedAtStake, t, toast, ui} from './core.js';
 import {canAdopt, dayMarks, entryBadgeKey, offerPlan, shiftDay, startNameKey, timeLabel} from './eisplan-math.js';
-import {cupLines, hasCup, loadEntry, refreshCup} from './cup.js';
-import {entryName, eisplanRow} from './eisplan-row.js';
+import {eisplanRow} from './eisplan-row.js';
 import {monthCalendar} from './eisplan-calendar.js';
 import {icon} from './icons.js';
 import {enterMode, isPristine, loadPresets, presetLabel} from './start.js';
@@ -14,7 +13,6 @@ import {soundCall} from './sound.js';
 import {confirmEndTest} from './testgame.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
-const CUP_MS = 60 * 1000;        // a day with games of the Celtics Cup is read again: the teams of the finals (#394)
 const RETRY_MS = 30 * 1000;      // a failed load is tried again after 30 s, then 60 s, 120 s ... up to REFRESH_MS
 const berlinToday = () => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Berlin'}).format(new Date());
 const fetchDay = date => api('/api/eisplan?date=' + date, undefined, {quiet: true});
@@ -85,8 +83,8 @@ export async function adopt(entry, closeAll, date, {ask = true, stored} = {}) {
 function entryRow(e, marks, i, close, date) {
   const key = startNameKey(e);
   const label = key ? t('start.eisStartMode', {mode: t(key)}) : '';
-  const endLabel = key && !e.cup ? t('eplan.endStart', {name: t(key)}) : label;      // a cup game: its load asks about everything itself (cup.js)
-  const start = async () => (e.cup ? await loadEntry(e) && close() : adopt(e, close, date));
+  const endLabel = key ? t('eplan.endStart', {name: t(key)}) : label;
+  const start = async () => adopt(e, close, date);
   // #298: every key is the same width with the play icon at its right; the label stands in front of it, highlighted, so its length does not show
   const btn = key ? h('button.btn.eis-start.epl-start', {'aria-label': label, onclick: start}, icon('play', 24)) : null;
   const text = key ? h('span.epl-start-text', label) : null;
@@ -99,7 +97,7 @@ function entryRow(e, marks, i, close, date) {
  * in the dialog of the pregame card and on the Eisplan tab. ``closeAll`` runs after an entry was adopted (closes the dialog, leaves the
  * tab). ``onLabel``: the date between the arrows is a button (the phone's calendar). ``destroy`` stops the state listener. */
 function dayView(closeAll, {onLabel = null} = {}) {
-  let date = berlinToday(), data = null, unsub = null, listener = null, timer = null;
+  let date = berlinToday(), data = null, unsub = null, listener = null;
   const today = date;
   const label = onLabel ? h('button.btn.epl-day', {'aria-label': t('eplan.pickDay'), onclick: onLabel}) : h('strong.epl-day');
   const list = h('ul.eis-list.epl-list'), note = h('p.muted.epl-note');
@@ -111,15 +109,14 @@ function dayView(closeAll, {onLabel = null} = {}) {
   const paintButtons = () => {
     const ends = !!state?.journal?.test;          // a test or practice game runs: "Testspiel beenden, ... starten"
     for (const r of rows) {
-      const ok = ends || r.entry.cup || canAdopt(r.entry, state, isPristine(state));
+      const ok = ends || canAdopt(r.entry, state, isPristine(state));
       const label = ends ? r.endLabel : r.label;
       r.btn.disabled = !ok; r.btn.title = ok ? '' : t('eplan.cannot.running');
-      r.btn.setAttribute('aria-label', r.entry.cup ? `${label}: ${entryName(r.entry)}` : label); r.text.textContent = label;
+      r.btn.setAttribute('aria-label', label); r.text.textContent = label;
       r.text.classList.toggle('is-off', !ok);
     }
   };
   async function load() {
-    clearTimeout(timer);
     label.textContent = dayText(date);
     listener && listener(date);
     const mine = ++token, asked = date;
@@ -127,17 +124,6 @@ function dayView(closeAll, {onLabel = null} = {}) {
     try { got = await fetchDay(asked); } catch (e) { if (mine === token) { data = null; note.textContent = t('eplan.loadFailed'); list.replaceChildren(); } return; }
     if (mine !== token) return;
     show(got);
-    if (hasCup(got)) again(mine, 0);
-  }
-  /** A day with games of the cup: the results are read, now and then every minute, and the list is made anew when a team is known since. */
-  function again(mine, wait) {
-    timer = setTimeout(async () => {
-      await refreshCup();
-      const got = mine === token && await fetchDay(date).catch(() => null);
-      if (mine !== token) return;
-      if (got && JSON.stringify(got.entries) !== JSON.stringify(data.entries)) show(got);
-      again(mine, CUP_MS);
-    }, wait);
   }
   function show(got) {
     data = got;
@@ -150,7 +136,7 @@ function dayView(closeAll, {onLabel = null} = {}) {
   }
   unsub = onState(paintButtons);
   load();
-  return {nav, note, list, today, date: () => date, goto: go, onDate: fn => { listener = fn; }, destroy: () => { token += 1; clearTimeout(timer); unsub && unsub(); }};
+  return {nav, note, list, today, date: () => date, goto: go, onDate: fn => { listener = fn; }, destroy: () => { token += 1; unsub && unsub(); }};
 }
 
 function dayDialog() {
@@ -200,7 +186,7 @@ export function eisplanCard() {
     const marks = dayMarks(data.entries, Date.now());
     const i = marks.current >= 0 ? marks.current : marks.next;
     const e = i >= 0 ? data.entries[i] : null;
-    line.textContent = e ? `${t(marks.current >= 0 ? 'eplan.mark.current' : 'eplan.mark.next')}: ${timeLabel(e.start)} ${t(entryBadgeKey(e))} ${e.cup ? entryName(e) + ': ' + cupLines(e.cup).join(', ') : e.home && e.away ? e.home + ' - ' + e.away : e.title}`
+    line.textContent = e ? `${t(marks.current >= 0 ? 'eplan.mark.current' : 'eplan.mark.next')}: ${timeLabel(e.start)} ${t(entryBadgeKey(e))} ${e.home && e.away ? e.home + ' - ' + e.away : e.title}`
       : t(data.entries.length ? 'eplan.allDone' : data.covered ? 'eplan.empty' : 'eplan.notCovered');
   };
   async function reload() {

@@ -171,20 +171,39 @@ sudo systemctl restart stadionuhr
 Mache das, solange kein Spiel auf der Tafel steht. Der Checkout bleibt auf diesem Tag; das Banner bietet bei der nächsten
 Prüfung das neuere Release wieder an, das du ignorieren oder wegklicken kannst.
 
-**Ein gespeichertes Celtics-Cup-Spiel und ein Release ohne die Cup-Modi (1.9.7 und älter).** Während des Cups (28. und
-29. Dezember 2026): **kein Zurück auf 1.9.7 oder älter.** Diese Releases haben keine Cup-Modi: Sie würden ein gespeichertes
-Cup-Spiel anbieten und es als "DEB Standard 3×20" fortsetzen, wobei die Cup-Uhr als Restzeit eines Drittels gelesen wird. Ab
-1.9.9 erkennt die Version, die der Neustart oben beendet, den älteren Checkout und legt ein gespeichertes Cup-Spiel beiseite
-(`data/game.rollback.json`), sodass das ältere Release nichts anbietet. Was hält und was nicht:
+**Ein gespeichertes 1×20-Turnierspiel und ein Release ohne diese Modi (1.9.7 und älter).** Die Modi "Turnier 1×20" (auch
+U20; in 2.0.x die Modi des Celtics Cups) kamen mit 1.9.8. **Mit einem solchen gespeicherten Spiel kein Zurück auf 1.9.7 oder
+älter:** Diese Releases würden es anbieten und als "DEB Standard 3×20" fortsetzen, wobei die Uhr als Restzeit eines Drittels
+gelesen wird. Ab 1.9.9 erkennt die Version, die der Neustart oben beendet, den älteren Checkout und legt ein solches
+gespeichertes Spiel beiseite (`data/game.rollback.json`), sodass das ältere Release nichts anbietet. Was hält und was nicht:
 
-* Auf dem älteren Release wurde nichts gespielt: Der nächste Start von 1.9.9 oder neuer bietet das Cup-Spiel wieder an, und
-  **Fortsetzen** setzt es in seinem Cup-Modus fort.
-* Inzwischen wurde auf dem älteren Release ein Spiel gespielt: Das Cup-Spiel kann verloren gehen. Das ältere Release schreibt
-  sein Spiel ohne Spielnummer, und das Speichern dieses Spiels auf dem Weg nach vorn kann das Cup-Spiel verdrängen (#493).
-* Ein Stromausfall direkt nach dem Checkout: Nichts wird beiseitegelegt, das ältere Release bietet das Cup-Spiel wie oben
+* Auf dem älteren Release wurde nichts gespielt: Der nächste Start von 1.9.9 oder neuer bietet das Spiel wieder an, und
+  **Fortsetzen** setzt es in seinem Modus fort.
+* Inzwischen wurde auf dem älteren Release ein Spiel gespielt: Das beiseitegelegte Spiel kann verloren gehen. Das ältere
+  Release schreibt sein Spiel ohne Spielnummer, und das Speichern dieses Spiels auf dem Weg nach vorn kann es verdrängen (#493).
+* Ein Stromausfall direkt nach dem Checkout: Nichts wird beiseitegelegt, das ältere Release bietet das Spiel wie oben
   beschrieben an.
 
-Das Cup-Archiv (`data/cup-archive/`) bleibt von alledem unberührt.
+**Die Teile des Celtics Cups gibt es ab 2.1 nicht mehr (#622); zurück auf 2.0.1 oder 2.0.2.** 2.1 hat keine Cup-Seite, keine
+Cup-Routen und keine Turnierverbindung zu hockey-online. Es liest, ändert und löscht die Cup-Dateien von 2.0.x im Datenordner
+nie (`cup.json`, `cup-feed.json`, `cup-results.json`, `cup-archive/`, `ho-relay/cup-offer.json`), nach dem Weg zurück findet
+2.0.x seinen Cup-Stand also so, wie es ihn verlassen hat. Ein von 2.1 in einem 1×20- oder U11-Turniermodus gespeichertes
+Spiel bietet 2.0.x in diesem Modus an, als eigenes Spiel, nicht als Spiel des Cup-Plans. Nur ein Spiel, das 2.0.x selbst aus einem
+Cup-Slot geladen hatte und das 2.1 fortgesetzt hat, kommt auf 2.0.x wieder auf diesen Slot, weil `cup.json` ihn noch nennt. Eine Sicherung von 2.0.x lässt sich
+auf 2.1 ohne ihr Cup-Archiv wiederherstellen; Sicherungen von 2.1 enthalten keines.
+
+**Von 2.1 zurück auf 2.0.1 oder 2.0.2: "Tafel nicht ansteuern" nach einer Übung.** 2.0.2 verhält sich hier wie 2.0.1; "2.0.1" unten meint beide. 2.1 behält das "Tafel nicht ansteuern" einer Übung
+über ihr Ende ("Spiel abbrechen", ein Neustart oder ein Stromausfall darin), bis das nächste echte Spiel fortgesetzt wird oder
+beginnt (#518), und der Warn-Chip der Tab-Leiste zeigt es. 2.0.1 hat beides nicht, und was es tut, hängt vom Zeitpunkt des
+Zurück ab:
+
+* Nach dem Ende einer stummen Übung und vor "Spiel beginnen" des nächsten echten Spiels: 2.0.1 lässt die Tafel dunkel, ohne
+  Chip im Panel, auch über "Spiel beginnen" und das Bully hinweg. Beende es mit "Neues Spiel", einem Spielmodus oder dem
+  Schalter "Tafel nicht ansteuern" auf der HockeyOnline-Karte. Der Journal-Zeiger hat ein Feld, das 2.0.1 nicht kennt
+  (`practice_mute`): 2.0.1 liest ihn als beschädigt, die frische Tafel bekommt also eine neue Spielnummer.
+* Während eine stumme Übung läuft, oder nach einem von Hand gesetzten "Tafel nicht ansteuern" auf dem Journal einer Übung,
+  deren Ende die Karte nicht genommen hat (`own_mute`): 2.0.1 beendet die Übung beim Start und steuert die Tafel an. Soll sie
+  dunkel bleiben, von Hand wieder ausschalten.
 
 **Wenn der Dienst nach einem Update nicht startet** und der automatische Rollback nicht geholfen hat:
 

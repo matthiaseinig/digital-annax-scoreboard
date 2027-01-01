@@ -390,7 +390,6 @@ async function main() {
   if (!base) {
     const port = await freePort();
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'su-start193-'));
-    fs.writeFileSync(path.join(data, 'cup.json'), '{"hidden": true}');      // no Celtics Cup tile (#394): the plain grid is checked here
     srv = spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
       {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: 'ignore'});
     base = `http://127.0.0.1:${port}`;

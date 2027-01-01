@@ -4,7 +4,7 @@
 // link: connection, scorekeeper, open, missing and refused entries, weak clock sync. A narrow bar shows the dot and "HO" only, the
 // whole line is the chip's label (tests/layout_audit.mjs, scenes "relay chip"). What is missing on a scoresheet (#452) comes first in the
 // line and as a mark with its count ("!3") that is never cut, at every width and with several fields (tests/relay_notice_452_check.mjs).
-import {api, h, isOperator, state, t} from './core.js';
+import {api, h, isOperator, t} from './core.js';
 import {fieldRow, visibleFields} from './fields-math.js';
 import {hoSheet} from './ho.js';
 
@@ -54,7 +54,7 @@ export const lostMark = n => (n > 0 ? '!' + n : '');
 
 function render(st, multi = null) {
   const {text: line_, tone, fields, lost} = multi || relayLine(st);
-  const text = line_ && state?.time_only ? `${line_} · ${t('cup.timeOnly')}` : line_;      // a U11 slot (#394): the link stays, nothing goes there
+  const text = line_;
   el.hidden = !text;
   line.textContent = text;
   el.title = text;

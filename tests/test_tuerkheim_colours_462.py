@@ -1,10 +1,9 @@
-"""ESV Türkheim is blue at home and yellow away in every game, not only in the cup (#462, owner 2026-12-21): a typed name, the team
-library, hockeydata, HockeyOnline (the P1 link and the relay's scoresheet), the Eisplan, both sides. The rule is the one of the cup
-(clubcolors.py, #394 AC19). Facing it the other club wears the scoresheet's colour, else hockeydata's, else the clock's (AC-opp,
+"""ESV Türkheim is blue at home and yellow away in every game (#462, owner 2026-12-21): a typed name, the team
+library, hockeydata, HockeyOnline (the P1 link and the relay's scoresheet), the Eisplan, both sides. The rule is clubcolors.py
+(#394 AC19). Facing it the other club wears the scoresheet's colour, else hockeydata's, else the clock's (AC-opp,
 owner 2026-12-23). The lowest seam is the app (create_app) with fakes for hockeydata, hockey-online and the Eisplan."""
 import json
 import unicodedata
-from pathlib import Path
 
 import pytest
 from eisplan_fakes import SAMPLE, Clock, Feed
@@ -12,8 +11,8 @@ from fastapi.testclient import TestClient
 from hd_fakes import Net, envelope, png, red_on_white
 
 from stadionuhr import crests
-from stadionuhr.clubcolors import game_colors, is_home_club, is_home_team
-from stadionuhr.eisplan.aliases import CLUBS
+from stadionuhr.clubcolors import is_home_club, is_home_team
+from stadionuhr.eisplan.aliases import CLUBS, HOME_CLUB
 from stadionuhr.engine import Engine
 from stadionuhr.hdindex import Resp
 from stadionuhr.server import create_app
@@ -180,7 +179,7 @@ def test_ac2_462_a_reload_of_the_library_renews_the_check(rig, tmp_path):
         if e["name"] == "Celtics U15":
             e["abbr"] = "TUR"
     (tmp_path / "teams.json").write_text(json.dumps(raw))
-    lib = app.state.cup.library                                              # the team library of the app
+    lib = app.state.ho.hooks.library                                         # the team library of the app
     before = lib.revision
     lib.reload()
     assert lib.revision != before
@@ -388,19 +387,11 @@ def test_acopp_462_relay_scoresheet_then_its_crest(rig):
     assert colors(c) == (BLUE, crests.dominant_color(red_on_white()))
 
 
-# ---- #512: which names are ESV Türkheim, in a game and in the cup (``game_colors`` is the cup's check, api_cup.py) -----------
-def blue_and_yellow(team):
-    """``team`` on either side, ordinary game and cup: (blue at home, yellow away) or (nothing of the rule)."""
-    wanted = {"home": RED, "guest": GREEN}
-    cup = (game_colors({"home": team, "guest": "EV Pfronten"}, wanted)["home"] == BLUE,
-           game_colors({"home": "EV Pfronten", "guest": team}, wanted)["guest"] == YELLOW)
-    return (is_home_team(team), *cup)
-
-
+# ---- #512: which names are ESV Türkheim --------------------------------------------------------------------------------------
 @pytest.mark.parametrize("team", ["SG Buchloe/Türkheim", "SG Türkheim/Buchloe", "SG Buchloe-Türkheim", "SG Türkheim-Buchloe",
                                   "SG EV Pfronten / ESV Türkheim", "SG Buchloe/Turkheim U15", "SG Tuerkheim/Buchloe"])
 def test_ac1_512_a_joint_team_with_tuerkheim(rig, team):
-    assert blue_and_yellow(team) == (True, True, True)
+    assert is_home_team(team)
     c, _, _ = rig
     name(c, "guest", team)
     assert colors(c)[1] == YELLOW
@@ -410,7 +401,7 @@ def test_ac1_512_a_joint_team_with_tuerkheim(rig, team):
                                   "Türkheimer SV", "SG Buchloe/Türkheimer SV", "Bad Dürkheim", "Erkheim", "SG Erkheim/Buchloe",
                                   "Untertürkheim", "Obertürkheim"])
 def test_ac2_512_other_clubs_are_not_it(rig, team):
-    assert blue_and_yellow(team) == (False, False, False)
+    assert not is_home_team(team)
     c, _, _ = rig
     name(c, "guest", team, color=GREEN)
     new_game(c)
@@ -418,13 +409,11 @@ def test_ac2_512_other_clubs_are_not_it(rig, team):
 
 
 @pytest.mark.parametrize("team", ["ESV Turkheim", "ESV Tuerkheim"])
-def test_ac3_512_without_the_umlaut_also_in_the_cup(team):
-    assert blue_and_yellow(team) == (True, True, True)
+def test_ac3_512_without_the_umlaut(team):
+    assert is_home_team(team)
 
 
-def test_ac4_512_of_the_cup_and_the_alias_table_only_tuerkheim_matches():
-    plan = json.loads((Path(crests.__file__).parent / "data" / "celticscup2026.json").read_text(encoding="utf-8"))
-    names = {t[k] for t in plan["teams"] for k in ("name", "shortName")}
-    names |= {x for club, spellings in CLUBS.items() for x in (club, *spellings)}
-    own = {"ESV Türkheim", "ESVT", "Türkheim", "Tuerkheim", "TUR"}
-    assert own <= names and {n for n in names if any(blue_and_yellow(n))} == own
+def test_ac4_512_of_the_alias_table_only_tuerkheim_matches():
+    names = {x for club, spellings in CLUBS.items() for x in (club, *spellings)}
+    own = {HOME_CLUB, *CLUBS[HOME_CLUB]}
+    assert {n for n in names if is_home_team(n)} == own

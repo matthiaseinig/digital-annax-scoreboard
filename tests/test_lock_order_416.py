@@ -12,7 +12,6 @@ import functools
 import sys
 import sysconfig
 import threading
-import time
 import types
 
 import pytest
@@ -26,7 +25,6 @@ from starlette.routing import Mount
 
 from stadionuhr import teams
 from stadionuhr.engine import Engine
-from stadionuhr.ho.client import HoError
 from stadionuhr.hdindex import Resp
 from stadionuhr.server import create_app
 from stadionuhr.state import Scoreboard
@@ -36,11 +34,6 @@ from stadionuhr.wallclock import WallClock
 LIMIT = 5.0                    # s: so long a thread waits for the other one before it counts as stuck
 LOCAL, PHONE = ("127.0.0.1", 5000), ("192.168.1.60", 4000)
 HOME, GUEST = "EV Nordstadt", "EC Südhafen"
-
-
-def offline(_url, _headers, _max_bytes):
-    """The two public Celtics Cup files: no test asks the network."""
-    raise HoError("offline", "no network in a test")
 
 
 class Site:
@@ -61,7 +54,7 @@ class Site:
                              wallclock=WallClock(synced=lambda: True, ttl=0))
         self.board = self.engine.board
         self.app = create_app(self.engine, tmp_path / "captures", data_dir=tmp_path / "data", sound=make_service(tmp_path / "snd"),
-                              cup_http=offline, ho_http=ho, crest_fetch=lambda _url: red_on_white(), hd_key="k",
+                              ho_http=ho, crest_fetch=lambda _url: red_on_white(), hd_key="k",
                               hd_http=Net({"/Standings?": envelope(HD_STANDINGS), ".png": Resp(200, None, red_on_white())}))
         self.library = made[-1]
         self.c = TestClient(self.app, client=LOCAL)
@@ -221,66 +214,6 @@ class StandsAt:
 
     def __exit__(self, *exc):
         return self.inner.__exit__(*exc)
-
-
-def test_416_a_cup_game_loads_while_a_team_is_saved_and_a_goal_is_entered(site, monkeypatch):
-    """Three devices (#394): while a load is about to take the library and the board, a team save has the library and stands at the
-    board, and a goal comes in. All three answer; the cup game is on the board."""
-    game(site)
-    site.c.answers = False
-    ask = site.ask("POST", "/api/cup/load", {"slot": "u13-g1"})
-    assert ask.status_code == 409 and ask.json()["detail"]["code"] == "game_begun"
-    body = {"slot": "u13-g1", "confirm": ask.json()["detail"]["confirm"]}
-    at_the_board, go_on, seen, threads = threading.Event(), threading.Event(), {}, []
-    real, saving = site.board.set_team_color, site.engine.saving
-
-    def set_team_color(side, color):
-        if color == SAVED:
-            at_the_board.set()
-            go_on.wait(LIMIT)                                     # until the load asks for the library
-            seen["board"] = site.board.lock.acquire(timeout=LIMIT)
-            if not seen["board"]:
-                raise RuntimeError("the board stays locked")
-            site.board.lock.release()
-        return real(side, color)
-
-    def run(name, path, payload):
-        def call():
-            other_device.set(name == "load")
-            try:
-                seen[name] = site.ask("POST", path, payload).status_code
-            except RuntimeError as e:
-                seen[name] = str(e)
-            finally:
-                if name == "load":
-                    go_on.set()
-        t = threading.Thread(target=call, name=name, daemon=True)
-        threads.append(t)
-        t.start()
-
-    def the_others():
-        """The save has the library; the goal is on its way. Then the load goes on."""
-        go_on.clear()                                             # (the load has asked for the library before)
-        run("save", "/api/team/home", {"color": SAVED})
-        assert at_the_board.wait(LIMIT)
-        run("goal", "/api/score", {"team": "home", "delta": 1})
-        while site.board.home.score == 0 and threads[-1].is_alive():
-            time.sleep(0.005)                                     # the goal is on the board at once, only its answer waits
-    monkeypatch.setattr(site.engine, "_publish_state", lambda: None)      # see while_a_team_is_saved
-    monkeypatch.setattr(site.board, "set_team_color", set_team_color)
-    monkeypatch.setattr(site.library._lock, "before", lambda: go_on.set() if other_device.get() else None)
-
-    def the_load_begins():
-        return StandsAt(saving(), the_others) if other_device.get() and not threads[1:] else saving()
-    monkeypatch.setattr(site.engine, "saving", the_load_begins)
-    run("load", "/api/cup/load", body)
-    for t in threads:                              # (the load starts the other two, they are in the list when it is done)
-        t.join(4 * LIMIT)
-    assert not [t.name for t in threads if t.is_alive()], "a thread is stuck"
-    assert seen["board"], "the load holds the board while it waits for the team library"
-    assert (seen["save"], seen["goal"], seen["load"]) == (200, 200, 200)
-    s = site.ok("GET", "/api/state")
-    assert (s["cup"]["slot"], s["home"]["score"]) == ("u13-g1", 0)           # the goal went to the old game
 
 
 # ---- the moments a route is called in ----------------------------------------------------------------------------------
@@ -479,91 +412,6 @@ def _clash(s):
     assert s.post("/api/teams/clash/switch")["guest"]["jersey"] == "away"
 
 
-def _cup(slot, when, **kw):
-    """Loads a cup game in the moment ``when``; what it would end is confirmed."""
-    def call(s):
-        when(s)
-        body = {"slot": slot, **kw}
-        r = s.ask("POST", "/api/cup/load", body)
-        if r.status_code == 409 and r.json()["detail"]["code"] == "test_running":
-            s.post("/api/ho/test/end")
-            r = s.ask("POST", "/api/cup/load", body)
-        if r.status_code == 409:
-            r = s.ask("POST", "/api/cup/load", {**body, "confirm": r.json()["detail"]["confirm"]})
-        assert r.status_code == 200 and r.json()["cup"]["slot"] == slot, r.text[:300]
-    return call
-
-
-def cup_game(s):
-    _cup("u13-g1", pregame)(s)
-
-
-def _cup_call(when):
-    """"Nein" to a call of the tournament console (#394 AC21): one the clock holds (this site has no hockey-online), and one gone."""
-    def call(s):
-        when(s)
-        offers = s.app.state.cup_offers
-        cid = f"c2084example{len(offers._call_done):010d}"
-        offers._call_rows = [{"id": cid, "club": "esvt", "slug": "celticscup2026", "fixture_id": "u13-g3",
-                              "division": "u13", "no": 3, "home": "u13-2", "away": "u13-1", "until": offers.mono() + 600}]
-        offers._calls_ok = offers.mono()
-        to("POST", "/api/cup/call", {"id": cid, "answer": "declined"}, lambda _s: None)(s)
-        to("POST", "/api/cup/call", {"id": cid, "answer": "declined"}, lambda _s: None, status=404)(s)
-    return call
-
-
-def u11_game(s):
-    _cup("u11-g1", pregame)(s)
-    s.post("/api/pregame/begin")
-    s.post("/api/clock/start")
-
-
-def _u11(what, status, **body):
-    """The scores and the results of the U11 (#476) with its game running; this site is not enrolled at hockey-online."""
-    return to("POST", f"/api/cup/results/{what}", {"game": "u11-g1", **body}, u11_game, status=status)
-
-
-def _cup_undone(s):
-    """What takes a cup game back: "Spiel abbrechen", the end taken back, "Neues Spiel", "Spiel fortsetzen", a practice before it."""
-    for path in ("/api/game/abort", "/api/reset"):
-        cup_game(s)
-        s.post("/api/pregame/begin")
-        s.post("/api/clock/start")
-        s.post("/api/period/end")
-        s.post("/api/period/undo-end")
-        s.engine.autosave(force=True)
-        s.post(path)
-    s.post("/api/practice/start")
-    assert s.post("/api/game/restore")["cup"]["slot"] == "u13-g1"
-
-
-def _archive(method, tail="", when=None):
-    """A route of the kept cup games (#394 AC22): a cup game with a goal, kept by a pass of the archive made here, then the call;
-    ``when`` the moment of the call (the game still on the board by default). ``tail`` follows the game's key."""
-    def call(s):
-        cup_game(s)
-        s.post("/api/pregame/begin")
-        s.post("/api/score", {**T, "delta": 1})
-        key = f"u13-g1-{s.app.state.journal.on_board()}"
-        s.app.state.cup.archive.tick()
-        if when is not None:
-            when(s)
-        s.ok(method, "/api/cup/archive" + ("" if tail is None else f"/{key}{tail}"))
-    return call
-
-
-def _cup_reset(when):
-    """#549 AC7: a cup game played with a goal and kept by a pass of the archive, then reset in the moment ``when``."""
-    def call(s):
-        cup_game(s)
-        s.post("/api/pregame/begin")
-        s.post("/api/score", {**T, "delta": 1})
-        s.app.state.cup.archive.tick()
-        when(s)
-        s.post("/api/cup/reset", {"slot": "u13-g1"})
-    return call
-
-
 def _restore(s):
     pregame(s)
     backup = s.ok("GET", "/api/backup").content
@@ -639,6 +487,7 @@ CALLS: dict[str, list] = {
     "POST /api/pregame/start": [to("POST", "/api/pregame/start")],
     "POST /api/pregame/pause": [to("POST", "/api/pregame/pause")],
     "POST /api/pregame/reset": [to("POST", "/api/pregame/reset")],
+    "POST /api/pregame/discard": [to("POST", "/api/pregame/discard")],
     "POST /api/pregame/begin": [to("POST", "/api/pregame/begin")],
     "POST /api/pregame/back": [lambda s: (pregame(s), s.post("/api/pregame/begin"), s.post("/api/pregame/back"))],
     "POST /api/pregame/entrance": [to("POST", "/api/pregame/entrance")],
@@ -665,37 +514,6 @@ CALLS: dict[str, list] = {
     "GET /api/mode-memory": [to("GET", "/api/mode-memory", when=disco)],
     "PUT /api/mode-memory": [to("PUT", "/api/mode-memory", {"playlist": "p1"}, disco)],
     "POST /api/eisplan/adopt": [_eisplan],
-    # the Celtics Cup pages
-    "GET /api/cup": [to("GET", "/api/cup", when=w) for w in (pregame, cup_game)],
-    "POST /api/cup/refresh": [to("POST", "/api/cup/refresh", when=w) for w in (pregame, cup_game)],
-    "POST /api/cup/load": [_cup(slot, w) for slot, w in (("u13-g1", pregame), ("u13-g2", game), ("u13-g3", final), ("u13-g4", practice),
-                                                         ("u13-g5", disco), ("u13-g6", god), ("u13-g7", stored), ("u13-g8", linked),
-                                                         ("u11-g1", pregame), ("u13-g2", cup_game))]
-                          + [_cup_undone],
-    "POST /api/cup/clock": [to("POST", "/api/cup/clock", {"division": "u13", "clock": c}, cup_game) for c in ("running", "stop")],
-    "POST /api/cup/settings": [to("POST", "/api/cup/settings", {"hidden": h}) for h in (True, False)],
-    "POST /api/cup/call": [_cup_call(w) for w in (pregame, cup_game)],
-    "POST /api/cup/connect": [to("POST", "/api/cup/connect", {"slot": slot}, w) for slot, w in (("u13-g1", cup_game), ("u13-g2", pregame),
-                                                                                                 (None, cup_game))],
-    "POST /api/cup/connect-all": [to("POST", "/api/cup/connect-all", {"on": on}, w) for on, w in ((True, cup_game), (True, pregame),
-                                                                                                 (False, cup_game))],
-    "POST /api/cup/reset": [_cup_reset(w) for w in (pregame, game)]
-                           + [to("POST", "/api/cup/reset", {"slot": "u13-g1"}, cup_game, status=409)],
-    "POST /api/cup/reset-all": [to("POST", "/api/cup/reset-all", {"pin": "0000"}, w) for w in (pregame, game)]
-                               + [to("POST", "/api/cup/reset-all", {"pin": "0000"}, cup_game, status=409)],
-    "GET /api/cup/results": [to("GET", "/api/cup/results", when=w) for w in (pregame, u11_game)],
-    "POST /api/cup/results/score": [_u11("score", 200, side="home", delta=1)],
-    "POST /api/cup/results/send": [_u11("send", 409, home=0, away=0, teams={"home": "u11-t1", "away": "u11-t2"})],
-    "POST /api/cup/results/cancel": [_u11("cancel", 200)],
-    "POST /api/cup/results/code": [_u11("code", 409)],
-    "POST /api/cup/fields/{field}/score": [to("POST", "/api/cup/fields/1/score", {"side": "home", "delta": 1, "request_id": "lock-f1-0001"}, u11_game),
-                                           to("POST", "/api/cup/fields/1/score", {"side": "home", "delta": 1, "request_id": "lock-f1-0002"},
-                                              cup_game, status=409)],        # (#550) a U13 game on the board: no U11 slot
-    "GET /api/cup/archive": [_archive("GET", None)],
-    "GET /api/cup/archive/{key}": [_archive("GET"), _archive("GET", when=game)],
-    "GET /api/cup/archive/{key}.{ext}": [_archive("GET", f".{ext}") for ext in ("json", "csv")],
-    "GET /api/cup/archive/all.{ext}": [lambda s, ext=ext: (_archive("GET", None)(s), s.ok("GET", f"/api/cup/archive/all.{ext}")) for ext in ("json", "csv")],
-    "DELETE /api/cup/archive/{key}": [_archive("DELETE"), _archive("DELETE", when=game)],
     # teams and crests
     "POST /api/team/{side}": every("POST", "/api/team/home", {"name": "EV Nordstadt 2"}, {"name": GUEST}, {"name": ""}, {"short": "EVN"},
                                    {"color": "#101010"}, {"jersey": "home"}, {"jersey": "custom"}, when=game),

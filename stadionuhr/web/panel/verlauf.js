@@ -6,7 +6,7 @@
 // newest first (⇅ for game order), filters; a local row opens its sheet (time ±1 s / ±10 s, team, number, delete).
 // P1: local rows are "nur lokal", hockey-online's rows are marked "HockeyOnline". Names come from the game copy's lineup.
 import {api, confirmDialog, h, mmss, openDialog, setState, state, t, teamName, toast} from './core.js';
-import {clockDialog, penaltyDialog} from './dialogs.js';
+import {clockDialog, paintClockKey, penaltyDialog, toggleClock} from './dialogs.js';
 import {endPeriodQuestion, nextPeriodQuestion, penaltyEditDialog} from './penalties.js';
 import {goalieButton} from './goalie.js';
 import {liveClock} from './livetime.js';
@@ -153,7 +153,7 @@ function clockColumn() {
   const home = team('home'), guest = team('guest');
   const phase = h('span.vl-phase'), clock = h('div.vl-clock');
   const live = liveClock(text => { clock.textContent = text; });   // the last minute counts on every screen refresh (#423)
-  const run = markTestLocked(h('button.btn.startstop.vl-run', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : post('/api/clock/toggle'))}, h('span')));
+  const run = markTestLocked(h('button.btn.startstop.vl-run', {onclick: () => (state && state.timeout.active ? post('/api/timeout/cancel') : toggleClock())}, h('span')));
   const period = h('button.btn.btn-blue.vl-period', {onclick: async () => {
     const s = state;
     if (s.phase === 'intermission') {
@@ -181,8 +181,7 @@ function clockColumn() {
       const counts = !to && !pause && !el.closest('[hidden]');     // a hidden view, a timeout and a break count nothing per frame
       const gameText = counts ? live.feed(s.clock) : (live.stop(), s.clock.display);
       clock.textContent = to ? mmss(s.timeout.remaining) : pause ? s.intermission.display : gameText;
-      run.classList.toggle('running', s.clock.running && !to);
-      run.children[0].textContent = to ? t('game.endTimeout') : s.clock.running ? t('game.stop') : (pause ? t('game.startNext') : t('game.start'));
+      paintClockKey(run, s);
       run.disabled = s.phase === 'final';
       period.textContent = pause ? t('game.nextPeriod') : t('game.endPeriod');
       period.disabled = s.phase === 'final';

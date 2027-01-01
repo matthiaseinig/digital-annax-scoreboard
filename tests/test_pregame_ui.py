@@ -71,8 +71,8 @@ def test_spiel_beginnen_is_the_only_green_button_of_the_pregame_page():
     buttons = [set(spec.strip(".").split(".")) for spec in re.findall(r"h\('button((?:\.[\w-]+)+)'", src)]
     assert any("pg-begin" in b for b in buttons)
     greens = green_classes()
-    assert "pg-begin" in greens and "startstop" in greens           # the detector sees the real green rules
     compounds = green_compounds()
+    assert "pg-begin" in greens and {"startstop", "running"} in compounds   # the detector sees the real green rules
     green_buttons = [b for b in buttons if any(c <= b for c in compounds)]
     # the music's play key is green by the owner's rule "play always green, pause or stop always red" (#168); it is red as .is-pause
     marks = sorted({k for b in green_buttons for k in b & {"pg-begin", "pg-play"}})

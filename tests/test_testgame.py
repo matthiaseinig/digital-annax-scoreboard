@@ -280,38 +280,96 @@ def _playwright_node_path():
     return None
 
 
+def _run_audit(script, np, *args, timeout, env=None):
+    """Run a node audit of tests/ in a process group of its own. At the timeout the whole group ends: node and the mock server
+    it started (SIGTERM, later SIGKILL; the server's sound process ends when the server does), not only node (#519)."""
+    import os
+    import signal
+    import subprocess
+    import sys
+    from pathlib import Path
+    here = Path(__file__).parent
+    p = subprocess.Popen(["node", str(here / script), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         cwd=here.parent, start_new_session=True,
+                         env={**os.environ, "NODE_PATH": np, "PYTHON": sys.executable, **(env or {})})
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except BaseException:                      # the time limit, or the test run is interrupted
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(p.pid, sig)
+                p.communicate(timeout=15)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                continue
+        raise
+    return subprocess.CompletedProcess(p.args, p.returncode, out, err)
+
+
+def test_519_ac2_a_timed_out_audit_leaves_no_mock_server_and_no_sound_process(tmp_path):
+    import subprocess
+    import threading
+    import time
+    np = _playwright_node_path()
+    if np is None:
+        pytest.skip("node with playwright is not installed")
+
+    def left():                                # processes whose command line names the audit's data folder (in tmp_path)
+        ps = subprocess.run(["ps", "-A", "-ww", "-o", "args="], capture_output=True, text=True, check=True).stdout
+        return [line for line in ps.splitlines() if str(tmp_path) in line]
+
+    seen, done = set(), threading.Event()
+
+    def watch():
+        while not done.wait(0.2):
+            seen.update(m for line in left() for m in ("serve --mock", "stadionuhr.sound.daemon") if m in line)
+
+    t = threading.Thread(target=watch)
+    t.start()
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            _run_audit("layout_audit.mjs", np, timeout=20, env={"TMPDIR": str(tmp_path)})
+    finally:
+        done.set()
+        t.join()
+    assert seen == {"serve --mock", "stadionuhr.sound.daemon"}, "the audit's processes never ran"
+    end = time.monotonic() + 10
+    while left() and time.monotonic() < end:
+        time.sleep(0.2)
+    assert left() == []
+
+
 def test_band_and_uebung_never_cover_a_control_and_pregame_fits_800x480():
     """tests/overlay_audit.mjs: at 1280x800 and 800x480 every tab, the band's and the Uebung's buttons, "Licht aus",
     "Spiel beginnen", the setup row and the Spiel and Verlauf controls are reachable and nothing lies on top of them."""
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
     np = _playwright_node_path()
     if np is None:
         pytest.skip("node with playwright is not installed")
-    here = Path(__file__).parent
-    r = subprocess.run(["node", str(here / "overlay_audit.mjs")], capture_output=True, text=True, timeout=240, check=False,
-                       cwd=here.parent, env={**os.environ, "NODE_PATH": np, "PYTHON": sys.executable})
+    r = _run_audit("overlay_audit.mjs", np, timeout=240)
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-def test_pregame_start_spiel_and_eismeister_geometry_at_every_size():
+def _layout_part(part):
+    np = _playwright_node_path()
+    if np is None:
+        pytest.skip("node with playwright is not installed")
+    r = _run_audit("layout_audit.mjs", np, "--part", part, timeout=600)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_561_ac1_eisplan_team_names_are_at_least_16_px_on_phones():
+    """tests/layout_audit.mjs --part names: the Start column and the next day of the Eisplan view at 360, 390 and 430 px."""
+    _layout_part("names")
+
+
+@pytest.mark.parametrize("part", [pytest.param("phone", id="phone-581_ac1"), pytest.param("desk", id="desk-581_ac2"), "topbar",
+                                  pytest.param("mobile", id="mobile-582_ac1"), "chips"])
+def test_pregame_start_spiel_and_eismeister_geometry_at_every_size(part):
     """tests/layout_audit.mjs: at 1280x800 and 800x480 "Spiel beginnen" and the setup row stay in the window and never cover
     each other (with the Eisplan card, the colour clash bar and the countdown), the Start tiles do not overlap, "Alle Strafen",
     "Auszeit" and "Strafe" are reachable, and on phones (360, 390, 430 px) the Eismeister controls do not overlap; 8 px between
-    controls and the touch sizes everywhere."""
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
-    np = _playwright_node_path()
-    if np is None:
-        pytest.skip("node with playwright is not installed")
-    here = Path(__file__).parent
-    r = subprocess.run(["node", str(here / "layout_audit.mjs")], capture_output=True, text=True, timeout=600, check=False,
-                       cwd=here.parent, env={**os.environ, "NODE_PATH": np, "PYTHON": sys.executable})
-    assert r.returncode == 0, r.stdout + r.stderr
+    controls and the touch sizes everywhere. One test per part of the audit, each inside its own limit (#519 AC1); the browser's
+    date is fixed, so every day shows the same Eisplan (#561 AC2)."""
+    _layout_part(part)
 
 
 def test_429_ac2_abort_key_is_reachable_at_every_size():

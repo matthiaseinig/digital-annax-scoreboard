@@ -381,8 +381,23 @@ mehreren (#441); die Verbindung geht mit dem Spiel danach weiter.
 Eine Übung wird nie automatisch gespeichert: solange eine auf der Tafel ist, bleibt `game.json` Byte für Byte, wie es ist. Ein
 echtes Spiel, das auf "Spiel fortsetzen" wartet, übersteht also die Übung, ihr Ende, einen Neustart oder einen Stromausfall
 währenddessen. "Spiel fortsetzen" beendet eine noch laufende Übung und holt das echte Spiel zurück. Ein Neustart oder ein
-Stromausfall beendet die Übung, mit ihrem Journal und ihrem "Tafel nicht ansteuern": Das Panel ist nicht mehr im Übungsmodus, und
-ein danach begonnenes Spiel ist ein echtes. Nur der Neustart eines Updates bringt eine Übung als Übung zurück
+Stromausfall beendet die Übung, mit ihrem Journal: Das Panel ist nicht mehr im Übungsmodus, und ein danach begonnenes Spiel ist
+ein echtes. "Tafel nicht ansteuern" bleibt über den Neustart, den Stromausfall und "Spiel abbrechen" der Übung an (#518): Die
+neue Epoche steht in dem einen Speichern, das sie beginnt, schon stumm auf der Karte, und der Journal-Zeiger sagt, dass es das
+einer Übung ist (`practice_mute`, nur dann geschrieben; ein Zeiger ohne das Feld ist einer von 2.0.1 und älter).
+
+"Tafel nicht ansteuern" endet mit genau diesen Aktionen: dem Schalter selbst; "Neues Spiel"; einem Spielmodus; Eisdisco, Freier
+Lauf oder Training; einer neuen Übung; "Testspiel beenden" oder jedem anderen Ende eines
+laufenden Test- oder Übungsspiels ("Spiel fortsetzen" darüber, das Verknüpfen eines hockey-online-Spiels, während es läuft).
+Das einer Übung endet außerdem, wenn ein echtes Spiel fortgesetzt wird oder beginnt: "Spiel fortsetzen", "Spiel beginnen" oder
+der erste Start seiner Spieluhr (Entscheidung D21 des Besitzers), egal ob die Karte den Zeiger vom Ende der Übung genommen hat.
+Sonst beendet es nichts: nicht "Spiel abbrechen", nicht "Verwerfen" des Spiels auf der Tafel, kein Neustart und kein
+Stromausfall, und das eigene von einem Spiel bleibt, wenn dieses Spiel fortgesetzt wird oder das nächste beginnt.
+Ein "Tafel nicht ansteuern", das der Bediener von Hand setzt, während keine Übung auf der Tafel ist, ist immer das eigene des
+Spiels, auch solange das Journal einer Übung, deren Ende die Karte einmal nicht genommen hat, noch das auf der Karte ist (der
+Zeiger sagt es dann mit `own_mute`), und "Spiel fortsetzen", das dieses Journal unterwegs beendet, lässt es an (#541).
+
+Nur der Neustart eines Updates bringt eine Übung als Übung zurück
 ([UPDATING.de.md](UPDATING.de.md#was-ein-update-macht)). Version 1.9.7 und älter hielten nicht fest, ob das Spiel eine
 Übung war: Nach dem ersten Update von dort ist der Übungsmodus aus, und das Spiel auf der Tafel ist ein echtes, das wie üblich
 gespeichert wird. Ein Spiel aus dieser Markierung, das nicht das gespeicherte ist, wird nicht zurückgeholt; das gespeicherte

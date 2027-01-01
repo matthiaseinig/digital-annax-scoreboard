@@ -15,7 +15,7 @@ fs.writeFileSync(path.join(dir, 'core.js'), `${mmss}
 export const api = async () => ({}); export const confirmDialog = async () => true; export const h = () => ({});
 export const openDialog = () => {}; export const setState = () => {}; export let state = null; export const t = k => k;
 export const teamName = s => ({home: 'Heim', guest: 'Gast'})[s]; export const toast = () => {};`);
-fs.writeFileSync(path.join(dir, 'dialogs.js'), 'export const clockDialog = () => {}; export const penaltyDialog = () => {};');
+fs.writeFileSync(path.join(dir, 'dialogs.js'), 'export const clockDialog = () => {}; export const paintClockKey = () => {}; export const penaltyDialog = () => {}; export const toggleClock = () => {};');
 fs.writeFileSync(path.join(dir, 'game.js'), 'export const hornButton = () => ({});');
 fs.writeFileSync(path.join(dir, 'goalie.js'), 'export const goalieButton = () => ({el: {}, update() {}});');
 fs.writeFileSync(path.join(dir, 'multifield.js'), 'export const markGameKey = el => el;');

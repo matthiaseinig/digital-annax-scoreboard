@@ -12,7 +12,9 @@
 // 1280x800, 800x480 and 390x844 has the bar, whole, inside the window and not covered (Home, the tabs, volume, hall light, HUPE and the
 // clock; a viewer, from /panel?mock=1&role=viewer, only the clock and no operator control), and the warning chip's aria-label follows it.
 //
-//   node tests/layout_audit.mjs [--url http://127.0.0.1:PORT] [--json] [--shots DIR] [--phone-only | --chips-only]
+//   node tests/layout_audit.mjs [--url http://127.0.0.1:PORT] [--json] [--shots DIR] [--part NAME]
+// --part: one of PARTS (tests/test_testgame.py runs each as its own test, the whole audit takes longer than one test may, #519);
+// without it every part runs. The browser's date is TODAY in every part, so the Eisplan shows the same games on any day (#561).
 // Exit code 1 on a finding. Needs playwright (NODE_PATH) and its chromium. The python of the server: $PYTHON, else "python".
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -22,6 +24,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {post, postTo} from './guard_answer.mjs';
+import {drainPipes} from './drain_pipes.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,6 +34,8 @@ const AS_JSON = args.includes('--json');
 const SHOTS = opt('--shots');
 const MIN_GAP = 8, MIN_CRIT = 70, MIN_OTHER = 55;
 const A = 'A';   // a size token: 70 px on the 1280x800 target, 55 px on the 800x480 fallback
+// a day with a full Eisplan ahead: the Start page's Eisplan column shows tomorrow's games with their long team lines (#561)
+const TODAY = '2026-12-27T12:00:00+01:00';
 
 function loadPlaywright() {
   for (const p of ['playwright', path.join(process.env.NODE_PATH || '', 'playwright'), '/opt/node22/lib/node_modules/playwright']) {
@@ -604,10 +609,15 @@ const PHONE_SCENES = [
   {id: 'game timeout empty net', prep: async p => { await begin(p); await PENS(p); await post(p, '/api/goalie', {team: 'home', action: 'empty', elapsed: 5}); if (p.viewportSize().height > 360) await post(p, '/api/timeout', {team: 'guest'}); }, hash: '#game', sizes: {...PH_CRIT, '.g-tg .btn': MIN_OTHER}, must: ['.startstop'], fit: ['.g-timeout', '.g-gk']},
   {id: 'goalie sheet', prep: begin, hash: '#game', after: async p => { await p.locator('.g-gk').first().click(); await p.waitForSelector('#dialog-root .dialog'); await p.waitForTimeout(400); }, root: '#dialog-root .scrim:last-of-type .dialog'},
   {id: 'penalties', prep: begin, hash: '#penalties', sizes: {'.p-add': MIN_CRIT, '.p-foot .btn': MIN_OTHER}, stickyTop: ['.page-pen .p-foot']},
+  // #581: the slot rows with running penalties are as narrow as the empty ones
+  {id: 'penalties running', prep: async p => { await begin(p); await PENS(p); }, hash: '#penalties', sizes: {'.p-add': MIN_CRIT}},
   // the Strafen dialog: the running text of a dialog is held to the same 16 px rule as the pages
   {id: 'penalty dialog', prep: begin, hash: '#game', after: async p => { await p.locator('.g-penalty').first().click(); await p.waitForSelector('#dialog-root .dialog'); await p.waitForTimeout(300); }, root: '#dialog-root .scrim:last-of-type .dialog'},
   // the Musik page (issue #109): the controls column (transport keys and the volume key) is whole inside the window; tests/musik_check.mjs has the rest
   {id: 'sound', prep: reset, hash: '#sound', sizes: {'.tp-btn': MIN_OTHER, '.vol-btn': MIN_OTHER}, must: ['.tp-play', '.vol-btn', '.transport']},
+  // #592: the month calendar beside the day (a wide screen only, the phone held sideways): its days are keys, 8 px apart
+  {id: 'eisplan', prep: reset, hash: '#eisplan', check: async p => { await p.waitForSelector('#view .epl-nav .btn', {timeout: 5000}).catch(() => {});
+    return p.evaluate(() => !document.querySelector('#view .epl-nav .btn') || (innerWidth >= 700 && !document.querySelector('.cal-day')?.getClientRects().length) ? ['the Eisplan view or its calendar is not shown'] : []); }},
   {id: 'light', prep: reset, hash: '#light'},
   {id: 'mode', prep: reset, hash: '#mode'},
   {id: 'more', prep: reset, hash: '#more'},
@@ -646,8 +656,30 @@ const CHIP_SCENES = [
 const TALL_CHIP_SCENES = ['relay', 'relay and TX aus', 'relay and Keine Verbindung'];
 const CHIP_SIZES = [{w: 1280, h: 800}, {w: 1161, h: 800}, {w: 1024, h: 600}, {w: 960, h: 540}, {w: 901, h: 600}, {w: 800, h: 480}, {w: 360, h: 740}, {w: 390, h: 844}, {w: 414, h: 896},
   ...[[920, 640], [920, 800], [940, 800], [959, 800], [960, 600], [960, 800], [1000, 800], [1024, 768]].map(([w, h]) => ({w, h, scenes: TALL_CHIP_SCENES}))];
-const PHONE_ONLY = args.includes('--phone-only');   // only the phone pages of issue #74 (a quick run while working on them)
-const CHIPS_ONLY = args.includes('--chips-only');   // only the top bar chip scenes (a quick run while working on the bar)
+// team names of the Eisplan on a phone are running text, however short (issue #561): in the Start column and in the Eisplan view's
+// next day (the third key of its head). Only the font size: the geometry of these pages is for the other parts
+const NAMES = [
+  {id: 'start', hash: '#start'},
+  {id: 'next day', hash: '#eisplan', open: async p => { await p.locator('#view .epl-nav .btn').nth(2).click(); }},
+];
+// the server of the audit has no feed: two games with long team lines on whatever day the panel asks for (fictional names)
+const stubNames = ctx => ctx.route(/\/api\/eisplan\?date=/, route => {
+  const date = new URL(route.request().url()).searchParams.get('date');
+  const entries = [['14:00', 'Sportfreunde Beispielhausen', 'Eissportgemeinschaft Musterdorf'], ['16:00', 'EC Beispielberg 1b', 'TSV Oberbeispielried']]
+    .map(([at, home, away]) => ({title: `Spieltermin: ${home} - ${away}`, start: `${date}T${at}:00+01:00`, end: `${date}T${at.slice(0, 2)}:50:00+01:00`, all_day: false,
+      type: 'game', mode_kind: 'game', mode: 'DEB_U13', highlight: true, age_class: 'U13', home, away, home_text: home, away_text: away, teams: [], faceoff: null}));
+  return route.fulfill({json: {date, configured: true, covered: true, stale: false, entries}});
+});
+const namesCheck = async page => {
+  await page.waitForSelector('#view .eis-teams', {timeout: 5000}).catch(() => {});
+  const px = await page.evaluate(() => [...document.querySelectorAll('#view .eis-teams')].filter(e => e.getClientRects().length).map(e => parseFloat(getComputedStyle(e).fontSize)));
+  if (!px.length) return ['no Eisplan team names are shown'];
+  return Math.min(...px) < 15.95 ? [`Eisplan team names are ${Math.min(...px).toFixed(1)} px (at least 16)`] : [];
+};
+const PARTS = ['names', 'phone', 'desk', 'topbar', 'mobile', 'chips'];
+const PART = opt('--part');
+if (PART && !PARTS.includes(PART)) { console.error(`--part is one of ${PARTS.join(', ')}`); process.exit(2); }
+const wanted = name => !PART || PART === name;
 
 async function main() {
   const {chromium} = loadPlaywright();
@@ -657,6 +689,7 @@ async function main() {
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'su-layout-data-'));
     srv = spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
       {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: ['ignore', 'ignore', 'pipe']});
+    drainPipes(srv);
     base = `http://127.0.0.1:${port}`;
   }
   let browser;
@@ -837,10 +870,27 @@ async function main() {
     await reset(page);
     return {id: `goal tap ${tag}`, controls: 0, metrics, bad};
   };
+  const newContext = async options => {
+    const ctx = await browser.newContext(options);
+    await ctx.clock.setFixedTime(TODAY);
+    return ctx;
+  };
   try {
     await waitUp(base);
     browser = await chromium.launch();
-    if (!CHIPS_ONLY) {
+    if (wanted('names')) for (const w of PHONES) {
+      const ctx = await newContext({viewport: {width: w, height: 844}, colorScheme: 'dark', hasTouch: true, isMobile: true});
+      await stubNames(ctx);
+      const page = await ctx.newPage();
+      for (const sc of NAMES) {
+        await page.goto(`${base}/panel${sc.hash}`);
+        await page.waitForSelector('#app[data-role]'); await page.waitForTimeout(900);
+        if (sc.open) await sc.open(page);
+        rows.push({id: `eisplan names ${sc.id} ${w}x844`, controls: 0, metrics: {}, bad: await namesCheck(page)});
+      }
+      await ctx.close();
+    }
+    if (wanted('phone')) {
     {   // issue #74: every page a phone uses, at the four phone sizes (the Eismeister page and the hidden God mode are not part of it)
       const meta = fs.readFileSync(path.join(ROOT, 'stadionuhr/web/panel.html'), 'utf8'), css = fs.readFileSync(path.join(ROOT, 'stadionuhr/web/panel/panel.css'), 'utf8');
       const bad = [];
@@ -848,7 +898,7 @@ async function main() {
       for (const side of ['top', 'right', 'bottom', 'left']) if (!css.includes(`env(safe-area-inset-${side}`)) bad.push(`panel.css keeps no safe-area-inset-${side} free`);
       rows.push({id: 'phone safe areas (meta and style sheet)', controls: 0, metrics: {}, bad});
       for (const size of PHONE_SIZES) {
-        const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: true});
+        const ctx = await newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: true});
         await ctx.addInitScript(() => {
           try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ }
           window.__cls = 0;
@@ -864,7 +914,7 @@ async function main() {
       }
       // #204: the Auszeit / goalie keys and the goalie sheet on the 740x360 landscape phone too (the other phone pages are not held to it there)
       {
-        const ctx = await browser.newContext({viewport: {width: 740, height: 360}, colorScheme: 'dark', hasTouch: true, isMobile: true});
+        const ctx = await newContext({viewport: {width: 740, height: 360}, colorScheme: 'dark', hasTouch: true, isMobile: true});
         await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
         const page = await ctx.newPage();
         await page.goto(`${base}/panel#game`);
@@ -876,9 +926,9 @@ async function main() {
       }
     }
     }
-    if (!CHIPS_ONLY && !PHONE_ONLY) {
+    if (wanted('desk')) {
     {   // the worst-case left column also at 1024x600
-      const ctx = await browser.newContext({viewport: {width: 1024, height: 600}, colorScheme: 'dark', hasTouch: true});
+      const ctx = await newContext({viewport: {width: 1024, height: 600}, colorScheme: 'dark', hasTouch: true});
       await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
       const page = await ctx.newPage();
       await page.goto(`${base}/panel#game`);
@@ -887,7 +937,7 @@ async function main() {
       await ctx.close();
     }
     for (const size of [{w: 1366, h: 768}, {w: 390, h: 844}]) {   // issue #421: a laptop window and a phone: a tap on "+" opens nothing there either
-      const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true});
+      const ctx = await newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true});
       await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
       const page = await ctx.newPage();
       await page.goto(`${base}/panel#game`); await page.waitForSelector('#app[data-role]');
@@ -895,7 +945,7 @@ async function main() {
       await ctx.close();
     }
     for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}]) {
-      const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true});
+      const ctx = await newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true});
       await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
       const page = await ctx.newPage();
       await page.goto(`${base}/panel#game`);
@@ -909,13 +959,14 @@ async function main() {
       await run(page, `${size.w}x${size.h}`, {id: 'admin-light', prep: async () => {}, hash: '#admin/light'});
       await ctx.close();
     }
-    {   // the top bar on every route, as an admin, at the three sizes of the rule; then a viewer's bar; and the warning chip's aria-label
+    }
+    if (wanted('topbar')) {   // the top bar on every route, as an admin, at the three sizes of the rule; then a viewer's bar; and the warning chip's aria-label
       const {names: routes, declared} = await routeList(base);
       const plain = routes.filter(r => !r.endsWith('/audit')).length;
       if (plain !== declared || plain === 0) rows.push({id: 'top bar routes', controls: 0, metrics: {}, bad: [`${plain} routes read from app.js, ${declared} declared`]});
       for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}, {w: 390, h: 844}]) {
         const tag = `${size.w}x${size.h}`;
-        const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: size.w < 500});
+        const ctx = await newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: size.w < 500});
         await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
         const page = await ctx.newPage();
         await page.goto(`${base}/panel#game`);
@@ -944,7 +995,7 @@ async function main() {
       }
       // a viewer (the mock's role): the board and the Eismeister page have the bar with the clock only
       for (const size of [{w: 1280, h: 800}, {w: 800, h: 480}, {w: 390, h: 844}]) {
-        const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: size.w < 500});
+        const ctx = await newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: size.w < 500});
         const page = await ctx.newPage();
         for (const name of ['board', 'eismeister']) {
           await page.goto(`${base}/panel?mock=1&role=viewer#${name}`);
@@ -956,13 +1007,16 @@ async function main() {
         await ctx.close();
       }
     }
+    if (wanted('mobile')) {
     for (const w of PHONES) {
-      const ctx = await browser.newContext({viewport: {width: w, height: 844}, colorScheme: 'dark', hasTouch: true, isMobile: true});
+      const ctx = await newContext({viewport: {width: w, height: 844}, colorScheme: 'dark', hasTouch: true, isMobile: true});
       await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
       const page = await ctx.newPage();
       await page.goto(`${base}/panel#eismeister`);
       await page.waitForSelector('#app[data-role]'); await page.waitForTimeout(900);
       await run(page, `${w}x844`, {id: 'eismeister', prep: async () => {}, hash: '#eismeister', sizes: {'.eis-btn': MIN_CRIT, '.g-horn': MIN_CRIT, '.tp-btn': MIN_OTHER}});
+      // #582: the head of the Eisplan view (previous day, date, next day, today): 8 px between its keys
+      await run(page, `${w}x844`, {id: 'eisplan', prep: reset, hash: '#eisplan', check: async p => { await p.waitForSelector('#view .epl-nav .btn', {timeout: 5000}).catch(() => {}); return (await p.$('#view .epl-nav .btn')) ? [] : ['the Eisplan view head is not shown']; }});
       // an operator's phone in portrait: the status area is a row under the tabs, the relay chip (dot and "HO") is in it
       if (w === 390) await run(page, `${w}x844`, {id: 'relay chip phone', prep: begin, hash: '#game', relay: RELAY_ONLINE, pill: true, root: '#tabbar'});
       // the phone's top bar: tabs on one row, volume, hall light, HUPE (full size) and the clock under them, on every page
@@ -977,7 +1031,7 @@ async function main() {
       await ctx.close();
     }
     for (const size of [{w: 360, h: 740}, {w: 390, h: 844}, {w: 412, h: 915}, {w: 844, h: 390}, {w: 800, h: 480}]) {
-      const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: size.w < 500});
+      const ctx = await newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: size.w < 500});
       const page = await ctx.newPage();
       await page.goto(`${base}/trainer`);
       await page.waitForSelector('#app[data-role]'); await page.waitForTimeout(900);
@@ -985,7 +1039,7 @@ async function main() {
       await ctx.close();
     }
     for (const size of PHONE_PORTRAIT) {
-      const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: true});
+      const ctx = await newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: true});
       await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
       const page = await ctx.newPage();
       await page.goto(`${base}/panel#game`);
@@ -994,9 +1048,9 @@ async function main() {
       await ctx.close();
     }
     }
-    if (!PHONE_ONLY) for (const size of CHIP_SIZES) {
+    if (wanted('chips')) for (const size of CHIP_SIZES) {
       const phone = size.w < 500;
-      const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: phone});
+      const ctx = await newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true, isMobile: phone});
       await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
       const page = await ctx.newPage();
       await page.routeWebSocket('**/ws', ws => { if (wsDown) ws.close(); else ws.connectToServer(); });
@@ -1008,9 +1062,9 @@ async function main() {
       await post(page, '/api/config', {tx_enabled: true});
       await ctx.close();
     }
-    if (!PHONE_ONLY) {   // a roomy bar shows everything: the tab labels at the kiosk and larger sizes, the warning text with "TX aus" (a bar that gives up too early fails here)
+    if (wanted('chips')) {   // a roomy bar shows everything: the tab labels at the kiosk and larger sizes, the warning text with "TX aus" (a bar that gives up too early fails here)
       for (const size of [{w: 1280, h: 800}, {w: 1280, h: 720}, {w: 1920, h: 1080}]) {
-        const ctx = await browser.newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true});
+        const ctx = await newContext({viewport: {width: size.w, height: size.h}, colorScheme: 'dark', hasTouch: true});
         await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
         const page = await ctx.newPage();
         await page.goto(`${base}/panel#game`);

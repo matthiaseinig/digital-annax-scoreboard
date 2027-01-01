@@ -76,7 +76,7 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
 
 * "Spiel fortsetzen" if an autosaved game exists.
 * Issue #193: two columns of mode tiles, read row by row: BEV Standard (Bayernliga, highlighted; its Varianten hold DEB seniors and the two
-  friendlies, Freundschaftsspiel 3×20 and kurz 3×15) | Nachwuchs; the Celtics Cup 2026 while it is shown (3.1b; the tiles after it move on by one); Freier Lauf | Eisdisco; Eiskunstlauf | Hobby 2×30; Training | Training mit
+  friendlies, Freundschaftsspiel 3×20 and kurz 3×15) | Nachwuchs; Freier Lauf | Eisdisco; Eiskunstlauf | Hobby 2×30; Training | Training mit
   Wechselhupe; saved own modes; Eigener Modus last. A third column on the right is the **Eisplan** (`start-eisplan.js`): the slots of today that
   have not ended and tomorrow's (time, title, age group, the running one marked). A slot with a suggested mode (the one "Übernehmen" would set,
   `slotStart` in eisplan-math.js: a game mode this clock has, or Freier Lauf, Eisdisco, Eiskunstlauf) has a 70 px **Start** button that
@@ -102,77 +102,10 @@ without it) and then leaves it to the boot fallback; everywhere else (#103) the 
   "Spiel fortsetzen" with Fortsetzen and Verwerfen is for a saved game that is not on the board; on a narrow window the header row holds the shutdown button.
 * All tiles are equally tall (every row as tall as the tallest tile); the Eisplan column is not a tile: its own flat surface with a calendar
   header, rows on a time rail, 55 px start keys.
-
-### 3.1b Celtics Cup 2026 (issue #394, `cup.js`, `cup-game.js`, `cup.css`)
-
-* **The tile.** While `GET /api/cup` answers `show: true` (quiet: a failing call means no tile and nothing else changes) the Start grid has the
-  tile right after Young Celtics; without it the grid is as before. It opens `#cup`. The cup logo names it (a dark ground in the colours of the logo,
-  the picture `cup/celticscup-tile.png`, larger than the tile and cut by it), the dates stand at the bottom right. Its accessible name
-  is "Celtics Cup 2026, 28. und 29.12."; the picture has none, so a screen reader reads it once. The focus ring lies above the picture.
-* **The cup page** (`#cup`): four large keys U13, U20 (Mon 28.12.), U11, U15 (Tue 29.12.) with the day and the number of games; the
-  classes that play today carry the word "Heute". Back leads to the Start page. Under the title the line "Stand hh:mm" or "Ohne
-  Internet: gespeicherter Plan" tells whether the public plan was read.
-  Below the classes **"Gespielte Spiele"** (`cup-archive.js`, AC22): per class one row per game kept on the clock, "U13, Spiel 1",
-  "ESVT 2:1 EVP" (a U11 slot "Nur Zeit") and its status as a pill (läuft, beendet, abgebrochen, unterbrochen, verworfen), and the keys CSV
-  and JSON for the whole tournament. A tap opens the game in a dialog: score, per period, then one line per goal, penalty, time-out, goalie
-  change and period mark in order (time of the period, what, team, number as entered with assists, score), and CSV and JSON of the game; on
-  a phone the team and the score go under the line. No key on the cup page deletes. The Admin card of the cup lists the same games (each
-  opens the dialog), the downloads and "Löschen" per game behind a danger question. From 31.12. (`cup.HIDE_FROM`) the Start page keeps the
-  tile while the clock holds games of the cup and the Admin switch does not hide it (#477): its kicker reads "Gespielte Spiele" and it opens
-  `#cup/saved`, this list alone (read, download; no class, no load, no delete), with the panel's own role. A failed
-  write is one red line in the strips of the Spiel page ("Cup-Spiele: Speichern fehlgeschlagen. Das Spiel läuft weiter ..."); it goes
-  when writing works again.
-* **A class page** (`#cup/u13` and so on): the slots in order, each a row with the start time, both teams with crests (on a light chip,
-  so a dark crest stays readable on the dark theme), the label (Finale and so on) and the score when there is one. A side whose team
-  is not certain shows its source text in the panel language ("1. der Tabelle"). The U11 shows one to three games per slot with "Feld 1"
-  to "Feld 3". The next slot has a blue ring and "Als Nächstes" and is scrolled into view when the page opens; the slot on the board is
-  marked "Auf der Uhr". **One tap on a row loads it** and opens the Spiel page. A game on
-  the board and a stored one are asked about by the shared dialogs of every route (#442); a game waiting with its warm-up asks first (a danger
-  dialog that names its teams and its start), a test game or practice is ended first. A slot with one game that is not a group game also has the key "Teams wählen": a dialog with the teams of the
-  class for home and away (preselected with the automatic entries, two different teams), and a game whose teams are not certain opens
-  it by itself. Above the rows the setting "Uhr": the keys Stoppzeit and Durchlaufend (the U11 has none: it only reads Durchlaufend),
-  valid from the next game loaded. The U11 page has the key "Ergebnisse" in its head.
-* **The U11 results** (`#cup/results`, `cup-results.js`, #476): reached by "Ergebnisse" on the U11
-  page ("Ergebnisse (2 offen)" in blue while results of games over on this clock are not at HockeyOnline). The slot on the board first,
-  then those with something left to send, the rest behind "Alle U11-Spiele". A game is one line on a panel (field and number, both teams
-  with a counter of 55 px keys, "QR-Code"), on a phone the two teams one above the other; a status line under it. During the game the
-  counters work and nothing is sent ("Das Spiel läuft: es wird nichts gesendet"). Only a game that was played has "Ergebnis senden" (its slot
-  ran on this clock and ended, or its planned end has passed; else "Senden erst nach dem Spiel"); it asks with both teams and the result
-  and the clock sends it once; "gespeichert" stands only once HockeyOnline said so. Tries end at the game's closing time (120 minutes after
-  its planned end): "Nicht gesendet, bitte an der Konsole eintragen". A result of this clock has "Korrigieren", then
-  "Korrektur senden" with a question naming the old result; one by QR code or from the tournament office is shown, without counters, and
-  stays. Not sent (no network, an older HockeyOnline, a refusal) is said in words; one still on its way that surely never left has "Nicht
-  senden". A level game the plan decides by a shootout shows the shootout counters. "QR-Code" opens the game's code, drawn on the panel (`qr.js`), as large as
-  the dialog allows, with teams, field and time; it closes with its key, after 2 minutes and with the page, and its address is never shown
-  as text or kept. No code opens by itself. Nothing of it is on the board.
-* **The requests.** A cup page asks the server to read the public plan (`POST /api/cup/refresh`, when it opens and every 60 s
-  while it is open, stopped when it is left); so do the U11 results page and a view of the Eisplan while it shows a day of the cup. The Start page makes the one GET,
-  "Nächstes Spiel" one GET before it loads. Nothing else on the panel talks to the cup routes (the Admin switch uses the last answer, or asks once).
-* **The Eisplan on 28. and 29.12.** (Start column, Eisplan page, dialog): one row per slot, "U13, Spiel 1" with the teams below it (a U11 slot one line
-  per field, "Feld 1: ESVT - EVP"), and a start button that loads the game like a tap on the cup page. An entry without a mode has no button.
-* **During a game** (`cup-game.js`, only for a game loaded from the cup, on the Spiel tab): strips at the top of the page, in the
-  flow like the Testspiel band (the page below gives them their room, `.view.has-cup` in `cup.css`; never over a control, also at
-  800x480 and 390x844). Before the game a **line** names it ("U13, Spiel 1: ESV Türkheim gegen
-  EV Bergdorf"; a U11 slot its numbers), and the team keys show whole short names; a **U11 slot** has a strip with the games on
-  the fields ("Feld 1 ESVT gegen EVP", with crests) and "Nur Zeit, kein Spielbericht" before the game. Once it has begun the fields are
-  rows of the page instead of home and guest (#550, `fieldScores` in `cup-game.js`): "Feld 1" upright at the left, both teams with crest
-  and short name, a minus and a plus of 48 to 72 px per side and the score; on a phone home above away, each on one line. Each row has a
-  small badge at its top, "Handy" (the score of the scorer phone at HockeyOnline) or "Panel" (by hand), and one line over the rows says
-  whether the phone scores come in, on a red ground when not (#554). No penalty
-  rows, timeout, goalie, "Alle Strafen" or "Ergebnisse" key; the strip is gone. Every cup game has its length under the clock
-  ("Spielzeit 16:00"); during the game the line over the clock does ("U13, Spiel 1"), on a
-  phone with the full teams under the clock. The **penalty dialog** of U13, U20 and U15 has "Uhr bei Strafen anhalten" in its head while the clock
-  runs (a phone: a line under the title). The **reminder** "Letzte 2 Minuten: effektive Spielzeit, Uhr bei jedem Pfiff anhalten" shows in the final of
-  U13, U20, U15 with running time at 2:00 or less left and has a key to hide it for this game; it never stops the clock. At 800x480 the team slab (48 px)
-  and the penalty rows (58 px) are lower under it, so both rows stay whole. At the **end**
-  of the game the key "Nächstes Spiel" loads the next game of the class (none left: the cup page); it names that game and is locked while
-  it loads, so a double tap never skips one; after a period end with a tie in a
-  knockout game of U13, U20, U15 the primary key is "Unentschieden: Penaltyschießen" (the existing shootout page then shows by itself);
-  in a U11 knockout game one line says that the shootout is recorded on the scoresheet.
-* **Admin:** the system page has a card "Celtics Cup 2026" with the switch "Celtics Cup auf der Startseite zeigen".
-* Touch sizes: the keys of the strips are 55 px (70 px from 700 px of height; "Ausblenden" 44 px at 800x480), the rows and the class keys are larger. Tests:
-  `tests/cup_394_check.mjs` (browser; no request reaches the network: `POST /api/cup/refresh` is answered by the test) and
-  `tests/test_cup_394.py`.
+* **Exception to the touch minimum: the Eisplan month calendar (#600).** Its day keys are 55 px on the 1280x800 panel. Seven of them with 8 px
+  between do not fit beside the list on the 800x480 fallback or a phone held sideways, nor across a phone's dialog; there they are smaller
+  (37 px at least, still 8 px apart). The arrows of the day above and "Heute" are full-size keys and reach every day. Pinned by
+  `tests/eisplan_page_244_check.mjs`.
 
 ### 3.1a Page headings and dialogs (issue #106)
 
@@ -200,7 +133,11 @@ Redesign of 2026-11-27 (issue #112), display only: the penalty model, the replay
 Layout: team column (name, score keys, three penalty rows, a half-height row with Auszeit and the goalie change (#204; 55 px, the touch floor, since half of 70 px is smaller), Strafe) left and right, the centre column between them from top
 to bottom: action row, control row (clock button left, light bulb right), the clock digits, the music strip, START/STOPP.
 
-* Huge start/stop in the center. Space bar works too when a keyboard is attached remotely.
+* Huge start/stop in the center. It shows the state of the clock (#623): red "Uhr steht" while it stands, green "Uhr läuft" while it runs (yellow
+  "Auszeit beenden" in a timeout); its accessible name adds what a tap does. A clock at the end of its period does not start: the key
+  says why and offers the start of the period ("Auf 0:00 stellen", counting down the period length; the question closes when another device
+  moves the game on), and the "Uhr stellen" dialog title says that the clock counts up (#621). Space bar works too when a
+  keyboard is attached remotely.
 * **Action row** (top of the centre column, fixed places, nothing shifts when a key is pressed or the phase changes): Drittel beenden
   (Nächstes Drittel in the intermission) | Alle Strafen (the Strafen page) | Verlauf | Spielmodus ändern (in a training "Dauer und Hupe";
   the untouched game also "Zurück ins Pregame"). On a phone the four keys are two rows, Alle Strafen and Verlauf on top.
@@ -251,7 +188,7 @@ and the light. The operator does the whole setup here, lets the music run and pl
 
 * Colour roles: green only for "Spiel beginnen" (no play icon, hint "Die Spieluhr startest du danach von Hand."); "Countdown
   starten" is blue (neutral); the Einlauf has its own purple accent (`--entrance`); red stays stop, yellow stays penalty and
-  "on" (lamps, scenes). The old top-left light icon is gone: the right column is the light control.
+  "on" (lamps, scenes); on the running game page red and green show the state of the clock (#623). The old top-left light icon is gone: the right column is the light control.
 * Clock card (#420, `warmup-math.js`): the line under the mode keys names the countdown ("Aufwärmen" or "Bis Spielbeginn") and the planned start;
   before the warm-up it says when it begins by itself, after a tap that ends the sequence "Automatik aus". "Zeit stellen" opens the dialog of "Uhr
   stellen" (one time entry for both, `timeEntry` in dialogs.js) for 0:01 to 60:00; there is no minutes stepper. Up to 900 px wide the three
@@ -405,9 +342,9 @@ All responses JSON. Roles: `op` = operator, `admin` = admin.
 
 | Method | Path | Role | Body / result |
 |---|---|---|---|
-| GET | `/api/session` | any | `{role: "viewer"\|"operator"\|"admin", admin_until, language, pin_is_default}` |
+| GET | `/api/session` | any | `{role: "viewer"\|"operator"\|"admin", admin_until, language, pin_is_default, admin_ref}` |
 | POST | `/api/admin/unlock` | op | `{pin}` → session |
-| POST | `/api/admin/lock` | any | |
+| POST | `/api/admin/lock` | any | optional `{admin_ref}`: lock only that session, else 409 `other_session` (#580); a body that is not JSON answers 422 |
 | POST | `/api/admin/pin` | admin session (PIN), not an API token | `{current, new}` |
 | GET | `/api/remote/qr.svg` | admin session (PIN) | SVG with a fresh pairing URL |
 | GET | `/api/remote` | admin session (PIN) | `{url, devices:[{id, name, paired_at, last_seen}]}` |
@@ -417,6 +354,14 @@ All responses JSON. Roles: `op` = operator, `admin` = admin.
 | GET/POST/DELETE | `/api/presets/custom[/{key}]` | op | custom presets, same shape as built-in |
 | GET | `/api/game/saved` | op | autosaved game summary or null |
 | POST | `/api/game/restore` | op | restore autosave |
+
+An admin session opened with the PIN only to show a code (the pregame's phone code, "Gerät koppeln" > Eismeister) is locked
+again when the code closes. The panel keeps those sessions' `admin_ref` in `localStorage`; every tab that loads or polls the
+session (every 30 s) locks one on that list, unless a tab is showing its code right then (#588): that tab writes a timestamp for
+the `admin_ref` to `localStorage` every 5 s, counted as alive for 15 s. Closing the code or the tab removes it at once; a tab
+lost without a goodbye counts for 15 s more, and the next poll then locks. A browser that slows a hidden tab's timers beyond
+15 s also gets the lock. An unlock made on purpose opens a new session, which is
+not on the list, and stays.
 
 Existing game endpoints (`/api/clock*`, `/api/score`, `/api/penalty*`, `/api/timeout*`, `/api/period*`,
 `/api/preset`, `/api/settings`, `/api/horn*`, `/api/reset`) need `op`. Lab endpoints (`/api/send/*`,

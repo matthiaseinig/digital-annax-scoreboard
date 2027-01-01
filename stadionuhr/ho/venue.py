@@ -129,6 +129,12 @@ class TodayGames:
         self._cache[division] = {"day": day, "at": now, "etag": etag if status == 200 else None, "rows": rows}
         return rows, None
 
+    def division_of(self, uuid: str) -> int | None:
+        """The league whose held schedule lists the game (no request, no lock: a refresh may be on the network)."""
+        uuid = uuid.lower()
+        return next((division for division, held in list(self._cache.items())
+                     if any(g["uuid"] == uuid for g in held["rows"])), None)
+
     def games(self, wanted: list[str], leagues: list[int], max_age: float = CACHE_S) -> dict:
         """{date, games, stale, errors}: today's games of the watched leagues whose venue matches ``wanted``, by start.
         HoError when every league failed and none has a cached list. ``max_age``: how old the cached rows of a league may

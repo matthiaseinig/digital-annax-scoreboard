@@ -60,6 +60,15 @@ def parse_ref(text: object) -> dict:
     raise ValueError("no hockey-online game in this text")
 
 
+def ref_division(text: object) -> int | None:
+    """The division a pasted hockey-online game link names (``/g/<uuid>?d=<divisionId>``), else None."""
+    raw = str(text or "").strip()[:300]
+    if "/" not in raw:
+        return None
+    m = re.search(r"(?:^|&)d=([1-9][0-9]{0,8})(?:&|$)", urlsplit(raw if "://" in raw else "https://x/" + raw.lstrip("/")).query)
+    return int(m.group(1)) if m else None
+
+
 def ref_key(ref: dict) -> str:
     """A file-safe key of the reference (the folder of the game copy)."""
     return ("p_" + ref["public_id"]) if ref.get("public_id") else ("u_" + ref["uuid"])
@@ -242,6 +251,7 @@ def read_report(body: object) -> dict:
     lineups = body.get("lineups") if body["kind"] == "report" and isinstance(body.get("lineups"), dict) else {}
     return {"teams": {"home": _ref_team(hd.get("home")), "guest": _ref_team(hd.get("away"))},
             "state": state, "live": state == "live", "final": state == "final",
+            "division": integer(hd.get("divisionId"), 1, 999_999_999),
             "periods": integer(setup.get("periods"), 1, 9), "period_s": integer(setup.get("periodSeconds"), 60, 3600),
             "venue": text(hd.get("venue"), 100), "date": text(hd.get("date"), 10), "time": text(hd.get("time"), 5),
             "lineups": {"home": _lineup(lineups.get("home")), "guest": _lineup(lineups.get("away"))},

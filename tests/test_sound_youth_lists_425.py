@@ -9,14 +9,13 @@ import sys
 import pytest
 from sound_fakes import board, make_service, tile
 
-from stadionuhr.cup import CUP_PRESETS
 from stadionuhr.presets import PRESETS
 from stadionuhr.sound.board import default_board, normalize_board
 from stadionuhr.sound.errors import SoundError
 from stadionuhr.sound.events import YOUTH_PRESETS, youth_game
 from stadionuhr.state import Scoreboard
 
-# AC1: every built-in mode (also those of the Celtics Cup, #394) and whether it is a youth game. A new preset fails this table until someone decides.
+# AC1: every built-in mode (also the tournament modes of one period) and whether it is a youth game. A new preset fails this table until someone decides.
 YOUTH = {"DEB_SENIOR": False, "BEV_BAYERNLIGA": False, "DEB_U20": False, "DEB_U17": True, "DEB_U15": True, "DEB_U13": True,
          "DEB_U11_D": True, "DEB_U11_A": True, "DEB_U9_A": True, "DEB_U9_B": True, "DEB_U7": True, "U11_TURNIER_GRUPPE": True,
          "U11_TURNIER_PLATZ": True, "FRIENDLY": False, "FRIENDLY_SHORT": False, "HOBBY_2X30": False, "TRAINING": False,
@@ -59,7 +58,7 @@ def key(svc, event="penalty_guest"):
 
 
 def test_AC1_every_preset_is_decided_and_youth_game_follows_the_table():
-    assert set(YOUTH) == {*PRESETS, *CUP_PRESETS}, "a new or removed preset needs a decision in this table"
+    assert set(YOUTH) == set(PRESETS), "a new or removed preset needs a decision in this table"
     for k in YOUTH:
         assert youth_game({"preset": k}) is YOUTH[k], k
     assert YOUTH_PRESETS == {k for k, v in YOUTH.items() if v}

@@ -12,7 +12,7 @@ Entry (JSON Lines, ``<data>/journal/<epoch>.jsonl``; a test game: ``<data>/ho/te
   epoch at ``seq`` 1. ``seq`` is gapless within the epoch (the relay's resend rule). It only ever rises.
 * ``game``: the number of the game the entry belongs to (``number_of``), written only when it is not the epoch (#433). It is what
   hockey-online tells the games apart by (#419). See "The game number" below.
-* ``local``: true for an entry of a game that is time only (``clock_only``): it never goes to hockey-online.
+* ``local``: true for an entry written by 2.0 in a game that was time only: it never goes to hockey-online.
 * ``gs``: absolute game seconds as hockey-online counts them, counting up over all periods; overtime counts on from
   ``periods x regular length``. ``elapsed``: seconds played in the period. ``wall_ok`` is false while the Pi's clock is
   not synchronised (wallclock.py); then no wall clock goes to hockey-online.
@@ -92,6 +92,9 @@ LINK_TEST = "manual-test"     # a HockeyOnline test game: it may use the link. E
 NUMBER_MAX = 2 ** 30          # the one bound of every number and epoch read or given; above it is damage (the relay takes 2 ** 31)
 GAP, SPREAD = 1000, 2 ** 22   # numbers left out where the clock cannot know which ones were given: see _jump
 RETRY_S = 1.0                 # a number the card did not take: tried again this often
+# the entries of a game that only prepare it (#564): "Spiel beginnen", "Zurück ins Pregame", a mode chosen. Any other entry of a game
+# says it was played (its clock ran, a goal, a penalty, a correction), also when the board was put back to 0:0 at 00:00 since
+PREPARATION = frozenset({"pregame.begin", "pregame.back", "preset.change"})
 
 
 def number_of(entry: dict) -> int:
@@ -174,6 +177,8 @@ class Journal:
         self._practice = False                # see practice_on_board
         self.board_mute = False               # "Tafel nicht ansteuern" of this game (kept across a restart)
         self._keep_mute = False               # the next new game keeps the mute (keeping_mute)
+        self._practice_mute = False           # the mute came from a practice into this epoch (practice_mute)
+        self._own_mute = False                # the operator muted this game by hand, off a practice (practice_mute)
         self.started: list[int] = []          # periods whose start is journaled in this epoch
         self.begun: set[int] = set()          # periods of the game on the board that have their start
         self.mem: list[dict] = []             # the entries of this epoch on the card (also without a data folder)
@@ -181,7 +186,6 @@ class Journal:
         self.error: str | None = None         # the last write error while entries are pending
         self.pointer_error: str | None = None # a test journal could not end: its pointer was not saved (test runs on)
         self.listeners: list[Callable[[dict], None]] = []
-        self.time_only = False                # (clock_only)
         self._hold: list[list[str]] = []      # open transactions: the ids each one added
         self._good: tuple[Path, int] | None = None   # (file, size up to the last good line)
         self._new: Path | None = None         # a journal file this process created whose folder is not fsynced yet (#294)
@@ -231,6 +235,8 @@ class Journal:
             self.epoch, self.test = cur["epoch"], test
             self.mem, self.seq = self._read(self.path(), self.epoch)
             self.board_mute = bool(cur.get("board_mute"))
+            self._practice_mute = cur.get("practice_mute") is True
+            self._own_mute = cur.get("own_mute") is True
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as e:
             log.warning("journal pointer or file unreadable (%s): a new epoch starts", e)
             cur = cur if isinstance(cur, dict) else {}
@@ -252,7 +258,8 @@ class Journal:
         self._since = since if is_number(since) else 0
         self.game = game if is_number(game) else number_of(self.mem[-1]) if self.mem else self.epoch
         # a game never begun goes on as the fresh board, unless the pointer is damaged there: its number is not certain then
-        lost = (game is not None and not is_number(game)) or not set(cur) <= {"epoch", "test", "board_mute", "game", "since"}
+        keys = {"epoch", "test", "board_mute", "practice_mute", "own_mute", "game", "since"}
+        lost = (game is not None and not is_number(game)) or not set(cur) <= keys
         self._away = lost or any(number_of(e) == self.game for e in self.mem)
         self._top = max([self.epoch, self.game, self._since, self._top, *map(number_of, self.mem)])
         self._card = max(cur.get("epoch", 0), self._max_epoch())
@@ -352,6 +359,10 @@ class Journal:
         p = self._pointer()
         if p is not None:
             cur = {"epoch": self.epoch, "test": self.test, "board_mute": self.board_mute}
+            if self.board_mute and self._practice_mute:
+                cur["practice_mute"] = True   # only then: every other pointer is the one of 2.0.1 (#518)
+            elif self.board_mute and self._own_mute and self.test == "practice":
+                cur["own_mute"] = True        # only on a practice's journal that could not end: else it reads as one (#518)
             if self.game != self.epoch:
                 cur["game"] = self.game
             if self._since:
@@ -490,6 +501,12 @@ class Journal:
         """The game on the board has an entry."""
         return not self._away and any(number_of(e) == self.game for e in self.mem)
 
+    def began(self) -> bool:
+        """The game ``game`` was played (#564): it has an entry that is not only its preparation (``PREPARATION``), in this epoch
+        or in an older one it came back from. Also asked for the game a restart took off the board (``on_board`` None): its
+        number is still ``game`` then. Under the Scoreboard lock (``game_entries``)."""
+        return any(e["type"] not in PREPARATION for e in self.game_entries())
+
     def on_board(self) -> int | None:
         """The number of the game on the board; None for the fresh board after a restart, which is no game yet."""
         return None if self._away else self.game
@@ -512,15 +529,8 @@ class Journal:
 
     @property
     def local(self) -> bool:
-        """A practice (or any test that is not HockeyOnline's) or a game that is time only is on the board: nothing of it goes to a
-        scoresheet."""
-        return self.clock_only or (self.test not in (None, LINK_TEST) and self.game == self.epoch)
-
-    @property
-    def clock_only(self) -> bool:
-        """The game on the board is time only: a U11 slot of the Celtics Cup (api_cup.py sets ``time_only``, #394). No goals and
-        penalties either (server.py)."""
-        return self.time_only and self.test is None
+        """A practice (or any test that is not HockeyOnline's) is on the board: nothing of it goes to a scoresheet."""
+        return self.test not in (None, LINK_TEST) and self.game == self.epoch
 
     def local_entry(self, e: dict) -> bool:
         """The entry, one of this epoch, was written in a local test or a game that is time only. Told from the line alone, so also
@@ -540,19 +550,23 @@ class Journal:
         without pointer runs anyway, ``pointer_error`` says so). A file the card does not delete changes nothing: it goes
         with the next new game or at the next start (``_prune``)."""
         old = (self.epoch, self.seq, self.started, self.mem, self.test, self.pending, self.error, self.board_mute,
-               [list(ids) for ids in self._hold])
+               self._practice_mute, self._own_mute, [list(ids) for ids in self._hold])
         number = self.game, self._away, self.begun
         ended, old_test = self.test, self.path() if self.test else None
         self.epoch = self.game = self._next()
         self._away, self.begun = False, set()
         self.seq, self.started, self.mem, self.test = 0, [], [], test
+        # a kept mute stays a practice's when it was one: in the practice's journal, or carried from it before; the
+        # operator's own stays the operator's (#518)
+        self._practice_mute = self._keep_mute and not self._own_mute and (ended == "practice" or self._practice_mute)
+        self._own_mute = self._keep_mute and self._own_mute
         self.pending, self.error, self.board_mute = [], None, self._keep_mute
         for ids in self._hold:
             ids.clear()
         err = self._save_pointer() and self._save_pointer()
         if err and ended:
             (self.epoch, self.seq, self.started, self.mem, self.test, self.pending, self.error, self.board_mute,
-             holds) = old
+             self._practice_mute, self._own_mute, holds) = old
             self.game, self._away, self.begun = number
             for ids, kept in zip(self._hold, holds):
                 ids[:] = kept
@@ -583,9 +597,29 @@ class Journal:
         finally:
             self._keep_mute = False
 
+    @property
+    def practice_mute(self) -> bool:
+        """"Tafel nicht ansteuern" is a practice's: set in a practice whose journal is still the one on the card, or carried
+        from it into the epoch after it (its abort, the restart that ended it, #518). A real game resumed or begun ends it
+        (server.py end_practice_mute, owner decision D21); a game's own mute stays. In the pointer as ``practice_mute``.
+        Never the operator's own: set by hand while no practice is on the board, also on a practice's journal that could
+        not end (the card refused its end once). That wins over both, in the pointer as ``own_mute`` while that journal is
+        the one on the card."""
+        return self.board_mute and not self._own_mute and (self._practice_mute or self.test == "practice")
+
+    @property
+    def own_mute(self) -> bool:
+        """"Tafel nicht ansteuern" is the operator's own (``practice_mute``): a new game inside ``keeping_mute`` carries it as
+        that. "Spiel fortsetzen" over a practice's journal that could not end keeps it so (#541)."""
+        return self.board_mute and self._own_mute
+
     def set_board_mute(self, on: bool) -> None:
-        if self.board_mute != bool(on):
-            self.board_mute = bool(on)
+        """The operator's switch, or the end of the mute: a mute set here is never a carried one (``practice_mute``), and it
+        is the operator's own when no practice is on the board."""
+        on = bool(on)
+        own = on and not self.practice_on_board
+        if (self.board_mute, self._practice_mute, self._own_mute) != (on, False, own):
+            self.board_mute, self._practice_mute, self._own_mute = on, False, own
             self._save_pointer()
 
     @staticmethod
@@ -634,8 +668,6 @@ class Journal:
             e["target"] = target
         if number != self.epoch:
             e["game"] = number
-        if self.clock_only:
-            e["local"] = True
         del e["seq"]                          # given when the line is on the card
         if type_ == "period.start":
             self.begun.add(period)

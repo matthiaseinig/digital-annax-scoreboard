@@ -358,7 +358,7 @@ def test_a_v2_link_sends_everything_in_order_and_the_relay_accepts_every_body(fa
                                                       "penalty.end"]
         assert [e["seq"] for e in fake.stored()] == [1, 2, 3, 4, 5]
         assert not [m for m in fake.room(link_id).pi_sent if m["t"] == "nack"]
-        assert [e["state"] for e in r.outbox.entries()] == ["stored"] * 5
+        wait_for(lambda: [e["state"] for e in r.outbox.entries()] == ["stored"] * 5, what="five acks")  # after the store (#534)
     finally:
         r.close(3.0)
 

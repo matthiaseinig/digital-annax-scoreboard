@@ -38,7 +38,8 @@ the journal) and N the number of the game on the board: nothing the outbox holds
 The rule (#451, #452): the game on the board goes on with the scoresheet that is open. X, the game the signed scoresheet had, is the
 earliest it held in any form (acknowledged, ``waiting``, ``superseded``, or waiting and refused at the signature: ``kept``; a refusal
 as Final says nothing), else the game on the board when it began. Unless the game on the board is X, everything it writes after the
-takeover goes to the open scoresheet, as e3a05e07 sent it, proven or not. No other game goes by itself.
+takeover goes to the open scoresheet, as e3a05e07 sent it, proven or not (under ``reopen`` only its periods: see there). No other game goes
+by itself.
 
 What the game on the board wrote before the takeover goes only when that game provably is not the signed one's, and only once it is
 in play under the open scoresheet: its clock runs at the takeover (or a shootout), or later the clock starts or it writes anything but
@@ -88,12 +89,27 @@ buffered entry moves and nothing is copied, as in v1.5.1. No new entry state: an
 game, until the game info names another scoresheet): only the period copies go then, as e3a05e07 sent them; whatever else would go
 waits (``wait``: refused as Final, or acknowledged and refused for good, counted in ``lost``), and so does a refusal for good that
 comes only now (``_late``) and every correction naming something that waits, whatever its state (``_behind_final``, also right before
-it goes out). The game info naming another scoresheet in that host game sends it (``plays_on``), each entry before what names it;
+it goes out). So does what a game of the signed scoresheet's time writes from then on ("Spiel fortsetzen": begun before this clock
+saw that scoresheet Final, ``owns`` ``seen``), but its periods, unless that scoresheet is that game's too (``owns`` ``games``, kept at
+the reopen: each game it holds a goal, penalty, time-out or correction of that the host decided there, applied, merged, superseded,
+waiting or ``kept``, never a period alone nor one only stored; what the reopen just before owned, withdrawn again with no takeover
+between, and then a game begun before the Final seen last, in that reopen too, is of its time; the old X where it holds such an entry
+of it in any form, or where nothing else is; their corrections go there): D19, #523,
+its goals on the reopened scoresheet would be another game's; wrong goals are worse than missing goals that are shown (``_held_back``,
+also after a withdrawal the clock learns only from the welcome after a reconnect). Each such entry is counted (``back``), a correction
+too, also once the next takeover kept it. ``owns`` names its reopen (``game``): a reopen 1.9.9 began keeps none and sends as 1.9.9 did,
+one 1.9.9 began after a rollback finds a stale one, which says nothing about it, and the ``rhold`` of earlier heads of PR #539 is
+dropped unread. ``owns`` ``final``: the scoresheet in force at the Final this build saw under that reopen; a file that is Final without
+it, or with another, was run on by an older build, and ``owns`` is dropped (#603). A game begun after that Final ("Neues Spiel") sends as before: without the game info (tk.v3) nothing tells the next
+scoresheet from the signed one open again, and the next one is that game's. The game info naming another scoresheet in that host game
+sends what waits (``plays_on``; what the game on the board wrote after the takeover goes proven or not, as it would have gone then),
+each entry before what names it; while the host is Final it ends only what ``owns`` says is owned (that scoresheet owns only what it answered there; while a game
+was held, the hold stays with nothing owned, #604);
 otherwise the next takeover decides it like anything refused as Final (``_given_up``): it goes, or it stays and is shown, and nothing
 waits past it. The game info comes after the mode: a takeover seen only after an outage is decided with the evidence of before (the
 operator checks the next scoresheet's notice).
 
-Growth (a cup runs two days, MAX_ENTRIES): at each next game ``_prune`` removes what host games before the previous one applied or
+Growth (a tournament runs two days, MAX_ENTRIES): at each next game ``_prune`` removes what host games before the previous one applied or
 merged, of journal epochs before the journal mark, X and the old X, in relay epochs before the relay's; per game number its first
 entry stays (the rules read which numbers were played), and an entry goes only together with everything that names it or that it
 names. ``lost`` and ``refused`` read the entries once (``_index``).
@@ -161,6 +177,11 @@ def _int(v: Any) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= MAX_SAFE_INT
 
 
+def _seen_ok(seen: Any) -> bool:
+    return (isinstance(seen, dict) and set(seen) == {"top", "fresh", "epoch", "held"} and _int(seen["top"])
+            and (seen["fresh"] is None or _int(seen["fresh"])) and _int(seen["epoch"]) and isinstance(seen["held"], bool))
+
+
 def _check_types(d: dict) -> None:
     """ValueError for a file whose fields have the wrong type: a hand-edited or damaged outbox is set aside, never trusted."""
     for k in ("epoch", "relay_epoch", "relay_last", "rev", "n", "game"):
@@ -175,17 +196,20 @@ def _check_types(d: dict) -> None:
         raise ValueError("bad relay_v")
     if d.get("last_stop") is not None and not _int(d["last_stop"]):
         raise ValueError("bad last_stop")
-    for k in ("game_jepoch", "old_jepoch", "game_number", "old_number", "reopen", "pend"):
+    for k in ("game_jepoch", "old_jepoch", "game_number", "old_number", "reopen", "pend", "named"):
         if d.get(k) is not None and not _int(d[k]):
             raise ValueError(f"bad {k}")
     for k in ("went", "stay", "had", "sent"):
         if not isinstance(d.get(k, []), list) or not all(_int(n) for n in d.get(k, [])):
             raise ValueError(f"bad {k}")
-    seen, sheet = d.get("seen"), d.get("sheet")
-    if seen is not None and not (isinstance(seen, dict) and set(seen) == {"top", "fresh", "epoch", "held"} and _int(seen["top"])
-                                 and (seen["fresh"] is None or _int(seen["fresh"])) and _int(seen["epoch"])
-                                 and isinstance(seen["held"], bool)):
+    seen, sheet, o = d.get("seen"), d.get("sheet"), d.get("owns")
+    if seen is not None and not _seen_ok(seen):
         raise ValueError("bad seen")
+    if o is not None and not (isinstance(o, dict) and set(o) - {"final"} == {"game", "games", "seen"} and _int(o["game"])
+                              and isinstance(o.get("final", ""), str)
+                              and isinstance(o["games"], list) and all(_int(n) for n in o["games"])
+                              and (o["seen"] is None or _seen_ok(o["seen"]))):
+        raise ValueError("bad owns")
     if sheet is not None and not (isinstance(sheet, dict) and set(sheet) == {"id", "game", "since"}
                                   and isinstance(sheet["id"], str) and _int(sheet["game"]) and _int(sheet["since"])):
         raise ValueError("bad sheet")
@@ -218,6 +242,7 @@ class Outbox:
         self._lock = threading.RLock()
         self.numbered: bool | None = None       # the relay's last welcome took the game number; None: none seen yet
         self.on_way = False                     # the session: entries went out that the relay has not answered yet
+        self._defer, self._dirty = 0, False     # ``beside``: what is saved meanwhile is written at its end
         self._d = self._load()
         self._sent = {e["id"] for e in self._queued()}     # queued ones the relay may have all the same (``sending``)
 
@@ -230,6 +255,11 @@ class Outbox:
             if not isinstance(d, dict) or d.get("v") != FORMAT or not isinstance(d.get("entries"), list):
                 raise ValueError("not an outbox")
             _check_types(d)
+            d.pop("rhold", None)                         # what earlier heads of PR #539 kept for a reopen: it says nothing (#523)
+            o, sheet = d.get("owns"), d.get("sheet")
+            if (o is not None and d.get("host_mode") == "final" and o["game"] == d.get("reopen") == d.get("game", 0)
+                    and o.get("final") != (sheet["id"] if sheet else "")):
+                del d["owns"]                            # a Final only a build without ``owns`` saw ended what it says (#603)
             if "game_jepoch" not in d:
                 # a v1.5.1 file may span several Pi games in one host game: the host's game is the latest of them
                 acked = [e["jepoch"] for e in d["entries"] if e["state"] in ACKED and _int(e.get("jepoch"))]
@@ -243,7 +273,38 @@ class Outbox:
                 os.replace(self.path, bad)
             return _fresh()
 
+    @contextlib.contextmanager
+    def beside(self, outer):
+        """A change under ``outer`` (the board lock) that holds no write of this outbox against it (#597): this outbox's lock is
+        never waited for while ``outer`` is held (else ``outer`` is let go and the write waited for without it, so no order of
+        the two locks is added), and what the block saves is written once, after ``outer`` is free. The caller holds neither."""
+        while True:
+            outer.acquire()
+            if self._lock.acquire(blocking=False):
+                break
+            outer.release()
+            with self._lock:
+                pass
+        try:
+            self._defer += 1
+            try:
+                yield
+            finally:
+                self._defer -= 1
+                outer.release()
+                if not self._defer and self._dirty:
+                    self._dirty = False
+                    self._write()
+        finally:
+            self._lock.release()
+
     def _save(self) -> None:
+        if self._defer:
+            self._dirty = True
+        else:
+            self._write()
+
+    def _write(self) -> None:
         if self.path is not None:
             atomic_write_json(self.path, self._d)       # mkstemp: mode 0600
 
@@ -405,6 +466,9 @@ class Outbox:
                 self._drop(e)
             elif self._behind_final(e):
                 e["state"], e["code"], e["seq"] = "refused", "final", 0
+            elif journal is not None and self._held_back(type_, number, journal[0]):
+                self._wait(e, self._d["game"])           # maybe the signed scoresheet open again, and not this game's (#523)
+                e["back"] = self._d["game"]              # counted while it waits there, whatever it is (``_missing``)
             elif type_ == "period.end" and self.numbered and number is not None and self._d.get("pend") == number:
                 self._wait(e, self._d["game"])           # its game is not in play since the takeover, and an end is no sign that it is
             elif self._holds(type_):
@@ -426,6 +490,40 @@ class Outbox:
         old = self._d.get("old_jepoch")
         return not ((old is not None and jepoch <= old and (self.numbered is False or not self._second_in_epoch(jepoch, number)))
                     or (self.numbered is not False and number in self._d.get("stay", ())))
+
+    def _held_back(self, type_: str, number: int, jepoch: int) -> bool:
+        """D19 (#523): while the signed scoresheet may be open again (``reopen``), what a game of that scoresheet's time ("Spiel
+        fortsetzen") writes waits and is shown, unless that scoresheet is that game's too (``owns`` ``games``, ``_owned``): its goals
+        there would be another game's. A game begun after this clock saw it Final (``owns`` ``seen``, "Neues Spiel") is not held:
+        without the game info nothing tells the next scoresheet from the signed one open again, and the next one is that game's. Nor
+        are its periods: they go as e3a05e07 sent them, as the period copies of that takeover do. Only with what this build kept at
+        that very reopen (``owns`` ``game``): a reopen an older build began (1.9.9 keeps none, and leaves an older one behind) sends as
+        that build did."""
+        d, o = self._d, self._d.get("owns")
+        return (d.get("reopen") == d.get("game", 0) and o is not None and o["game"] == d["reopen"] and type_ not in V1_TYPES
+                and number not in o["games"] and not self._begun_after(o["seen"], number, jepoch))
+
+    def _owned(self, decided: set[int], holds: set[int], old_number: int | None, last: int, was_open: int | None) -> set[int]:
+        """The games a scoresheet that may be the signed one open again is (``owns``, D19, #523): each game it holds a goal, penalty,
+        time-out or correction of that the host decided there (applied, merged, superseded, waiting there or ``kept``: ``decided``; a
+        period proves nothing, every scoresheet has its first; one only ``stored`` has no answer yet), and what the reopen just before
+        owned, where the host game before was a reopen this build began (withdrawn again, no takeover between: the same scoresheet, as
+        far as anybody can tell without the game info). The old X too where it holds a goal, penalty, time-out or correction of it in
+        any form (``holds``), or where nothing else is."""
+        o = self._d.get("owns")
+        owned = set(decided) | (set(o["games"]) if was_open == last and o is not None and o["game"] == last else set())
+        if old_number is not None and (old_number in holds or not owned):
+            owned.add(old_number)
+        return owned
+
+    def _holds_one(self, o: dict) -> bool:
+        """The reopen ``o`` was kept for holds a game the outbox knows (``_held_back``): not owned, and begun before its Final."""
+        return any(n is not None and n not in o["games"] and not self._begun_after(o["seen"], n, 0)
+                   for n in map(number_of, self._entries()))
+
+    def _end_reopen(self) -> None:
+        for k in ("reopen", "owns"):
+            self._d.pop(k, None)
 
     def stayed(self, number: int | None) -> bool:
         """The last takeover left Pi game ``number`` with a scoresheet before: that one had it, or nothing proves that it had not
@@ -698,14 +796,17 @@ class Outbox:
         if x is not None and c < x:
             log.warning("ho relay: journal epoch %d below the host game's Pi game %d at the next game: nothing carried",
                         c, x)
-        held, mine, took = self._signed(c, now)
+        last, was_open = self._d.get("game", 0), self._d.get("reopen")
+        held_games = set() if v1_only else self._held_games()
+        held, mine, took, (decided, holds) = self._signed(c, now, held_games)
         if held is not None and not v1_only:
             x, its = held["jepoch"], number_of(held)
+        elif its in held_games and self._d.get("old_jepoch") is not None:    # nor X for having been on the board at the reopen
+            x, its = self._d.get("old_jepoch"), self._numbers()[1]
         elif x is None or c < x:
             x, its = c, now
         # the game on the board is not X: it goes on with the open scoresheet, periods and what it writes from here on, proven or not
         on = now != its if self.numbered else c > x
-        last, was_open = self._d.get("game", 0), self._d.get("reopen")
         game = min(MAX_INT, last + 1)
 
         def stale(e: dict) -> bool:                      # it waited for its game to play on, which it did not
@@ -731,10 +832,19 @@ class Outbox:
                        stay=sorted({*self._d.get("stay", ()), *left} - went - had - {now}), sent=[], follows=self._not_its(now, pi_game, took))
         self._set_number("old_number", old_number, old)
         self._set_number("game_number", now, c)
-        self._d.pop("reopen", None)
+        owned = self._owned(decided, holds, old_number, last, was_open) if reopen else set()
+        prev = self._d.get("owns")
+        self._end_reopen()
         self._d.pop("pend", None)
         if reopen:
             self._d["reopen"] = game                     # until the game info names another scoresheet (``on_sheet``, ``_late``)
+            # whose games the scoresheet that may be the signed one open again is, and when this clock saw it Final (``_held_back``): for
+            # this reopen only (``game``), as an older build keeps neither and leaves this behind at its own next game
+            # withdrawn again with no takeover between: the Final seen last (``on_host_mode``), not the first one the same scoresheet's
+            # ``seen`` keeps (a game begun in the reopen before is of its time: owned only by what the host decided there)
+            again = was_open == last and prev is not None and prev["game"] == last
+            seen = prev["seen"] if again else self._d.get("seen")
+            self._d["owns"] = {"game": game, "games": sorted(owned), "seen": None if seen is None else dict(seen)}
         if isinstance(self._d.get("sheets"), dict):
             gone = {str(n) for n in went | ({now} if on else set())}     # a scoresheet named for these was not their own (``sheet_of``)
             self._d["sheets"] = {k: v for k, v in self._d["sheets"].items() if k not in gone}
@@ -767,18 +877,20 @@ class Outbox:
                 del e["wait"]
         self._renumber(target, 1)
 
-    def _send(self, c: int, frames: list[dict], now: int, was: dict, last: int, v1_only: bool = False, hold: bool = False) -> None:
+    def _send(self, c: int, frames: list[dict], now: int, was: dict, last: int, v1_only: bool = False, hold: bool = False,
+              goes: Callable[[dict], bool] | None = None) -> None:
         """What game ``now``, the one on the board, wrote so far, in the journal's order: its periods as copies, the rest where it is
-        proven (``went``; ``hold``: that waits)."""
+        proven (``went``, or ``goes``; ``hold``: that waits)."""
         d = self._d
         game, target = d["game"], d["epoch"]
+        goes = goes or self._goes
         if not hold:
             d["sent"] = sorted({*d.get("sent", ()), now})
         new: set[str] = set()                            # the journal entries with a new id in this host game
-        for e, f in self._line([f for f in frames if f["type"] in V1_TYPES], now, self._goes):
+        for e, f in self._line([f for f in frames if f["type"] in V1_TYPES], now, goes):
             if (e or f)["type"] in V1_TYPES:
                 self._period_again(e, f, was, c, now, last, game, target)
-            elif e is not None and self._goes(e):
+            elif e is not None and goes(e):
                 self._again(e, was.get(e["id"]), last, v1_only, game, target, new, hold)
 
     def _goes(self, e: dict) -> bool:
@@ -808,7 +920,8 @@ class Outbox:
                     self._drop(e)
             if d.get("pend") == now:
                 del d["pend"]
-            self._send(c, frames, now, was, game - 1)
+            # what it wrote after the takeover and held back under ``reopen`` goes, proven or not, as it would have gone then (#523)
+            self._send(c, frames, now, was, game - 1, goes=lambda e: self._goes(e) or e["id"] in was)
             self._renumber(d["epoch"])
             self._save()
 
@@ -828,16 +941,38 @@ class Outbox:
         return sorted((e for e in self._entries() if e["state"] in ACKED and e.get("g", 0) >= since and not e.get("void")
                        and _int(e.get("jepoch")) and e["jepoch"] <= c), key=lambda e: (e["jepoch"], e["n"]))
 
-    def _signed(self, c: int, now: int) -> tuple[dict | None, dict | None, set[int]]:
-        """(the earliest entry the signed scoresheet held, the earliest it acknowledged, the numbers of the games it took entries of).
+    def _held_games(self) -> set[int]:
+        """The games the reopen of the host's current game holds back (``_held_back``; not owned, something of them waits) and that are
+        proven not to be the reopened scoresheet's (#574): the game info named the signed one again, or that one decided entries of
+        another game there. Else it may be the next scoresheet, live already, and they its own (D19: none here, fail closed)."""
+        d = self._d
+        game, o, sheet = d.get("game", 0), d.get("owns"), d.get("sheet")
+        if d.get("reopen") != game:
+            return set()
+        owned = set(o["games"]) if o is not None and o["game"] == game else set()
+        held = {number_of(e) for e in self._entries() if e.get("wait") == game and e["type"] not in V1_TYPES} - owned - {None}
+        named = d.get("named") == game and sheet is not None and sheet["since"] < game
+        if named or any(e["type"] not in V1_TYPES and e.get("g") == game and not e.get("void") and number_of(e) not in held
+                        and (e["state"] in ("applied", "merged", "waiting", "superseded") or "kept" in e) for e in self._entries()):
+            return held
+        return set()
+
+    def _signed(self, c: int, now: int, held_games: set[int]) -> tuple[dict | None, dict | None, set[int], tuple[set[int], set[int]]]:
+        """(the earliest entry the signed scoresheet held, the earliest it acknowledged, the numbers of the games it took entries of, and
+        (``_owned``) of those it holds a goal, penalty, time-out or correction of that the host decided there, and in any form).
         Held in any form, also ``waiting`` or ``superseded``: its game is that one (X), unless it only held the game on the board, which
         may be anybody's. Refused as Final it held nothing, but for one that waited in it (``kept``). A ``merged`` period alone does not
         say "took": every scoresheet has its first period. Nor does an entry of a game known to be another scoresheet's."""
-        its = self._its(c)
+        # a held game's periods that went to the reopened scoresheet prove nothing about it (#574): it would be X, refused for good
+        its = [e for e in self._its(c) if not (e["type"] in V1_TYPES and number_of(e) in held_games
+                                              and e.get("g", 0) >= self._d.get("game", 0))]
         took = {number_of(e) for e in its if e["state"] == "applied" or (e["state"] == "merged" and e["type"] not in V1_TYPES)}
         others = set(self._d.get("had", ())) - took
         its = [e for e in its if number_of(e) not in others and self._holding(e)]
-        return next((e for e in its if self._acked(e) or number_of(e) != now), None), next(filter(self._acked, its), None), took
+        marks = [e for e in its if e["type"] not in V1_TYPES]
+        decided = {number_of(e) for e in marks if e["state"] in ("applied", "merged", "waiting", "superseded") or "kept" in e}
+        return (next((e for e in its if self._acked(e) or number_of(e) != now), None), next(filter(self._acked, its), None), took,
+                (decided, {number_of(e) for e in marks}))
 
     @staticmethod
     def _acked(e: dict) -> bool:
@@ -882,14 +1017,16 @@ class Outbox:
 
     def _after_final(self, n: int, now: int, pi_game: tuple) -> bool:
         """Game ``n`` began after this clock itself saw the scoresheet Final, or has not begun yet."""
-        c, seen = pi_game[0], self._d.get("seen")
+        return self._begun_after(self._d.get("seen"), n, pi_game[0] if n == now else 0) or (n == now and self._unplayed(now, pi_game))
+
+    def _begun_after(self, seen: dict | None, n: int, jepoch: int) -> bool:
+        """Game ``n`` began after the Final ``seen`` (``_see_final``). ``jepoch``: its journal epoch where the outbox holds nothing of it."""
         if seen is not None and seen["held"]:            # the board held a game without its number then (a restored backup, #452):
             later = min((e["jepoch"] for e in self._entries() if number_of(e) == n and _int(e.get("jepoch"))),
-                        default=c if n == now else 0)    # the next number may be that game's: only a "Neues Spiel" after it is proof
+                        default=jepoch)                  # the next number may be that game's: only a "Neues Spiel" after it is proof
             if later <= seen["epoch"]:
-                seen = None
-        return ((seen is not None and (n > seen["top"] or n == seen["fresh"]))
-                or (n == now and self._unplayed(now, pi_game)))
+                return False
+        return seen is not None and (n > seen["top"] or n == seen["fresh"])
 
     def _unplayed(self, now: int, pi_game: tuple) -> bool:
         """Nothing of game ``now``, the one on the board, was ever written."""
@@ -900,14 +1037,20 @@ class Outbox:
     def _see_final(self, pi_game: tuple | None) -> None:
         """This clock sees the scoresheet Final: every game numbered above ``top``, and ``fresh`` (on the board, not begun yet), begins
         after it."""
+        seen = self._final_seen(pi_game)
+        if seen is not None:
+            self._d["seen"] = seen
+
+    def _final_seen(self, pi_game: tuple | None) -> dict | None:
+        """``seen`` for a Final this clock sees now (``_see_final``); None without a journal."""
         if pi_game is None:
-            return
+            return None
         c, frames = pi_game[:2]
         now = pi_game[2] if len(pi_game) > 2 and pi_game[2] is not None else c
         top = pi_game[3] if len(pi_game) > 3 else max([now, *(f.get("number", c) for f in frames),
                                                        *(n for n in map(number_of, self._entries()) if n is not None)])
-        self._d["seen"] = {"top": top, "fresh": now if self._unplayed(now, pi_game) else None, "epoch": c,
-                           "held": bool(pi_game[5]) if len(pi_game) > 5 else False}
+        return {"top": top, "fresh": now if self._unplayed(now, pi_game) else None, "epoch": c,
+                "held": bool(pi_game[5]) if len(pi_game) > 5 else False}
 
     def on_sheet(self, sheet: str, pi_game: PiGame = None) -> None:
         """The host's game info names its game (tk.v3, after the mode). Another one without a next game in between: it took the link over
@@ -915,6 +1058,9 @@ class Outbox:
         with self._lock:
             cur, game = self._d.get("sheet"), self._d.get("game", 0)
             if cur is not None and cur["id"] == sheet:
+                if self._d.get("reopen") == game and self._d.get("named") != game:
+                    self._d["named"] = game                      # the signed one, open again (``_held_games``, #574)
+                    self._save()
                 if cur["game"] == game:
                     return
                 self._d["sheet"] = {**cur, "game": game}         # the same one, opened again
@@ -925,10 +1071,19 @@ class Outbox:
                     board = pi_game() if callable(pi_game) else pi_game
                     if self._d.get("host_mode") == "final":
                         self._see_final(board)
+                        # not the scoresheet the reopen began with: what that one owned is not this one's (``owns``, D19, #523).
+                        # ``reopen`` stays: what it held back waits for the next takeover, counted, and no Final scoresheet gets it
+                        o = self._d.pop("owns", None)
+                        if o is not None and o["game"] == self._d.get("reopen") == game and self._holds_one(o):
+                            # a game it held stays held: its next entry, in flight as this one is withdrawn, would land there (#604)
+                            seen = self._d.get("seen")
+                            self._d["owns"] = {"game": game, "games": [], "seen": None if seen is None else dict(seen), "final": sheet}
                     else:                                # not the signed one open again (``reopen``): the next one, live already
-                        self._d.pop("reopen", None)
+                        self._end_reopen()
                         self.plays_on(board)
                 self._d["sheet"] = {"id": sheet, "game": game, "since": game}
+            if "final" in self._d.get("owns", ()):
+                self._d["owns"]["final"] = sheet                 # first named after the Final (``_load``, #603)
             self._save()
 
     def _void(self) -> None:
@@ -1129,8 +1284,9 @@ class Outbox:
     # ---- what is missing ---------------------------------------------------------------------------------------------------
     def _missing(self, board: int | None) -> list[dict]:
         """Entries nothing sends any more and somebody misses: of the game on the board, and of every other game since the last
-        next game. Not counted: what only closes, corrects or takes back something of a scoresheet that is signed, a goal taken back again, a period
-        start of a game that is over, and a correction next to the entry it names."""
+        next game. Not counted: what only closes, corrects or takes back something of a scoresheet that is signed (but not one held back
+        under a reopen, ``back``, also once the next takeover kept it: #523), a goal taken back again, a period start of a game that is
+        over, and a correction next to the entry it names."""
         game, had = self._d.get("game", 0), self._d.get("had", ())
         latest = self._index()
         dead = [e for e in self._entries() if latest(e["id"]) is e
@@ -1145,7 +1301,7 @@ class Outbox:
             n, body = number_of(e), e["body"]
             begins = e["type"] in ("goal.mark", "penalty.start", "timeout") or body.get("action") == "empty"
             if (body.get("target") in ids or (e["type"] == "goal.mark" and self._root(e) in undone)
-                    or (not begins and n in had)
+                    or (not begins and n in had and "back" not in e)
                     or (e["type"] in V1_TYPES and n != board)):
                 continue
             out.append(e)
@@ -1179,7 +1335,7 @@ class Outbox:
         return latest
 
     def _prune(self) -> None:
-        """A cup runs two days: what is settled and that no rule reads any more leaves the file, so it stays small and the status cheap
+        """A tournament runs two days: what is settled and that no rule reads any more leaves the file, so it stays small and the status cheap
         (MAX_ENTRIES). Settled: ``applied`` or ``merged`` by a host game before the previous one (and before the current scoresheet's
         first), of a journal epoch before the journal mark, X and the old X, in a relay epoch before the relay's and the Pi's, not of X's or
         the old X's game, no mark of its own. Kept all the same: per game number its first entry (the rules read which numbers were
@@ -1269,10 +1425,22 @@ class Outbox:
                 else:
                     self._d.pop("seen", None)
                 self._prune()
-            if mode == "final" and self._d.get("seen") is None:
-                self._see_final(pi_game() if callable(pi_game) else pi_game)
-                if self._d.get("seen") is not None and self._d.get("host_mode") == mode:
-                    self._save()
+            o = self._d.get("owns")
+            again = (mode == "final" and self._d.get("host_mode") != "final" and o is not None
+                     and o["game"] == self._d.get("reopen") == self._d.get("game", 0))
+            if again:
+                # this build saw this reopen's Final (``_load``, #603)
+                o["final"] = (self._d.get("sheet") or {}).get("id", "")
+            if mode == "final" and (self._d.get("seen") is None or again):
+                board = pi_game() if callable(pi_game) else pi_game
+                if self._d.get("seen") is None:
+                    self._see_final(board)
+                    if self._d.get("seen") is not None and self._d.get("host_mode") == mode:
+                        self._save()
+                if again and (seen := self._final_seen(board)) is not None:
+                    # signed again under its reopen (D19, #523): a game begun before this Final is of the scoresheet's time, also
+                    # one begun in that reopen ("Neues Spiel"), and a withdrawal again holds it unless the scoresheet owns it
+                    o["seen"] = seen
             if nxt or self._d.get("host_mode") != mode:
                 self._d["host_mode"] = mode
                 self._save()
@@ -1345,7 +1513,8 @@ class Outbox:
             return self._numbers()[0]
 
     def holds_game(self, number: int | None) -> bool:
-        """The host's current game is (also) the sheet of Pi game ``number``: it is X, or proven not to be the signed one's at the last
+        """The host's current game is (also) the sheet of Pi game ``number``: it is X, or a game the reopened scoresheet owns
+        (``owns``, D19; #594), or proven not to be the signed one's at the last
         takeover while the open one acknowledged nothing yet, or the host game holds or will take an
         entry of it (queued or held, or acknowledged into this host game and not refused). Pi games begun without the
         host's next game send into the same host game, each entry with its own number (#433), so the sheet is theirs as
@@ -1364,6 +1533,9 @@ class Outbox:
             unseen = self._d.get("unseen") == g     # X and its copies were taken while that game was not on the board
             final = self._d.get("host_mode") == "final"
             if not unseen and self._numbers()[0] == number or number in self._d.get("went", ()) and not self._d.get("game_acked"):
+                return True
+            o = self._d.get("owns")                 # the reopened scoresheet's own game, whatever was on the board (D41, #594)
+            if o is not None and o["game"] == self._d.get("reopen") == g and number in o["games"]:
                 return True
             return any(_int(e.get("jepoch")) and number_of(e) == number and not (unseen and "copy_of" in e)
                        and (e["state"] in ("queued", "held") or e["state"] in ACKED and e["state"] != "rejected" and e.get("g") == g

@@ -33,10 +33,9 @@ import {pregameOpen} from './pregame-open.js';
 import {mountRelayStatus} from './horelay.js';
 import {createTopbar} from './topbar.js';
 import {mountTestBanner} from './testmode.js';
-import cup from './cup.js';
-import {mountCupGame} from './cup-game.js';
-import {resultsPage} from './cup-results.js';
+import {mountTournament} from './tournament.js';
 import {watchBuild} from './build-watch.js';
+import {relockAfterReload, relockCodeSession} from './trainer-pair.js';
 
 // nothing above fetches at import time, so the mock can still patch fetch and WebSocket before boot()
 if (new URLSearchParams(location.search).has('mock')) await import('./mock.js');
@@ -105,8 +104,6 @@ const ROUTES = {
   'sound/events': {page: soundEvents, tab: 'sound'},   // Playlisten für Ereignisse, from the Musik tab (issue #350), operator without PIN
   light: {page: light, tab: 'light'},
   eisplan: {page: eisplan, tab: 'eisplan'},   // the Eisplan tab after Licht (#193)
-  'cup/results': {page: {mount: view => resultsPage(view)}, tab: null},   // the U11 scores, results and codes (#476): an exact name wins over 'cup' with its param
-  cup: {page: cup, tab: null, param: true},   // Celtics Cup 2026 (#394): #cup and #cup/u13 ...
   disco: {page: disco, tab: null},
   free: {page: free, tab: null},
   figure: {page: figure, tab: null},
@@ -132,6 +129,7 @@ const ROUTES = {
 
 function parseHash() {
   const raw = location.hash.replace(/^#\/?/, '');
+  if (raw.split('/')[0] === 'cup') return {name: 'start', param: null};    // the pages of 2.0 (a bookmark, a reloaded tab): the start page
   if (ROUTES[raw]) return {name: raw, param: null};
   for (const name of Object.keys(ROUTES).filter(k => ROUTES[k].param)) {
     if (raw.startsWith(name + '/')) return {name, param: raw.slice(name.length + 1)};
@@ -205,7 +203,7 @@ function renderPage() {
     const r = ROUTES[name];
     app.dataset.route = name;
     routeName = name;
-    cupGame.route(name);
+    tournament.route(name);
     topbar.closeVolume();
     $$('#tabbar .tab').forEach(b => {
       b.classList.toggle('active', b.dataset.tab === r.tab);
@@ -237,7 +235,7 @@ let updateInfo = null;
 const bannerEl = h('div.update-banner', {role: 'status', hidden: true});
 $('#view').before(bannerEl);
 mountTestBanner();           // the Testmodus banner (#223) sits right under the top bar
-const cupGame = mountCupGame();   // Celtics Cup 2026 (#394): the last-2-minutes reminder and the end-of-game keys, in the flow under the page
+const tournament = mountTournament();   // the tournament modes: the last-2-minutes reminder (in the flow above the page) and the penalty hint
 const bannerKey = 'update-dismissed';
 const dismissedFor = () => { try { return localStorage.getItem('su.' + bannerKey); } catch { return null; } };
 // A paired phone (operator on a narrow screen: the Pi panel and laptops are wider) is offered the Eismeister page once.
@@ -299,8 +297,8 @@ async function refreshUpdateInfo() {
 window.addEventListener('hashchange', syncUpdateBanner);
 
 // ---- clock and warning chip in the tab bar ------------------------------------------------------------
-// The clock is always there (browser clock, HH:MM, once a minute). Connection and TX show nothing while everything is
-// fine; a problem is one warning chip that opens a dialog with the details and the action.
+// The clock is always there (browser clock, HH:MM, once a minute). Connection, TX and "Tafel nicht ansteuern" show nothing
+// while everything is fine; a problem is one warning chip that opens a dialog with the details and the action.
 let online = false;
 const clockEl = $('#st-clock');
 function renderClock() {
@@ -317,6 +315,7 @@ const problems = () => {
   if (!online) list.push('link');
   if (state && !state.link.tx_enabled) list.push('tx');
   else if (state && !state.link.auto_send) list.push('nosend');   // defensive: TX on, but nothing would be sent
+  if (state?.board_mute) list.push('mute');   // "Tafel nicht ansteuern", with or without a link or a test game (#518)
   return list;
 };
 let statusDialog = null;
@@ -324,26 +323,32 @@ function statusBody(el, close) {
   const row = (ok, text) => h('div.st-row' + (ok ? '.ok' : '.bad'), icon(ok ? 'check' : 'signal', 26), h('span', text));
   el.append(row(online, t(online ? 'status.linkOk' : 'status.linkBad')));
   if (!state) return;
-  if (state.link.tx_enabled && !state.link.auto_send) { el.append(row(false, t('status.noSend'))); return; }
-  el.append(row(state.link.tx_enabled, t(state.link.tx_enabled ? 'status.txOk' : 'status.txBad')));
-  if (state.link.tx_enabled) return;
-  if (isAdmin()) {
+  const {tx_enabled: tx, auto_send: sends} = state.link;
+  if (tx && !sends) el.append(row(false, t('status.noSend')));
+  else if (!tx || !state.board_mute) el.append(row(tx, t(tx ? 'status.txOk' : 'status.txBad')));   // muted: "Senden an die Tafel ist an" would be wrong
+  if (!tx && isAdmin()) {
     el.append(h('button.btn.btn-large.btn-primary', {onclick: async () => {
       if (!(await confirmDialog(t('system.txOnConfirm'), {danger: true, ok: t('system.txOn')}))) return;
       try { await api('/api/config', {tx_enabled: true}); setState(await api('/api/state')); } catch { /* toast shown */ }
       close();
     }}, t('status.txEnable')));
-  } else {
+  } else if (!tx) {
     el.append(h('p.muted', t('status.txAdminHint')), h('button.btn.btn-large', {onclick: () => { close(); ui.navigate('#admin/system'); }}, t('status.openSystem')));
   }
+  if (!state.board_mute) return;
+  el.append(row(false, t('status.muted')));
+  if (!isOperator()) return;   // the route is the operator's
+  el.append(h('button.btn.btn-large.btn-primary.st-unmute', {onclick: async () => {
+    try { setState(await api('/api/ho/board-mute', {on: false})); close(); } catch { /* toast shown */ }
+  }}, t('status.unmute')));
 }
 function renderStatus() {
   const warn = $('#st-warn');
   const p = problems();
   warn.hidden = !p.length;
   if (p.length) {
-    const text = t({link: 'status.warnOffline', tx: 'status.warnTx', nosend: 'status.warnNoSend'}[p[0]]);
-    const brief = t({link: 'status.warnOfflineShort', tx: 'status.warnTxShort', nosend: 'status.warnNoSendShort'}[p[0]]);
+    const text = t({link: 'status.warnOffline', tx: 'status.warnTx', nosend: 'status.warnNoSend', mute: 'status.warnMute'}[p[0]]);
+    const brief = t({link: 'status.warnOfflineShort', tx: 'status.warnTxShort', nosend: 'status.warnNoSendShort', mute: 'status.warnMuteShort'}[p[0]]);
     warn.replaceChildren(icon('signal', 18), h('span.warn-long', text), h('span.warn-brief', brief));   // the short form shows when the bar is tight (fitBar "warn-brief")
     warn.setAttribute('aria-label', text);   // the text is hidden on a narrow bar: the icon alone has no name
     warn.onclick = () => { statusDialog = openDialog({title: t('status.dialogTitle'), className: 'dialog-small', body: statusBody, onClose: () => { statusDialog = null; }}); };
@@ -435,7 +440,7 @@ onState(s => {
   }
   const hintKey = `${s.pregame?.active}/${s.clock?.running}/${s.update_blocked}`;   // #371: the update hint follows the board
   if (hintKey !== lastHint) { lastHint = hintKey; syncUpdateBanner(); }
-  const txKey = `${s.link.tx_enabled}/${s.link.auto_send}`;
+  const txKey = `${s.link.tx_enabled}/${s.link.auto_send}/${!!s.board_mute}`;
   if (txKey !== lastTx) { lastTx = txKey; renderStatus(); }
 });
 onMessage('horn', m => playHorn(m.pattern));
@@ -480,6 +485,7 @@ async function boot() {
       await new Promise(r => setTimeout(r, Math.min(5000, 500 * (i + 1))));
     }
   }
+  await relockAfterReload();   // #564: a PIN that was open for the pregame's phone code only does not outlive a reload
   await loadLang(session.language || 'de');
   $('#tabbar').setAttribute('aria-label', t('tab.label'));
   labelTabs();
@@ -504,6 +510,7 @@ async function boot() {
   setInterval(async () => {
     const before = session.role;
     try { await refreshSession(); } catch { return; }
+    await relockCodeSession();     // #588: a code's tab that was closed leaves the admin area open
     if (session.role !== before) render();
   }, 30000);
 }

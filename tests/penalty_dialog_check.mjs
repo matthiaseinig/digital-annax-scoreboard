@@ -24,6 +24,7 @@ export const t = key => key;
 export const api = async (url, body) => { S.out.calls.push({url, body}); return {ok: true}; };
 export class ApiError extends Error {}
 export const confirmDialog = async () => false;
+export const onState = () => () => {};
 export const setState = () => {};
 export const state = null;
 export const teamName = side => side;

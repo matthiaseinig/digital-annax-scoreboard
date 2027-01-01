@@ -457,19 +457,20 @@ def test_503_c2_a_hook_that_raises_in_the_removal_leaves_engine_and_state_agreei
     card.mkdir()
     engine, _t, c = make(card)
     with c:
-        offers, armed = c.app.state.cup_offers, []
-        real_load = offers.load
+        offers, armed = c.app.state.ho_offers, []
+        real_new_game = offers.on_new_game
 
-        def load(*a, **k):
+        def on_new_game(*a, **k):
             if armed:
-                raise RuntimeError("cup offer file unreadable")
-            return real_load(*a, **k)
-        monkeypatch.setattr(offers, "load", load)
+                raise RuntimeError("offer file unreadable")
+            return real_new_game(*a, **k)
+        monkeypatch.setattr(offers, "on_new_game", on_new_game)
         loose = TestClient(c.app, raise_server_exceptions=False)
         armed.append(True)
         r = muted_removal(engine, loose, route)
         armed.clear()
-        assert r.status_code == 500                    # the hook's failure, as before
+        assert r.status_code == 200, r.text            # the hook's failure is named, the clear finishes (#515)
+        assert [w["code"] for w in r.json()["warnings"]] == ["abort_incomplete"]
         assert engine.board_mute is True                # the board stays dark ...
         assert c.get("/api/state").json()["board_mute"] is True     # ... and the panel says so
     assert boot(card)[:2] == (True, True)

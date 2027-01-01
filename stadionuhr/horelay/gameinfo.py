@@ -186,13 +186,15 @@ class Hooks:
     def crest_exists(self, cid: str) -> bool:
         return False
 
-    def apply_team(self, side: str, name: str, short: str, bg: str | None) -> None:
+    # the three below return False when the board took nothing because it does not take team data at that moment (``enabled``
+    # checked again under the board lock: a resumed game held apart since, #589); anything else counts as applied
+    def apply_team(self, side: str, name: str, short: str, bg: str | None) -> bool | None:
         pass
 
-    def apply_crest(self, side: str, cid: str) -> None:
+    def apply_crest(self, side: str, cid: str) -> bool | None:
         pass
 
-    def clear_crest(self, side: str) -> None:          # the side shows no crest
+    def clear_crest(self, side: str) -> bool | None:   # the side shows no crest
         pass
 
     def changed(self) -> None:
@@ -201,6 +203,10 @@ class Hooks:
 
 class _Moved(Exception):
     """The game info changed while a round was applying it."""
+
+
+class _Held(Exception):
+    """The board stopped taking team data while a round was applying (a resumed game held apart since, #589)."""
 
 
 def _blank() -> dict:
@@ -466,9 +472,9 @@ class GameInfo:
                     self._still(info)
                     if any(old.get(k, ...) != head[k] for k in ("name", "short", "bg")):
                         short = " ".join((t["short"] or "").split())[:BOARD_SHORT_MAX]
-                        self.hooks.apply_team(s, t["name"], short, t["bg"])
+                        self._took(self.hooks.apply_team(s, t["name"], short, t["bg"]))
                     if t["logo"] is None:
-                        self.hooks.clear_crest(s)       # no crest for it: never the old one (maybe another team's)
+                        self._took(self.hooks.clear_crest(s))   # no crest for it: never the old one (maybe another team's)
                     applied_logo[s] = NO_LOGO if t["logo"] is None else None
                     self._mark(info, "applied_logo", s, applied_logo[s])
                     self._mark(info, "applied", s, head)
@@ -476,21 +482,33 @@ class GameInfo:
                 if t["logo"] and applied_logo[s] != t["logo"]:
                     cid = self._crest(t["logo"])
                     if cid is not None:
-                        self._still(info)        # the download took time: another revision may have come meanwhile
-                        self.hooks.apply_crest(s, cid)
+                        self._still(info)        # the download took time: another revision or a resume may have come meanwhile
+                        self._took(self.hooks.apply_crest(s, cid))
                         self._mark(info, "applied_logo", s, t["logo"])
                         touched = True
         except _Moved:
             self.kick()                          # the newer revision is applied on the next round, nothing of this one
+        except _Held:
+            pass                                 # nothing more of it now: what is not marked goes on with the next round that may
         if touched:
             self.hooks.changed()
 
     def _still(self, info: dict) -> None:
-        """Raises ``_Moved`` when the stored game info is no longer ``info`` (another game or a newer revision)."""
+        """Raises ``_Moved`` when the stored game info is no longer ``info`` (another game or a newer revision), ``_Held`` when
+        the board does not take team data any more (``enabled`` is asked again before every apply, also after a crest download
+        that took seconds: "Vorheriges Spiel fortsetzen" meanwhile holds the resumed game apart, #589)."""
         with self._lock:
             cur = self._d["info"]
             if cur is None or cur["game"] != info["game"] or cur["rev"] != info["rev"]:
                 raise _Moved()
+        if not self.hooks.enabled():
+            raise _Held()
+
+    @staticmethod
+    def _took(result: object) -> None:
+        """A hook that answered False took nothing (the board stopped taking team data under its lock): nothing is marked."""
+        if result is False:
+            raise _Held()
 
     def _mark(self, info: dict, key: str, side: str, value: Any) -> None:
         with self._lock:

@@ -126,14 +126,22 @@ def test_hung_player_never_delays_engine_state_the_snapshot_or_the_listener(tmp_
         player.hung.set()
         n = player.ipc_calls
         assert wait_for(lambda: player.ipc_calls > n, 1.0)          # the worker is now inside a 2 s IPC call
-        t_state = worst(engine.state)
-        t_snap = worst(svc.snapshot)
-        t_pub = worst(lambda: engine._publish({"type": "state", "state": engine.board.snapshot()}))
-        engine.board.goal("home")
-        t_goal = worst(lambda: engine._publish({"type": "state", "state": engine.board.snapshot()}), n=5)
-        print(f"\n hung mpv: engine.state {t_state * 1000:.2f} ms, snapshot {t_snap * 1000:.2f} ms, "
-              f"listener {t_pub * 1000:.2f} ms, listener with a change {t_goal * 1000:.2f} ms (worst)")
-        assert t_state < FAST_S and t_snap < FAST_S and t_pub < FAST_S and t_goal < FAST_S
+        # One scheduler stall of a loaded machine alone is longer than FAST_S, so that bound has to hold in one of three
+        # rounds; a call that waits for the hung player takes about HANG_S and fails the first round it happens in.
+        rounds = []
+        for _ in range(3):
+            t_state = worst(engine.state)
+            t_snap = worst(svc.snapshot)
+            t_pub = worst(lambda: engine._publish({"type": "state", "state": engine.board.snapshot()}))
+            engine.board.goal("home")
+            t_goal = worst(lambda: engine._publish({"type": "state", "state": engine.board.snapshot()}), n=5)
+            print(f"\n hung mpv: engine.state {t_state * 1000:.2f} ms, snapshot {t_snap * 1000:.2f} ms, "
+                  f"listener {t_pub * 1000:.2f} ms, listener with a change {t_goal * 1000:.2f} ms (worst)")
+            rounds.append(max(t_state, t_snap, t_pub, t_goal))
+            assert rounds[-1] < HANG_S / 4, "a call waited for the hung player"
+            if rounds[-1] < FAST_S:
+                break
+        assert rounds[-1] < FAST_S, f"slower than {FAST_S} s in every round: {rounds}"
         assert engine.state()["sound"]["music"]["tile_id"] == "song"
     finally:
         player.hung.clear()

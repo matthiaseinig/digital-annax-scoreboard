@@ -106,10 +106,10 @@ the middle.
 
 | Control | What it does |
 |---|---|
-| **START** / **Pause** (the big button) | starts and stops the game clock. Before a period it reads **Start Drittel** (start period) |
+| **Uhr steht** (clock stopped, red) / **Uhr läuft** (clock running, green), the big button | shows the state of the game clock, a tap starts or stops it (in the break it starts the next period). When the clock stands at the end of the period, the app says why it does not start and offers the start of the period (**Auf 0:00 stellen**, set to 0:00; counting down the period length, for example **Auf 20:00 stellen**) |
 | **- / +** next to each score | take back or add a goal. A goal also plays the goal sound and light if they are on |
 | **Drittel beenden** (end period) | ends the current period, with a confirmation (see [workflows](#typical-workflows)). Afterwards **Nächstes Drittel** (next period) |
-| **Uhr stellen** (set clock) | corrects the game time |
+| **Uhr stellen** (set clock) | corrects the game time; when the clock counts up, the dialog title says so |
 | **Spielmodus ändern** | opens the [Mode](#mode) page |
 | **Auszeit** (timeout, one per team) | starts the team's timeout; the button becomes **Auszeit beenden (30 s)** while it runs. The team header shows **Auszeit: 1** (timeouts left) |
 | **Torhüter** (goalie, next to Auszeit, half-height row) | opens the goalie change (**Torhüterwechsel**, no number: **Wechsel** and **Leeres Tor**, while the net is empty **Zurück ins Tor**; each is logged in the Verlauf, who it was is filled in later in hockey-online); the button turns blue and reads **Tor leer** while the net is empty. Also available in the Verlauf |
@@ -259,7 +259,7 @@ game), **Übungsmodus** (practice mode: a practice game step by step, without ho
 ### Testmodus (test mode)
 
 Tile **Testmodus** (admin unlocked): **Testmodus starten** asks once and then stops everything the device would otherwise send by itself.
-On **every** page a yellow bar under the top bar reads **TESTMODUS: Das Gerät sendet nichts von selbst**; **HUPE** and **START** are
+On **every** page a yellow bar under the top bar reads **TESTMODUS: Das Gerät sendet nichts von selbst**; **HUPE** and the clock key are
 greyed and answer with the hint that sending is only possible on the test page. The clock must not be running when you start.
 
 The test page has: **Leitung** (line, XP or XD), **Baudrate** (baud rate) and **Parität** (parity), which apply to that line only and only
@@ -387,7 +387,7 @@ burn-in. A touch wakes it and presses nothing underneath. It does not start whil
 1. **Start** > pick the mode tile (for example **BEV Standard**). The pregame opens.
 2. **Mannschaften und Spielmodus**: pick the teams (**Mannschaft wählen**), check periods and times, **Zurück zum Spiel**.
 3. Optional: **HockeyOnline** (link the game), **Lichtsteuerung** on, **COUNTDOWN STARTEN** for the warm-up, **EINLAUF STARTEN**.
-4. **SPIEL BEGINNEN**, then **START** at the face-off. The clock runs; the board shows clock, score and penalties.
+4. **SPIEL BEGINNEN**, then tap **Uhr steht** at the face-off. The clock runs; the board shows clock, score and penalties.
 
 **Goals and penalties.** Tap **+** for the scoring team. For a penalty tap **Strafe** of the team, the number, then the penalty
 tile. To change it later tap its line; to see everything use **Alle Strafen**. Two 2-minute penalties, one for each team, in the same stoppage are marked coincidental by themselves (tag "Aufgehoben (gleichzeitig)" on the line, one tap on the key **Aufgehoben** takes it back); such a penalty never shows on the scoreboard. Tapping the key on one of the two takes back both. **Freigeben** releases a penalty.
@@ -396,10 +396,10 @@ tile. To change it later tap its line; to see everything use **Alle Strafen**. T
 horn, or earlier with **Auszeit beenden**. The remaining timeouts show in the team header.
 
 **End of a period.** At 0:00 the horn sounds (if enabled in Mode). Tap **Drittel beenden** and confirm ("Drittel 1 jetzt
-beenden?"). The break clock runs; **Nächstes Drittel** and **START** start the next period. Ended too early (a missed whistle, a video
+beenden?"). The break clock runs; **Nächstes Drittel** and then **Uhr steht** start the next period. Ended too early (a missed whistle, a video
 review)? **Uhr stellen** (the stopwatch key or a tap on the clock) in the break after the period, or **Uhr korrigieren** in the final row after
 the last period or an overtime, opens the clock dialog at once (#378): its title says the time still to play ("Uhr korrigieren: noch 00:05";
-counting up the digits show 19:55), **Übernehmen** brings the period back with that time in one step, **Abbrechen** changes nothing. Then START. When the score is tied after the last
+counting up the digits show 19:55), **Übernehmen** brings the period back with that time in one step, **Abbrechen** changes nothing. Then tap **Uhr steht**. When the score is tied after the last
 period the app asks **Unentschieden: Verlängerung oder Penaltyschießen?** (overtime with minutes or **Sudden Death**, or shootout);
 **Spiel beenden** (end game) closes the game for good: overtime, the shootout and **Uhr korrigieren** are offered only before
 it, and its question says so. Afterwards Start shows no running game and offers nothing to resume, also after a restart; the history keeps the game.

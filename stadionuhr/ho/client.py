@@ -172,8 +172,11 @@ class HoClient:
     def snapshot(self, public_id: str, etag: str | None = None):
         return self.get_json("snapshot", f"/api/live/v1/{public_id}", etag)
 
-    def report(self, uuid: str, etag: str | None = None):
-        return self.get_json("report", f"/api/hd/v1/games/{uuid}", etag)
+    def report(self, uuid: str, etag: str | None = None, division: int | None = None):
+        """``division``: where the game is played, when the clock knows it (a "Gesamt" id works too). The gateway reads
+        a game under its division and answers 404 for one it cannot place (#546)."""
+        return self.get_json("report", f"/api/hd/v1/games/{uuid}"
+                             + (("?" + urlencode({"divisionId": int(division)})) if division else ""), etag)
 
     def schedule(self, division: int, *, team: int | None = None, day_from: str | None = None,
                  day_to: str | None = None, etag: str | None = None):

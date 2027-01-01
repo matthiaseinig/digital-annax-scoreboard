@@ -10,6 +10,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {post} from './guard_answer.mjs';
+import {drainPipes} from './drain_pipes.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,9 +32,10 @@ async function waitUp(base, ms = 20000) {
 const failures = [];
 const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:', msg); } else console.log('ok:', msg); };
 
-// no band, home column of a game with the same state, measured on origin/main before the change: [left, top, width, height] of the score row and the Strafe key
+// no band, home column of a game with the same state: [left, top, width, height] of the score row and the Strafe key. Measured before #278; the Verlauf values here and in COLS
+// are those of #300 (PR #306), which made the score keys smaller so that the Strafe key ends level with START (#591)
 const BEFORE = {
-  '1280x800 verlauf': {score: [22, 336, 342, 72], strafe: [22, 713, 342, 70]},
+  '1280x800 verlauf': {score: [22, 336, 342, 67], strafe: [22, 708, 342, 70]},
   '1920x1080 verlauf': {score: [26, 375, 523, 304], strafe: [26, 984, 523, 70]},
 };
 
@@ -42,7 +44,7 @@ const COLS = {
   '1280x800 spiel': '115.188px 108.156px 115.188px', '1280x800 spiel band': '84px 170.531px 84px', '1920x1080 spiel': '120px 280.938px 120px', '1920x1080 spiel band': '84px 352.938px 84px',
   '800x480 spiel': '70px 57.25px 70px', '800x480 spiel band': '70px 57.25px 70px', '390x844 spiel': '70px 89px', '390x844 spiel band': '70px 89px',
   '1280x720 verlauf': '108px minmax(0px, 1fr) 108px', '1280x720 verlauf band': '84px minmax(0px, 1fr) 84px',
-  '1280x800 verlauf': '72px 185.703px 72px', '1920x1080 verlauf': '97.1875px 316.906px 97.1875px',
+  '1280x800 verlauf': '58px 213.703px 58px', '1920x1080 verlauf': '88.5469px 334.188px 88.5469px',
 };
 const sameCols = (a, b) => !!b && a.split(' ').length === b.split(' ').length && a.split(' ').every((v, i) => Math.abs(parseFloat(v) - parseFloat(b.split(' ')[i])) < 1 || v === b.split(' ')[i]);
 
@@ -84,6 +86,7 @@ async function main() {
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'su-chip278-data-'));
     srv = spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
       {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: ['ignore', 'ignore', 'pipe']});
+    drainPipes(srv);
     base = `http://127.0.0.1:${port}`;
   }
   let browser;

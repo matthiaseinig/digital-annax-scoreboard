@@ -70,7 +70,6 @@ class EisplanService:
         ``parser``: the child-process parser (isolate.py); tests inject one with other limits."""
         self.config, self.fetcher, self.clock = config, fetcher or fetch, clock or _now
         self.parser = parser or ParseRunner()
-        self.overlay: Callable[[dt.date, list[dict]], list[dict]] | None = None     # the games of the Celtics Cup on its days (api_cup.py, #394)
         self.aliases = AliasTable(alias_extra)
         self.cache = Cache(data_dir)
         self._lock = threading.Lock()
@@ -154,7 +153,7 @@ class EisplanService:
         covered = bool(s.window_from and s.window_to and s.window_from <= day.isoformat() < s.window_to)
         entries = [self._entry(e) for e in s.events if _overlaps(e, start, end)]
         return {"date": day.isoformat(), "configured": self._bound is not None, "covered": covered, "stale": self._stale(s),
-                "entries": self.overlay(day, entries) if self.overlay else entries}
+                "entries": entries}
 
     def _entry(self, e: Event) -> dict:
         c = classify(e.title, self.aliases)

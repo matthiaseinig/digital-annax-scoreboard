@@ -87,7 +87,8 @@ def install(app: FastAPI, svc: HoService, auth: Auth, *, state, library=None, on
             await run_in_threadpool(before_link, body.test)
         after_read = (lambda copy: on_read(body.test, copy)) if on_read is not None else None
         try:            # hockey-online is read first: a read that fails changes nothing (a running test keeps running)
-            await run_in_threadpool(svc.link, ref, test="manual-test" if body.test else None, before_apply=after_read)
+            await run_in_threadpool(svc.link, ref, test="manual-test" if body.test else None, before_apply=after_read,
+                                    division=parse.ref_division(body.ref))
         except HoError as e:
             raise ho_problem(e) from e
         if body.test and on_test_link is not None:
@@ -108,6 +109,7 @@ def install(app: FastAPI, svc: HoService, auth: Auth, *, state, library=None, on
         return state()
 
     todays = todays or hovenue.TodayGames(svc.client)
+    svc.division_of = todays.division_of
 
     @app.get("/api/ho/venue", dependencies=deps)
     def venue_get():

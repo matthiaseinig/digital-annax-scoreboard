@@ -5,10 +5,9 @@
 // planned start, when the board is untouched); every other tap is the mode's start. Operators and admins only, like the whole Start page.
 import {api, h, lang, t} from './core.js';
 import {icon} from './icons.js';
-import {hasCup, loadEntry, refreshCup} from './cup.js';
 import {entryReference} from './ho-offer.js';
 import {shiftDay, slotStart, startNameKey, startSlots} from './eisplan-math.js';
-import {entryName, eisplanRow} from './eisplan-row.js';
+import {eisplanRow} from './eisplan-row.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
 const TICK_MS = 60 * 1000;       // a slot that ended drops out of the list; a failed load is tried again
@@ -33,12 +32,11 @@ export function eisplanColumn({byKey, presetLabel, startPreset, startKind, open,
 
   const dayRow = day => h('li.eis-day', t(day === 'tomorrow' ? 'start.eisTomorrow' : 'start.eisToday'));
   const slot = ({entry: e, current}) => {
-    const go = e.cup ? {kind: 'cup'} : slotStart(e, byKey);
-    const label = go ? t('start.eisStartMode', {mode: t(startNameKey(e))}) + (e.cup ? ': ' + entryName(e) : '') : '';
+    const go = slotStart(e, byKey);
+    const label = go ? t('start.eisStartMode', {mode: t(startNameKey(e))}) : '';
     const btn = go ? h('button.btn.eis-start', {
       'aria-label': label, title: label,
       onclick: async () => {
-        if (e.cup) return loadEntry(e);
         if (go.kind !== 'preset') return startKind(go.kind);
         if (!(await takeOver(e, berlinToday()))) await startPreset(go.preset, entryReference(e));
       },
@@ -64,13 +62,12 @@ export function eisplanColumn({byKey, presetLabel, startPreset, startKind, open,
       const d = berlinToday();
       const [a, b] = await Promise.all([fetchDay(d), fetchDay(shiftDay(d, 1)).catch(() => null)]);
       today = a; tomorrow = b; failed = false; tomorrowFailed = !b; loadedDate = d;
-      if (hasCup(a)) { paint(); await refreshCup(); today = await fetchDay(d); }
     } catch { failed = true; }
     loading = false;
     if (!dead) paint();
   }
   paint();
   reload();
-  const timers = [setInterval(reload, REFRESH_MS), setInterval(() => (failed || hasCup(today) || loadedDate !== berlinToday() ? reload() : paint()), TICK_MS)];
+  const timers = [setInterval(reload, REFRESH_MS), setInterval(() => (failed || loadedDate !== berlinToday() ? reload() : paint()), TICK_MS)];
   return {el, destroy() { dead = true; timers.forEach(clearInterval); }};
 }

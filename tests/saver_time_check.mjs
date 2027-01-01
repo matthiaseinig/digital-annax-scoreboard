@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {drainPipes} from './drain_pipes.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,7 +38,10 @@ const setSynced = (page, synced) => page.evaluate(async v => {
   core.setState({...s, idle_clock: {...(s.idle_clock || {}), synced: v}});
 }, synced);
 const timeText = page => page.evaluate(() => document.querySelector('.saver-time')?.textContent ?? null);
-const run = async (page, ms) => { for (let left = ms; left > 0; left -= 3000) { await page.clock.runFor(Math.min(3000, left)); await page.waitForTimeout(25); } await page.waitForTimeout(200); };
+// The page's clock is paused: it moves only here, so a slow machine cannot push it over a minute boundary (#591). The server is real time:
+// every step waits until the /api/session requests it started are answered.
+const answered = async page => { for (const end = Date.now() + 5000; page.ctl.busy > 0 && Date.now() < end;) await page.waitForTimeout(10); await page.waitForTimeout(25); };
+const run = async (page, ms) => { for (let left = ms; left > 0; left -= 3000) { await page.clock.runFor(Math.min(3000, left)); await answered(page); } await page.waitForTimeout(200); };
 
 // The box slides for 3 s when it moves: wait until every animation is over before looking at where it ended up.
 const settle = page => page.evaluate(() => Promise.all(document.querySelector('.saver-box').getAnimations().map(a => a.finished.catch(() => {}))));
@@ -56,26 +60,31 @@ async function scenario(browser, base, name, startIso, fn, opts = {}) {
     await route.fulfill({response: res, json: {...(await res.json()), screensaver_minutes: 1, display_off_minutes: 0}});
   });
   // the server's time is the Date header of its answers: the fake browser clock plus the chosen skew
-  const ctl = {hang: 0};
+  const ctl = page.ctl = {hang: 0, busy: 0};
   await page.route('**/api/session', async route => {
     if (ctl.hang > 0 && await page.evaluate(() => !!document.querySelector('.saver'))) { ctl.hang--; return; }   // the saver's own request never answers (its timeout aborts it)
+    ctl.busy++;
     const now = await page.evaluate(() => Date.now()) + (opts.skewMs || 0);
     const res = await route.fetch();
     const headers = {...res.headers(), date: new Date(now).toUTCString()};
     if (opts.date === 'missing') delete headers.date;
     if (opts.date === 'garbage') headers.date = 'not a date';
     await route.fulfill({response: res, headers});
+    ctl.busy--;
   });
   if (opts.noLogo) await page.route('**/api/logo*', route => route.fulfill({status: 404, body: ''}));
   // opts.rnd: a constant, or an array of values handed out in turn (so placing the box again gives another spot)
   if (opts.rnd !== undefined) await page.addInitScript(v => { let i = 0; Math.random = Array.isArray(v) ? () => v[i++ % v.length] : () => v; }, opts.rnd);
   await page.routeWebSocket('**/ws', () => {});   // the live state would overwrite the sync state this test sets
-  await page.clock.install({time: new Date(startIso)});
+  const start = new Date(startIso);
+  await page.clock.install({time: new Date(start.getTime() - 30000)});   // 30 s to load, then paused at startIso
   const cfgSeen = page.waitForResponse(r => r.url().endsWith('/api/config') && r.request().method() === 'GET');
   await page.goto(`${base}/panel#game`);
   await page.waitForSelector('#app[data-role]');
   await cfgSeen;
   await page.waitForTimeout(500);
+  await page.clock.pauseAt(start);
+  await page.keyboard.press('Shift');   // activity now: the saver comes up one minute after startIso
   page.on('pageerror', e => console.log('pageerror:', e.message));
   console.log('--', name);
   try { await fn(page, ctl); } finally { await ctx.close(); }
@@ -87,6 +96,7 @@ async function main() {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'su-savertime-data-'));
   const srv = spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
     {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: ['ignore', 'ignore', 'pipe']});
+  drainPipes(srv);
   const base = `http://127.0.0.1:${port}`;
   let browser;
   process.on('exit', () => { try { srv.kill('SIGKILL'); } catch { /* gone */ } });

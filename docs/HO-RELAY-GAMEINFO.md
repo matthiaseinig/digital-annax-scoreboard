@@ -147,6 +147,9 @@ Implemented in `stadionuhr/horelay/gameinfo.py` (issue #335):
 * Player names: next to the number in the Verlauf, the goal scorer sheet and the penalty rows. Where the P1 reader's
   game copy has a lineup for the side, its names win.
 * Multi-field mode (more than one field paired): the board takes no team data (the frames are kept, nothing applied).
+  Neither over a resumed game held apart from the sheet (#442): whether the board takes team data is asked again right
+  before every name and crest goes on, also after a crest download, and once more under the board lock (#589); what was
+  held back goes on once the sheet's teams may come again.
 * Sends `clock-info` on v3 (count direction of the clock, regular period length).
 
 ## 7. What does not change

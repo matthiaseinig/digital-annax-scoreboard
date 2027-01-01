@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from ho_relay_fakes import FakeRelay, wait_for
 from test_horelay_game_number_419 import v197  # noqa: F401 - the fixture
 from test_horelay_restart_anchor import mid_period, synced
-from test_multi_field_wiring import Site
+from test_multi_field_wiring import FAST, Site
 
 from stadionuhr import journal as journal_mod
 from stadionuhr.journal import GAP, Journal, attach, number_of
@@ -177,6 +177,7 @@ def test_433_entries_in_between_keep_their_own_number(site, fake):
     goal(site, "guest")
     between = board(site).game
     assert stored_goals(fake, lid, 2) == [first, between] and between > first
+    site.engine.autosave(force=True)     # no save of the game in between is pending: the loop would write it over ours (#520)
     (site.tmp_path / "data" / "game.json").write_bytes(saved)       # the first game is still the stored one
     r = site.c.post("/api/game/restore")
     assert r.status_code == 200
@@ -228,6 +229,7 @@ def test_433_a_period_begun_in_the_game_in_between_does_not_hide_the_start(site,
     site.ok("/api/reset")
     mid_period(site)
     between = board(site).game
+    site.engine.autosave(force=True)     # no save of the game in between is pending: the loop would write it over ours (#520)
     (site.tmp_path / "data" / "game.json").write_bytes(saved)
     assert site.c.post("/api/game/restore").status_code == 200
     site.ok("/api/clock/start")
@@ -326,7 +328,14 @@ def test_433_f1_a_game_begun_while_the_stored_one_is_offered(site, fake):
     assert old not in {n for _, _, n, _ in wire(fake, lid)[seen:]}
 
 
-def test_433_f1_the_anchor_of_a_game_begun_then_goes_at_once(site, fake):
+def never_times_out(monkeypatch):
+    """From the next restart on an entry waits far longer for its anchor than ``wait_for`` does, so "it did not wait for the
+    ack timeout" holds or fails whatever the load is: no wall-clock bound (#520)."""
+    monkeypatch.setitem(FAST, "ack_timeout_s", 120.0)
+
+
+def test_433_f1_the_anchor_of_a_game_begun_then_goes_at_once(site, fake, monkeypatch):
+    never_times_out(monkeypatch)
     lid = link_a(site)
     site.ok("/api/reset")
     mid_period(site)
@@ -337,16 +346,15 @@ def test_433_f1_the_anchor_of_a_game_begun_then_goes_at_once(site, fake):
     site.online("A")
     synced(site, "A")
     time.sleep(2.0)                                        # the pings after the welcome are over: the relay's bucket is full
-    t0 = time.monotonic()
     site.ok("/api/pregame/begin")
     goal(site, "guest")
-    assert stored_goals(fake, lid, 2)[-1] == board(site).game > old
-    assert time.monotonic() - t0 < 1.5                     # the goal did not wait for the timeout
+    assert stored_goals(fake, lid, 2)[-1] == board(site).game > old       # did not wait for the timeout
     in_order(fake, lid, None)
 
 
-def test_433_f1_a_goal_in_a_mode_that_keeps_the_stored_game_offered(site, fake):
+def test_433_f1_a_goal_in_a_mode_that_keeps_the_stored_game_offered(site, fake, monkeypatch):
     """Eisdisco and its kinds do not end the wait for "Spiel fortsetzen". A goal there is another game's: its anchor, then it."""
+    never_times_out(monkeypatch)
     lid = link_a(site)
     site.ok("/api/reset")
     mid_period(site)
@@ -358,13 +366,12 @@ def test_433_f1_a_goal_in_a_mode_that_keeps_the_stored_game_offered(site, fake):
     synced(site, "A")
     time.sleep(2.0)
     site.ok("/api/disco", {"active": True, "kind": "free"})
-    seen, t0 = len(wire(fake, lid)), time.monotonic()
+    seen = len(wire(fake, lid))
     time.sleep(QUIET_S)
     assert wire(fake, lid)[seen:] == []
     site.ok("/api/pregame/begin")
     goal(site)
-    assert stored_goals(fake, lid, 2)[-1] == board(site).game > old
-    assert time.monotonic() - t0 < QUIET_S + 1.5
+    assert stored_goals(fake, lid, 2)[-1] == board(site).game > old       # did not wait for the timeout
     in_order(fake, lid, None)
 
 

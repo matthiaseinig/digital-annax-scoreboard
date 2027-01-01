@@ -50,7 +50,6 @@ GUARDED = {
     "POST /api/game/overtime": ("stored_game", {}),
     "POST /api/game/shootout": ("stored_game", {}),
     "POST /api/game/end": ("stored_game", {}),
-    "POST /api/cup/load": ("stored_game", {"slot": "u13-g1"}),   # asks for both: test_442_ac4_the_cup_asks_...
     "POST /api/preset": ("game_begun", PRESET),
     "POST /api/reset": ("game_begun", {}),
     "POST /api/disco": ("game_begun", DISCO),
@@ -77,6 +76,8 @@ EXEMPT = {
         "POST /api/ho/board-mute": {"on": False}, "POST /api/config": {"idle_clock": True}, "PUT /api/mode-memory": None},
     "the operator removes exactly this game, after a question of its own (#207, #233)": {
         "POST /api/game/abort": None, "DELETE /api/game/saved": None},
+    "\"Verwerfen\" of the prepared game, after a question of its own (#564): only the untouched pregame (409 not_pristine), and "
+    "only the save of that preparation goes, never another stored game": {"POST /api/pregame/discard": {}},
     "only from an untouched board (409 game_running, trainer_busy); a practice and a mode leave the stored game where it is": {
         "POST /api/practice/start": {}, "POST /api/trainer/training": {}},
     "a linked game changes names and colours, and ends a test game only": {
@@ -87,21 +88,6 @@ EXEMPT = {
         "POST /api/ho/relay/pair": None, "POST /api/ho/relay/unpair": None},
     "the signage screens only read the mode, they never change the board": {
         "POST /api/signage/screens": None, "DELETE /api/signage/screens/{screen_id}": None, "POST /api/signage/send": None},
-    "the plan of the Celtics Cup and its settings, the game on the board stays as it is (#394)": {
-        "POST /api/cup/refresh": None, "POST /api/cup/clock": {"division": "u13", "clock": "stop"}, "POST /api/cup/settings": {"hidden": False}},
-    "\"Nein\" to a call of the tournament console: a question only, its \"Laden\" is /api/cup/load with its questions (#394 AC21)": {
-        "POST /api/cup/call": None},
-    "the operator's notes and results of the U11 (#476): nothing of them is on the board": {
-        "POST /api/cup/results/score": {"game": "u11-g1", "side": "home", "delta": 1}, "POST /api/cup/results/send": None,
-        "POST /api/cup/results/cancel": {"game": "u11-g1"}, "POST /api/cup/results/code": None,
-        "POST /api/cup/fields/{field}/score": None},          # one field of the U11 slot on the board (#550): test_lock_order_416.py
-    "a kept cup game is removed from the archive (#394 AC22); the board, its journal and the stored game are not touched": {
-        "DELETE /api/cup/archive/{key}": None},
-    "the scoresheet link of a cup game is chosen by hand (#549 AC2): only the offer to hockey-online changes, never the board": {
-        "POST /api/cup/connect": {"slot": "u13-g2"}},
-    "a played cup game is reset (#549 AC7): its kept games and results go, and a stored game only when it is that cup game's; the "
-    "board and any other stored game stay, the game on the board is refused (409 on_board)": {
-        "POST /api/cup/reset": {"slot": "u13-g5"}, "POST /api/cup/reset-all": None},
     "names, crests and colours": {
         "POST /api/team/{side}": None, "POST /api/team/{side}/hd/{tid}": None, "POST /api/team/{side}/library": None,
         "POST /api/team/{side}/logo": None, "POST /api/team/{side}/logo/library": None, "POST /api/team/{side}/logo/url": None,
@@ -136,7 +122,7 @@ NO_GAME = {f"POST /api/{x}" for x in (
     "period/undo-end", "postgame/clock", "score", "shootout/attempt", "shootout/finish", "shootout/undo", "tenmin", "timeout",
     "timeout/undo")}
 NO_PREGAME = {f"POST /api/{x}" for x in (
-    "board/time", "ho/test/end", "practice/start", "pregame", "pregame/back", "pregame/entrance", "pregame/entrance/stop",
+    "board/time", "ho/test/end", "practice/start", "pregame", "pregame/back", "pregame/discard", "pregame/entrance", "pregame/entrance/stop",
     "pregame/reset", "prestart", "trainer/training")}
 REASON = {route: (why, body) for why, routes in EXEMPT.items() for route, body in routes.items()}
 
@@ -162,13 +148,13 @@ def test_442_ac4_a_new_route_without_the_guard_is_found(tmp_path):
     """The check itself: an unguarded route must fail and say what to do."""
     engine, c = start(tmp_path)
 
-    @c.app.post("/api/cup/next")
-    def cup_next():
+    @c.app.post("/api/next-game")
+    def next_game():
         engine.board.reset()
-    assert {r for r in changing(c.app)} - set(GUARDED) - set(REASON) == {"POST /api/cup/next"}
-    with pytest.raises(AssertionError, match=r"POST /api/cup/next\n(.|\n)*guard.replaces"):
+    assert {r for r in changing(c.app)} - set(GUARDED) - set(REASON) == {"POST /api/next-game"}
+    with pytest.raises(AssertionError, match=r"POST /api/next-game\n(.|\n)*guard.replaces"):
         check(c.app)
-    assert any(getattr(r, "path", "") == "/api/cup/next" for r in walk(c.app.routes))
+    assert any(getattr(r, "path", "") == "/api/next-game" for r in walk(c.app.routes))
 
 
 @pytest.mark.parametrize("route", [r for r, (code, body) in GUARDED.items() if code == "stored_game" and body is not None])
@@ -185,24 +171,6 @@ def test_442_ac4_a_guarded_route_asks_for_the_game_on_the_board(tmp_path, route)
     with c:
         play(c, engine, 3)
         ask(c, route.split()[1], GUARDED[route][1], code="game_begun")
-
-
-def test_442_ac4_the_cup_asks_for_the_game_on_the_board_and_then_for_the_stored_one(stored):  # noqa: F811
-    """A Celtics Cup load (#394) is the operator's next game: both questions come at once, each a single time."""
-    engine, c, no, _ = stored
-    c.answers = False
-    first = c.post("/api/cup/load", json={"slot": "u13-g1"}).json()["detail"]
-    assert first["code"] == "stored_game" and first == c.post("/api/pregame/begin", json={}).json()["detail"]
-    ok(c, "/api/cup/load", {"slot": "u13-g1", "confirm": first["confirm"]})
-    for path, body in (("/api/pregame/begin", {}), ("/api/score", {**T, "delta": 1}), ("/api/clock/start", {})):
-        ok(c, path, body)
-    second = c.post("/api/cup/load", json={"slot": "u13-g2"}).json()["detail"]
-    # the same question as any route: the clock runs, so the summary's save id and time may move on by an engine step in between
-    def moving(d):
-        return {**d, "game": {k: v for k, v in d["game"].items() if k not in ("id", "clock")}}
-    assert second["code"] == "game_begun" and moving(second) == moving(c.post("/api/preset", json=PRESET).json()["detail"])
-    ok(c, "/api/cup/load", {"slot": "u13-g2", "confirm": second["confirm"]})
-    ok(c, "/api/pregame/begin", {})
 
 
 # ---- the ways to write a route that the list must find ---------------------------------------------------------------------

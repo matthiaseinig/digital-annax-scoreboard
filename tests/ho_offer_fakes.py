@@ -66,7 +66,7 @@ class FakeOffers:
         self.poll_s = 20
         self.calls_fail_next: tuple[int, dict] | None = None
         self.call_requests: list[dict] = []
-        self.cup_call_requests: list[dict] = []  # the console's calls of a cup (9.13, #394 AC21): a host without them, 404
+        self.cup_call_requests: list[dict] = []  # the cup calls of 2.0 (9.13): nothing asks them any more (#622 AC3)
         self.pi_tokens: list[str] = []           # every pi token it issued
         self._lock = threading.Lock()
         fake = self

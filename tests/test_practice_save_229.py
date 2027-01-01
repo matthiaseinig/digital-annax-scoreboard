@@ -275,8 +275,9 @@ def test_229_ac2_the_real_game_comes_back_after_a_restart_in_the_practice(waitin
     engine, c = app(data)
     with c:
         assert (data / "game.json").read_bytes() == stored, "the start"
+        assert engine.board_mute is True    # the practice's "Tafel nicht ansteuern" stays over the restart (#518) ...
         resumed(c, engine, data)
-        assert engine.board_mute is False                       # the practice's "Tafel nicht ansteuern" ended with it
+        assert engine.board_mute is False   # ... and ends with the real game resumed (D21)
 
 
 def test_229_ac2_the_real_game_resumed_over_a_running_practice_ends_it(waiting):

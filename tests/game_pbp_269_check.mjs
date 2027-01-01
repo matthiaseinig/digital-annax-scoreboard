@@ -18,6 +18,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {post, postTo} from './guard_answer.mjs';
+import {drainPipes} from './drain_pipes.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -260,7 +261,13 @@ async function scrolling(browser, base) {
   check(m.doc === m.h && m.pg <= 1, `AC9: the page does not scroll (${m.doc} of ${m.h})`);
   const box = await page.evaluate(() => { const r = document.querySelector('.g-pbp .pbp').getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; });
   const cdp = await ctx.newCDPSession(page);
-  await cdp.send('Input.synthesizeScrollGesture', {x: box.x, y: box.y, yDistance: -250, gestureSourceType: 'touch', speed: 800});
+  // a finger moving up 240 px, as touch events: Input.synthesizeScrollGesture scrolls nothing in headless Chromium on Linux (#591)
+  const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints: y === undefined ? [] : [{x: box.x, y}]});
+  await touch('touchStart', box.y + 100);
+  for (let i = 1; i <= 20; i++) { await touch('touchMove', box.y + 100 - i * 12); await page.waitForTimeout(16); }
+  await touch('touchEnd');
+  await until(async () => (await st()).top > 100);
+  await page.waitForTimeout(500);   // the fling ends before the wheel is measured
   m = await st();
   check(m.top > 100, `AC9: a touch swipe scrolls the list (scrollTop ${Math.round(m.top)})`);
   await page.mouse.move(box.x, box.y); await page.mouse.wheel(0, 300); await page.waitForTimeout(300);
@@ -305,6 +312,7 @@ async function main() {
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'su-game269-data-'));
     srv = spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
       {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: ['ignore', 'ignore', 'pipe']});
+    drainPipes(srv);
     base = `http://127.0.0.1:${port}`;
   }
   let browser;

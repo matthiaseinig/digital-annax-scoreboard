@@ -277,7 +277,7 @@ the action returns:
   end or revoke naming something that waits, whatever state that one is in. The game info naming another scoresheet sends it, each
   entry before what names it; otherwise the next takeover decides it like everything the signed scoresheet refused.
 
-  The outbox file stays small over a two-day cup: at each takeover what scoresheets applied or merged two takeovers ago leaves it
+  The outbox file stays small over a two-day tournament: at each takeover what scoresheets applied or merged two takeovers ago leaves it
   (with whatever names it or is named by it, only all of it), one entry per game number stays. Nothing that is refused, waits or
   is not answered yet leaves it. With more than one field only the period entries
   go, decided as before, and a field that is `final` sits the round out (spec 2.9.6). A relay without the number gets what
@@ -356,8 +356,22 @@ no `clock-info` goes out on any link, with one field or several (#441); the link
 
 A practice is never autosaved: while one is on the board, `game.json` stays byte for byte as it is, so a real game that
 waits for "Spiel fortsetzen" survives the practice, its end, a restart or a power cut in it. "Spiel fortsetzen" ends a
-practice that is still on and brings back the real game. A restart or a power cut ends the practice, with its journal and its
-"Tafel nicht ansteuern": the panel is out of practice mode, and a game begun then is a real one. Only the restart of an update
+practice that is still on and brings back the real game. A restart or a power cut ends the practice, with its journal: the
+panel is out of practice mode, and a game begun then is a real one. "Tafel nicht ansteuern" stays on over the restart, the
+power cut and "Spiel abbrechen" of the practice (#518): the new epoch is muted on the card in the one save that starts it, and
+the journal pointer says the mute is a practice's (`practice_mute`, written only then; a pointer without it is one of 2.0.1 and older).
+
+"Tafel nicht ansteuern" ends with exactly these actions: the switch itself; "Neues Spiel"; a game mode; Eisdisco, Freier Lauf
+or Training; a new practice; "Testspiel beenden" or any other end of a running test or practice
+game ("Spiel fortsetzen" over it, linking a hockey-online game while it runs). A practice's mute also ends when a real game is
+resumed or begins: "Spiel fortsetzen", "Spiel beginnen" or the first start of its game clock (owner decision D21), whether the
+card took the pointer of the practice's end or not. Nothing else ends it: not "Spiel abbrechen", not "Verwerfen" of the game
+on the board, not a restart or a power cut, and a game's own mute stays when that game is resumed or the next one begins.
+A mute the operator sets by hand while no practice is on the board is always the game's own, also while the journal of a
+practice whose end the card refused once is still the one on the card (the pointer says so then with `own_mute`), and
+"Spiel fortsetzen" that ends that journal on the way keeps it (#541).
+
+Only the restart of an update
 brings a practice back as a practice ([UPDATING.md](UPDATING.md#what-an-update-does)). Version 1.9.7 and older did not write down
 whether the game was a practice: after the first update from there the practice mode is off and the game on the board is a real
 one, saved as usual. A game of that marker that is not the stored one is not restored, the stored one stays and is offered.

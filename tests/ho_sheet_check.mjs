@@ -40,7 +40,6 @@ export function switchRow(label, checked, onChange, hint) {
   return {el: h('label.switch-row', input, h('span', label), hint ? h('small', hint) : null), input};
 }`);
 fs.writeFileSync(path.join(dir, 'light.js'), 'export const errText = e => String(e);');
-fs.writeFileSync(path.join(dir, 'cup.js'), 'export const cupName = s => s; export const fetchCup = async () => null;');   // ho.js imports the cup page since #549
 fs.writeFileSync(path.join(dir, 'icons.js'), "export const icon = () => document.createElement('span');");   // testgame.js draws a stop icon (#48)
 for (const f of ['ho.js', 'testgame.js', 'ho-relay-card.js', 'ho-fields-card.js', 'fields-math.js', 'code-boxes.js', 'ho-offer.js']) fs.copyFileSync(path.join(panel, f), path.join(dir, f));
 const ho = await import(pathToFileURL(path.join(dir, 'ho.js')).href);

@@ -1,6 +1,7 @@
 // Issue #278 (first half): in the wide Spiel layout (Verlauf view, >= 1200x790) the music strip shows a song title of 40 characters in full (no clamp,
 //   no ellipsis) with its time under it, at 1280x800 and 1920x1080 (and 1366x1024); every other layout (the Zeitnehmer view of the tablet and of 1920x1080, 800x480, the phone)
-//   keeps the geometry it had before (BEFORE below: strip pieces measured on origin/main before the change, [left, width, height] in px, 1 px tolerance).
+//   keeps the geometry it had before (BEFORE below: strip pieces measured on origin/main before the change, [left, width, height] in px, 1 px tolerance; a font that
+//   makes the time up to 6 px wider moves its left edge and takes that width from the title).
 //   node tests/music_strip_278_check.mjs [--url http://127.0.0.1:PORT] [--shots DIR]     Exit code 1 on a failure. Needs playwright (NODE_PATH).
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -10,6 +11,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {post} from './guard_answer.mjs';
+import {drainPipes} from './drain_pipes.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -71,6 +73,7 @@ async function main() {
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'su-strip278-data-'));
     srv = spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
       {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: ['ignore', 'ignore', 'pipe']});
+    drainPipes(srv);
     base = `http://127.0.0.1:${port}`;
   }
   let browser;
@@ -85,7 +88,10 @@ async function main() {
     for (const [tag, want] of Object.entries(BEFORE)) {
       const [sz, view] = tag.split(' '), [w, h] = sz.split('x').map(Number);
       const m = await strip(browser, base, w, h, view, null);
-      const same = m && Object.keys(want).every(k => want[k].every((v, i) => Math.abs(v - m[k][i]) <= 1));
+      // the time column is as wide as its text in the system font (90 px on the Mac, 95 px on Linux): what it takes more, the title gives (#591)
+      const grown = m ? Math.max(0, m.time[1] - want.time[1]) : 0;
+      const expect = {...want, text: [want.text[0], want.text[1] - grown, want.text[2]], time: [want.time[0] - grown, want.time[1] + grown, want.time[2]]};
+      const same = m && grown <= 6 && Object.keys(expect).every(k => expect[k].every((v, i) => Math.abs(v - m[k][i]) <= 1));
       check(same, `${tag}: the strip keeps its geometry (${m ? JSON.stringify(m.status) + ' ' + JSON.stringify(m.text) + ' ' + JSON.stringify(m.time) : 'no strip'})`);
     }
   } finally {

@@ -12,13 +12,14 @@ import {ownTimeDialog, QUICK_MINUTES} from './trainingmode.js';
 import {eisplanColumn} from './start-eisplan.js';
 import {adopt} from './eisplan.js';
 import {columnTap} from './eisplan-math.js';
-import {markPregamePicked, pregameOpen} from './pregame-open.js';
+import {clearPregamePicked, markPregamePicked, pregameOpen} from './pregame-open.js';
 import {offerCheck} from './ho-offer.js';
 import {abortButton, removalWarning} from './abort-game.js';
 import {endMode} from './disco.js';
-import {cupSavedTile, cupTile, fetchCup} from './cup.js';
 
-const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'U11_TURNIER_GRUPPE', 'U11_TURNIER_PLATZ', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7'];
+const YOUTH = ['DEB_U20', 'DEB_U17', 'DEB_U15', 'DEB_U13', 'DEB_U11_D', 'DEB_U11_A', 'U11_TURNIER_GRUPPE', 'U11_TURNIER_PLATZ', 'DEB_U9_A', 'DEB_U9_B', 'DEB_U7',
+  'CUP_1X20_STOP', 'CUP_1X20_RUN', 'CUP_U20_1X20_STOP', 'CUP_U20_1X20_RUN'];
+const ONE_PERIOD = new Set(['CUP_1X20_STOP', 'CUP_1X20_RUN', 'CUP_U20_1X20_STOP', 'CUP_U20_1X20_RUN']);   // tournament modes: in the chooser, not in the tile's summary
 const FRIENDLY = ['FRIENDLY', 'FRIENDLY_SHORT'];
 const GROUPED = new Set(['DEB_SENIOR', 'BEV_BAYERNLIGA', 'TRAINING', 'HOBBY_2X30', ...YOUTH]);   // the friendlies are variants of BEV Standard (#193)
 
@@ -35,8 +36,7 @@ export function presetSummary(p) {
   return parts.join(' · ');
 }
 
-/** {name, summary} of the mode on the board. A mode that no list offers (the cup modes, #394) is not in ``presets``: its name is a text of
- * the panel, never the bare key. */
+/** {name, summary} of the mode on the board. A mode that is not in ``presets`` (yet) gets a text of the panel, never the bare key. */
 export function modeText(presets, s) {
   const p = presets.find(x => x.key === s.preset);
   return {name: presetLabel(p || {key: s.preset, label: s.preset}), summary: p ? presetSummary(p) : ''};
@@ -127,7 +127,7 @@ export async function applyPreset(p, referenceMs) {
   try {
     let s = await api('/api/preset', {key: p.key, ...yes});
     if (p.horns) s = await api('/api/horns', p.horns);
-    markPregamePicked();
+    markPregamePicked(s);
     setState(s);
     ui.navigate('#game');
     offerCheck(referenceMs ? 'eisplan' : 'mode', referenceMs);     // a game mode: offer it to hockey-online (#196)
@@ -144,7 +144,7 @@ async function takeOver(entry, todayIso) {
   const how = columnTap(entry, state, isPristine(state), todayIso, !!stored);
   if (!how) return false;
   // refused (the panel's state was old, a game is on the board by now): the message shows and the tap ends here, the operator looks again
-  if (await adopt(entry, () => ui.navigate('#game'), todayIso, {ask: how.ask, stored})) markPregamePicked();
+  if (await adopt(entry, () => ui.navigate('#game'), todayIso, {ask: how.ask, stored})) markPregamePicked(state);
   return true;
 }
 
@@ -258,12 +258,22 @@ export default {
     // the red bar (#202): while a game is on the board or a music mode runs, a card names it and its one key only opens that page (the board is
     // not touched, nothing is reloaded from the autosave). The saved-game card (Fortsetzen / Verwerfen) is for a saved game that is NOT on the board.
     let barTarget = '#game', saved = null, savedCard = null, latest = state, covers = false;    // covers: a game that is on (or a mode) is on the board
+    let epoch = state?.journal?.epoch;    // of the board at the last state: a reset or an abort opens the next one
     const barTitle = h('strong'), barLine = h('span.resume-score'), barSub = h('span.muted'), barKey = h('span');
     const barAbort = abortButton('.g-abort-bar');   // "Spiel abbrechen" (#207): only while a game runs, never for a music mode or the pregame
     const barEnd = h('button.btn.btn-large.btn-danger.btn-end.resume-end', {type: 'button', hidden: true, onclick: () => endMode()}, icon('stop', 22), h('span', t('common.end')));   // #299: ends the running mode the way its page does
+    // #564: "Verwerfen" of the prepared game, only while it is untouched (the server checks again: 409)
+    const barDiscard = h('button.btn.btn-large.resume-discard-pre', {type: 'button', hidden: true, onclick: async () => {
+      if (!(await confirmDialog(t('start.discardPregameConfirm'), {danger: true, ok: t('start.discardOk')}))) return;
+      let s = null;
+      try { s = await api('/api/pregame/discard', {}); } catch { return; }    // toast shown, the bar stays
+      clearPregamePicked();
+      setState(s);
+      await loadSaved();
+    }}, t('start.discardBtn'));
     const bar = h('div.resume-card.resume-running', {hidden: true},
       h('div.resume-info', barTitle, barLine, barSub),
-      h('div.resume-actions', barAbort.el, barEnd, h('button.btn.btn-large.btn-primary', {onclick: () => ui.navigate(barTarget)}, icon('play'), barKey)));
+      h('div.resume-actions', barAbort.el, barEnd, barDiscard, h('button.btn.btn-large.btn-primary', {onclick: () => ui.navigate(barTarget)}, icon('play'), barKey)));
     resume.append(bar);
     const sync = () => {
       const s = latest;
@@ -274,8 +284,10 @@ export default {
       const game = real || (!!s && !kind && !gameEnded(s) && picked);
       const left = covers && !kind && !real;
       covers = !!kind || real;
+      const cleared = s?.journal?.epoch !== epoch;  // the board was cleared since: maybe of a game this panel never saw (#536)
+      epoch = s?.journal?.epoch;
       bar.hidden = !kind && !game;
-      if (left) loadSaved().catch(() => {});       // what was on the board is gone: the game it interrupted or replaced is offered (#442)
+      if (left || (cleared && !covers)) loadSaved().catch(() => {});       // what was on the board is gone: the game it interrupted or replaced is offered (#442)
       if (kind) {
         barTarget = modeHash(kind);
         barTitle.textContent = t(kind + '.title');
@@ -292,6 +304,7 @@ export default {
       }
       barAbort.update(kind ? null : s);
       barEnd.hidden = !kind;
+      barDiscard.hidden = !!kind || !prep || s.pristine === false;
       // a stored game that is not on the board is offered whenever only the pregame shows (#394: after a restart of the clock the board
       // shows a fresh pregame, whatever flag this tab holds); only a game that is on (or a mode) covers it, its bar leads there
       if (savedCard) savedCard.hidden = covers || !!saved?.on_board;
@@ -352,7 +365,6 @@ export default {
     };
 
     (async () => {
-      const cupAsked = fetchCup();      // Celtics Cup 2026 (#394): the one quiet GET of this page; a failing call means no tile
       try { await loadSaved(); } catch { /* no autosave support */ }
       const {builtIn, custom} = await loadPresets();
       const by = Object.fromEntries(builtIn.map(p => [p.key, p]));
@@ -406,7 +418,7 @@ export default {
       };
       if (seniorMain) bevTile = buildBev();
       const youth = YOUTH.map(k => by[k]).filter(Boolean);
-      if (youth.length) youthTile = (tile('', t('start.tileYouth'), h('ul.tile-desc', groupedLines(youth, {senior: by.DEB_SENIOR, short: true})), () => chooser(t('start.tileYouth'), youth), null, t('start.tileYouthSub')));
+      if (youth.length) youthTile = (tile('', t('start.tileYouth'), h('ul.tile-desc', groupedLines(youth.filter(p => !ONE_PERIOD.has(p.key)), {senior: by.DEB_SENIOR, short: true})), () => chooser(t('start.tileYouth'), youth), null, t('start.tileYouthSub')));
       if (by.HOBBY_2X30) hobbyTile = tile('', presetLabel(by.HOBBY_2X30), lineList(presetLines(by.HOBBY_2X30)), () => applyPreset(by.HOBBY_2X30));
       if (by.TRAINING) {
         // #110: "1 Spielabschnitt" and the typical durations to pick, #163: any other time; the duration also changes later on the Spiel page
@@ -431,9 +443,8 @@ export default {
       }
       // issue #193, two columns read row by row: BEV Standard | Nachwuchs, Freier Lauf | Eisdisco, Eiskunstlauf | Hobby, Training | Training
       // mit Wechselhupe, then the saved own modes and "Eigener Modus" last
-      const cupView = await cupAsked;
       if (gone) return;
-      const tiles = [bevTile, youthTile, cupView?.show === true ? cupTile(cupView) : cupView?.saved === true ? cupSavedTile(cupView) : null, freeTile(), discoTile(), figureTile(), hobbyTile, trainingTile(), trainingCell,
+      const tiles = [bevTile, youthTile, freeTile(), discoTile(), figureTile(), hobbyTile, trainingTile(), trainingCell,
         ...custom.map(p => tile('.tile-custom', p.label, lineList(presetLines(p)), () => applyPreset(p))),
         tile('.tile-add', t('start.tileCustom'), t('start.tileCustomSub'), () => ui.navigate('#custom'), 'plus')].filter(Boolean);
       grid.replaceChildren(...tiles);

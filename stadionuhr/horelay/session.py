@@ -43,6 +43,7 @@ class AnchorState:
     gs_ms: int
     mono: float                 # the instant gs_ms describes (time.monotonic)
     game: int | None = None     # the number of the game this clock is of (#419)
+    kept: bool = False          # the real game's anchor from before the anchor hold (#526): goes only while it may (_send_anchor)
 
     def gs_at(self, mono: float) -> int:
         gs = self.gs_ms + ((mono - self.mono) * 1000 if self.running else 0)
@@ -162,12 +163,14 @@ class Session:
                 pass
 
     # ---- sending --------------------------------------------------------------------------------------------------
-    async def _send(self, text: str) -> None:
+    async def _send(self, text: str, still: Callable[[], bool] | None = None) -> bool:
+        """``still``: asked after the pacer, right before the frame goes; False keeps it back. Returns whether it went."""
         await self.pacer.take()
         async with self._send_lock:
-            if not self._own():
-                return
+            if not self._own() or (still is not None and not still()):
+                return False
             await self.conn.send(text)
+            return True
 
     async def _sender(self) -> None:
         while True:
@@ -204,8 +207,12 @@ class Session:
         rev = self.outbox.next_rev(self.welcome_rev)
         self.anchor_sent, self.anchor_dirty = rev, False
         self._anchor_numbers[rev] = a.game
-        await self._send(p.anchor_frame(rev, a.running, a.gs_at(mono), at_server, self._last_stop(),
-                                        a.game if self.takes_game else None))
+        # a kept anchor (#526) waited for the pacer: it goes only if it still may (the hold, the host game, the connection)
+        still = (lambda: self._anchor() == a) if a.kept else None
+        if not await self._send(p.anchor_frame(rev, a.running, a.gs_at(mono), at_server, self._last_stop(),
+                                               a.game if self.takes_game else None), still):
+            self.anchor_dirty = True        # not sent: it stays due, the next kick asks again
+            self._anchor_numbers.pop(rev, None)
 
     async def _send_clock_info(self) -> None:
         if self.version < p.INFO_VERSION:

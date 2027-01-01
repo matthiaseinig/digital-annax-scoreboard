@@ -1,5 +1,5 @@
-// Issue #336 AC1: the arrangement of the event keys (Auszeit, Torhueter, Strafe, plus the Verlauf action keys) is exactly the one before #332.
-//   Two servers run side by side: this tree, and the tree of 6eb0041^ (git archive into a temp dir). In each state the boxes of the keys are compared.
+// Issue #336 AC1: the arrangement of the event keys (Auszeit, Torhueter, Strafe, plus the Verlauf action keys) is the one of #492 (see BASELINE).
+//   Two servers run side by side: this tree, and the baseline tree (git archive into a temp dir). In each state the boxes of the keys are compared.
 //   States: pregame, running, period end, game end; 2 and 3 penalty rows; 800x480, 800x420 (a kiosk viewport under the 431 px breakpoint) and 390x844.
 //   node tests/event_keys_336_check.mjs [--shots DIR]     Exit code 1 on a failure. Needs playwright (NODE_PATH) and git.
 import {spawn, execFileSync} from 'node:child_process';
@@ -10,13 +10,17 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {post} from './guard_answer.mjs';
+import {drainPipes} from './drain_pipes.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const opt = n => { const i = args.indexOf(n); return i < 0 ? null : args[i + 1]; };
 const SHOTS = opt('--shots');
-const BASELINE = '6eb0041^';   // v1.9.2, before #332
+// #336 asked for the arrangement of before #332. Two later changes moved these keys on purpose at 800x480: #400 gave the Auszeit and goalie keys 5 px of side
+// padding (a label without that air is dropped for the icon, #212), and #492 (#486) narrowed the Verlauf clock column so START/STOPP stays whole. The baseline
+// is therefore the tree of #492 (#591).
+const BASELINE = '926e3f36';
 function loadPlaywright() {
   for (const p of ['playwright', path.join(process.env.NODE_PATH || '', 'playwright'), '/opt/node22/lib/node_modules/playwright']) {
     try { return require(p); } catch { /* next */ }
@@ -72,6 +76,7 @@ async function start(root, data) {
   const port = await freePort();
   const srv = spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
     {cwd: root, env: {...process.env, PYTHONPATH: root}, stdio: ['ignore', 'ignore', 'pipe']});
+  drainPipes(srv);
   const base = `http://127.0.0.1:${port}`;
   await waitUp(base);
   return {srv, base};
@@ -95,7 +100,7 @@ async function main() {
         const present = before[st].filter(Boolean).length;
         check(present >= 3, `${tag}: the baseline shows its event keys (${present})`);
         const diffs = before[st].map((x, i) => JSON.stringify(x) === JSON.stringify(after[st][i]) ? null : `${KEYS[i]} ${JSON.stringify(x)} vs ${JSON.stringify(after[st][i])}`).filter(Boolean);
-        check(diffs.length === 0, `${tag} AC1: key boxes equal v1.9.2 (${diffs.join('; ')})`);
+        check(diffs.length === 0, `${tag} AC1: key boxes equal the baseline (${diffs.join('; ')})`);
       }
     }
   } finally {

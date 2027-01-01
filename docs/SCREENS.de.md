@@ -105,10 +105,10 @@ Die Seite, auf der der Zeitnehmer lebt, der Tab **Spiel**. Layout: die Heimmanns
 
 | Bedienelement | Was es tut |
 |---|---|
-| **START** / **Pause** (der große Button) | startet und stoppt die Spieluhr. Vor einem Drittel steht dort **Start Drittel** |
+| **Uhr steht** (rot) / **Uhr läuft** (grün), der große Button | zeigt den Zustand der Spieluhr, ein Tippen startet oder stoppt sie (in der Pause startet es das nächste Drittel). Steht die Uhr am Ende der Spielzeit, erklärt die App, warum sie nicht startet, und bietet den Anfang der Spielzeit an (**Auf 0:00 stellen**, rückwärts zählend die Spielzeit, etwa **Auf 20:00 stellen**) |
 | **- / +** neben jedem Spielstand | ein Tor zurücknehmen oder hinzufügen. Ein Tor spielt auch den Torsound und das Torlicht, wenn sie an sind |
 | **Drittel beenden** | beendet das aktuelle Drittel, mit einer Bestätigung (siehe [Abläufe](#typische-abläufe)). Danach **Nächstes Drittel** |
-| **Uhr stellen** | korrigiert die Spielzeit |
+| **Uhr stellen** | korrigiert die Spielzeit; zählt die Uhr vorwärts, sagt das der Titel |
 | **Spielmodus ändern** | öffnet die Seite [Modus](#modus) |
 | **Auszeit** (eine pro Mannschaft) | startet die Auszeit der Mannschaft; der Button wird zu **Auszeit beenden (30 s)**, solange sie läuft. Der Mannschaftskopf zeigt **Auszeit: 1** (verbleibende Auszeiten) |
 | **Torhüter** (neben Auszeit, Zeile in halber Höhe) | öffnet den Torhüterwechsel (**Torhüterwechsel**, ohne Nummer: **Wechsel** und **Leeres Tor**, bei leerem Tor **Zurück ins Tor**; jeder Schritt steht im Verlauf, wer es war, trägt man später in hockey-online nach); der Button wird blau und zeigt **Tor leer**, solange das Tor leer ist. Auch im Verlauf erreichbar |
@@ -258,7 +258,7 @@ Minuten selbst (**Sperrt in 9:58**); **Sperren** sperrt sofort. Die Kacheln:
 ### Testmodus
 
 Kachel **Testmodus** (Admin entsperrt): **Testmodus starten** fragt einmal nach und stoppt dann alles, was das Gerät sonst von selbst sendet.
-Auf **jeder** Seite zeigt eine gelbe Leiste unter der Kopfleiste **TESTMODUS: Das Gerät sendet nichts von selbst**; **HUPE** und **START**
+Auf **jeder** Seite zeigt eine gelbe Leiste unter der Kopfleiste **TESTMODUS: Das Gerät sendet nichts von selbst**; **HUPE** und die Uhr-Taste
 sind grau und antworten mit dem Hinweis, dass nur auf der Testseite gesendet wird. Die Uhr darf beim Start nicht laufen.
 
 Die Testseite hat: **Leitung** (XP oder XD), **Baudrate** und **Parität** (gelten nur auf dieser Leitung und nur im Testmodus), dann die
@@ -388,7 +388,7 @@ Eismeister-Seite geöffnet ist.
 1. **Start** > die Modus-Kachel wählen (zum Beispiel **BEV Standard**). Die Spielvorbereitung öffnet sich.
 2. **Mannschaften und Spielmodus**: die Mannschaften wählen (**Mannschaft wählen**), Drittel und Zeiten prüfen, **Zurück zum Spiel**.
 3. Optional: **HockeyOnline** (das Spiel verknüpfen), **Lichtsteuerung** an, **COUNTDOWN STARTEN** fürs Aufwärmen, **EINLAUF STARTEN**.
-4. **SPIEL BEGINNEN**, dann **START** beim Bully. Die Uhr läuft; die Tafel zeigt Uhr, Spielstand und Strafen.
+4. **SPIEL BEGINNEN**, dann beim Bully **Uhr steht** tippen. Die Uhr läuft; die Tafel zeigt Uhr, Spielstand und Strafen.
 
 **Tore und Strafen.** **+** für die Mannschaft antippen, die getroffen hat. Für eine Strafe **Strafe** der Mannschaft antippen, die
 Nummer, dann die Strafen-Kachel. Zum späteren Ändern die Zeile antippen; um alles zu sehen, **Alle Strafen** nutzen. Zwei 2-Minuten-Strafen, eine je Mannschaft, in derselben Unterbrechung werden von selbst als aufgehoben markiert (Hinweis "Aufgehoben (gleichzeitig)" an der Zeile, ein Tipp auf die Taste **Aufgehoben** nimmt es zurück); eine solche Strafe steht nie auf der Anzeigetafel. Ein Tipp auf die Taste bei einer der beiden nimmt beide zurück. **Freigeben** gibt eine Strafe frei.
@@ -397,11 +397,11 @@ Nummer, dann die Strafen-Kachel. Zum späteren Ändern die Zeile antippen; um al
 mit der Hupe, oder früher mit **Auszeit beenden**. Die verbleibenden Auszeiten stehen im Mannschaftskopf.
 
 **Ende eines Drittels.** Bei 0:00 ertönt die Hupe (wenn im Modus aktiviert). **Drittel beenden** antippen und bestätigen ("Drittel 1
-jetzt beenden?"). Die Pausenuhr läuft; **Nächstes Drittel** und **START** starten das nächste Drittel. Zu früh beendet (überhörter Pfiff,
+jetzt beenden?"). Die Pausenuhr läuft; **Nächstes Drittel** und dann **Uhr steht** starten das nächste Drittel. Zu früh beendet (überhörter Pfiff,
 Videobeweis)? **Uhr stellen** (die Stoppuhr-Taste oder ein Tippen auf die Uhr) in der Pause nach dem Drittel oder **Uhr korrigieren** in der
 Schlusszeile nach dem letzten Drittel oder einer Verlängerung öffnet sofort den Uhr-Dialog (#378): Sein Titel nennt die noch zu spielende Zeit
 ("Uhr korrigieren: noch 00:05"; vorwärts zählend zeigen die Ziffern 19:55), **Übernehmen** holt das Drittel mit dieser Zeit in einem Schritt
-zurück, **Abbrechen** ändert nichts. Dann START. Steht es nach dem letzten Drittel
+zurück, **Abbrechen** ändert nichts. Dann **Uhr steht** tippen. Steht es nach dem letzten Drittel
 unentschieden, fragt die App **Unentschieden: Verlängerung oder Penaltyschießen?** (Verlängerung mit Minuten oder **Sudden Death**,
 oder Penaltyschießen); **Spiel beenden** schließt das Spiel endgültig ab: Verlängerung, Penaltyschießen und **Uhr korrigieren**
 gibt es nur davor, und seine Frage sagt das. Danach zeigt Start kein laufendes Spiel und bietet nichts zum Fortsetzen an, auch nach einem Neustart; der Verlauf

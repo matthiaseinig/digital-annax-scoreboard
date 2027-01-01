@@ -16,6 +16,7 @@ import {connText, errText, hallSet, hallText, masterSwitch, press, rememberScene
 import {pushHall} from './hall.js';
 import {modeKeyOf, needsKeep, orderedLists, playAction, preselect, showsPause} from './player-math.js';
 import {playlistPicker} from './playlist-picker.js';
+import {phoneRemoteCard} from './trainer-pair.js';
 import {managePlaylists, recalled, rememberPlaylist} from './player.js';
 import {mmssMs, soundCall} from './sound.js';
 import {coverThumb} from './cover.js';
@@ -25,6 +26,7 @@ import {loadPresets, modeText, presetLabel, presetSummary} from './start.js';
 import {MAX_COUNTDOWN_S, countdownView} from './warmup-math.js';
 
 const post = (path, body = {}) => api(path, body).then(setState).catch(() => {});
+const SHORT = '(max-height: 560px) and (orientation: landscape)';   // the rink panel, 800x480 (#564)
 const LIGHT_POLL_MS = 3000;   // one GET status and one GET config per open pregame panel, only while the pregame page shows
 
 // ---- LEFT: music ---------------------------------------------------------------------------------------------------------
@@ -204,7 +206,7 @@ function setupSheet() {
 
 // ---- the page ------------------------------------------------------------------------------------------------------------
 export function pregamePage() {
-  const music = musicColumn(), light = lightColumn(), eis = eisplanCard();
+  const music = musicColumn(), light = lightColumn(), eis = eisplanCard(), phone = phoneRemoteCard();
 
   // centre: teams
   const teamBtn = side => {
@@ -289,18 +291,29 @@ export function pregamePage() {
   const mid = h('div.pg-mid', h('div.pg-teams', home.el, score, guest.el), clash.el, clockCard, actions, eis.el);
   const hoDlg = offerDialog({openSheet: hoSheet, limit: () => setup});   // #322: over the top of the middle, never over the setup row or "Spiel beginnen"
   const centre = h('section.pg-centre', mid, setup, beginBox, hoDlg.el);
-  music.el.prepend(offer.el);      // the music column scrolls on small screens; the centre column has no room (clock, setup row, Spiel beginnen)
+  music.el.prepend(offer.el, phone.el);      // the offer, then the hobby league's phone remote (#564), above the music
+  // the music column scrolls on small screens; the centre column has no room (clock, setup row, Spiel beginnen)
   const el = h('div.page.page-pregame', {hidden: true}, music.el, centre, light.el);
   music.reload();
+  // #564: on a short screen the middle holds only what fits without scrolling: the Einlauf goes to the top of the light column,
+  // the Eisplan card under the music (both side columns scroll there)
+  const short = window.matchMedia(SHORT);
+  const place = () => {
+    if (short.matches) { light.el.querySelector('h2').after(actions); music.el.append(eis.el); }
+    else mid.append(actions, eis.el);
+  };
+  short.addEventListener('change', place);
+  place();
 
   let wasOn = false;
   return {
     el,
-    destroy() { light.setActive(false); hoDlg.destroy(); },
+    destroy() { short.removeEventListener('change', place); light.setActive(false); phone.destroy(); hoDlg.destroy(); },
     update(s) {
       const pg = s.pregame;
       const on = !!pg?.active && !el.hidden;
       light.setActive(on);
+      phone.setActive(on && s.preset === 'HOBBY_2X30');
       if (on && !wasOn) offerCheck('pregame');       // the pregame page opened: match the game and offer it
       wasOn = on;
       if (!pg?.active) { clock.disabled = true; clock.classList.remove('tap'); return; }   // the hidden card is no key (#258)

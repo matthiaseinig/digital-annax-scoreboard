@@ -132,7 +132,6 @@ export function monthCells(ym) {
  * ``mode_kind`` and ``mode``), or null when the entry starts nothing (no button). Youth presets are the Young Celtics, the Hobby cup
  * has its own name, every other game mode is a Celtics game; two teams without a mode still prefill the teams ("Spiel"). */
 export function startNameKey(entry) {
-  if (entry.cup) return 'eplan.name.game';      // a game of the Celtics Cup (#394): loaded by cup.js
   const kind = entry.mode_kind;
   if (kind === 'disco' || kind === 'free' || kind === 'figure' || kind === 'training') return kind + '.title';
   if (kind === 'game' && entry.mode) {
@@ -145,6 +144,6 @@ export function startNameKey(entry) {
 /** The club of a game entry (#298): 'young' for the Young Celtics (youth presets), 'celtics' for every other game of the club, null for
  * an entry that is no game. The rows colour the type tag and the team line by it. */
 export function clubOf(entry) {
-  const key = entry.cup ? null : startNameKey(entry);
+  const key = startNameKey(entry);
   return key === 'eplan.name.young' ? 'young' : key === 'eplan.name.celtics' || key === 'eplan.name.game' ? 'celtics' : null;
 }

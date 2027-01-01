@@ -2,7 +2,7 @@
 
 ``FakeHo`` is the transport of stadionuhr/ho/client.py: it answers only the public read routes P1 uses, with the path
 and query rules of hockey-online's live API: a public id of 22 characters, a
-lower- or upper-case uuid, schedule queries teamId/from/to only, logos /logos/team/<id>.png. Anything else is 404 (or 400
+lower- or upper-case uuid (optional ``divisionId``), schedule queries teamId/from/to only, logos /logos/team/<id>.png. Anything else is 404 (or 400
 for a bad query), like the real Worker. ETags are weak hashes of the body; If-None-Match with the current one is 304.
 ``fail`` scripts the next answers (429 with Retry-After, 503, a timeout). Every request is recorded in ``calls``.
 """
@@ -120,7 +120,9 @@ class FakeHo:
             return self._json(self.live[m.group(1)], headers) if m.group(1) in self.live else HoResp(404, None, None, b"")
         if m := _GAME.match(path):
             uuid = m.group(1).lower()
-            if query or uuid not in self.games:
+            if set(query) - {"divisionId"} or not query.get("divisionId", "1").isdigit():
+                return HoResp(400, None, None, b"")
+            if uuid not in self.games:
                 return HoResp(404, None, None, b"")
             return self._json(self.games[uuid], headers)
         if m := _SCHED.match(path):

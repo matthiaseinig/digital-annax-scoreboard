@@ -21,7 +21,7 @@ Narrow interface for the rest of the StadionUhr:
   an anchor also when the clock stood at 0:00 before, and the anchor of the game on the board goes before its entries
   (session.py ``_waits``). A relay that does not take it gets exactly the frames of 1.9.7;
 * a practice (#441, ``Journal.local``) stays on the clock: no entry, no anchor and no clock-info of it goes out, on any
-  field; the link goes on with the game after it. The same for a game that is time only (a U11 slot of the Celtics Cup, #394).
+  field; the link goes on with the game after it.
 
 Everything runs on one daemon thread with its own asyncio loop; the engine is never called back and never waits. Not
 paired, the thread does not run: no sampling, no network, no file writes.
@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import hashlib
 import ipaddress
 import json
@@ -242,7 +243,8 @@ class HoRelay:
                  ping_every_s: float = 30.0, ack_timeout_s: float = 10.0, mono: Callable[[], float] = time.monotonic,
                  stable_s: float = STABLE_S, field: str = "A", section: str = SECTION, outbox: str = "outbox.json",
                  multi: Callable[[], bool] | None = None, shared_games: Callable[[], bool] | None = None,
-                 link_taken: Callable[[str], bool] | None = None, anchor_hold: Callable[[], bool] | None = None):
+                 link_taken: Callable[[str], bool] | None = None, anchor_hold: Callable[[], bool] | None = None,
+                 hold_state: Callable[[], tuple] | None = None):
         self.config, self.board, self.wallclock = config, board, wallclock
         self.field, self.section = field, section
         self._multi = multi or (lambda: False)                  # wire filter: only period start and end (spec 2.1a)
@@ -251,6 +253,8 @@ class HoRelay:
         # after a restart with a stored game that is not resumed yet: the fresh board is no game, no anchor of it goes
         # out (the clock is not even sampled) until the game is resumed or a new one starts (server.py AnchorHold)
         self._anchor_hold = anchor_hold or (lambda: False)
+        # (held, generation, confirmed token) in one read (server.py AnchorHold.state): the real game's anchor during the hold (#526)
+        self._hold_state = hold_state or (lambda: (self._anchor_hold(), 0, None))
         self.base = check_base(base or ho_base())
         self.ws_base = check_base(ws_base) if ws_base else self.base
         self.http_post, self.ws_connect = http_post, ws_connect
@@ -275,7 +279,10 @@ class HoRelay:
         self._gen: str | None = None          # link generation the tracker belongs to
         self._journal = None                  # the P1 journal: period start and end and the epoch; the tracker's are dropped
         self._local = False                   # the last clock sample was of a practice (#441)
-        self._was_held = False                # a sample found the anchor hold (or ``apart``) on since the last read (#525)
+        self._was_held = False                # a sample found the anchor hold (or ``apart``) on since the last read (#525, #578)
+        # the last sample that read the board (#526): (the hold's generation, the journal number, the host game, the welcomed
+        # session or None); the anchors of it are what may go during the next hold (``_kept``)
+        self._stamp: tuple | None = None
         self._apart: int | None = None        # the number of a resumed game whose sheet this link's is not (resumed)
         self._apart_host: tuple = ()          # the host's game counter (Outbox "game") and the link when it was resumed
         self._left: int | None = None         # a game held apart that another game took the board from (left_apart)
@@ -337,7 +344,7 @@ class HoRelay:
 
     def last_end(self) -> dict | None:
         """How the last link ended (``{"reason", "at"}``: ``ended-host``, ``ended-pi``, ``ended-relay``, ``budget``, ``gone``,
-        ``bad-token``, ``replaced``, ``unpaired-local``, ...), None since a link was made. Read by the cup offers (#394)."""
+        ``bad-token``, ``replaced``, ``unpaired-local``, ...), None since a link was made."""
         with self._lock:
             ended = self._st.get("ended")
         return dict(ended) if isinstance(ended, dict) else None
@@ -462,12 +469,21 @@ class HoRelay:
             self._clock_info_seen = ci
             self._poke()
         # the look at the hold and the read in one hold of the board lock: a mode sets the hold under it before the reset
-        # (gameguard.py ``_leaves``), so a sample that saw no hold never reads the fresh board (#525)
+        # (gameguard.py ``_leaves``), so a sample that saw no hold never reads the fresh board (#525). What the hold of a game
+        # held apart asks of config.json and the outbox is asked before: their writes never hold up the board lock (#533)
+        look = self._apart_look()
+        # what the stamp names besides the board: the host game (the outbox, asked before the board lock, #533; it changes on this
+        # thread only, or with a new link) and this connection, once welcomed: one sampled across a gap is never kept (D26)
+        host, session = self._host_game(), self._session
         with self._board_lock():
-            if self._held(self._session):
+            # the generation before the look: a hold is put on under this lock only, so a sample that finds none read the board in
+            # that generation (a release may come meanwhile: the stamp is then of the hold, and no later hold's token names it)
+            gen = self._hold_state()[1]
+            if self._apart_settle(look) or self._held(session):
                 self._was_held = True
                 return
             s = read_clock(self.board, journal=self._journal)
+            self._stamp = gen, s.game, host, session if session is not None and session.welcomed else None
         was, self._local = self._local, s.local
         if s.local:
             return                           # a practice (#441): its clock is not the link's
@@ -632,12 +648,14 @@ class HoRelay:
         the journal (read only at a next game or a first pregame). Under the scoreboard lock: no journal entry is
         written or taken meanwhile, so every one the journal holds has been offered to the outbox and the next one goes
         in after the next game opened."""
-        with self._board_lock():
+        lock = self.board.lock if self.board is not None else threading.RLock()
+        with self.outbox.beside(lock):              # written after the board lock (#597)
             before = self.outbox.get("game"), self.outbox.game_number()
             nxt = self.outbox.on_host_mode(mode, self._multi(), self._pi_game)
             if (self.outbox.get("game"), self.outbox.game_number()) != before and not (nxt and self.outbox.goes_on()):
                 self._unseen()
-            return nxt
+            self._apart_end()                       # the host's next game may end a hold (#625)
+        return nxt
 
     def _unseen(self) -> None:
         """X of the host's current game was just taken (a next game, the link made): taken while the journal's game is not
@@ -804,7 +822,7 @@ class HoRelay:
         before (``Outbox.stayed``: after "Neues Spiel" it writes in a later journal epoch, which the outbox would send): then only
         the game-info naming its sheet says otherwise. Under the scoreboard lock."""
         self._left = None
-        if self._journal is None or not self.paired or self._journal.local:      # (a game that is time only goes to no sheet at all)
+        if self._journal is None or not self.paired or self._journal.local:      # (a practice goes to no sheet at all)
             self._apart = None
             return
         n = self._journal.game
@@ -828,17 +846,62 @@ class HoRelay:
         """The game on the board is a resumed one whose sheet this link's is not (``resumed``). Over once another game is on the
         board, the link ends, or the host opened its next game (or the link was made anew) while the resumed one was on the board:
         that is its sheet, unless it left the game with the scoresheet before (``Outbox.stayed``, #451). While apart, no anchor or
-        clock-info of it goes to the sheet, its entries are counted (``lost``), and the panel shows the apart line next to that."""
+        clock-info of it goes to the sheet, its entries are counted (``lost``), and the panel shows the apart line next to that.
+        It ends a hold only under the scoreboard lock, as ``resumed`` sets one: never between the two halves of it (#605).
+        A caller that holds that lock already (the game-info hooks, ``_take``, ``left_apart``) asks no file (#625): only the
+        journal ends the hold there. Where the host's game or the link change, the hold is decided in that very step
+        (``_apart_end``: ``_on_host_mode``, ``_adopt``), so no journal entry after it finds a hold the change ended; also by
+        the sampler and by every caller without the lock."""
+        if self._apart is None:
+            return False
+        owned = getattr(getattr(self.board, "lock", None), "_is_owned", None)
+        if owned is not None and owned():
+            return self._apart_settle(None)
+        look = self._apart_look()
+        with self._board_lock():
+            return self._apart_settle(look)
+
+    def _apart_look(self) -> tuple | None:
+        """What ``apart`` asks of the link record (config.json) and the outbox, for the game held apart now: (its number, the
+        host's game when it was resumed, whether the files end the hold; None when the journal already does). Changes nothing.
+        Each file has its own lock, held through the fsync of a write: the sampler looks before it takes the board lock (#533).
+        None while no game is held apart."""
+        n, host = self._apart, self._apart_host
+        if n is None:
+            return None
+        if self._journal is None or self._journal.game != n:
+            return n, host, None
+        return n, host, not self.paired or (
+            self._host_game() != host and self.outbox.holds_game(n) and not self.outbox.stayed(n))
+
+    def _apart_settle(self, look: tuple | None) -> bool:
+        """``apart`` with the files as ``look`` found them; reads no file. Under the scoreboard lock. A look older than a hold
+        set since (``resumed``: another number or another host game, or nothing was held apart then), or one that found another
+        game on the board that is not there any more, holds: the next look decides."""
         n = self._apart
         if n is None:
             return False
-        if self._journal is None or self._journal.game != n or not self.paired or (
-                self._host_game() != self._apart_host and self.outbox.holds_game(n) and not self.outbox.stayed(n)):
-            if self._journal is not None and self._journal.game != n:
+        if self._journal is None or self._journal.game != n:
+            if self._journal is not None:
                 self._left = n
             self._apart = None
             return False
+        if look is None or look[0] != n or look[1] is not self._apart_host or look[2] is None:
+            return True
+        if look[2]:
+            self._apart = None
+            return False
         return True
+
+    def _apart_end(self, gen: str | None = None) -> None:
+        """Ends the hold where the host's next game, or the link made anew (``gen``), made the resumed game the sheet's: in the
+        same hold of the scoreboard lock as that change (#625). Reads no config, and the outbox the step has just written."""
+        n, host = self._apart, self._apart_host
+        if n is None:
+            return
+        over = ((self.outbox.get("game") or 0, gen or host[1]) != host
+                and self.outbox.holds_game(n) and not self.outbox.stayed(n))
+        self._apart_settle((n, host, over))
 
     def left_apart(self) -> bool:
         """A new game took the board (server.py, after the journal's new game) from a resumed game held apart: its teams were
@@ -853,7 +916,11 @@ class HoRelay:
         for it, so its anchor goes before the entry (#433)."""
         if self.apart():
             return True
-        if not self._anchor_hold():
+        return self._hold_on(session)
+
+    def _hold_on(self, session: Session | None, st: tuple | None = None) -> bool:
+        """``_held`` without ``apart``; ``st``: the hold's state as the caller read it."""
+        if not (self._anchor_hold() if st is None else st[0]):
             return False
         if session is None or not session.takes_game or self._journal is None:
             return True
@@ -861,14 +928,43 @@ class HoRelay:
             return not self._journal.played
 
     def _anchor_for(self, session: Session) -> AnchorState | None:
-        """The anchor ``session`` may send now; None while the stored game is not resumed, in a practice, and, for a relay that
-        takes the number, as long as the board shows no game that has one (journal.py ``number_on_card``)."""
-        if self._held(session) or (self._journal is not None and self._journal.local):
+        """The anchor ``session`` may send now; None while the stored game is not resumed (but for the real game's own, ``_kept``),
+        in a practice, and, for a relay that takes the number, as long as the board shows no game that has one (journal.py
+        ``number_on_card``)."""
+        if self.apart() or (self._journal is not None and self._journal.local):
             return None
+        st = self._hold_state()
+        if self._hold_on(session, st):
+            return self._kept(session, st)
+        # ``_was_held``: no sample since the hold, what is here is from before it, and the host may have opened its next game
+        # meanwhile (#578). The sample that clears it renews every anchor the board does not match any more (clockfeed.py)
+        if self._was_held:
+            return None
+        return self._current(session)
+
+    def _current(self, session: Session) -> AnchorState | None:
+        """The anchor of the last sample, as ``session`` takes it."""
         if not session.takes_game:
             return self._anchor
         a = self._anchor_named
         return None if a is None or (a.game is None and self._journal is not None) else a
+
+    def _kept(self, session: Session, st: tuple) -> AnchorState | None:
+        """During the hold (#526, D20): the anchor of the last sample before it, when the hold is the one that game's leaving put on
+        and its route confirmed that game as the offered one (server.py AnchorHold: the token is of the generation right after
+        the sample and of the sample's journal number), on the connection it was sampled on (welcomed then) and to the host game
+        it was sampled in. Else None: a hold that names no game or another one, an anchor from before an earlier hold, one
+        sampled across a link gap or before the host opened its next game. Marked ``kept``: a frame of it goes only while this
+        is still so (session.py ``_send_anchor``)."""
+        k = self._stamp
+        if k is None or st[2] != (k[0] + 1, k[1]) or k[3] is not session or k[2] != self._host_game():
+            return None
+        a = self._current(session)
+        return None if a is None else dataclasses.replace(a, kept=True)
+
+    def wake_sender(self) -> None:
+        """The sender looks at its anchor again (the hold's game was confirmed, #526). Never blocks."""
+        self._poke()
 
     def _board_game(self) -> int | None:
         if self._journal is None:
@@ -878,10 +974,11 @@ class HoRelay:
 
     def _clock_info(self) -> dict | None:
         """The clock-info for the session; None in a practice (its game mode is not the link's, #441) and for a resumed game of
-        another sheet (``apart``)."""
+        another sheet (``apart``). The files are asked before the board lock (``_apart_look``, #597)."""
+        look = self._apart_look()
         with self._board_lock():
             local = self._journal is not None and self._journal.local
-            return None if local or self.apart() else clock_info_of(self.board)
+            return None if local or self._apart_settle(look) else clock_info_of(self.board)
 
     async def _watch_link(self, session: Session, rec: dict) -> None:
         """The link record changed under the session (unpair, a restore): close it; an end request: send it."""
@@ -903,21 +1000,27 @@ class HoRelay:
     def _on_game_info(self, m: dict) -> None:
         note = None
         if isinstance(m.get("game"), str):
-            with self._board_lock():            # which scoresheet holds the link (#451, #452)
-                self.outbox.on_sheet(m["game"], lambda: self._pi_game(held=self.apart()))
-            self._info_game = m["game"]
-            j, n = self._journal, self._apart
-            if self.apart() and self.outbox.sheet_of(n) == m["game"]:
-                # the host's game-info names the host game the resumed one's entries went to: its own sheet again (#442)
-                self._apart = None
-                self.outbox.plays_on(self._pi_game())
+            look = self._apart_look()           # the files before the board lock (#597)
+            lock = self.board.lock if self.board is not None else threading.RLock()
+            # which scoresheet holds the link (#451, #452), the journal kept still; the outbox is written after the board lock
+            # (#597), and the hold ends in the same step, so never one that ``resumed`` set meanwhile (#625)
+            with self.outbox.beside(lock):
+                self.outbox.on_sheet(m["game"], lambda: self._pi_game(held=self._apart_settle(look)))
+                self._info_game = m["game"]
+                back = self._apart_settle(look) and self.outbox.sheet_of(self._apart) == m["game"]
+                if back:
+                    # the host's game-info names the host game the resumed one's entries went to: its own sheet again (#442)
+                    self._apart = None
+                    self.outbox.plays_on(self._pi_game())
+                on = None if self._journal is None else self._journal.on_board()
+            if back:
                 log.info("ho relay: the scoresheet holds the resumed game again (field %s)", self.field)
                 self._wake_sampler()
                 self._poke()
             # noted only for the game on the board (not the idle board after a restart) and not for one held apart: neither
             # makes that sheet the game's own
-            if j is not None and j.on_board() is not None and not self.apart():
-                note = j.on_board()
+            if on is not None and not self.apart():
+                note = on
         for fn in list(self.game_info_listeners):
             try:
                 fn(m)
@@ -1134,6 +1237,7 @@ class HoRelay:
             rec = {"link_id": answer["linkId"], "token": answer["piToken"], "base": base, "paired_at": _now_iso(),
                    "gen": gen}
             self.config.set(self.section, {**rec, "ending": True} if ending else rec)
+            self._apart_end(gen)            # the link made anew may end a hold (#625)
         with self._lock:
             self._st = self._blank_status()
         log.info("ho relay paired (field %s, link %s...)", self.field, answer["linkId"][:4])

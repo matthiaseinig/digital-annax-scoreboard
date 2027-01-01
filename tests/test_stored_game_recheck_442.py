@@ -29,7 +29,7 @@ from test_practice_save_229 import ok
 from test_stored_game_442 import offer, play, read, score, start, stored  # noqa: F401  (a fixture)
 
 from stadionuhr.engine import SAVED_MAX_AGE_S
-from stadionuhr.horelay.clockfeed import read_clock
+from stadionuhr.horelay.clockfeed import STOPPED_TOLERANCE_MS, read_clock
 from stadionuhr.horelay.outbox import number_of
 from stadionuhr.wallclock import TZ, WallClock
 
@@ -348,6 +348,22 @@ def host_next_game(site, fake, mode, link):  # noqa: F811
     wait_for(lambda: site.fields.relay("A").outbox.get("host_mode") == mode, what=f"host mode {mode}")
 
 
+def none_queued(fake, link, relay) -> bool:  # noqa: F811
+    """Every anchor revision given out is on the relay: none is left in the paced send queue (#587)."""
+    taken_ = fake.room(link).anchor
+    return taken_ is not None and taken_["rev"] == relay.outbox.get("rev")
+
+
+def holds_last_anchor(fake, link, relay, gs) -> bool:  # noqa: F811
+    """The relay holds the last anchor the sampler made, of the clock stopped at ``gs``. ``_anchor_named`` has no public
+    reader; it tells whether the sampler has read the clock as it stands."""
+    made = relay._anchor_named
+    if made is None or made.running or abs(made.gs_ms - gs) >= STOPPED_TOLERANCE_MS or not none_queued(fake, link, relay):
+        return False
+    taken_ = fake.room(link).anchor
+    return (taken_["running"], taken_["gsMs"]) == (False, made.gs_ms)
+
+
 def interrupted_a(site, fake):  # noqa: F811
     """Paired; the sheet holds game A (its teams over tk.v3), A is played to 2:1 at 7:30 and interrupted by "Neues Spiel"."""
     c = site.c
@@ -367,7 +383,7 @@ def interrupted_a(site, fake):  # noqa: F811
     relay = site.fields.relay("A")
     wait_for(lambda: relay.outbox.game_number() == no, what="the sheet took an entry of A")
     gs = read_clock(site.engine.board).gs_ms
-    wait_for(lambda: anchors(fake, link) and anchors(fake, link)[-1]["gsMs"] == gs, what="A's anchor")
+    wait_for(lambda: holds_last_anchor(fake, link, relay, gs), what="A's last anchor")
     wait_for(lambda: relay.status()["pending"] == 0, what="the sheet took A's entries")
     site.ok("/api/reset")                                      # A interrupted
     return link, no, gs
@@ -398,6 +414,8 @@ def test_442_g2_the_resumed_game_never_goes_to_the_sheet_of_another_game(clock_s
     assert relay.outbox.game_number() != no_a
     synced(site, "A")
     time.sleep(QUIET_S)
+    # an anchor of the boards in between can still wait in the send queue: it must not land after the count
+    wait_for(lambda: none_queued(fake, link, relay), what="no anchor left to send")
     before = len(fake.room(link).pi_frames)
     site.ok("/api/game/restore", {"id": card["id"]})
     assert board_teams(c) == ("EV Nordstadt", "EC Suedhafen", 2, 1), "the saved card's teams win"
@@ -439,6 +457,8 @@ def test_442_g2_a_game_info_of_another_host_game_keeps_the_resumed_game_apart(cl
     assert relay.outbox.holds_game(no_a), "by the outbox alone the sheet would still be A's"
     synced(site, "A")
     time.sleep(QUIET_S)
+    # an anchor of the boards in between can still wait in the send queue: it must not land after the count
+    wait_for(lambda: none_queued(fake, link, relay), what="no anchor left to send")
     before = len(fake.room(link).pi_frames)
     site.ok("/api/game/restore", {"id": card["id"]})
     assert board_teams(c) == ("EV Nordstadt", "EC Suedhafen", 2, 1)

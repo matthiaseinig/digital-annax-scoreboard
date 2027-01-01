@@ -124,7 +124,7 @@ Aligned with hockey-online's presets, league rules and penalty clock.
 
 Intermission 15 min unless stated. All values can be changed in the UI.
 
-**Youth games and music (issue #425):** the game events of the sound board can name a second list, `youth_playlist_id`, that a youth game plays instead of the event's normal list (automatic event and key alike; docs/SOUND.md "Youth games"). Youth games are the built-in modes U17, U15, U13, U11 (Freundschaftsspiel, Kleinfeld, Turnier Gruppe, Turnier Platzierung), U9 and U7, and the games of the U11, U13 and U15 in the Celtics Cup 2026 (4.12). U20 (also in the cup), Senioren, Bayernliga, Freundschaftsspiel, Hobby, Training and every custom mode are not.
+**Youth games and music (issue #425):** the game events of the sound board can name a second list, `youth_playlist_id`, that a youth game plays instead of the event's normal list (automatic event and key alike; docs/SOUND.md "Youth games"). Youth games are the built-in modes U17, U15, U13, U11 (Freundschaftsspiel, Kleinfeld, Turnier Gruppe, Turnier Platzierung), U9 and U7, and the two 1×20 tournament modes without "U20" (stop time and running time). U20 (also its 1×20 modes), Senioren, Bayernliga, Freundschaftsspiel, Hobby, Training and every custom mode are not.
 
 ### 4.2 Clock
 
@@ -460,7 +460,10 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   over, with its own game number. There is one replaced game; the one before it, which a question had named too, becomes the
   discarded copy (`game.discarded.json`, the way back by hand). A countdown by mistake, "Neues Spiel" or a restart never
   hides an unfinished game. While a game is offered and no new one has begun, no clock anchor goes to HockeyOnline; the hold
-  is on before the board is reset, at every start, and again after "Zurück ins Pregame".
+  is on before the board is reset, at every start, and again after "Zurück ins Pregame". One exception (#526): the last time of
+  the game that left with "Neues Spiel" or a mode, when the relay had not taken it yet (refused or dropped right before), still
+  goes to that game's own scoresheet during the hold, once its save made it the offered game; never after a link gap, once the
+  scoresheet opened its next game, or for a hold that came on any other way.
 
   **The resumed game has its own teams** (`stadionuhr/gameteams.py`): every save holds the names, short names, crests, jersey
   colours and the colour chosen by hand of both sides, next to the mode in the board's state; the crest pictures are kept in
@@ -498,7 +501,19 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   **Identity: the club is its normalised full name, or an exact abbreviation or alias.** A name is matched folded (case
   and umlauts ignored, whitespace normalised), exactly, never fuzzy or by substring. The short name is NOT an identity:
   two clubs may share a short name and stay two entries. `ho_team_id` (the hockeydata team id, latest seen) is an
-  attribute, not the identity (ids change per season and division).
+  attribute, not the identity (ids change per season and division). **Never across club types (#595):** a name that
+  starts with a club type (EV, EHC, ESV, ERC, EC, SC, ...) is never matched to a club whose name starts with another one,
+  not by an abbreviation, an alias, a short name or a hockeydata id ("EV Nordstadt" is never "EHC Nordstadt"), and a town
+  alone ("Nordstadt") matches no club by an alias while two clubs of that town with different types are known. The same
+  holds for the Eisplan's alias table (built-in spellings and the library's). **What the rule covers (#606):** only the
+  first word of a name is read as its type, after a leading number ("1. EV") and the dots of an abbreviation ("E.H.C.")
+  are dropped. A type is a word of the list in `teams.CLUB_TYPES`, or an unlisted abbreviation of 2 to 5 capital
+  letters before a word ("ERV Nordstadt"; the joint-team markers "SG", "SPG", "JSG" and "SGM", and "BAD" and "ST", are
+  never one). Such an unlisted prefix is the club's own, and no other type, when it is that club's type with initials of
+  its town ("EVN Damen" for "EV Nordstadt") or the club's abbreviation. An unlisted prefix on a second club of a town
+  ("EA Nordstadt" beside "EC Nordstadt") counts as a type, so the town alone names neither. A prefix written any other way (a
+  nickname, an unlisted prefix in lower case, a type later in the name) is not covered: such a name counts as one
+  without a type. A name the rule rejects stays as typed (the raw title), with no other club's crest or colour.
   **Entry id.** The API id of an entry is a random 12 hex character id stored in the entry (`teams.json`), stable across
   restarts and never reused after a delete, so a stale `DELETE /api/teams/{id}` is a 404 and never removes another
   club. Loading `teams.json` never merges or deletes; each entry gets an id once (the file is saved at once).
@@ -755,6 +770,13 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   (`POST /api/pregame/begin`, the clock is not started) and by anything that leaves period 1 of phase "game" (period
   change, intermission, end of period or game). It is never inferred from the board shape. The state carries
   `pregame: {active, mode, minutes, auto, countdown: {state, kind, remaining, length, display}}`.
+* **"Verwerfen"** (#564): the Start page's "Spielvorbereitung" bar discards the prepared game after a question
+  (`POST /api/pregame/discard`): teams, mode, countdown and planned start. A game that has begun is never discarded this way.
+  The bar goes on every device, not only on the one that pressed it.
+* **Phone remote** (#564): in the pregame of the Hobby 2x30 mode the music column offers the Eismeister pairing ("Gerät
+  koppeln": clock, horn, music) as a QR code. Its gates are unchanged: a locked panel shows one key that asks for the PIN; the
+  admin area locks again when that pregame page is left. On a short landscape screen (800x480) the Einlauf key is at the
+  top of the light column and the Eisplan card under the music, so the middle column does not scroll.
 * Mode **"Uhrzeit"** (`clock`, the default of every new game): the idle clock of 4.8, i.e. HH:MM on the clock digits with
   score, period and penalties dark (2026-12-08), as long
   as the game is pristine. With the setting off or no synchronised clock the board shows the game's starting time and
@@ -912,77 +934,30 @@ then cuts a long manual blast within 50 ms. On a DE line enter waits (at most 2 
   and "Neues Spiel" (to the start page), above the overtime offer that remains after a period end. Touch sizes: Spiel
   beginnen, Neues Spiel and the pregame page controls at least 70 px, the other keys 64 px, 8 px gaps.
 
-### 4.12 Celtics Cup 2026 (issue #394)
+### 4.12 Tournament modes and club colours
 
-A tournament mode for the Celtics Cup of 28. and 29.12.2026: four classes with their games predefined (the plan, teams and crests
-come with the app and work offline; online the plan and the results are refreshed from the public copy of the tournament,
-docs/API.md "Celtics Cup 2026"). One tap on a game loads it through the normal "Neues Spiel" path: mode, length and both teams (name,
-short name, crest, colour; the home side is the first named team) in one step. A game that has begun, a stored game, a waiting warm-up and
-a test game are never lost without a confirmation.
+Modes of one period in the mode list, chosen like every other mode (the "Young Celtics" tile's chooser and the chooser of the game
+page). Teams are picked as in any game. No time-outs, no overtime.
 
-| Class | Games | Mode |
-|---|---|---|
-| U13, U20, U15 | 1 x 20 min | no time-outs, no overtime, no shift horn; running time (the timekeeper stops the clock by hand for a penalty, an injury or the referee); stopped time can be set per class, applied from the next game loaded |
-| U11 group games | 1 x 16 min, time only | `U11_TURNIER_GRUPPE` (running time, shift horn 60 s) |
-| U11 placement games and final | 1 x 24 min, time only | `U11_TURNIER_PLATZ` |
+| Mode | Time |
+|---|---|
+| Turnier 1×20 Stoppzeit, U20 Turnier 1×20 Stoppzeit | 20 minutes, counting up, the clock stops |
+| Turnier 1×20 durchlaufend, U20 Turnier 1×20 durchlaufend | 20 minutes, counting up, running time (the timekeeper stops the clock by hand for a penalty, an injury or the referee) |
+| U11 Turnier Gruppe | 16 minutes, running time, shift horn every 60 s |
+| U11 Turnier Platzierung | 24 minutes, running time, shift horn every 60 s |
 
-* **U11: time only** (owner 2026-12-21). Up to three games run at once on fields 1 to 3; the clock gives them the time, the shift horn and the
-  final horn, nothing else. No goals and no penalties are entered, no team stands on the board, and nothing of the slot reaches a
-  scoresheet, also when a link is on: the link stays and the panel says "Nur Zeit, kein Spielbericht". The panel shows which game is on which
-  field. This holds until another game or a mode comes to the board, also after "Neues Spiel", a restart and "Spiel fortsetzen".
-* **The U11 game page (#550, owner 2026-12-26):** while a U11 slot is on the board and its game has begun, the Spiel page shows a row
-  per field instead of home and guest: "Feld 1", "Feld 2", "Feld 3", each with both teams (crest and short name), a minus and a plus
-  per side and the score. A slot with fewer games shows only its fields (11:27: game 28 alone, on field 1). The scores are kept per
-  cup game with the results of the U11 (they survive a restart and are on the U11 results page of the cup) and are never on the board:
-  during a U11 slot the board shows the time only, the score and penalty digits stay dark. There are no penalties, no timeout or
-  goalie keys, no "Alle Strafen" and no key "Ergebnisse" on the game page; results are sent from the cup page (U11, "Ergebnisse").
-  At the end the rows stay; the board's 0:0 is no tie, so no overtime is offered. Each tap is one call per field and side with a
-  request id of its own, which counts once (docs/API.md, `POST /api/cup/fields/{field}/score`). When the answer is lost on the way (a
-  network error), the panel sends the same tap once more with the same request id before it shows the error.
-* **Scores from hockey-online (owner rule 2026-12-26, D31, D32, D34; #554):** for the U11 the score of the scorer phones at
-  hockey-online is authoritative. An enrolled clock with the cup tile on reads it (tk-relay-protocol 9.15, `cup-live`) while a U11 slot
-  is on the board or within the window of a U11 day (30 minutes before its first game to 60 after its last), as often as hockey-online
-  says (7 s in a game, up to 60 s between rounds) and never more often than every 5 s; on errors it waits longer, up to 60 s, and after
-  a 429 as long as told. A newer rev of a game replaces its score, an older one and rev 0 (nobody counts) are ignored. Loading a U11
-  game, the same one again too, forgets its last rev (9.15.2): the next rev from hockey-online is taken whatever its number; "Spiel
-  fortsetzen" and a restart keep it. As a guard of the clock's own, not part of 9.15.2, the last rev also belongs to the hockey-online
-  host that was asked, the cup and the game's date: a rev of another host or date never holds back a score, so a trial against staging
-  never blocks the cup day. A reset of the game (one game, or "Testlauf zurücksetzen") forgets it too. Switched off, out of reach or no
-  longer listed: the last score stays.
-  The panel's minus and plus are for those cases and go on from the last score; a change by hand stands until the phone changes the
-  score again or the game is loaded again. Each row says who set its score last, "Handy" or "Panel", and a line over the rows says
-  whether the phone scores come in ("Ergebnisse vom Handy (HockeyOnline)") or why not, in red ("HockeyOnline nicht erreichbar: hier von
-  Hand zählen"; with the cup tile off "Handy-Ergebnisse werden nicht abgefragt: hier von Hand zählen"). A spare clock has the cup tile
-  switched off, so only one clock asks.
-* **Period length:** every cup game shows its length under the running time: "Spielzeit 16:00" (one period), "Drittel 20:00" in a game
-  of several periods. A timeout, a break or the last minute caption take that line while they show.
-* **Fields and links** are never changed by a load: no paired field is unpaired, their number stays.
-* **Scoresheet link by hand (#549 AC1, AC2, owner 2026-12-26):** putting a cup game on the board never offers it to hockey-online. The
-  operator taps "Mit Spielbericht verbinden" (the HockeyOnline key of the game page, or "Verbinden" in its strip) and picks the game from
-  a list: by default the game on the board and the next ones, "Alle Spiele" shows every game with a scoresheet. The chosen game is offered
-  by the existing offer path while it is on the board; a game chosen ahead waits and is offered once it is loaded, so no game gets the
-  entries of another. Picking another game while one is connected asks first and ends the current link. The choice stays until
-  another game is picked or "Nicht verbinden" clears it, also across other games, "Neues Spiel" and a restart; it is offered only while
-  its game is on the board. "Nicht verbinden" while the chosen game is connected asks first too. "Trennen" stays as before. U11 slots
-  cannot be chosen (time only).
-* **Plan per day (#549 AC3 to AC5):** the cup page is one page per day, 28.12. (U13, U20) and 29.12. (U11, U15); today's page opens, the
-  other is one tap away. Every row shows start and end ("07:50 bis 08:06"); the breaks of the plan (Eisbereitung, Siegerehrung,
-  Kabinenwechsel, Skills) are rows with their times, from the public copy and the bundled one. The page has the music strip with
-  "Läuft gerade" (the shared player), so music runs between games without leaving the plan. A U11 game counted on the clock
-  (on the panel or by the scorers at HockeyOnline, #550) shows that score in its row, marked, until the public copy has one.
-* **Reset (#549 AC7):** a played cup game can be reset after a question: its saved games (the archive, and "Spiel fortsetzen" of it:
-  its stored game goes as "Verwerfen" sends it), its counted U11 scores, the mark of a signed scoresheet and a pick of it for the
-  scoresheet are removed ("Testlauf zurücksetzen": every pick), and it can be played and connected again. When it was the game loaded last, "Als Nächstes" is worked out from the plan as if it had never been
-  loaded; a reset of an earlier game leaves "Als Nächstes" as it is. The game on the board cannot be reset (load another first). "Testlauf zurücksetzen" does it for every cup game after a question and the admin PIN.
-* **Teams that depend on results** appear once they are certain (a table place when every group game is final and the place is not
-  shared, a winner or loser when that game is decided); an entry of the organizer wins. Until then the operator picks both teams from
-  the class, and may change any automatic entry by hand.
-* **Colours (AC19):** ESV Türkheim is blue at home and yellow away in every cup game, never the colour of its crest, also in placement games and
-  finals, with teams picked by hand, after a restart and when a scoresheet with other colours is linked. When the colours are too
-  close the opponent yields and becomes white. ESV Türkheim is known by its spellings (with the team library's aliases), its teams in the
-  bundled plan, the short name ESVT and its crest, so a refreshed plan that spells the name otherwise keeps the rule. The short name counts
-  only when a plan or a scoresheet gives it: initials the board builds from a name ("ESVT" of ESV Tupfingen) never do. Every other team has the colour of its crest. The rule is in `stadionuhr/clubcolors.py`.
-* **Every other game (#462):** the same rule. ESV Türkheim is blue as the home team and yellow as the away team, however the team comes to
+* The U20 modes differ from the others only in that they are no youth game for the music (docs/SOUND.md "Youth games").
+* **Last 2 minutes (the two running 1×20 modes):** at 2:00 left the panel shows "Im Finale: die letzten 2 Minuten sind effektive
+  Spielzeit, Uhr bei jedem Pfiff anhalten". It can be hidden and never stops the clock itself; the clock does not know whether a
+  game is a final.
+* **Penalties (1×20 modes):** entering a penalty never stops the clock; while it runs, the penalty dialog says "Uhr bei Strafen
+  anhalten".
+* The keys of the 1×20 modes are `CUP_1X20_STOP`, `CUP_1X20_RUN`, `CUP_U20_1X20_STOP` and `CUP_U20_1X20_RUN` (their names from
+  2.0, so stored games, settings per mode and the way back keep working).
+
+**Club colours**
+
+* **ESV Türkheim (#394, #462), in every game:** ESV Türkheim is blue as the home team and yellow as the away team, however the team comes to
   the side: a typed name, the team library, hockeydata, the HockeyOnline link, the relay's scoresheet, the Eisplan. Its teams are known by
   the spellings of the alias table and by name, in any umlaut spelling: "ESV Türkheim" or "Celtics Türkheim" anywhere in the name
   ("ESV Türkheim U13", "ESV Turkheim"); a name that starts with the town and goes on with team markers only ("Türkheim U13",
@@ -1001,54 +976,7 @@ a test game are never lost without a confirmation.
   one side only: the clock keeps what the sheet gave each side while the side has that team. When ESV Türkheim leaves the sheet, the
   other club that still wears the colour the rule gave it wears its own again (the sheet's, its crest's, its library colour, else
   the side's default), unless the operator picked it by hand.
-* **Final of U13, U20, U15 with running time:** effective time in the last 2 minutes. The panel shows a reminder at 2:00 left and
-  never stops the clock itself. No reminder in a semifinal or placement game.
-* **Penalties in U13, U20, U15:** the clock runs through and stops only for a penalty, an injury and when the referees say so. Entering a
-  penalty never stops it; while it runs, the penalty dialog says "Uhr bei Strafen anhalten".
-* **Which game it is:** before the game and during it the panel names the class, the number and the teams ("U13, Spiel 1: ESV Türkheim gegen
-  EV Bergdorf"), since two classes may begin with the same teams.
-* **No automatic warm-up** before a cup game of any class: the plan has no room for it, and a cup game takes no planned start from the
-  Eisplan. Loading one ends the warm-up of another game (4.11) for good, also when the power goes right after it: nothing of it starts
-  or sounds the horn later. The operator can still start the warm-up countdown by hand. A game of the Eisplan taken over later is another
-  game, with its warm-up as everywhere.
-* **Horn** as everywhere (4.5): one period, so its end is three blasts. A U11 slot also has one horn when its clock starts the period at
-  0:00 (#550: the three fields begin together); a restart of the clock after a stop sounds nothing. The shift horn every 60 s is as before.
-* **Players:** with a linked scoresheet (tk.v3) their names show as in any game. Names never come with the app, are not read
-  from the public copy and are not logged; without a link the game works without them.
-* **Shootout:** placement games, semifinals and finals of U13, U20, U15 that end in a tie offer the existing shootout page
-  ("Unentschieden: Penaltyschießen"). The U11 records it on the scoresheet; the panel only says so.
-* **Next game:** at the end of a game one key loads the next game of the class. Results are not entered or sent here: the scoresheet
-  stays the source.
-* **Games played (AC22, owner 2026-12-21):** every cup game played on the clock, U11 slots included, is kept on the device, also without
-  internet: class, numbers, fields, teams, score and score per period, shootout, every goal and penalty with game time and the number as
-  entered, corrections, time-outs, start and end time and status (running, finished, aborted, interrupted, discarded). It is saved during
-  the game (a power cut loses nothing the journal holds), when the game leaves the board and at shutdown; it survives restarts, updates and
-  backups (a restore adds missing games and never replaces or removes one) and is never deleted by the clock (at least until 31.01.2027),
-  only in the Admin area after a question or by a reset (#549 AC7). The cup page lists the games per class with score and status; a tap shows a game's entries in
-  order for a scoresheet written by hand. No downloads on the clock (#549 AC6; the API keeps CSV and JSON). Saving never waits on the board, clock or
-  horn; a failed write is shown on the Spiel page and the game goes on. A cup day is about 1 MB. No player names are kept or logged, and
-  nothing more is sent to hockey-online.
-* **Eisplan (AC20):** on 28. and 29.12. every view of the Eisplan shows the games of the cup in place of the feed's placeholder: also with no
-  feed address, with an old feed and offline. What goes: an entry at the time of a cup game that names the Celtics Cup, or that is a game or
-  tournament of a class playing that day, so no game appears twice. Everything else stays; an entry about the cup at another time (building
-  up) stays without a start button. A tap loads the game as the cup page does, with the same questions; a cup game has no planned start
-  there, so no warm-up begins by itself. Other days are as before.
-* The Start page tile stands after Young Celtics, disappears from 2026-12-31 on and can be switched off in Admin ("Celtics Cup auf der
-  Startseite zeigen"; the Eisplan of the two days keeps the games). Outside the cup pages and the Eisplan of the two days nothing changes: no
-  request to the internet, no cup entry in the game state, the mode lists as before.
-* **Next one to play:** a loaded game whose clock never ran stays "Als Nächstes" when Eisdisco, Training, "Neues Spiel" or "Spiel
-  abbrechen" took its place.
-* **Questions of a load:** a game that has begun and a stored game that is offered are asked about by the guard every route uses (4.6, #442), once each: "Spiel
-  beginnen" then asks nothing more, and the replaced game stays on the card as everywhere. The load's own questions come first: a test game or
-  practice is ended first, and a game that waits with its warm-up is named (planned or running, also after a restart without the time). A game
-  that is over is replaced without a question, except a tied knockout game of U13, U20 or U15 that ended without its shootout: leaving it
-  asks first, once ("Nächstes Spiel", "Neues Spiel", a mode), also after "Spiel beenden" and after a restart or a power cut, when the game
-  is only in its save. An unfinished shootout keeps the question of a game in progress.
-* **Restart:** the game loaded last stands on the board again, at its start (0:0), with its mode, teams, crests and colours, whatever became of
-  it. A stored game is offered as always; "Spiel fortsetzen" of a cup game brings it back as a cup game with its score and time, also
-  out of a practice or after another game was loaded. Whatever is answered, no other mode begins under the cup teams. This ends when the
-  operator chooses another game or a mode, and with the cup (2026-12-31). "Auf der Uhr" is never shown for a game the board does not carry.
-* A cup game has no overtime: at its end the Spiel page shows no overtime card, and the shootout only where a tie needs one.
+  The rule is in `stadionuhr/clubcolors.py`.
 
 ## 5. Software
 

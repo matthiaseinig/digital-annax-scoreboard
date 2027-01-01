@@ -163,19 +163,36 @@ sudo systemctl restart stadionuhr
 Do this while no game is on the board. The checkout stays on that tag; the banner will offer the newer release again at the
 next check, which you can ignore or dismiss.
 
-**A stored Celtics Cup game and a release without the cup modes (1.9.7 and older).** During the cup (28 and 29 December 2026):
-**no way back to 1.9.7 or older.** Those releases have no cup modes: they would offer a stored cup game and continue it as "DEB
-Standard 3×20", with the cup clock read as the time left in a period. From 1.9.9 on, the version that is stopped by the restart
-above sees the older checkout and sets a stored cup game aside (`data/game.rollback.json`), so the older release offers nothing.
-What holds and what does not:
+**A stored tournament 1×20 game and a release without these modes (1.9.7 and older).** The modes "Turnier 1×20" (also U20;
+in 2.0.x the modes of the Celtics Cup) came with 1.9.8. **No way back to 1.9.7 or older with such a game stored:** those
+releases would offer it and continue it as "DEB Standard 3×20", with the clock read as the time left in a period. From 1.9.9
+on, the version that is stopped by the restart above sees the older checkout and sets such a stored game aside
+(`data/game.rollback.json`), so the older release offers nothing. What holds and what does not:
 
-* Nothing played on the older release: the next start of 1.9.9 or later offers the cup game again, and **Fortsetzen** continues
-  it in its cup mode.
-* A game played on the older release meanwhile: the cup game can be lost. The older release writes its game without a game
-  number, and the save of that game on the way forward can push the cup game out (#493).
-* A power cut right after the checkout: nothing is set aside, the older release offers the cup game as described above.
+* Nothing played on the older release: the next start of 1.9.9 or later offers the game again, and **Fortsetzen** continues it
+  in its mode.
+* A game played on the older release meanwhile: the set-aside game can be lost. The older release writes its game without a
+  game number, and the save of that game on the way forward can push it out (#493).
+* A power cut right after the checkout: nothing is set aside, the older release offers the game as described above.
 
-The cup archive (`data/cup-archive/`) is not touched by any of this.
+**The Celtics Cup parts are gone from 2.1 on (#622); going back to 2.0.1 or 2.0.2.** 2.1 has no cup page, no cup routes and no
+tournament connection to hockey-online. It never reads, changes or deletes the cup files of 2.0.x in the data folder
+(`cup.json`, `cup-feed.json`, `cup-results.json`, `cup-archive/`, `ho-relay/cup-offer.json`), so after the way back 2.0.x
+finds its cup state as it left it. A game stored by 2.1 in a 1×20 or U11 tournament mode is offered by 2.0.x in that mode,
+as a game of its own, not as a game of the cup plan. Only a game that 2.0.x itself had loaded from a cup slot, and that 2.1 resumed,
+goes back onto that slot on 2.0.x, because `cup.json` still names it. A backup made by 2.0.x restores on 2.1 without its cup archive; backups
+of 2.1 hold none.
+
+**From 2.1 back to 2.0.1 or 2.0.2: "Tafel nicht ansteuern" after a practice.** 2.0.2 behaves like 2.0.1 here; "2.0.1" below means both. 2.1 keeps the mute of a practice over its end ("Spiel
+abbrechen", a restart or a power cut in it) until the next real game is resumed or begins (#518), and the tab bar's warning
+chip shows it. 2.0.1 has neither, and what it does depends on the moment of the way back:
+
+* After a muted practice ended and before "Spiel beginnen" of the next real game: 2.0.1 leaves the board dark with no chip on
+  the panel, also through "Spiel beginnen" and the faceoff. Clear it with "Neues Spiel", a game mode, or the "Tafel nicht
+  ansteuern" switch on the HockeyOnline card. The journal pointer has a field 2.0.1 does not know (`practice_mute`): 2.0.1
+  reads it as damaged, so the fresh board gets a new game number.
+* While a muted practice runs, or after a mute set by hand on the journal of a practice the card did not let end
+  (`own_mute`): 2.0.1 ends the practice at start and lights the board. Mute it again by hand if it must stay dark.
 
 **If the service does not start after an update** and the automatic rollback did not help:
 

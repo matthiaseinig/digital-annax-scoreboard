@@ -294,10 +294,14 @@ def test_a_stale_save_sets_no_hold_at_boot(clock_site, fake):
     link = site.pair("A")
     site.online("A")
     mid_period(site)
+    last = fake.room(link).connects
+
+    def after_restart():          # by connection: the new anchor may be out before restart_with_save() returns (#520)
+        msgs = [json.loads(f) for conn, f in list(fake.room(link).wire) if conn > last]
+        return [m["anchor"] for m in msgs if m["t"] == "anchor"]
     site.restart_with_save(saved_at=int(time.time() - SAVED_MAX_AGE_S - 60), saved_synced=True)
-    before = len(anchors(fake, link))
     site.online("A")
-    a = wait_for(lambda: anchors(fake, link)[before:] and anchors(fake, link)[before], what="anchor after the restart")
+    a = wait_for(after_restart, what="anchor after the restart")[0]
     assert a["gsMs"] == 0 and a["running"] is False         # as on main: the panel offers no stored game
     assert site.c.get("/api/game/saved").json() is None
 

@@ -48,10 +48,11 @@ OPEN_STATES = frozenset({"queued", "held", "stored", "waiting"})   # "offene Ein
 class HoFields:
     def __init__(self, config, data_dir: str | Path | None, *, board, wallclock, clock_running: Callable[[], bool],
                  offer_link_active: Callable[[], bool] | None = None, relay_kw: dict | None = None, max_fields: int = 3,
-                 anchor_hold: Callable[[], bool] | None = None):
+                 anchor_hold: Callable[[], bool] | None = None, hold_state: Callable[[], tuple] | None = None):
         """``clock_running`` must not block (an attribute read): ``multi()`` asks it under the scoreboard lock.
         ``offer_link_active`` is no longer asked (#322: offers are per field); kept for callers of before. ``relay_kw``: keyword arguments of every HoRelay (base, timings; tests). ``anchor_hold``:
-        while it says True no field samples the clock or sends an anchor (after a restart, server.py AnchorHold)."""
+        while it says True no field samples the clock or sends an anchor (after a restart, server.py AnchorHold). ``hold_state``:
+        AnchorHold.state, for the one anchor of the real game that may still go during the hold (#526)."""
         if not 1 <= max_fields <= len(FIELDS):
             raise ValueError(f"max_fields must be 1..{len(FIELDS)}")
         self.config = config
@@ -68,7 +69,8 @@ class HoFields:
         for f in self.names:
             r = HoRelay(config, data_dir, board=board, wallclock=wallclock, field=f, section=SECTIONS[f],
                         outbox=OUTBOXES[f], multi=self.multi, shared_games=self.multi_setting,
-                        link_taken=functools.partial(self._taken, f), anchor_hold=anchor_hold, **kw)
+                        link_taken=functools.partial(self._taken, f), anchor_hold=anchor_hold,
+                        hold_state=hold_state, **kw)
             r.on_change.append(self._refresh)
             self._relays[f] = r
         self._end_inactive()
@@ -231,6 +233,11 @@ class HoFields:
         """Every field samples the clock at once (the anchor hold ended). Never blocks."""
         for r in self._relays.values():
             r.resample()
+
+    def wake_senders(self) -> None:
+        """Every field's sender looks at its anchor again (the hold's game was confirmed, #526). Never blocks."""
+        for r in self._relays.values():
+            r.wake_sender()
 
     def close(self, timeout: float = 3.0) -> None:
         """Stops every field's thread, all at once (one timeout in all)."""

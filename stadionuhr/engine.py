@@ -87,7 +87,7 @@ SAVED_MAX_AGE_S = 4 * 3600   # a saved game with no activity for this long is di
 AGE_KEYS = ("aged_from", "aged_boot", "aged_mono")     # how old a save is (Engine._stale): never its content
 AGE_STEP_S = 600.0           # the age counted on the monotonic clock goes to the card this often (a power cut keeps it)
 UNFINISHED, RESUMABLE, FINISHED, DAMAGED = "unfinished", "resumable", "finished", "damaged"      # Engine.standing
-AUTOSAVE_EXTRA_KEYS = ("home_name", "home_short", "guest_name", "guest_short", "test", "teams", "cup_slot", "time_only")   # what autosave_extra may add
+AUTOSAVE_EXTRA_KEYS = ("home_name", "home_short", "guest_name", "guest_short", "test", "teams")   # what autosave_extra may add
 MAX_CLOCK_S = 99 * 60 + 59   # four clock digits
 PEN_REPEAT_S = 1.0           # the XD penalty telegrams go again after this long while a penalty runs or waits (#318)
 WIN_BOARD_S = 15.0           # a home win: the board's Torjubel plays once in full (about 7 s, loops=1); this cap only guards it (owner 2026-12-12, #354)
@@ -1263,6 +1263,15 @@ class Engine:
         except OSError:
             log.exception("the stored warm-up could not be removed")
 
+    def forget_sequence(self) -> None:
+        """A new game took the board (#579): the stored warm-up goes now, not with the next autosave, so a power cut right
+        after does not bring it back. Never under the board lock."""
+        if not self.autosave_path:
+            return
+        with self._save_lock:
+            self._drop_sequence()
+            self._saved_version = None      # a new game with a warm-up of its own is written again
+
     @staticmethod
     def save_id(d: dict) -> str:
         """Names a save by its content (as written to and read from game.json): any other save has another id. How old it is
@@ -1551,7 +1560,7 @@ class Engine:
     def replaced_free_locked(self) -> bool:
         """game.replaced.json can take a game: there is none, or the one there is stale (never offered any more). A stale one goes
         as ``discard_saved_if_stale`` lets it go: to the discarded copy, or off the card when that copy has more played in it.
-        Used only by the release of a cup game set aside for the way back (resume.py, #475). Under the save lock."""
+        Used only by the release of a tournament game set aside for the way back (resume.py, #475). Under the save lock."""
         d = self._read_saved(self.replaced_path)
         if d is not None and self._stale(d):
             if self._copy_has_more(d):
@@ -1622,36 +1631,23 @@ class Engine:
             return self._remove_locked(self.autosave_path)
         return self._move_locked(self.autosave_path, self.discarded_path)
 
-    def discard_saved(self, number: object = None) -> bool:
+    def discard_saved(self, number: object = None, *, empty_only: bool = False) -> bool:
         """Move the autosave to game.discarded.json (a single file, an older one is overwritten): the way back is manual.
         Returns False when there was no autosave. A game on the board stays there and is saved again on its next change.
         ``number``: only the save of that game, never the one it has not pushed out yet (#442). A save of v1.9.7 has no number:
-        it is that game's only when this engine loaded or wrote it as that."""
+        it is that game's only when this engine loaded or wrote it as that. ``empty_only``: only a save with nothing in it
+        (``_empty``: an untouched 0:0 game, also with a warm-up countdown), the discarded preparation of #564."""
         if not self.autosave_path:
             return False
         with self._save_lock:
-            stored = (self._read_saved() or {}).get("game_no")
-            return (number is None or number in (stored, self._stored_no)) and self._discard_locked()
+            d = self._read_saved()
+            stored = (d or {}).get("game_no")
+            return ((number is None or number in (stored, self._stored_no)) and (not empty_only or (d is not None and self._empty(d)))
+                    and self._discard_locked())
 
     def discard_offered_locked(self, o: Offer) -> bool:
         """"Verwerfen" of the offered game, under the save lock since ``offered()`` gave it."""
         return self._move_locked(self.replaced_path, self.discarded_path) if o.replaced else self._discard_locked()
-
-    def discard_stored_of(self, belongs: Callable[[dict], bool], *, keep: object = None) -> bool:
-        """The stored and the replaced game whose save ``belongs`` (a cup game reset on the panel, #549 AC7: a test run thrown
-        away) go as "Verwerfen" sends them, to the discarded copy: "Spiel fortsetzen" offers neither any more. Never the save of the
-        game numbered ``keep`` (the one on the board). Returns whether one went. Takes the save lock: never under the board lock."""
-        if not self.autosave_path:
-            return False
-        gone = False
-        with self._save_lock:
-            for path in (self.replaced_path, self.autosave_path):
-                d = self._read_saved(path)
-                if d is None or not belongs(d) or (keep is not None and d.get("game_no") == keep):
-                    continue
-                gone = (self._discard_locked() if path == self.autosave_path else self._move_locked(path, self.discarded_path)) or gone
-            self._keep_given_locked()
-        return gone
 
     def saved_is_on_board(self) -> bool:
         """The game on the board is the stored one, unchanged since this engine wrote or loaded that save (#233:

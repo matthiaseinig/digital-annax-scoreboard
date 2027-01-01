@@ -128,7 +128,7 @@ export class ApiError extends Error {
 // The question before a game is replaced (#442): the server answers 409 with what is at stake and a ``confirm`` that names that very
 // game. Every request of the panel that meets it asks once, here, and goes again with the answer. Dialogs that ask anyway send
 // ``confirm`` at once, so there is never a second question about the same game.
-const AT_STAKE = ['stored_game', 'game_begun', 'shootout_open'];      // shootout_open: a tied knockout game of the cup (#394)
+const AT_STAKE = ['stored_game', 'game_begun'];
 /** One game (GET /api/game/saved, or ``game`` of that 409) in one line: "EV Nordstadt 2:1 EC Südhafen, Drittel 2, 12:00". */
 export const gameLine = g => [`${g.home_name || t('team.home')} ${g.home}:${g.guest} ${g.guest_name || t('team.guest')}`,
   t('start.savedPeriod', {n: g.period}), g.clock].filter(Boolean).join(', ');
@@ -383,7 +383,7 @@ export function typedTime() {
   };
 }
 
-export function openDialog({title, className = '', body, onClose, dismissable = true}) {
+export function openDialog({title, className = '', body, onClose, dismissable = true, backdropGuardMs = 0}) {
   const root = $('#dialog-root');
   const scrim = h('div.scrim');
   const box = h('section.dialog' + (className ? '.' + className.split(' ').join('.') : ''), {role: 'dialog', 'aria-modal': 'true'});
@@ -402,7 +402,8 @@ export function openDialog({title, className = '', body, onClose, dismissable = 
   }
   box.append(content);
   scrim.append(box);
-  if (dismissable) scrim.addEventListener('pointerdown', e => { if (e.target === scrim) close(); });
+  const opened = performance.now();      // backdropGuardMs: taps on the backdrop close only after this time
+  if (dismissable) scrim.addEventListener('pointerdown', e => { if (e.target === scrim && performance.now() - opened >= backdropGuardMs) close(); });
   root.append(scrim);
   openDialogs.push(close);
   body && body(content, close);

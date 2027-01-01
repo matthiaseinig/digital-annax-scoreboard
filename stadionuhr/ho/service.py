@@ -102,6 +102,7 @@ class HoService:
         self.last_ok: float | None = None
         self.due: dict[str, float] = {}
         self._report_unknown_at = -1e18
+        self.division_of: Callable[[str], int | None] = lambda uuid: None   # api_ho: today's schedules the clock holds
         self._synced: str | None = None       # fingerprint of the teams last written to the library
         self._crest_retry: dict[tuple[str, str], float] = {}   # (side, logo path) of a failed crest -> next try
         self._replaced_pending: set[str] = set()   # replaced crests the hook refused (still in use): offered again later
@@ -199,7 +200,8 @@ class HoService:
             log.warning("hockey-online game copy not saved (%s)", e)
 
     # ---- link ----------------------------------------------------------------------------------------------------
-    def link(self, ref: dict, *, test: str | None = None, before_apply: Callable[[dict], None] | None = None) -> dict:
+    def link(self, ref: dict, *, test: str | None = None, before_apply: Callable[[dict], None] | None = None,
+             division: int | None = None) -> dict:
         """Links the game for reading: one read now (HoError when it fails: nothing changes), the copy is written, the
         library updated (not for a test game), the sides take the teams. Returns the status. ``before_apply(copy)`` runs
         once the read worked and before anything is applied (server.py ends a running test game there, so a read that
@@ -208,7 +210,7 @@ class HoService:
         with self._io:
             fresh = {"v": 1, "ref": ref, "test": test, "uuid": ref.get("uuid"), "linked_at": _now_iso(self.wall()),
                      "etags": {}, "teams": {}, "lineups": {"home": [], "guest": []}, "events": {"live": [], "report": []},
-                     "crests": {}, "added_crests": []}
+                     "crests": {}, "added_crests": [], "division": division}
             self._keys_deferred, self._keys_dirty = True, False
             try:
                 copy = self._read_all(fresh, first=True)
@@ -363,8 +365,10 @@ class HoService:
         return self._merge_teams(out)
 
     def _read_report(self, copy: dict, *, first: bool) -> dict:
+        division = ((copy.get("report") or {}).get("division") or copy.get("division")
+                    or self.division_of(copy["uuid"]))
         try:
-            status, data, etag = self.client.report(copy["uuid"], copy["etags"].get("report"))
+            status, data, etag = self.client.report(copy["uuid"], copy["etags"].get("report"), division)
         except HoError:
             if first:
                 raise

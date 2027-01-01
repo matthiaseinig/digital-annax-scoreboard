@@ -4,8 +4,9 @@ so setting home or guest is one tap (<data>/teams.json, written atomically).
 Club identity: the folded full name (case, umlauts, spacing ignored, ``fold``), else an exact
 folded match on the club's hockeydata abbreviation or one of its aliases. The short name is display only, never an
 identity key: two clubs may share one, and a new long name is a new club, never a rename. The match is exact on the
-folded text, never fuzzy. ``ho_team_id`` (the hockeydata team id, latest seen) is an attribute, not the match: ids
-change per season and division.
+folded text, never fuzzy, and never across club types: "EV Nordstadt" is not "EHC Nordstadt" by an alias, a short name or an id,
+and a town alone names neither while both are known (``other_club``, ``town_alone``, #595). ``ho_team_id`` (the
+hockeydata team id, latest seen) is an attribute, not the match: ids change per season and division.
 The API id of an entry is a random 12 hex character id stored in the entry, stable across reloads and never reused after
 a delete. Loading never merges or deletes: entries of an older teams.json (hash ids, numbered duplicates) all stay and get
 an id once (saved at once); of several entries of one club, the most recently used one is the match.
@@ -86,6 +87,67 @@ def fold(s: str) -> str:
     s = unicodedata.normalize("NFD", (s or "").replace("ß", "ss").replace("ẞ", "ss"))
     s = "".join(c for c in s if not unicodedata.combining(c)).casefold()
     return " ".join(s.replace("ae", "a").replace("oe", "o").replace("ue", "u").split())
+
+
+# The word a German club name starts with that says what kind of club it is ("EV Nordstadt", "EHC Nordstadt"): two names with
+# different ones are two clubs, also in one town, whatever an alias, a short name or a hockeydata id says (#595 AC2). Only the
+# first word counts ("ESVK", "AEV" and "Augsburger EV" carry none). "SG" (Spielgemeinschaft)
+# is no club type but a joint team, which may well be called by one of its clubs ("EV Nordstadt").
+CLUB_TYPES = frozenset({"ev", "ehc", "esv", "erc", "ec", "esc", "sc", "sv", "tsv", "tus", "dec", "ecdc", "ehv", "hc", "eg",
+                        "eac", "esg", "tsg", "vfl", "vfb", "etc", "ehf", "ersc", "tev", "sev", "ssv", "psv", "ecc"})
+# capital words in front of a town that say nothing about the kind of club: the joint-team markers, "BAD" and "ST"
+NOT_A_TYPE = frozenset({"sg", "spg", "jsg", "sgm", "bad", "st"})
+
+
+_DOTTED = re.compile(r"\b([^\W\d_])\.\s*(?=[^\W\d_]\b)")        # "E.H.C." reads as "EHC"
+_NUMBERED = re.compile(r"^\s*\d+(?:\.\s*|\s+)(?=[^\W\d_])")          # "1. EV Nordstadt": the number is not the type
+
+
+def club_type(text: str) -> tuple[str, str]:
+    """(club type, the rest) of a club name, folded, punctuation dropped: ("ev", "nordstadt") for "EV Nordstadt"; ("",
+    "nordstadt") for a name without one (a town alone). A leading number and the dots of an abbreviation do not count (#606).
+    A type is one of CLUB_TYPES, or an unlisted abbreviation of 2 to 5 capital letters before a word ("ERV Nordstadt")."""
+    plain = _NUMBERED.sub("", _DOTTED.sub(r"\1", unicodedata.normalize("NFC", text or "")))
+    words = re.sub(r"[^\w/]+", " ", plain).split()
+    if len(words) > 1:
+        first = fold(words[0])
+        unlisted = (words[0].isalpha() and words[0].isupper() and 2 <= len(words[0]) <= 5 and first not in NOT_A_TYPE
+                    and words[1][0].isalpha())                  # "ESVK 2" is a second team, not a type and a town
+        if first in CLUB_TYPES or unlisted:
+            return first, fold(" ".join(words[1:]))
+    return "", fold(" ".join(words))
+
+
+def _own_initials(prefix: str, kind: str, town: str) -> bool:
+    """The unlisted ``prefix`` is a club's own type ``kind`` with initials of its ``town``: "evn" of "EV Nordstadt" (#606)."""
+    initials = "".join(w[0] for w in re.split(r"[ /]+", town) if w[:1].isalpha())
+    return prefix not in CLUB_TYPES and prefix.startswith(kind) and initials.startswith(prefix[len(kind):])
+
+
+def other_club(a: str, b: str, abbr: str = "") -> bool:
+    """Both names carry a club type and the types differ: "EV Nordstadt" is never "EHC Nordstadt" (#595 AC2). An unlisted prefix
+    that is the other name's own type and town initials ("EVN Damen" beside "EV Nordstadt"), or ``abbr``, the abbreviation of the
+    club ``b``, is that club's (#606); a listed type is never excused, also not as an abbreviation."""
+    (ta, ra), (tb, rb) = club_type(a), club_type(b)
+    if not (ta and tb) or ta == tb or (abbr and ta not in CLUB_TYPES and ta == fold(abbr)):
+        return False
+    return not (_own_initials(ta, tb, rb) or _own_initials(tb, ta, ra))
+
+
+def town_types(names) -> dict[str, set[str]]:
+    """The club types known per town (the rest of a name with a type): {"nordstadt": {"ev", "ehc"}}."""
+    out: dict[str, set[str]] = {}
+    for kind, rest in map(club_type, names):
+        if kind:
+            out.setdefault(rest, set()).add(kind)
+    return out
+
+
+def town_alone(text: str, towns: dict[str, set[str]]) -> bool:
+    """``text`` carries no club type and is the town of two clubs with different types (``towns``, from ``town_types``: "Nordstadt"
+    while "EV Nordstadt" and "EHC Nordstadt" are known): the town alone names neither of them (#595 AC2)."""
+    kind, rest = club_type(text)
+    return not kind and len(towns.get(rest, ())) > 1
 
 
 def rank(q: str, name: str, short: str = "") -> int | None:
@@ -208,6 +270,50 @@ def new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+def _find_in(entries: OrderedDict[str, dict], name: str) -> str | None:
+    """The id of the entry of the club called ``name`` in ``entries``: the folded full name, else an exact folded abbreviation
+    or alias (the most recently used when several match), or None. The short name is never a key. An abbreviation or alias never
+    finds a club whose name carries another club type than ``name`` ("EV Nordstadt" is not "EHC Nordstadt"), and a town alone
+    finds none by them while two clubs of the town with different types are known (#595 AC2)."""
+    q = fold(name)
+    if not q:
+        return None
+    found = None
+    for eid, e in entries.items():           # oldest use first: the last match is the most recent
+        if fold(e["name"]) == q:
+            found = eid
+    if found is None and not town_alone(name, town_types(e["name"] for e in entries.values())):
+        for eid, e in entries.items():
+            if other_club(name, e["name"], e["abbr"]):      # an alias never makes "EV <town>" the club "EHC <town>" (#595)
+                continue
+            if (e["abbr"] and fold(e["abbr"]) == q) or any(fold(a) == q for a in e["aliases"]):
+                found = eid
+    return found
+
+
+class TeamView:
+    """The library as of its last save or load, read without the library lock (#428): the state the engine loop publishes
+    reads it (server.py add_team_info), so a team save that holds the lock while it writes the card never holds up the
+    loop. Never changes once made (a save makes a new one; the entries themselves are only ever replaced, never changed in
+    place); a reader gets copies. Under the library lock it is what the library holds: every change is saved or rolled back
+    before the lock is let go."""
+
+    def __init__(self, entries: OrderedDict[str, dict], revision: int):
+        self._e, self.revision = entries, revision
+
+    def get(self, key: str | None) -> dict | None:
+        e = self._e.get(key) if key else None
+        return dict(e) if e else None
+
+    def key_for(self, name: str) -> str | None:
+        """The id of the club called ``name`` (``TeamLibrary.key_for``), or None."""
+        return _find_in(self._e, name)
+
+    def all(self) -> list[dict]:
+        """Oldest use first (``TeamLibrary.all``)."""
+        return [dict(e) for e in self._e.values()]
+
+
 class TeamLibrary:
     def __init__(self, path: Path | None = None, *, clock: Callable[[], float] = time.time,
                  in_use: Callable[[], set[str]] = lambda: set(), max_entries: int = MAX_TEAMS):
@@ -216,7 +322,9 @@ class TeamLibrary:
         self._e: OrderedDict[str, dict] = OrderedDict()      # oldest use first
         self._copy_pending = False      # the file on disk is unreadable and not copied yet: it must not be overwritten
         self.revision = 0               # counts the writes: a reader may keep what it derived from the entries until it changes
+        self._view = TeamView(OrderedDict(), 0)
         self._load()
+        self._publish()
 
     # ---- file ------------------------------------------------------------------------------------
     @staticmethod
@@ -333,22 +441,11 @@ class TeamLibrary:
             self._e.clear()
             self._load()
             self.revision += 1          # the entries changed without a save
+            self._publish()
 
     def _find(self, name: str) -> str | None:
-        """The id of the entry of the club called ``name``: the folded full name, else an exact folded abbreviation or
-        alias (the most recently used when several match), or None. The short name is never a key."""
-        q = fold(name)
-        if not q:
-            return None
-        found = None
-        for eid, e in self._e.items():           # oldest use first: the last match is the most recent
-            if fold(e["name"]) == q:
-                found = eid
-        if found is None:
-            for eid, e in self._e.items():
-                if (e["abbr"] and fold(e["abbr"]) == q) or any(fold(a) == q for a in e["aliases"]):
-                    found = eid
-        return found
+        """The id of the entry of the club called ``name`` (``_find_in``), or None."""
+        return _find_in(self._e, name)
 
     def key_for(self, name: str) -> str | None:
         """The id of the club called ``name`` (see ``_find``), or None."""
@@ -361,10 +458,18 @@ class TeamLibrary:
         no other write lands in between. Never held while waiting for anything else that may take it (crests)."""
         return self._lock
 
+    def view(self) -> TeamView:
+        """The entries as of the last save or load, without waiting for the lock (TeamView, #428)."""
+        return self._view
+
+    def _publish(self) -> None:
+        self._view = TeamView(OrderedDict(self._e), self.revision)
+
     def _save(self) -> None:
         """Writes the file. LibraryUnavailable (an OSError) when it cannot be written; the caller restores its entries."""
         self.revision += 1              # every change of the entries is saved (also a rollback follows a save)
         if self.path is None:
+            self._publish()
             return
         try:
             if self._copy_pending:          # the unreadable original must be copied aside before it is overwritten
@@ -373,6 +478,7 @@ class TeamLibrary:
                     log.warning("team library %s: unreadable original kept as %s", self.path, copy.name)
                 self._copy_pending = False
             atomic_write_json(self.path, {"version": 1, "teams": list(self._e.values())})
+            self._publish()             # only what is on the card: a write that fails is rolled back, the view stays
         except LibraryUnavailable:
             raise
         except OSError as err:
@@ -617,19 +723,22 @@ class TeamLibrary:
         """The club a hockeydata team is (picker), in the order of SPEC.md: the club linked to this hockeydata id, else its
         full name, abbreviation or alias (``_find``), else a club WITHOUT a hockeydata id whose abbreviation or alias is
         the hockeydata short name (folded; the most recently used wins each step). A club linked to another hockeydata id
-        is never found by the short name (short names repeat: "ESV" is Kempten and Kaufbeuren). None when no club matches."""
+        is never found by the short name (short names repeat: "ESV" is Kempten and Kaufbeuren). A club whose name carries another
+        club type than ``name`` is found by none of these (#595: "EV Nordstadt" is never "EHC Nordstadt", not by an alias, the
+        town as the short name or an id it got by a wrong match). None when no club matches."""
         with self._lock:
             kid = None
             if ho_team_id:
                 for eid, e in self._e.items():
-                    if e["ho_team_id"] == ho_team_id:
+                    # an id that a club of another type got (a wrong match of earlier) never makes it this team (#595)
+                    if e["ho_team_id"] == ho_team_id and not other_club(name, e["name"], e["abbr"]):
                         kid = eid
             if kid is None:
                 kid = self._find(name)
             q = fold(short)
             if kid is None and q:
                 for eid, e in self._e.items():
-                    if e["ho_team_id"]:
+                    if e["ho_team_id"] or other_club(name, e["name"], e["abbr"]):
                         continue
                     if (e["abbr"] and fold(e["abbr"]) == q) or any(fold(a) == q for a in e["aliases"]):
                         kid = eid

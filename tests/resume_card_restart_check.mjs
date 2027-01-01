@@ -1,10 +1,10 @@
 // "Spiel fortsetzen" after a restart of the clock in the middle of a game (staging test of #394, 2026-12-22): the Start page shows the card of
 // the stored game whatever flag the tab holds. The flag "the pregame of a picked mode is open" (pregame-open.js) is set by every load of the
-// panel (a mode tile, the cup page and a call of the console, the Eisplan) and was cleared only by the Start page, so it outlived the game
+// panel (a mode tile, the Eisplan) and was cleared only by the Start page, so it outlived the game
 // and the restart, and the Start page showed "Spielvorbereitung" in place of the card.
 //   node tests/resume_card_restart_check.mjs [--shots DIR]
 // Real headless browser against `serve --mock` on a private port; the server is stopped and started again with the tab open (a software
-// restart) and, for a reboot, the tab is loaded anew as well. No request reaches the network (the cup transport is offline).
+// restart) and, for a reboot, the tab is loaded anew as well.
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -31,13 +31,6 @@ const check = (ok, msg) => { if (!ok) { failures.push(msg); console.error('FAIL:
 
 const SERVER = `
 import sys
-from stadionuhr import cup
-from stadionuhr.ho.client import HoError
-def offline(host):
-    def get(url, headers, max_bytes):
-        raise HoError('offline', 'no network in this check')
-    return get
-cup.HoHttp = offline
 from stadionuhr.cli import main
 main(['serve', '--mock', '--host', '127.0.0.1', '--http-port', sys.argv[1], '--data', sys.argv[2], '--captures', sys.argv[2] + '/cap'])
 `;
@@ -69,6 +62,8 @@ const confirmIfAsked = async page => {
   if (await until(() => page.evaluate(() => !!document.querySelector('.dialog-small .btn-danger')), 1500)) await page.click('.dialog-small .dialog-actions .btn-danger');
 };
 const flag = page => page.evaluate(() => sessionStorage.getItem('stadionuhr.pregame.picked'));
+const discards = async page => String((await call(page, '/api/state')).json?.pregame?.discarded || 0);      // what the panel stores in the flag (#575)
+const setFlag = async page => page.evaluate(v => sessionStorage.setItem('stadionuhr.pregame.picked', v), await discards(page));
 
 // the ways a game gets on the board from the panel; each one leaves the tab's flag set, as the panel did on staging
 const WAYS = {
@@ -78,15 +73,9 @@ const WAYS = {
     await page.locator('.tile-grid-start .tile', {hasText: 'Celtics'}).first().click({position: {x: 30, y: 30}});
     await confirmIfAsked(page);
   },
-  'the cup page (and a call: the same load)': async page => {
-    await page.evaluate(() => { location.hash = '#cup/u13'; });
-    await page.waitForSelector('.cup-row-main');
-    await page.click('.cup-row-main');
-    await confirmIfAsked(page);
-  },
   'a flag the tab holds from anywhere (the Eisplan)': async page => {
     await sure(page, '/api/preset', {key: 'DEB_SENIOR'});
-    await page.evaluate(() => sessionStorage.setItem('stadionuhr.pregame.picked', '1'));
+    await setFlag(page);
   },
 };
 
@@ -96,10 +85,6 @@ async function run(browser) {
       const reboot = how === 'reboot', tag = `${way}, ${how}`;
       const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
       await ctx.addInitScript(() => { try { localStorage.setItem('stadionuhr.panel.osk', '"off"'); } catch { /* none */ } });
-      await ctx.route(u => new URL(u).pathname === '/api/cup/refresh', async r => {      // never the network: the plan the server has
-        const v = await (await fetch(`${base}/api/cup`)).json();
-        await r.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(v)});
-      });
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', e => errors.push(String(e)));
@@ -108,13 +93,13 @@ async function run(browser) {
       await call(page, '/api/admin/unlock', {pin: '0000'});
       await sure(page, '/api/reset');
       await load(page);
-      check(await until(async () => (await flag(page)) === '1', 4000), `${tag}: the load leaves the tab's flag set (as on staging)`);
+      check(await until(async () => (await flag(page)) === await discards(page), 4000), `${tag}: the load leaves the tab's flag set (as on staging)`);
       // the game: begun, a goal, the clock ran; the tab shows the Spiel page all the time
       await page.evaluate(() => { location.hash = '#game'; });
       for (const [p, b] of [['/api/pregame/begin', {}], ['/api/score', {team: 'home', delta: 1}], ['/api/clock/start', {}]]) await sure(page, p, b);
       await sleep(1200);
       await call(page, '/api/clock/stop', {});
-      if (way.startsWith('a flag')) await page.evaluate(() => sessionStorage.setItem('stadionuhr.pregame.picked', '1'));      // whatever the tab holds
+      if (way.startsWith('a flag')) await setFlag(page);      // whatever the tab holds
       if (how.includes('Start page')) { await page.evaluate(() => { location.hash = '#start'; }); await page.waitForSelector('.page-start'); }
       await down();
       await up();

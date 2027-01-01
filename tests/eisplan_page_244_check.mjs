@@ -103,6 +103,13 @@ async function run(browser, base, size) {
     check(side.side.width <= side.w * 0.4, tag + 'the left column is about a third');
   } else check(!side.calShown, tag + 'phone: no calendar until the date is tapped');
   await snap('day');
+  // #600 AC1: the days of the month are keys of 55 px on the 1280x800 panel; where seven of them do not fit beside the list or in the
+  // phone dialog, the calendar is the documented exception (docs/DESIGN-PANEL.md): 37 px at least
+  if (phone) { await page.click('.epl-day'); await page.waitForSelector('.dialog .cal'); }
+  const keys = await page.$$eval((phone ? '.dialog ' : '.epl-side ') + '.cal-day', els => els.map(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
+  const least = size.w >= 1280 && size.h >= 800 ? 55 : 37;
+  check(keys.length >= 28 && Math.min(...keys) >= least, tag + `600 AC1: calendar days at least ${least} px (smallest ${Math.min(...keys).toFixed(1)} of ${keys.length})`);
+  if (phone) { await page.click('.dialog .dialog-x'); await page.waitForSelector('.dialog', {state: 'detached'}); }
   // the list scrolls on its own
   const sc = await page.evaluate(() => { const p = document.querySelector('.epl-pane'); const before = document.scrollingElement.scrollTop; p.scrollTop = 400; return {over: p.scrollHeight > p.clientHeight + 20, top: p.scrollTop, doc: document.scrollingElement.scrollTop - before, pageTop: document.querySelector('.page-eisplan').scrollTop}; });
   check(sc.over && sc.top > 0 && sc.doc === 0 && sc.pageTop === 0, tag + `the list scrolls on its own (${JSON.stringify(sc)})`);
@@ -132,7 +139,7 @@ async function run(browser, base, size) {
     const m0 = await page.textContent('.cal-month'), d0 = await page.$$eval('.epl-side .cal-day:not(.is-out)', e => e.length);
     await page.click('.cal-arrow:last-child');
     const m1 = await page.textContent('.cal-month');
-    check(m1 !== m0 && await page.$('.epl-side .cal-day.is-today') === null, tag + `the next month arrow: ${m0} -> ${m1}`);
+    check(m1 !== m0 && await page.$('.epl-side .cal-day.is-today:not(.is-out)') === null, tag + `the next month arrow: ${m0} -> ${m1}`);
     await page.click('.cal-arrow:first-child'); await page.click('.cal-arrow:first-child');
     const m2 = await page.textContent('.cal-month');
     check(m2 !== m1 && m2 !== m0, tag + `the previous month arrow twice: ${m2}`);

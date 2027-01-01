@@ -7,9 +7,8 @@ The ZIP holds ``manifest.json`` (format, version, created, flags, size and sha25
 from a fixed list (``MEMBER_RE``): ``config.json`` (secret sections left out unless asked for), ``soundboard.json``
 (tiles, playlists, event bindings, as the sound process returns it), ``sound-settings.json`` (output device, duck
 level, stoppage delay, volume), ``music-sync.json`` (the ids the music sync made, so it still knows its own after a restore), ``lights-settings.json`` and ``lights-owned.json``, ``teams.json``, ``crests/*``,
-``logo.png``/``logo.svg``, ``cup-archive/<game>.json`` (the games of the Celtics Cup played on this clock, stadionuhr/cuparchive.py,
-#394 AC22) and, with ``media=1``, ``sounds/index.json`` plus the audio files. A restore adds a game of the cup archive that is missing and
-never replaces or removes one: a restore of an older backup keeps every game played since.
+``logo.png``/``logo.svg`` and, with ``media=1``, ``sounds/index.json`` plus the audio files. A bundle of 2.0 may also hold
+``cup-archive/<game>.json``: accepted (checksum and size as every member), never restored and never written into a bundle.
 
 Secret sections of config.json are exactly the top-level sections listed in ``SECRET_TOP`` (the admin PIN hash, the
 API token hashes, paired devices with their token hashes, the password of the hall light's Shelly relay, the hash of its
@@ -83,7 +82,7 @@ MAX_BUNDLE_BYTES = 1024 * 1024 * 1024     # the request body (a backup with audi
 MAX_JSON_BYTES = 4 * 1024 * 1024          # one JSON member
 MAX_IMAGE_BYTES = 2 * 1024 * 1024         # logo (2 MB) and crests (1 MB, server.py)
 MAX_AUDIO_BYTES = 50 * 1024 * 1024        # sound/library.py
-MAX_ENTRIES = 1700                        # 1000 sounds (library cap) plus 50 crests plus the JSON files plus 500 games of the cup
+MAX_ENTRIES = 1700                        # 1000 sounds (library cap) plus 50 crests plus the JSON files plus 500 archived games of a 2.0 bundle
 MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024  # all members together, uncompressed
 MAX_RATIO = 200                           # uncompressed / compressed per member (JSON compresses well)
 MAX_AUTO_BACKUPS = 10
@@ -109,7 +108,7 @@ MEMBER_RE = re.compile(r"(manifest\.json|config\.json|soundboard\.json|sound-set
 # header name that differs from the directory, truncated data)
 ZIP_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, NotImplementedError, EOFError, OSError,
               ValueError, zlib.error)
-STORES = ("media", "soundboard", "music_sync", "sound_settings", "lights", "teams", "crests", "logo", "cup_archive", "config")
+STORES = ("media", "soundboard", "music_sync", "sound_settings", "lights", "teams", "crests", "logo", "config")
 
 
 class BundleError(Exception):
@@ -163,7 +162,6 @@ class Backup:
         self.engine, self.config, self.sound, self.lights, self.teams = engine, config, sound, lights, teams
         self.apply_rotation = apply_rotation   # server.py: turns the panel picture to the saved display_rotation
         self.data_dir = Path(data_dir) if data_dir is not None else None
-        self.cup_archive = None                # stadionuhr/cuparchive.py: told about the games a restore adds or takes back
 
     # ---- sound process -------------------------------------------------------------------------------------------
     def ask(self, op: str, args: dict | None = None, blob: bytes = b"", fds: list | tuple = (),
@@ -204,11 +202,6 @@ class Backup:
                 for p in sorted(crest_dir.iterdir()):
                     if MEMBER_RE.fullmatch(f"crests/{p.name}") and p.is_file() and not p.is_symlink():
                         out[f"crests/{p.name}"] = p.read_bytes()
-            games = self.data_dir / "cup-archive"
-            if games.is_dir():
-                for p in sorted(games.iterdir()):
-                    if MEMBER_RE.fullmatch(f"cup-archive/{p.name}") and p.is_file() and not p.is_symlink():
-                        out[f"cup-archive/{p.name}"] = p.read_bytes()
         return out
 
     def media(self) -> list[tuple[str, dict, Path]]:
@@ -336,7 +329,7 @@ class Bundle:
             data_hash, size = self._digest(n)
             if not isinstance(want, dict) or want.get("size") != size or want.get("sha256") != data_hash:
                 raise BundleError(f"checksum of {n!r} does not match")
-        self.json: dict[str, Any] = {n: self._json(n) for n in sorted(self.names) if n in JSON_MEMBERS or n.startswith("cup-archive/")}
+        self.json: dict[str, Any] = {n: self._json(n) for n in sorted(self.names) if n in JSON_MEMBERS}
         self._shapes()
         for n in self.names:
             if n.endswith((".png", ".svg")) and not _image_ok(n, self.read(n)):
@@ -413,11 +406,6 @@ class Bundle:
             need(isinstance(j["lights-owned.json"], dict), "lights-owned.json")
         if "teams.json" in j:
             need(isinstance(j["teams.json"], dict) and isinstance(j["teams.json"].get("teams"), list), "teams.json")
-        from .cuparchive import STATUSES
-        for n, g in j.items():
-            if n.startswith("cup-archive/"):
-                need(isinstance(g, dict) and g.get("key") == n[12:-5] and g.get("status") in STATUSES
-                     and isinstance(g.get("entries"), list), n)
         if "sounds/index.json" in j:
             ix = j["sounds/index.json"]
             need(isinstance(ix, dict) and isinstance(ix.get("sounds"), dict), "sounds/index.json")
@@ -736,7 +724,7 @@ class Restorer:
         steps = (("media", self.apply_media), ("soundboard", self.apply_soundboard), ("music_sync", self.apply_music_sync),
                  ("sound_settings", self.apply_sound_settings), ("lights", self.apply_lights),
                  ("teams", self.apply_teams), ("crests", self.apply_crests), ("logo", self.apply_logo),
-                 ("cup_archive", self.apply_cup_archive), ("config", self.apply_config))
+                 ("config", self.apply_config))
         for store, step in steps:
             if not self.rollback:
                 step()
@@ -761,8 +749,6 @@ class Restorer:
                 log.error("rollback: %s not removed (%s)", path.name, type(e).__name__)
                 if store not in self.failed:
                     self.failed.append(store)
-        if self.b.cup_archive is not None:
-            self.b.cup_archive.reload()
         for sid in forward.added_sounds:
             try:
                 self.b.ask("delete", {"id": sid})
@@ -943,24 +929,6 @@ class Restorer:
             added += 1
         self.changed["crests"] = added > 0
 
-    def apply_cup_archive(self) -> None:
-        """Games of the cup that are missing here are added; one that is here is never replaced or removed (AC22)."""
-        names = [n for n in self.bundle.names if n.startswith("cup-archive/")]
-        if not names or self.b.data_dir is None:
-            return
-        d = self.b.data_dir / "cup-archive"
-        added = 0
-        for n in names:
-            if (d / n[12:]).exists():
-                continue
-            d.mkdir(parents=True, exist_ok=True)
-            self.created.append(("cup_archive", d / n[12:]))
-            _write_atomic(d / n[12:], self.bundle.read(n))
-            added += 1
-        self.changed["cup_archive"] = added > 0
-        if added and self.b.cup_archive is not None:
-            self.b.cup_archive.reload()
-
     def apply_logo(self) -> None:
         logos = [n for n in self.bundle.names if n.startswith("logo.")]
         if self.b.data_dir is None:
@@ -1063,7 +1031,6 @@ def install(app: FastAPI, *, engine, config, auth, data_dir, sound, lights, team
     """``restore_hold``: set while a restore applies; server.py refuses every game clock start while it is set."""
     b = Backup(engine=engine, config=config, data_dir=data_dir, sound=sound, lights=lights, teams=teams,
                apply_rotation=apply_rotation, journal=journal)
-    b.cup_archive = getattr(getattr(app.state, "cup", None), "archive", None)
     admin = [Depends(auth.require_admin)]
     hold = restore_hold if restore_hold is not None else threading.Event()
 

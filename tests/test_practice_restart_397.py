@@ -1,6 +1,7 @@
 """#397: a restart ends a practice ("Übungsmodus"). A practice is never saved (#229), so after a restart nothing of it is left
 but its label; a real game begun under that label would not be saved and its journal would be deleted. The practice ends at
-the server's start: its journal, its "Tafel nicht ansteuern". The stored real game stays. A hockey-online test game goes on
+the server's start: its journal and its label. Its "Tafel nicht ansteuern" stays until a real game is resumed or begun (#518,
+owner decisions D18 and D21; tests/test_practice_mute_518.py). The stored real game stays. A hockey-online test game goes on
 as before, and an update's restart brings a practice back as a practice (tests/test_update_resume.py)."""
 import errno
 import json
@@ -36,14 +37,14 @@ def test_397_ac1_a_game_begun_after_a_restart_in_a_practice_is_a_real_one(waitin
     with c:
         s = c.get("/api/state").json()
         assert s["journal"]["test"] is None and s["pristine"] and s["pregame"]["active"]
-        assert s["board_mute"] is False and engine.board_mute is False
+        assert s["board_mute"] is True and engine.board_mute is True       # the mute stays (#518)
         assert practice_journals(data) == []
         assert json.loads((data / "journal" / "current.json").read_text())["test"] is None
         assert (data / "game.json").read_bytes() == stored
         saved = c.get("/api/game/saved").json()
         assert saved["home"] == 2 and saved["on_board"] is False             # still offered
         epoch = s["journal"]["epoch"]
-        ok(c, "/api/pregame/begin")                                           # a real game on the fresh board
+        assert ok(c, "/api/pregame/begin")["board_mute"] is False             # a real game on the fresh board: lit (D21)
         ok(c, "/api/clock/start")
         wait_for(lambda: (g := stored_game(data)) is not None and g != json.loads(stored), what="the new game is saved")
         saved_again(c, engine, data)
@@ -54,8 +55,8 @@ def test_397_ac1_a_game_begun_after_a_restart_in_a_practice_is_a_real_one(waitin
 
 @pytest.mark.parametrize("card", ["no pointer", "nothing", "broken end"])
 def test_397_ac1_a_card_that_takes_no_writes_at_the_start_never_stops_it(waiting, monkeypatch, card):  # noqa: F811
-    """The server starts, the stored game stays, the board is not muted, and a game begun there is saved once the card takes
-    it; also after that game was aborted and the next one began."""
+    """The server starts, the stored game stays, the board stays muted (#518), and a game begun there is saved once the card
+    takes it; also after that game was aborted and the next one began."""
     data, stored = waiting
     engine, c = app(data)
     with c:
@@ -77,9 +78,10 @@ def test_397_ac1_a_card_that_takes_no_writes_at_the_start_never_stops_it(waiting
         engine, c = app(data)
         c.__enter__()
     try:
-        assert (data / "game.json").read_bytes() == stored and engine.board_mute is False
+        assert (data / "game.json").read_bytes() == stored and engine.board_mute is True    # (#518)
+        assert c.get("/api/state").json()["board_mute"] is True
         assert c.get("/api/game/saved").json()["home"] == 2
-        ok(c, "/api/pregame/begin")
+        assert ok(c, "/api/pregame/begin")["board_mute"] is False and engine.board_mute is False     # (D21)
         ok(c, "/api/clock/start")
         saved_again(c, engine, data)
         with monkeypatch.context() as m:

@@ -422,8 +422,9 @@ def test_442_ac5_fortsetzen_resumes_only_the_game_it_shows(stored):
 def test_442_ac5_a_mistaken_game_that_was_never_saved_takes_nothing_with_it(stored):
     """Begun and aborted before the first autosave: the file still holds the interrupted game, and it stays offered."""
     engine, c, no, _ = stored
+    engine.autosave = lambda force=False: False                  # no save of it came through (also not the engine loop's)
+    wait_for(lambda: engine._saving is None or engine._saving.done())    # nor one the loop had handed to a thread (#536)
     confirmed(c, "/api/pregame/begin")
-    engine.autosave = lambda force=False: False                  # no save of it came through
     ok(c, "/api/clock/start")
     ok(c, "/api/game/abort")
     assert offer(c) == (2, 1, False) and read(engine)["game_no"] == no

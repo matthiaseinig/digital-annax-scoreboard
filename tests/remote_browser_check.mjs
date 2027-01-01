@@ -10,7 +10,10 @@ const page = await browser.newPage();
 page.on("console", (m) => process.env.VERBOSE && console.log("console:", m.text()));
 const fail = async (msg) => { console.error("FAIL:", msg); await browser.close(); process.exit(1); };
 
-await page.goto(`${base}/static/remote-test.html?token=${encodeURIComponent(token)}&auto=1`);
+// the server refuses a token in the query (apiguard.py): it is typed into the page, which sends it over the data channel
+const open = async (p, t) => { await p.goto(`${base}/static/remote-test.html`); await p.fill("#token", t); await p.click("#connect"); };
+
+await open(page, token);
 try {
   await page.waitForFunction(() => window.remoteTest && window.remoteTest.ready, null, { timeout: 15000 });
 } catch { await fail("no state message, status=" + await page.evaluate(() => document.body.dataset.status)); }
@@ -34,7 +37,7 @@ if (rtts.length < 190) await fail("lost pongs");
 
 // wrong token must be refused
 const bad = await browser.newPage();
-await bad.goto(`${base}/static/remote-test.html?token=wrong&auto=1`);
+await open(bad, "wrong");
 await bad.waitForFunction(() => document.body.dataset.status === "auth refused", null, { timeout: 10000 }).catch(() => fail("wrong token not refused"));
 console.log("wrong token refused");
 await browser.close();

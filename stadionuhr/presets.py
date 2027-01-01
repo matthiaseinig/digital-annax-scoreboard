@@ -54,6 +54,13 @@ PRESETS: dict[str, Preset] = {p.key: p for p in [
            shift_interval_s=60, overtime_minutes=0),
     Preset("U11_TURNIER_PLATZ", "U11 Turnier Platzierung", 1, 24, running_time=True, timeouts_per_team=0, shift_horn=True,
            shift_interval_s=60, overtime_minutes=0),
+    # Tournament games of one period, counting up. The keys keep their names from 2.0: a stored game, the settings per mode and
+    # the way back to 2.0 know them. The U20 has keys of its own because the key alone decides about the youth songs
+    # (sound/events.py YOUTH_PRESETS).
+    Preset("CUP_1X20_STOP", "Turnier 1×20 Stoppzeit", 1, 20, timeouts_per_team=0, overtime_minutes=0),
+    Preset("CUP_1X20_RUN", "Turnier 1×20 durchlaufend", 1, 20, running_time=True, timeouts_per_team=0, overtime_minutes=0),
+    Preset("CUP_U20_1X20_STOP", "U20 Turnier 1×20 Stoppzeit", 1, 20, timeouts_per_team=0, overtime_minutes=0),
+    Preset("CUP_U20_1X20_RUN", "U20 Turnier 1×20 durchlaufend", 1, 20, running_time=True, timeouts_per_team=0, overtime_minutes=0),
     Preset("FRIENDLY", "Freundschaftsspiel", 3, 20, intermission_warning_s=WARN_S),
     Preset("FRIENDLY_SHORT", "Freundschaftsspiel kurz", 3, 15, intermission_warning_s=WARN_S),
     Preset("HOBBY_2X30", "Hobby 2×30", 2, 30, intermission_minutes=5, intermission_warning_s=WARN_S),
@@ -62,3 +69,4 @@ PRESETS: dict[str, Preset] = {p.key: p for p in [
 ]}
 
 DEFAULT_PRESET = "DEB_SENIOR"
+TOURNAMENT_1X20 = ("CUP_1X20_STOP", "CUP_1X20_RUN", "CUP_U20_1X20_STOP", "CUP_U20_1X20_RUN")    # new in 1.9.8 (resume.py)

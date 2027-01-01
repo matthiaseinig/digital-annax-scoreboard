@@ -13,6 +13,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {post} from './guard_answer.mjs';
+import {drainPipes} from './drain_pipes.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,8 +47,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, {recursive: true}); await page.screenshot({path: path.join(SHOTS, name + '.png')}); } };
 
 function server(port, data) {
-  return spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
-    {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: ['ignore', 'ignore', 'pipe']});
+  return drainPipes(spawn(process.env.PYTHON || 'python', ['-m', 'stadionuhr', 'serve', '--mock', '--host', '127.0.0.1', '--http-port', String(port), '--data', data, '--captures', path.join(data, 'cap')],
+    {cwd: ROOT, env: {...process.env, PYTHONPATH: ROOT}, stdio: ['ignore', 'ignore', 'pipe']}));
 }
 async function stop(srv) {
   srv.kill('SIGTERM');      // the lifespan's shutdown writes the autosave, as a restart from the panel does
@@ -129,7 +130,7 @@ async function newGameAtOnce(browser, base) {
   check((await getState(page)).final_reason === 'end_game', 'tile: an ended game is on the board');
   let asked = false;
   page.on('dialog', d => { asked = true; d.dismiss(); });
-  const tile = page.locator('.tile-grid-start button.tile:not(.tile-disco):not(.tile-free):not(.tile-figure):not(.tile-cup)').first();
+  const tile = page.locator('.tile-grid-start button.tile:not(.tile-disco):not(.tile-free):not(.tile-figure)').first();
   await tile.click();
   await sleep(1200);
   const dialogs = await page.locator('.dialog-small').count();
